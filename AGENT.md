@@ -86,17 +86,13 @@ Examples 可以包含物理问题定义、当前计算调用和真正的物理�
 
 删除阶段的完成标准是错误实现和其当前依赖真实离开当前代码面，且不再由公开入口、默认加载或 Example 继续引用；不要求同时恢复原来的端到端能力，也不要求重现任何旧结果。容易执行的语法、加载或静态引用检查可以作为附加检查，但不能反过来要求保留错误代码来让检查通过。
 
-## 本机 QGRAF 执行配置
+## 当前开发基线与外部工具配置
 
-用户明确指定本机 Windows 原生 QGRAF 标准可执行文件为：
+EFTrix 节点的 `/workspace/EFTrix` 是当前唯一权威源码 checkout。源码仓库只维护当前代码、Example 和文档。其他节点使用当前已提交源码进行交互或测试，但不得以另一份 checkout 的内容覆盖开发机基线。
 
-```text
-C:\Users\Aion7slf\AppData\Roaming\Wolfram\Applications\FeynCalc\AddOns\FeynHelpers\ExternalTools\QGRAF\Binary\qgraf.exe
-```
+QGRAF、FORM、Blade、Kira、NeatIBP 及其他第三方工具都位于源码仓库之外。生产入口必须从当前运行环境或显式 backend 对象取得 executable/package root、job directory 和资源设置；通用数学代码不得硬编码机器路径。当前开发节点的 QGRAF 3.6 可执行文件由运行环境提供为 `/opt/eftrix/bin/qgraf`，调用时仍须显式传入 `QGRAFBackend` 并检查真实退出状态和输出。
 
-运行本机 QGRAF 验收时，将该完整路径显式传入 `QGRAFBackend["3.6", <|"Executable" -> ..., "JobDirectory" -> ...|>]`。不要仅使用 `qgraf` 命令名或假设它位于 `PATH`，不要因 `PATH` 查找失败而认定 QGRAF 未安装。此处记录的是用户指定的执行配置，不是每次运行成功的证明；仍须检查实际退出状态和本次生成的输出。
-
-即使可执行文件位于 FeynCalc/FeynHelpers 目录，也只将它用作独立图生成后端，不因此启用 FeynCalc 代数后端。`JobDirectory` 使用本任务独立的一次性通信目录，任务结束时清理；不得读取旧 QGRAF 输出替代真实生成。该本机路径属于执行配置，不写入通用算法，也不由生产计算读取 `AGENT.md` 来决定结果。
+外部程序的通信目录必须是本次任务独占的一次性目录。成功、失败和中止路径按 backend 契约清理本次文件；不得读取先前 job 的输出替代当前执行，也不得因某工具安装在另一个软件包目录中就启用未声明的计算后端。
 
 ## 性能整改的执行规则
 
