@@ -1,0 +1,385 @@
+
+SCETIILorentzSpace = IRAlgebraSpace[
+  "SCETII.LorentzD",
+  <|
+    "AlgebraKind" -> "Bilinear",
+    "IndexConvention" -> "ComponentLabels",
+    "Symmetric" -> True,
+    "BasisScalarProducts" -> {
+      {IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"],
+       IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"], 0},
+      {IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"],
+       IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"], 0},
+      {IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"],
+       IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"], 2}
+    },
+    "Dimension" -> D,
+    "FeynCalcDimension" -> D,
+    "FeynCalcIndexMap" -> FeynCalcIndexMap[
+      FeynCalcHead["LorentzIndex"],
+      "IdentityAndDimension"
+    ]
+  |>
+];
+
+SCETIITransverseSpace = IRAlgebraSpace[
+  "SCETII.Transverse",
+  <|
+    "AlgebraKind" -> "Bilinear",
+    "IndexConvention" -> "ComponentLabels",
+    "Symmetric" -> True,
+    "ParentSpace" -> SCETIILorentzSpace,
+    "OrthogonalTo" -> {
+      IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"],
+      IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"]
+    },
+    (* Euclidean transverse dot products are minus the inherited mostly-minus
+       Lorentz scalar product.  Mathematics consumers must read this declared
+       geometry rather than infer it from a sector name or momentum label. *)
+    "EuclideanNormFactor" -> IRScalar[-1],
+    "Dimension" -> D - 2,
+    "FeynCalcDimension" -> D - 2,
+    "FeynCalcIndexMap" -> FeynCalcIndexMap[
+      FeynCalcHead["LorentzIndex"],
+      "IdentityAndDimension"
+    ]
+  |>
+];
+
+SCETIIColorFundamentalSpace = IRAlgebraSpace[
+  "SCETII.ColorFundamental",
+  <|
+    "AlgebraKind" -> "LieColor",
+    "IndexConvention" -> "ComponentLabels",
+    "Representation" -> "Fundamental",
+    "GeneratorsTraceless" -> True,
+    "Dimension" -> SCETIINc,
+    "QuadraticCasimir" -> SCETIICF,
+    "GeneratorCommutatorCoefficient" -> I,
+    "GeneratorTraceNormalization" -> 1/2,
+    "FeynCalcIndexMap" -> FeynCalcIndexMap[
+      FeynCalcHead["SUNFIndex"],
+      "IdentityOnly"
+    ]
+  |>
+];
+
+SCETIIColorAdjointSpace = IRAlgebraSpace[
+  "SCETII.ColorAdjoint",
+  <|
+    "AlgebraKind" -> "LieColor",
+    "IndexConvention" -> "ComponentLabels",
+    "Representation" -> "Adjoint",
+    "GeneratorsTraceless" -> True,
+    "Dimension" -> SCETIINc^2 - 1,
+    "QuadraticCasimir" -> SCETIINc,
+    "GeneratorCommutatorCoefficient" -> I,
+    "GeneratorTraceNormalization" -> SCETIINc,
+    "FeynCalcIndexMap" -> FeynCalcIndexMap[
+      FeynCalcHead["SUNIndex"],
+      "IdentityOnly"
+    ]
+  |>
+];
+
+SCETIIDiracSpace = IRAlgebraSpace[
+  "SCETII.Dirac",
+  <|
+    "AlgebraKind" -> "Clifford",
+    "IndexConvention" -> "ComponentLabels",
+    "VectorSpace" -> SCETIILorentzSpace,
+    "TraceIdentity" -> 4,
+    "FeynCalcIndexMap" -> FeynCalcIndexMap[
+      FeynCalcHead["DiracIndex"],
+      "IdentityOnly"
+    ],
+    "FeynCalcProductMap" -> FeynCalcProductMap[FeynCalcHead["DOT"]]
+  |>
+];
+
+$scetIIAlgebraSpaces = {
+  SCETIILorentzSpace,
+  SCETIITransverseSpace,
+  SCETIIColorFundamentalSpace,
+  SCETIIColorAdjointSpace,
+  SCETIIDiracSpace
+};
+
+SCETIINVector = IRMomentum[
+  IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"],
+  SCETIILorentzSpace
+];
+
+SCETIINBarVector = IRMomentum[
+  IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"],
+  SCETIILorentzSpace
+];
+
+$scetIIQuarkIndexSignature = {
+  <|
+    "Name" -> "Color",
+    "Space" -> SCETIIColorFundamentalSpace,
+    "Variance" -> "Up",
+    "OperatorChannel" -> "FundamentalColor",
+    "OperatorSideByOrientation" -> <|
+      "Outgoing" -> "Left",
+      "Incoming" -> "Right"
+    |>
+  |>,
+  <|
+    "Name" -> "Dirac",
+    "Space" -> SCETIIDiracSpace,
+    "Variance" -> "Up"
+  |>
+};
+
+$scetIIAntiQuarkIndexSignature = {
+  <|
+    "Name" -> "Color",
+    "Space" -> SCETIIColorFundamentalSpace,
+    "Variance" -> "Down",
+    "OperatorChannel" -> "FundamentalColor",
+    "OperatorSideByOrientation" -> <|
+      "Outgoing" -> "Left",
+      "Incoming" -> "Right"
+    |>
+  |>,
+  <|
+    "Name" -> "Dirac",
+    "Space" -> SCETIIDiracSpace,
+    "Variance" -> "Down"
+  |>
+};
+
+$scetIIGluonIndexSignature = {
+  <|
+    "Name" -> "Lorentz",
+    "Space" -> SCETIILorentzSpace,
+    "Variance" -> "Up"
+  |>,
+  <|
+    "Name" -> "AdjointColor",
+    "Space" -> SCETIIColorAdjointSpace,
+    "Variance" -> "Up"
+  |>
+};
+
+$scetIIFundamentalOperatorFlow = <|
+  "Channel" -> "FundamentalColor",
+  "Space" -> SCETIIColorFundamentalSpace,
+  "LeftVariance" -> "Up",
+  "RightVariance" -> "Up"
+|>;
+
+$scetIIOperatorIndexFlows = <|
+  "Fundamental" -> {$scetIIFundamentalOperatorFlow}
+|>;
+
+$scetIIFermionStatistics = <|
+  "Kind" -> "Fermion",
+  "GrassmannParity" -> 1,
+  "QGRAFSign" -> "-"
+|>;
+
+$scetIIBosonStatistics = <|
+  "Kind" -> "Boson",
+  "GrassmannParity" -> 0,
+  "QGRAFSign" -> "+"
+|>;
+
+$scetIIQuarkSpinRepresentation = <|
+  "LorentzRepresentation" -> "DiracSpinor",
+  "MasslessLittleGroup" -> "HelicityHalf"
+|>;
+
+$scetIIAntiQuarkSpinRepresentation = <|
+  "LorentzRepresentation" -> "ConjugateDiracSpinor",
+  "MasslessLittleGroup" -> "HelicityHalf"
+|>;
+
+$scetIIGluonSpinRepresentation = <|
+  "LorentzRepresentation" -> "Vector",
+  "MasslessLittleGroup" -> "HelicityOne"
+|>;
+
+$scetIIQuarkQuantumNumbers = <|
+  "ElectricCharge" -> SCETIIQuarkElectricCharge,
+  "FermionNumber" -> 1,
+  "BaryonNumber" -> 1/3,
+  "FlavorNumber" -> 1,
+  "UserFlavorCharge" -> SCETIIQuarkFlavorCharge,
+  "ColorTriality" -> 1,
+  "GhostNumber" -> 0,
+  "LeptonNumber" -> 0
+|>;
+
+$scetIIAntiQuarkQuantumNumbers = <|
+  "ElectricCharge" -> -SCETIIQuarkElectricCharge,
+  "FermionNumber" -> -1,
+  "BaryonNumber" -> -1/3,
+  "FlavorNumber" -> -1,
+  "UserFlavorCharge" -> -SCETIIQuarkFlavorCharge,
+  "ColorTriality" -> -1,
+  "GhostNumber" -> 0,
+  "LeptonNumber" -> 0
+|>;
+
+$scetIIGluonQuantumNumbers = <|
+  "ElectricCharge" -> 0,
+  "FermionNumber" -> 0,
+  "BaryonNumber" -> 0,
+  "FlavorNumber" -> 0,
+  "UserFlavorCharge" -> 0,
+  "ColorTriality" -> 0,
+  "GhostNumber" -> 0,
+  "LeptonNumber" -> 0
+|>;
+
+(* Faddeev--Popov ghosts are Grassmann-odd Lorentz scalars, not spinors.
+   No physical CutRule is supplied for them. *)
+$scetIIGhostStatistics = <|"Kind" -> "Ghost", "GrassmannParity" -> 1, "QGRAFSign" -> "-"|>;
+$scetIIGhostIndexSignature = {
+  <|"Name" -> "AdjointColor", "Space" -> SCETIIColorAdjointSpace, "Variance" -> "Up"|>
+};
+$scetIIAntiGhostIndexSignature = {
+  <|"Name" -> "AdjointColor", "Space" -> SCETIIColorAdjointSpace, "Variance" -> "Down"|>
+};
+ClearAll[scetIIGhostFields];
+scetIIGhostFields[mode_String] := {
+  SCETField[mode <> "Ghost", <|
+    "Sector" -> mode, "ConjugateField" -> mode <> "AntiGhost",
+    "Statistics" -> $scetIIGhostStatistics, "Spin" -> 0,
+    "SpinRepresentation" -> <|"LorentzRepresentation" -> "GrassmannScalar"|>,
+    "IndexSignature" -> $scetIIGhostIndexSignature,
+    "QuantumNumbers" -> Join[$scetIIGluonQuantumNumbers, <|"GhostNumber" -> 1|>],
+    "Mass" -> IRScalar[0], "PhysicalState" -> False|>],
+  SCETField[mode <> "AntiGhost", <|
+    "Sector" -> mode, "ConjugateField" -> mode <> "Ghost",
+    "Statistics" -> $scetIIGhostStatistics, "Spin" -> 0,
+    "SpinRepresentation" -> <|"LorentzRepresentation" -> "ConjugateGrassmannScalar"|>,
+    "IndexSignature" -> $scetIIAntiGhostIndexSignature,
+    "QuantumNumbers" -> Join[$scetIIGluonQuantumNumbers, <|"GhostNumber" -> -1|>],
+    "Mass" -> IRScalar[0], "PhysicalState" -> False|>]
+};
+
+$scetIIFields = Join[{
+
+  SCETField[
+    "SoftQuark",
+    <|
+      "Sector" -> "Soft",
+      "ConjugateField" -> "SoftAntiQuark",
+      "Statistics" -> $scetIIFermionStatistics,
+      "Spin" -> 1/2,
+      "SpinRepresentation" -> $scetIIQuarkSpinRepresentation,
+      "IndexSignature" -> $scetIIQuarkIndexSignature,
+      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "SoftAntiQuark",
+    <|
+      "Sector" -> "Soft",
+      "ConjugateField" -> "SoftQuark",
+      "Statistics" -> $scetIIFermionStatistics,
+      "Spin" -> 1/2,
+      "SpinRepresentation" -> $scetIIAntiQuarkSpinRepresentation,
+      "IndexSignature" -> $scetIIAntiQuarkIndexSignature,
+      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "NCollinearQuark",
+    <|
+      "Sector" -> "NCollinear",
+      "ConjugateField" -> "NCollinearAntiQuark",
+      "Statistics" -> $scetIIFermionStatistics,
+      "Spin" -> 1/2,
+      "SpinRepresentation" -> $scetIIQuarkSpinRepresentation,
+      "IndexSignature" -> $scetIIQuarkIndexSignature,
+      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "NCollinearAntiQuark",
+    <|
+      "Sector" -> "NCollinear",
+      "ConjugateField" -> "NCollinearQuark",
+      "Statistics" -> $scetIIFermionStatistics,
+      "Spin" -> 1/2,
+      "SpinRepresentation" -> $scetIIAntiQuarkSpinRepresentation,
+      "IndexSignature" -> $scetIIAntiQuarkIndexSignature,
+      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "NBarCollinearQuark",
+    <|
+      "Sector" -> "NBarCollinear",
+      "ConjugateField" -> "NBarCollinearAntiQuark",
+      "Statistics" -> $scetIIFermionStatistics,
+      "Spin" -> 1/2,
+      "SpinRepresentation" -> $scetIIQuarkSpinRepresentation,
+      "IndexSignature" -> $scetIIQuarkIndexSignature,
+      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "NBarCollinearAntiQuark",
+    <|
+      "Sector" -> "NBarCollinear",
+      "ConjugateField" -> "NBarCollinearQuark",
+      "Statistics" -> $scetIIFermionStatistics,
+      "Spin" -> 1/2,
+      "SpinRepresentation" -> $scetIIAntiQuarkSpinRepresentation,
+      "IndexSignature" -> $scetIIAntiQuarkIndexSignature,
+      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "SoftGluon",
+    <|
+      "Sector" -> "Soft",
+      "ConjugateField" -> "SoftGluon",
+      "Statistics" -> $scetIIBosonStatistics,
+      "Spin" -> 1,
+      "SpinRepresentation" -> $scetIIGluonSpinRepresentation,
+      "IndexSignature" -> $scetIIGluonIndexSignature,
+      "QuantumNumbers" -> $scetIIGluonQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "NCollinearGluon",
+    <|
+      "Sector" -> "NCollinear",
+      "ConjugateField" -> "NCollinearGluon",
+      "Statistics" -> $scetIIBosonStatistics,
+      "Spin" -> 1,
+      "SpinRepresentation" -> $scetIIGluonSpinRepresentation,
+      "IndexSignature" -> $scetIIGluonIndexSignature,
+      "QuantumNumbers" -> $scetIIGluonQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ],
+  SCETField[
+    "NBarCollinearGluon",
+    <|
+      "Sector" -> "NBarCollinear",
+      "ConjugateField" -> "NBarCollinearGluon",
+      "Statistics" -> $scetIIBosonStatistics,
+      "Spin" -> 1,
+      "SpinRepresentation" -> $scetIIGluonSpinRepresentation,
+      "IndexSignature" -> $scetIIGluonIndexSignature,
+      "QuantumNumbers" -> $scetIIGluonQuantumNumbers,
+      "Mass" -> IRScalar[0]
+    |>
+  ]
+}, Flatten[scetIIGhostFields /@ {"Soft", "NCollinear", "NBarCollinear"}, 1]];
+

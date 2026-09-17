@@ -1,0 +1,750 @@
+(* Generic calculation-request resolution. Physics declares EFT Power counting
+   and the model's perturbative Order/loop bookkeeping. The request declares
+   the mathematical target and the analytic operations needed to reach it.
+   EFTrix currently calculates Leading Power EFT contributions only; internal
+   PerturbativeOrder is derived from LoopOrder. Power refers to the EFT
+   expansion (for SCET, lambda); Order refers to perturbative/loop expansion. *)
+
+ClearAll[
+  resolveCalculationRequiredRequestKeys,
+  resolveCalculationTargetStageQ,
+  resolveCalculationAnalyticTargetKindQ,
+  resolveCalculationAnalyticTargetRepresentationQ,
+  resolveCalculationExplicitValueQ,
+  resolveCalculationMissingKeys,
+  resolveCalculationUnknownKeys,
+  resolveCalculationNonNegativeIntegerQ,
+  resolveCalculationEFTPowerQ,
+  resolveCalculationParameterValidation,
+  resolveCalculationParameterList,
+  resolveCalculationRegulatorLimit,
+  resolveCalculationRegulatorLimits,
+  resolveCalculationRenormalization,
+  resolveCalculationAnalyticTarget,
+  resolveCalculationParameterDeclarationConsistency,
+  resolveCalculationRequestContract,
+  resolveCalculationPerturbativeDefinition,
+  resolveCalculationPerturbativeOrder,
+  resolveCalculationFieldModesAcceptedQ,
+  resolveCalculationPowerCounting,
+  resolvedPowerCountingData,
+  resolvedCalculationData,
+  resolveCalculationContext,
+  CalculationParameter,
+  ResolveCalculation
+];
+
+resolveCalculationRequiredRequestKeys[] := {
+  "LoopOrder",
+  "TargetStage",
+  "Parameters",
+  "RegulatorLimits",
+  "Renormalization",
+  "AnalyticTarget"
+};
+
+resolveCalculationTargetStageQ[value_] :=
+  MemberQ[{"Bare", "Subtracted", "Renormalized"}, value];
+
+resolveCalculationAnalyticTargetKindQ[value_] :=
+  MemberQ[{"MatrixElement"}, value];
+
+resolveCalculationAnalyticTargetRepresentationQ[value_] :=
+  MemberQ[
+    {"MomentumSpace", "ImpactParameterSpace", "PositionSpace"},
+    value
+  ];
+
+resolveCalculationExplicitValueQ[value_] := FreeQ[
+  HoldComplete[value],
+  _Missing | _Failure | $Failed | Indeterminate | _DirectedInfinity
+];
+
+resolveCalculationNonNegativeIntegerQ[value_] :=
+  IntegerQ[value] && TrueQ[value >= 0];
+
+resolveCalculationEFTPowerQ[value_] := NumberQ[value];
+
+resolveCalculationMissingKeys[data_Association, required_List] := Select[
+  required,
+  ! KeyExistsQ[data, #] || MissingQ[data[#]] &
+];
+
+resolveCalculationUnknownKeys[data_Association] := Complement[
+  Keys[data],
+  resolveCalculationRequiredRequestKeys[]
+];
+
+resolveCalculationParameterValidation[
+  requestID_,
+  role_,
+  parameter_
+] := Module[{validated, parameterID, parameterData},
+  validated = ValidateIRScalarParameter[parameter];
+  If[FailureQ[validated],
+    Return[Failure[
+      "InvalidCalculationParameter",
+      <|
+        "RequestID" -> requestID,
+        "Role" -> role,
+        "Parameter" -> HoldForm[parameter],
+        "Cause" -> validated
+      |>
+    ]]
+  ];
+  parameterID = validated[[1]];
+  parameterData = validated[[2]];
+  If[! StringQ[parameterID] || StringLength[StringTrim[parameterID]] == 0,
+    Return[Failure[
+      "CalculationParameterIDRequired",
+      <|
+        "RequestID" -> requestID,
+        "Role" -> role,
+        "ParameterID" -> parameterID
+      |>
+    ]]
+  ];
+  If[! resolveCalculationExplicitValueQ[parameterData["Domain"]],
+    Return[Failure[
+      "CalculationParameterDomainRequired",
+      <|
+        "RequestID" -> requestID,
+        "Role" -> role,
+        "ParameterID" -> parameterID,
+        "Domain" -> parameterData["Domain"]
+      |>
+    ]]
+  ];
+  If[! resolveCalculationExplicitValueQ[parameterData["Assumptions"]],
+    Return[Failure[
+      "CalculationParameterAssumptionsRequired",
+      <|
+        "RequestID" -> requestID,
+        "Role" -> role,
+        "ParameterID" -> parameterID,
+        "Assumptions" -> parameterData["Assumptions"]
+      |>
+    ]]
+  ];
+  If[! resolveCalculationExplicitValueQ[parameterData["MassDimension"]],
+    Return[Failure[
+      "CalculationParameterMassDimensionRequired",
+      <|
+        "RequestID" -> requestID,
+        "Role" -> role,
+        "ParameterID" -> parameterID,
+        "MassDimension" -> parameterData["MassDimension"]
+      |>
+    ]]
+  ];
+  validated
+];
+
+resolveCalculationParameterList[requestID_, parameters_] := Module[
+  {validated, failure, ids},
+  If[! ListQ[parameters],
+    Return[Failure[
+      "CalculationParametersListRequired",
+      <|"RequestID" -> requestID, "Parameters" -> parameters|>
+    ]]
+  ];
+  validated = Map[
+    resolveCalculationParameterValidation[requestID, "Parameter", #] &,
+    parameters
+  ];
+  failure = SelectFirst[validated, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure]];
+  ids = First /@ validated;
+  If[! DuplicateFreeQ[ids],
+    Return[Failure[
+      "DuplicateCalculationParameterIDs",
+      <|"RequestID" -> requestID, "ParameterIDs" -> ids|>
+    ]]
+  ];
+  validated
+];
+
+resolveCalculationRegulatorLimit[
+  requestID_,
+  limitData_Association
+] := Module[
+  {
+    required,
+    missing,
+    unknown,
+    name,
+    parameter,
+    limit,
+    expansionOrder
+  },
+  required = {"Name", "Parameter", "Limit", "ExpansionOrder"};
+  missing = resolveCalculationMissingKeys[limitData, required];
+  unknown = Complement[Keys[limitData], required];
+  If[missing =!= {},
+    Return[Failure[
+      "IncompleteRegulatorLimitRequest",
+      <|"RequestID" -> requestID, "MissingKeys" -> missing|>
+    ]]
+  ];
+  If[unknown =!= {},
+    Return[Failure[
+      "UnknownRegulatorLimitRequestKeys",
+      <|"RequestID" -> requestID, "Keys" -> unknown|>
+    ]]
+  ];
+  name = limitData["Name"];
+  If[! StringQ[name] || StringLength[StringTrim[name]] == 0,
+    Return[Failure[
+      "RegulatorLimitNameRequired",
+      <|"RequestID" -> requestID, "Name" -> name|>
+    ]]
+  ];
+  parameter = resolveCalculationParameterValidation[
+    requestID,
+    "Regulator:" <> name,
+    limitData["Parameter"]
+  ];
+  If[FailureQ[parameter], Return[parameter]];
+  limit = limitData["Limit"];
+  If[
+    ! MatchQ[limit, _IRScalar] ||
+      ! resolveCalculationExplicitValueQ[limit],
+    Return[Failure[
+      "InvalidRegulatorLimitTarget",
+      <|"RequestID" -> requestID, "Name" -> name, "Limit" -> limit|>
+    ]]
+  ];
+  expansionOrder = limitData["ExpansionOrder"];
+  If[! resolveCalculationNonNegativeIntegerQ[expansionOrder],
+    Return[Failure[
+      "InvalidRegulatorExpansionOrder",
+      <|
+        "RequestID" -> requestID,
+        "Name" -> name,
+        "ExpansionOrder" -> expansionOrder
+      |>
+    ]]
+  ];
+  <|
+    "Name" -> name,
+    "Parameter" -> parameter,
+    "Limit" -> limit,
+    "ExpansionOrder" -> expansionOrder
+  |>
+];
+
+resolveCalculationRegulatorLimit[requestID_, limitData_] := Failure[
+  "InvalidRegulatorLimitRequest",
+  <|"RequestID" -> requestID, "RegulatorLimit" -> HoldForm[limitData]|>
+];
+
+resolveCalculationRegulatorLimits[requestID_, limits_] := Module[
+  {validated, failure, names},
+  If[! ListQ[limits],
+    Return[Failure[
+      "RegulatorLimitsListRequired",
+      <|"RequestID" -> requestID, "RegulatorLimits" -> limits|>
+    ]]
+  ];
+  validated = resolveCalculationRegulatorLimit[requestID, #] & /@ limits;
+  failure = SelectFirst[validated, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure]];
+  names = (# ["Name"]) & /@ validated;
+  If[! DuplicateFreeQ[names],
+    Return[Failure[
+      "DuplicateRegulatorLimitNames",
+      <|"RequestID" -> requestID, "Names" -> names|>
+    ]]
+  ];
+  validated
+];
+
+resolveCalculationRenormalization[
+  requestID_,
+  "Renormalized",
+  None
+] := Failure[
+  "RenormalizationSpecificationRequired",
+  <|
+    "RequestID" -> requestID,
+    "MessageTemplate" ->
+      "Calculation request `1` targets a renormalized result and must declare a renormalization Scheme and Scale.",
+    "MessageParameters" -> {requestID}
+  |>
+];
+
+resolveCalculationRenormalization[_, _, None] := None;
+
+resolveCalculationRenormalization[
+  requestID_,
+  _,
+  renormalization_Association
+] := Module[
+  {required, missing, unknown, scheme, scale, scaleDimension},
+  required = {"Scheme", "Scale"};
+  missing = resolveCalculationMissingKeys[renormalization, required];
+  unknown = Complement[Keys[renormalization], required];
+  If[missing =!= {},
+    Return[Failure[
+      "IncompleteRenormalizationSpecification",
+      <|"RequestID" -> requestID, "MissingKeys" -> missing|>
+    ]]
+  ];
+  If[unknown =!= {},
+    Return[Failure[
+      "UnknownRenormalizationSpecificationKeys",
+      <|"RequestID" -> requestID, "Keys" -> unknown|>
+    ]]
+  ];
+  scheme = renormalization["Scheme"];
+  If[! StringQ[scheme] || StringLength[StringTrim[scheme]] == 0,
+    Return[Failure[
+      "RenormalizationSchemeRequired",
+      <|"RequestID" -> requestID, "Scheme" -> scheme|>
+    ]]
+  ];
+  scale = resolveCalculationParameterValidation[
+    requestID,
+    "RenormalizationScale",
+    renormalization["Scale"]
+  ];
+  If[FailureQ[scale], Return[scale]];
+  scaleDimension = scale[[2]]["MassDimension"];
+  If[! SameQ[scaleDimension, 1],
+    Return[Failure[
+      "RenormalizationScaleMassDimensionMismatch",
+      <|
+        "RequestID" -> requestID,
+        "Scale" -> scale,
+        "MassDimension" -> scaleDimension,
+        "ExpectedMassDimension" -> 1
+      |>
+    ]]
+  ];
+  <|"Scheme" -> scheme, "Scale" -> scale|>
+];
+
+resolveCalculationRenormalization[
+  requestID_,
+  _,
+  renormalization_
+] := Failure[
+  "InvalidRenormalizationSpecification",
+  <|
+    "RequestID" -> requestID,
+    "Renormalization" -> HoldForm[renormalization]
+  |>
+];
+
+resolveCalculationAnalyticTarget[
+  requestID_,
+  target_Association
+] := Module[{required, missing, unknown, kind, representation},
+  required = {"Kind", "Representation"};
+  missing = resolveCalculationMissingKeys[target, required];
+  unknown = Complement[Keys[target], required];
+  If[missing =!= {},
+    Return[Failure[
+      "IncompleteAnalyticTarget",
+      <|"RequestID" -> requestID, "MissingKeys" -> missing|>
+    ]]
+  ];
+  If[unknown =!= {},
+    Return[Failure[
+      "UnknownAnalyticTargetKeys",
+      <|"RequestID" -> requestID, "Keys" -> unknown|>
+    ]]
+  ];
+  kind = target["Kind"];
+  representation = target["Representation"];
+  If[! resolveCalculationAnalyticTargetKindQ[kind],
+    Return[Failure[
+      "UnsupportedAnalyticTargetKind",
+      <|"RequestID" -> requestID, "Kind" -> kind|>
+    ]]
+  ];
+  If[! resolveCalculationAnalyticTargetRepresentationQ[representation],
+    Return[Failure[
+      "UnsupportedAnalyticTargetRepresentation",
+      <|
+        "RequestID" -> requestID,
+        "Representation" -> representation
+      |>
+    ]]
+  ];
+  <|"Kind" -> kind, "Representation" -> representation|>
+];
+
+resolveCalculationAnalyticTarget[requestID_, target_] := Failure[
+  "InvalidAnalyticTarget",
+  <|"RequestID" -> requestID, "AnalyticTarget" -> HoldForm[target]|>
+];
+
+resolveCalculationParameterDeclarationConsistency[
+  requestID_,
+  parameters_List,
+  regulatorLimits_List,
+  renormalization_
+] := Module[{declarations, groups, conflicting},
+  declarations = Join[
+    parameters,
+    (# ["Parameter"]) & /@ regulatorLimits,
+    If[AssociationQ[renormalization], {renormalization["Scale"]}, {}]
+  ];
+  groups = GatherBy[declarations, First];
+  conflicting = Select[
+    groups,
+    Length[DeleteDuplicates[#]] > 1 &
+  ];
+  If[
+    conflicting === {},
+    True,
+    Failure[
+      "ConflictingCalculationParameterDeclarations",
+      <|
+        "RequestID" -> requestID,
+        "ParameterIDs" -> ((#[[1, 1]]) & /@ conflicting),
+        "Declarations" -> conflicting
+      |>
+    ]
+  ]
+];
+
+resolveCalculationRequestContract[
+  requestID_,
+  requestData_Association
+] := Module[
+  {
+    unknownKeys,
+    missingKeys,
+    loopOrder,
+    targetStage,
+    parameters,
+    regulatorLimits,
+    renormalization,
+    analyticTarget,
+    consistency
+  },
+  If[! StringQ[requestID] || StringLength[StringTrim[requestID]] == 0,
+    Return[Failure[
+      "InvalidCalculationRequestID",
+      <|"RequestID" -> requestID|>
+    ]]
+  ];
+  unknownKeys = resolveCalculationUnknownKeys[requestData];
+  If[unknownKeys =!= {},
+    Return[Failure[
+      "UnknownCalculationRequestKeys",
+      <|
+        "RequestID" -> requestID,
+        "Keys" -> unknownKeys,
+        "MessageTemplate" ->
+          "Calculation request `1` contains unsupported keys `2`.",
+        "MessageParameters" -> {requestID, unknownKeys}
+      |>
+    ]]
+  ];
+  missingKeys = resolveCalculationMissingKeys[
+    requestData,
+    resolveCalculationRequiredRequestKeys[]
+  ];
+  If[missingKeys =!= {},
+    Return[Failure[
+      "IncompleteCalculationRequest",
+      <|
+        "RequestID" -> requestID,
+        "MissingKeys" -> missingKeys,
+        "MessageTemplate" ->
+          "Calculation request `1` is incomplete; required fields are missing: `2`.",
+        "MessageParameters" -> {requestID, missingKeys}
+      |>
+    ]]
+  ];
+  loopOrder = requestData["LoopOrder"];
+  If[! resolveCalculationNonNegativeIntegerQ[loopOrder],
+    Return[Failure[
+      "InvalidLoopOrder",
+      <|
+        "RequestID" -> requestID,
+        "LoopOrder" -> loopOrder,
+        "MessageTemplate" ->
+          "Calculation request `1` has LoopOrder `2`. LoopOrder must be a non-negative integer.",
+        "MessageParameters" -> {requestID, loopOrder}
+      |>
+    ]]
+  ];
+  targetStage = requestData["TargetStage"];
+  If[! resolveCalculationTargetStageQ[targetStage],
+    Return[Failure[
+      "InvalidCalculationTargetStage",
+      <|
+        "RequestID" -> requestID,
+        "TargetStage" -> targetStage,
+        "SupportedStages" -> {"Bare", "Subtracted", "Renormalized"}
+      |>
+    ]]
+  ];
+  parameters = resolveCalculationParameterList[
+    requestID,
+    requestData["Parameters"]
+  ];
+  If[FailureQ[parameters], Return[parameters]];
+  regulatorLimits = resolveCalculationRegulatorLimits[
+    requestID,
+    requestData["RegulatorLimits"]
+  ];
+  If[FailureQ[regulatorLimits], Return[regulatorLimits]];
+  renormalization = resolveCalculationRenormalization[
+    requestID,
+    targetStage,
+    requestData["Renormalization"]
+  ];
+  If[FailureQ[renormalization], Return[renormalization]];
+  analyticTarget = resolveCalculationAnalyticTarget[
+    requestID,
+    requestData["AnalyticTarget"]
+  ];
+  If[FailureQ[analyticTarget], Return[analyticTarget]];
+  consistency = resolveCalculationParameterDeclarationConsistency[
+    requestID,
+    parameters,
+    regulatorLimits,
+    renormalization
+  ];
+  If[FailureQ[consistency], Return[consistency]];
+  <|
+    "LoopOrder" -> loopOrder,
+    "TargetStage" -> targetStage,
+    "Parameters" -> parameters,
+    "RegulatorLimits" -> regulatorLimits,
+    "Renormalization" -> renormalization,
+    "AnalyticTarget" -> analyticTarget
+  |>
+];
+
+resolveCalculationRequestContract[requestID_, requestData_] := Failure[
+  "InvalidCalculationRequestData",
+  <|"RequestID" -> requestID, "RequestData" -> HoldForm[requestData]|>
+];
+
+resolveCalculationPerturbativeDefinition[
+  modelID_,
+  modelData_Association
+] := Module[{names, perLoop},
+  names = Lookup[
+    modelData,
+    "PerturbativeOrderNames",
+    Missing["NotSpecified"]
+  ];
+  perLoop = Lookup[
+    modelData,
+    "PerturbativeOrderPerLoop",
+    Missing["NotSpecified"]
+  ];
+  If[
+    ! MatchQ[names, {___String}] || ! DuplicateFreeQ[names] ||
+      ! AssociationQ[perLoop] ||
+      Sort[Keys[perLoop]] =!= Sort[names] ||
+      ! AllTrue[Values[perLoop], resolveCalculationNonNegativeIntegerQ],
+    Return[Failure[
+      "InvalidPerturbativeLoopDefinition",
+      <|
+        "ModelID" -> modelID,
+        "PerturbativeOrderNames" -> names,
+        "PerturbativeOrderPerLoop" -> perLoop
+      |>
+    ]]
+  ];
+  <|
+    "Names" -> names,
+    "PerLoop" -> KeySort[perLoop]
+  |>
+];
+
+resolveCalculationPerturbativeOrder[
+  loopOrder_Integer,
+  definition_Association
+] := KeySort@Map[
+  loopOrder # &,
+  definition["PerLoop"]
+];
+
+resolveCalculationFieldModesAcceptedQ[
+  fieldScalings_Association,
+  modeScalings_Association
+] := AllTrue[
+  Values[fieldScalings],
+  Function[fieldData,
+    AssociationQ[fieldData] &&
+      KeyExistsQ[fieldData, "Mode"] &&
+      KeyExistsQ[modeScalings, fieldData["Mode"]]
+  ]
+];
+
+resolveCalculationPowerCounting[
+  modelID_,
+  modelData_Association
+] := Module[
+  {
+    powerCounting,
+    missing,
+    modeScalings,
+    fieldScalings,
+    leadingPower,
+    convention
+  },
+  powerCounting = Lookup[
+    modelData,
+    "PowerCounting",
+    Missing["NotSpecified"]
+  ];
+  If[! AssociationQ[powerCounting],
+    Return[Failure[
+      "PowerCountingRequired",
+      <|"ModelID" -> modelID, "PowerCounting" -> powerCounting|>
+    ]]
+  ];
+  missing = Select[
+    {
+      "ExpansionParameter",
+      "ModeScalings",
+      "FieldScalings",
+      "PowerConvention",
+      "LeadingPower"
+    },
+    ! KeyExistsQ[powerCounting, #] &
+  ];
+  If[missing =!= {},
+    Return[Failure[
+      "IncompletePowerCountingDefinition",
+      <|"ModelID" -> modelID, "MissingKeys" -> missing|>
+    ]]
+  ];
+  modeScalings = powerCounting["ModeScalings"];
+  fieldScalings = powerCounting["FieldScalings"];
+  leadingPower = powerCounting["LeadingPower"];
+  convention = powerCounting["PowerConvention"];
+  If[
+    ! AssociationQ[modeScalings] || modeScalings === <||> ||
+      ! AllTrue[Values[modeScalings], AssociationQ] ||
+      ! AssociationQ[fieldScalings] ||
+      ! resolveCalculationFieldModesAcceptedQ[fieldScalings, modeScalings] ||
+      ! StringQ[convention] ||
+      ! resolveCalculationEFTPowerQ[leadingPower],
+    Return[Failure[
+      "InvalidPowerCountingDefinition",
+      <|
+        "ModelID" -> modelID,
+        "ModeScalings" -> modeScalings,
+        "FieldScalings" -> fieldScalings,
+        "PowerConvention" -> convention,
+        "LeadingPower" -> leadingPower
+      |>
+    ]]
+  ];
+  ResolvedPowerCounting[
+    modelID,
+    <|
+      "ExpansionParameter" -> powerCounting["ExpansionParameter"],
+      "PowerConvention" -> convention,
+      "LeadingPower" -> leadingPower,
+      "Definition" -> powerCounting
+    |>
+  ]
+];
+
+resolvedPowerCountingData[
+  ResolvedPowerCounting[_, data_Association]
+] := data;
+
+resolvedCalculationData[
+  ResolvedCalculationSpecification[_, data_Association]
+] := data;
+
+resolveCalculationContext[
+  model : _[modelID_, modelData_Association],
+  CalculationRequest[requestID_, requestData_Association]
+] := Module[
+  {
+    requestContract,
+    loopOrder,
+    perturbativeDefinition,
+    perturbativeOrder,
+    resolvedPowerCounting,
+    specification
+  },
+  requestContract = resolveCalculationRequestContract[requestID, requestData];
+  If[FailureQ[requestContract], Return[requestContract]];
+  loopOrder = requestContract["LoopOrder"];
+  perturbativeDefinition = resolveCalculationPerturbativeDefinition[
+    modelID,
+    modelData
+  ];
+  If[FailureQ[perturbativeDefinition], Return[perturbativeDefinition]];
+  perturbativeOrder = resolveCalculationPerturbativeOrder[
+    loopOrder,
+    perturbativeDefinition
+  ];
+  resolvedPowerCounting = resolveCalculationPowerCounting[modelID, modelData];
+  If[FailureQ[resolvedPowerCounting], Return[resolvedPowerCounting]];
+  specification = ResolvedCalculationSpecification[
+    {modelID, requestID},
+    Join[
+      <|
+        "ModelID" -> modelID,
+        "RequestID" -> requestID,
+        "PowerCounting" -> resolvedPowerCounting
+      |>,
+      requestContract,
+      <|
+        "PerturbativeOrder" -> perturbativeOrder,
+        "PerturbativeOrderSource" -> <|
+          "Kind" -> "DerivedFromLoopOrder",
+          "PerLoop" -> perturbativeDefinition["PerLoop"]
+        |>
+      |>
+    ]
+  ];
+  <|
+    "ModelID" -> modelID, "SpecificationID" -> specification[[1]],
+    "Specification" -> specification, "RequestContract" -> requestContract,
+    "LoopOrder" -> loopOrder, "PerturbativeOrder" -> perturbativeOrder,
+    "ResolvedPowerCounting" -> resolvedPowerCounting,
+    "LeadingPower" -> resolvedPowerCounting[[2]]["LeadingPower"]
+  |>
+];
+
+resolveCalculationContext[model_, request_] := Failure[
+  "InvalidCalculationResolutionInput",
+  <|
+    "ModelHead" -> Head[Unevaluated[model]],
+    "RequestHead" -> Head[Unevaluated[request]],
+    "MessageTemplate" ->
+      "ResolveCalculation expects a model declaration and a CalculationRequest object.",
+    "MessageParameters" -> {}
+  |>
+];
+
+(* Inspection view only: compilers consume the raw request through the same resolver. *)
+ResolveCalculation[model_, request_] := Module[{context},
+  context = resolveCalculationContext[model, request];
+  If[FailureQ[context], context, context["Specification"]]
+];
+
+CalculationParameter[
+  CalculationRequest[requestID_, requestData_Association], parameterID_
+] := Module[{parameters, matches},
+  parameters = resolveCalculationParameterList[requestID,
+    Lookup[requestData, "Parameters", Missing["NotSpecified"]]];
+  If[FailureQ[parameters], Return[parameters]];
+  matches = Select[parameters, SameQ[#[[1]], parameterID] &];
+  If[matches === {},
+    Failure["CalculationParameterNotFound", <|
+      "RequestID" -> requestID, "ParameterID" -> parameterID|>],
+    First[matches]
+  ]
+];
+
+CalculationParameter[request_, parameterID_] := Failure[
+  "InvalidCalculationParameterQuery", <|"Request" -> HoldForm[request], "ParameterID" -> parameterID|>
+];

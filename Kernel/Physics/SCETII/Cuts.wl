@@ -1,0 +1,214 @@
+ClearAll[
+  scetIIQuarkCutRule,
+  scetIIGluonCutRule
+];
+
+scetIIQuarkCutRule[
+  ruleID_,
+  mode_,
+  particleField_,
+  antiField_,
+  particleSignature_,
+  antiSignature_,
+  overlapRegions_List : {},
+  phaseSpaceFactors_List : {}
+] := CutRule[
+  ruleID,
+  <|
+    "Mode" -> mode,
+    "OverlapRegions" -> overlapRegions,
+    "PhaseSpaceFactors" -> phaseSpaceFactors,
+    (* The T operator creates the state; the AntiT operator annihilates it.
+       For a quark the T insertion is bar[psi] and the AntiT insertion psi. *)
+    "ParticleField" -> particleField,
+    "Orientation" -> CutOrientation[antiField, particleField],
+    "CutIndexSignature" -> <|
+      "T" -> antiSignature,
+      "AntiT" -> particleSignature
+    |>,
+    "StateVariable" -> {ruleID, "SpinState"},
+    "StateDomain" -> {"SpinSummed"},
+    "StateKernel" -> SummedStateKernel[
+      IRProduct[{
+        scetIIQuarkScalarNumerator[mode][IRCutMomentum],
+        scetIIFundamentalDelta[
+          IRCutIndex["T", 1],
+          IRCutIndex["AntiT", 1]
+        ],
+        scetIIDiracSlash[
+          scetIIQuarkSlashMomentum[mode][IRCutMomentum],
+          IRCutIndex[If[antiSignature[[2, "Variance"]] === "Up", "T", "AntiT"], 2],
+          IRCutIndex[If[antiSignature[[2, "Variance"]] === "Up", "AntiT", "T"], 2]
+        ]
+      }]
+    ],
+    "OnShellKernel" -> PositiveEnergyOnShellKernel[
+      IRCutMomentum,
+      IRScalar[0]
+    ],
+    "IntegrationMeasure" -> LorentzMomentumMeasure[
+      IRCutMomentum,
+      SCETIILorentzSpace,
+      D
+    ]
+  |>
+];
+
+(* Physical polarization completeness for a massless gluon. The reference
+   r=(n+nbar)/2 is future timelike with r^2=1; hence k.r>0 on the positive-energy
+   massless cut (away from k=0). Internal propagators remain in Feynman gauge.
+   Reference changes are model choices, not diagram-dependent gauge switches. *)
+ClearAll[scetIIPhysicalGluonProjector];
+$scetIIPhysicalPolarizationReference = IRProduct[{
+  IRScalar[1/2], IRSum[{SCETIINVector, SCETIINBarVector}]
+}];
+scetIIPhysicalGluonProjector[k_, r_, left_, right_] := IRTensor[
+  "MasslessPhysicalPolarizationProjector",
+  {left, right},
+  {k, r},
+  <|
+    "AlgebraRole" -> "PolarizationProjector",
+    "TensorSpace" -> SCETIILorentzSpace,
+    "ProjectorKind" -> "MasslessPhysical",
+    "MomentumArgument" -> 1,
+    "ReferenceArgument" -> 2,
+    "Symmetric" -> True
+  |>
+];
+
+scetIIGluonCutRule[
+  ruleID_,
+  mode_,
+  field_,
+  overlapRegions_List : {},
+  phaseSpaceFactors_List : {},
+  reference_ : $scetIIPhysicalPolarizationReference
+] := CutRule[
+  ruleID,
+  <|
+    "Mode" -> mode,
+    "OverlapRegions" -> overlapRegions,
+    "PhaseSpaceFactors" -> phaseSpaceFactors,
+    "ParticleField" -> field,
+    "Orientation" -> CutOrientation[field, field],
+    "CutIndexSignature" -> <|
+      "T" -> $scetIIGluonIndexSignature,
+      "AntiT" -> $scetIIGluonIndexSignature
+    |>,
+    "StateVariable" -> {ruleID, "PolarizationState"},
+    "StateDomain" -> {"PhysicalPolarizationSum"},
+    "PolarizationReference" -> reference,
+    "StateKernel" -> SummedStateKernel[
+      IRProduct[{
+        scetIIPhysicalGluonProjector[IRCutMomentum, reference,
+          IRCutIndex["T", 1], IRCutIndex["AntiT", 1]],
+        scetIIAdjointDelta[
+          IRCutIndex["T", 2],
+          IRCutIndex["AntiT", 2]
+        ]
+      }]
+    ],
+    "OnShellKernel" -> PositiveEnergyOnShellKernel[
+      IRCutMomentum,
+      IRScalar[0]
+    ],
+    "IntegrationMeasure" -> LorentzMomentumMeasure[
+      IRCutMomentum,
+      SCETIILorentzSpace,
+      D
+    ]
+  |>
+];
+
+$scetIICutRules = {
+  scetIIQuarkCutRule[
+    "SoftQuarkCut",
+    "Soft",
+    "SoftQuark",
+    "SoftAntiQuark",
+    $scetIIQuarkIndexSignature,
+    $scetIIAntiQuarkIndexSignature
+  ],
+  scetIIQuarkCutRule[
+    "SoftAntiQuarkCut",
+    "Soft",
+    "SoftAntiQuark",
+    "SoftQuark",
+    $scetIIAntiQuarkIndexSignature,
+    $scetIIQuarkIndexSignature
+  ],
+  scetIIQuarkCutRule[
+    "NCollinearQuarkCut",
+    "NCollinear",
+    "NCollinearQuark",
+    "NCollinearAntiQuark",
+    $scetIIQuarkIndexSignature,
+    $scetIIAntiQuarkIndexSignature
+  ],
+  scetIIQuarkCutRule[
+    "NCollinearAntiQuarkCut",
+    "NCollinear",
+    "NCollinearAntiQuark",
+    "NCollinearQuark",
+    $scetIIAntiQuarkIndexSignature,
+    $scetIIQuarkIndexSignature
+  ],
+  scetIIQuarkCutRule[
+    "NBarCollinearQuarkCut",
+    "NBarCollinear",
+    "NBarCollinearQuark",
+    "NBarCollinearAntiQuark",
+    $scetIIQuarkIndexSignature,
+    $scetIIAntiQuarkIndexSignature
+  ],
+  scetIIQuarkCutRule[
+    "NBarCollinearAntiQuarkCut",
+    "NBarCollinear",
+    "NBarCollinearAntiQuark",
+    "NBarCollinearQuark",
+    $scetIIAntiQuarkIndexSignature,
+    $scetIIQuarkIndexSignature
+  ],
+  scetIIGluonCutRule[
+    "SoftGluonCut",
+    "Soft",
+    "SoftGluon",
+    {},
+    {$scetIIBecherBellCutPhaseSpaceFactor}
+  ],
+  scetIIGluonCutRule[
+    "NCollinearGluonCut",
+    "NCollinear",
+    "NCollinearGluon",
+    {"SCETII.NCollinearToSoft"},
+    {$scetIIBecherBellCutPhaseSpaceFactor}
+  ],
+  scetIIGluonCutRule[
+    "NBarCollinearGluonCut",
+    "NBarCollinear",
+    "NBarCollinearGluon",
+    {"SCETII.NBarCollinearToSoft"},
+    {$scetIIBecherBellCutPhaseSpaceFactor}
+  ]
+};
+
+SCETIIReferenceCutRuleIDs = {
+  "SoftQuarkCut",
+  "SoftAntiQuarkCut",
+  "NCollinearQuarkCut",
+  "NCollinearAntiQuarkCut",
+  "NBarCollinearQuarkCut",
+  "NBarCollinearAntiQuarkCut",
+  "SoftGluonCut",
+  "NCollinearGluonCut",
+  "NBarCollinearGluonCut"
+};
+
+SCETIIReferenceCutScheme = CutScheme[
+  "SCETIIReferencePhysicalCuts",
+  <|
+    "CutRuleIDs" -> SCETIIReferenceCutRuleIDs,
+    "MomentumSpace" -> SCETIILorentzSpace,
+    "RequireConnectedBranches" -> True
+  |>
+];
