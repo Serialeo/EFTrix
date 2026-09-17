@@ -7,6 +7,8 @@ ClearAll[
   transverseFourierNegative,
   transverseFourierOrthogonalityRules,
   transverseFourierReduceWitness,
+  transverseFourierCharacterArgument,
+  transverseFourierCombineTopLevelPhases,
   transverseFourierPhaseData,
   transverseFourierTerm
 ];
@@ -64,6 +66,37 @@ transverseFourierReduceWitness[
   ];
   If[FailureQ[normalized], Return[normalized]];
   canonicalizeIR[normalized /. selfRule]
+];
+
+(* Scalar Fourier phases commute.  Combine only top-level multiplicative
+   exponentials which depend on the active transverse vector.  Nested phases
+   remain visible to the later structural checks and therefore cannot be
+   silently absorbed.  Multiplicity is preserved: Exp[A] Exp[A] becomes
+   Exp[2 A], not a de-duplicated phase. *)
+transverseFourierCharacterArgument[phase_IRExp] := phase[[1]];
+transverseFourierCharacterArgument[
+  IRPower[IRExp[argument_], exponent_]
+] := Module[{power = coefficientDomainToOrdinary[exponent]},
+  If[IntegerQ[power], canonicalizeIR[IRProduct[{IRScalar[power], argument}]],
+    Missing["NotFourierCharacter"]]
+];
+transverseFourierCharacterArgument[_] := Missing["NotFourierCharacter"];
+
+transverseFourierCombineTopLevelPhases[term_, transverse_] := Module[
+  {factors, positions, arguments, remaining, combinedArgument, combinedPhase},
+  factors = If[
+    Head[term] === IRProduct,
+    flattenIRProductFactors[term[[1]]],
+    {term}
+  ];
+  arguments = transverseFourierCharacterArgument /@ factors;
+  positions = Select[Range[Length[factors]],
+    ! MissingQ[arguments[[#]]] && ! FreeQ[arguments[[#]], transverse] &];
+  If[positions === {}, Return[term]];
+  remaining = Delete[factors, List /@ positions];
+  combinedArgument = canonicalizeIR[IRSum[arguments[[positions]]]];
+  combinedPhase = IRExp[combinedArgument];
+  canonicalizeIR[IRProduct[Append[remaining, combinedPhase]]]
 ];
 
 transverseFourierPhaseData[
@@ -171,18 +204,38 @@ transverseFourierTerm[
   term_, transverse_, radial_, dimension_, parentSpace_, metricFactor_,
   assumptions_List
 ] := Module[
-  {phases, phaseData, position, positionSpace, coefficient, scale, order,
-   halfDimension, argument, angularKernel, selfRule, core, transformedCore,
-   constantFactor, zeroScaleAngularLimit},
-  phases = DeleteDuplicates@Cases[
-    term,
+  {normalizedTerm, phases, phaseData, position, positionSpace, coefficient,
+   scale, order, halfDimension, argument, angularKernel, selfRule, core,
+   transformedCore, constantFactor, zeroScaleAngularLimit},
+  normalizedTerm = transverseFourierCombineTopLevelPhases[term, transverse];
+  selfRule = With[
+    {
+      fixedTransverse = transverse,
+      replacement = transverseFourierProduct[{
+        IRPower[metricFactor, IRScalar[-1]],
+        IRPower[radial, IRScalar[2]]
+      }]
+    },
+    (sp : IRScalarProduct[_, _, _] /;
+      SameQ[sp[[2]], fixedTransverse] &&
+      SameQ[sp[[3]], fixedTransverse]) :> replacement
+  ];
+  (* Absence of an active Fourier variable is not a scaleless certificate.
+     In particular, a disconnected dummy-momentum label must never turn an
+     unevaluated contribution into zero at this angular-transform boundary. *)
+  phases = Cases[
+    normalizedTerm,
     phase_IRExp /; ! FreeQ[phase, transverse] :> phase,
     Infinity
   ];
   If[Length[phases] =!= 1,
     Return[transverseFourierFailure[
       "SingleTransverseFourierPhasePerTermRequired",
-      <|"Term" -> HoldForm[term], "Phases" -> phases|>
+      <|
+        "Term" -> HoldForm[term],
+        "NormalizedTerm" -> HoldForm[normalizedTerm],
+        "Phases" -> phases
+      |>
     ]]
   ];
   phaseData = transverseFourierPhaseData[
@@ -217,25 +270,14 @@ transverseFourierTerm[
     IRPower[IRScalar[Pi], halfDimension],
     IRPower[IRGamma[halfDimension], IRScalar[-1]]
   }];
-  selfRule = With[
-    {
-      fixedTransverse = transverse,
-      replacement = transverseFourierProduct[{
-        IRPower[metricFactor, IRScalar[-1]],
-        IRPower[radial, IRScalar[2]]
-      }]
-    },
-    (sp : IRScalarProduct[_, _, _] /;
-      SameQ[sp[[2]], fixedTransverse] &&
-      SameQ[sp[[3]], fixedTransverse]) :> replacement
-  ];
-  core = term /. First[phases] -> IRScalar[1];
+  core = normalizedTerm /. First[phases] -> IRScalar[1];
   transformedCore = core /. selfRule;
   If[! FreeQ[transformedCore, transverse],
     Return[transverseFourierFailure[
       "NonRadialTransverseDependence",
       <|
         "Term" -> HoldForm[term],
+        "NormalizedTerm" -> HoldForm[normalizedTerm],
         "ResidualScalarProducts" -> DeleteDuplicates@Cases[
           transformedCore,
           sp_IRScalarProduct /; ! FreeQ[sp, transverse] :> sp,

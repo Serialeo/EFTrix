@@ -6,6 +6,8 @@
 
 ClearAll[
   regionApplicationData,
+  regionApplicationBindDualCoordinates,
+  regionApplicationNormalizeCoordinates,
   regionApplicationProblemData,
   regionApplicationParticleData,
   regionApplicationScalingRules,
@@ -18,6 +20,11 @@ ClearAll[
   regionApplicationParameterization,
   regionApplicationApplyConstraintRulesToParameterization,
   regionApplicationMergedConstraintStatus,
+  regionApplicationAdditiveTerms,
+  regionApplicationTopFactors,
+  regionApplicationProtectSupportInTerm,
+  regionApplicationProtectSupport,
+  regionApplicationRestoreProtectedSupport,
   regionApplicationEdgeMomentum,
   regionApplicationParameterizationForMomentum,
   regionApplicationLightConeBindings,
@@ -119,7 +126,7 @@ InstantiateScalingRegion[
   inherited = KeyTake[
     specification,
     {"BindingKind", "ExpansionParameter", "Assumptions", "LeadingRules",
-      "VariableDomains"}
+      "VariableDomains", "DualCoordinateScalings"}
   ];
   ScalingRegion[
     regionID,
@@ -337,19 +344,19 @@ regionApplicationApplyConstraintRulesToParameterization[
         If[KeyExistsQ[record, "PlusVariable"],
           AssociateTo[
             updated,
-            "PlusEliminatedQ" -> MemberQ[
+            "PlusEliminatedQ" -> (TrueQ[Lookup[record, "PlusEliminatedQ", False]] || MemberQ[
               plusEliminated,
               record["PlusVariable"]
-            ]
+            ])
           ]
         ];
         If[KeyExistsQ[record, "TransverseVariable"],
           AssociateTo[
             updated,
-            "TransverseEliminatedQ" -> MemberQ[
+            "TransverseEliminatedQ" -> (TrueQ[Lookup[record, "TransverseEliminatedQ", False]] || MemberQ[
               transverseEliminated,
               record["TransverseVariable"]
-            ]
+            ])
           ]
         ];
         updated
@@ -367,11 +374,144 @@ regionApplicationMergedConstraintStatus[sourceStatus_, postStatus_] := Which[
   True, "Invalid"
 ];
 
+(* Source support is part of the integration domain, not an ordinary factor to
+   be replaced by its leading homogeneous coefficient.  A region may rescale
+   the integrand while keeping the source domain fixed.  If a future region is
+   intended to change the domain, that must be declared as an explicit domain
+   transformation instead of being inferred from the leading term of Theta. *)
+regionApplicationAdditiveTerms[IRSum[terms_List]] := flattenIRSumTerms[terms];
+regionApplicationAdditiveTerms[expression_] := {expression};
+
+regionApplicationTopFactors[IRProduct[factors_List]] :=
+  flattenIRProductFactors[factors];
+regionApplicationTopFactors[expression_] := {expression};
+
+regionApplicationProtectSupportInTerm[term_, supportFactors_List] := Module[
+  {factors, remaining, protected = {}, position},
+  factors = regionApplicationTopFactors[term];
+  remaining = factors;
+  Do[
+    position = FirstPosition[
+      remaining,
+      candidate_ /; SameQ[candidate, support],
+      Missing["NotFound"],
+      {1}
+    ];
+    If[
+      ! MissingQ[position],
+      AppendTo[protected, support];
+      remaining = Delete[remaining, position]
+    ],
+    {support, supportFactors}
+  ];
+  <|
+    "Core" -> canonicalizeIRProduct[remaining],
+    "Protected" -> protected
+  |>
+];
+
+regionApplicationProtectSupport[expression_, supportFactors_List] := Module[
+  {terms, records, protectedSets, common, inconsistent, cores, presence},
+  If[supportFactors === {},
+    Return[<|"Core" -> expression, "Protected" -> {}|>]
+  ];
+  terms = regionApplicationAdditiveTerms[expression];
+  records = regionApplicationProtectSupportInTerm[#, supportFactors] & /@ terms;
+  protectedSets = Lookup[records, "Protected"];
+  (* Every protected domain factor must occur in either all additive terms or
+     none.  A partially distributed support would make the integration domain
+     term-dependent and cannot be changed silently by a region expansion. *)
+  inconsistent = Select[
+    supportFactors,
+    Function[support,
+      presence = Function[set,
+          AnyTrue[set, SameQ[#, support] &]
+        ] /@ protectedSets;
+      AnyTrue[presence, TrueQ] && ! AllTrue[presence, TrueQ]
+    ]
+  ];
+  If[inconsistent =!= {},
+    Return[Failure[
+      "RegionSourceSupportNotCommonAcrossTerms",
+      <|"SupportFactors" -> inconsistent, "Expression" -> HoldForm[expression]|>
+    ]]
+  ];
+  common = Select[
+    supportFactors,
+    Function[support,
+      AllTrue[
+        protectedSets,
+        Function[set, AnyTrue[set, SameQ[#, support] &]]
+      ]
+    ]
+  ];
+  cores = Lookup[records, "Core"];
+  <|
+    "Core" -> If[Length[cores] === 1, First[cores], canonicalizeIR[IRSum[cores]]],
+    "Protected" -> common
+  |>
+];
+
+regionApplicationRestoreProtectedSupport[core_, protected_List] :=
+  canonicalizeIR[IRProduct@Join[{core}, protected]];
+
+(* Lorentz expansion can expose basis contractions which were not literal
+   subexpressions before expansion.  Reach a common coordinate normal form for
+   the kernel and all its mathematical witnesses, preserving momentum labels. *)
+regionApplicationNormalizeCoordinates[expression_, data_Association] := Module[
+  {rules, current = expression, next},
+  rules = Join[PhaseSpacePlusProjectionRules[data], Lookup[data, "KinematicRules", {}]];
+  While[True,
+    next = ReduceLorentzAlgebraIR[current /. rules];
+    If[FailureQ[next], Return[next]];
+    next = canonicalizeIR[phaseSpacePositionNormalize[next /. rules]];
+    If[SameQ[next, current], Return[next]];
+    current = next
+  ]
+];
+
+(* Bind only explicitly declared Fourier-dual spaces.  The resulting
+   ScalingRules are ordinary mathematical inputs to ExpandRegion; that routine
+   must never guess coordinate powers merely from finding an exponential. *)
+regionApplicationBindDualCoordinates[region_ScalingRegion, data_Association] := Module[
+  {rd = region[[2]], declarations, positions, walk, found, tag, dualRules, rules},
+  rd = Join[rd, <|
+    "ScalarCoordinates" -> Lookup[Select[Lookup[data, "PhaseSpaceVariables", {}],
+      Lookup[#, "Role", None] === "Plus" &], "Variable", {}],
+    "Assumptions" -> And[Lookup[rd, "Assumptions", True],
+      And @@ Flatten[Cases[Lookup[data, "Parameters", <||>],
+        IRScalarParameter[_, properties_Association] :>
+          Lookup[properties, "Assumptions", {}], Infinity], 1]]
+  |>];
+  declarations = Lookup[rd, "DualCoordinateScalings", {}];
+  If[declarations === {}, Return[ScalingRegion[region[[1]], rd]]];
+  If[! ListQ[declarations] || ! AllTrue[declarations,
+      AssociationQ[#] && MatchQ[Lookup[#, "Space", None], _IRAlgebraSpace] &&
+        MatchQ[Lookup[#, "Power", None], _Integer | _Rational] &],
+    Return[Failure["InvalidDualCoordinateScalings", <|"Declarations" -> declarations|>]]
+  ];
+  walk[v : IRExternalVector[_, _, properties_Association]] :=
+    (If[Lookup[properties, "GeometricRole", None] === "Position", Sow[v, tag]]; v);
+  walk[v_] := algebraMapChildren[walk, v];
+  found = Last[Reap[walk[Values[KeyTake[data,
+    {"Expression", "Measure", "MeasurementFactors", "RapidityFactors"}]]], tag]];
+  positions = If[found === {}, {}, DeleteDuplicates[First[found]]];
+  dualRules = Flatten[Map[Function[declaration,
+    (# -> declaration["Power"] &) /@
+      Select[positions, SameQ[#[[2]], declaration["Space"]] &]
+  ], declarations], 1];
+  rules = regionApplicationMergeRules[
+    {Lookup[rd, "ScalingRules", {}], dualRules}, "ScalingRules"];
+  If[FailureQ[rules], Return[rules]];
+  ScalingRegion[region[[1]], Join[rd, <|"ScalingRules" -> rules|>]]
+];
+
 ExpandPhaseSpaceRegion[
   source : OnShellPhaseSpaceIR[id_, data_Association],
-  region_ScalingRegion
+  inputRegion_ScalingRegion
 ] := Module[
   {
+    region,
     regionData,
     fields,
     expanded,
@@ -387,8 +527,14 @@ ExpandPhaseSpaceRegion[
     sourceConstraintStatus,
     finalConstraintStatus,
     parameterization,
-    coordinateExpression
+    coordinateExpression,
+    supportFactors,
+    protectedFields,
+    protection,
+    protected
   },
+  region = regionApplicationBindDualCoordinates[inputRegion, data];
+  If[FailureQ[region], Return[region]];
   regionData = regionApplicationData[region];
   If[regionData === $Failed,
     Return[Failure["InvalidScalingRegion", <|"Region" -> region|>]]
@@ -435,32 +581,59 @@ ExpandPhaseSpaceRegion[
       <|"Source" -> source, "ConstraintReduction" -> constraintData|>
     ]]
   ];
-  coordinateExpression = constraintData["EffectiveExpression"] /.
-    PhaseSpacePlusProjectionRules[data] /.
-    Lookup[data, "KinematicRules", {}];
-  coordinateExpression = ReduceLorentzAlgebraIR[coordinateExpression];
-  coordinateExpression = phaseSpacePositionNormalize[
-    coordinateExpression
-  ];
+  coordinateExpression = regionApplicationNormalizeCoordinates[
+    constraintData["EffectiveExpression"], data];
+  If[FailureQ[coordinateExpression], Return[coordinateExpression]];
+  supportFactors = regionApplicationNormalizeCoordinates[
+    constraintData["ResidualSupportFactors"], data];
+  If[FailureQ[supportFactors], Return[supportFactors]];
   workingData = Join[
     data,
     <|
       "Expression" -> coordinateExpression,
-      "MeasurementFactors" ->
-        constraintData["EffectiveMeasurementFactors"],
-      "RapidityFactors" -> constraintData["EffectiveRapidityFactors"],
-      "SupportFactors" -> constraintData["ResidualSupportFactors"],
+      "Measure" -> regionApplicationNormalizeCoordinates[data["Measure"], data],
+      "MeasurementFactors" -> regionApplicationNormalizeCoordinates[
+        constraintData["EffectiveMeasurementFactors"], data],
+      "RapidityFactors" -> regionApplicationNormalizeCoordinates[
+        constraintData["EffectiveRapidityFactors"], data],
+      "SupportFactors" -> supportFactors,
       "PhaseSpaceVariables" ->
         constraintData["EffectivePhaseSpaceVariables"]
     |>
+  ];
+  protectedFields = <||>;
+  Do[
+    If[
+      KeyExistsQ[workingData, field],
+      protection = regionApplicationProtectSupport[
+        workingData[field],
+        supportFactors
+      ];
+      If[FailureQ[protection], Return[protection]];
+      protected = protection["Protected"];
+      If[
+        field === "Expression" &&
+          Length[protected] =!= Length[supportFactors],
+        Return[Failure[
+          "RegionSourceSupportMissingFromExpression",
+          <|
+            "SupportFactors" -> supportFactors,
+            "ProtectedFactors" -> protected,
+            "Expression" -> HoldForm[workingData[field]]
+          |>
+        ]]
+      ];
+      AssociateTo[protectedFields, field -> protected];
+      AssociateTo[workingData, field -> protection["Core"]]
+    ],
+    {field, {"Expression", "Measure"}}
   ];
   fields = Select[
     {
       "Expression",
       "Measure",
       "MeasurementFactors",
-      "RapidityFactors",
-      "SupportFactors"
+      "RapidityFactors"
     },
     KeyExistsQ[workingData, #] &
   ];
@@ -486,10 +659,21 @@ ExpandPhaseSpaceRegion[
   Scan[
     Function[
       field,
-      AssociateTo[newData, field -> expanded[field]["Coefficient"]]
+      AssociateTo[
+        newData,
+        field -> If[
+          KeyExistsQ[protectedFields, field],
+          regionApplicationRestoreProtectedSupport[
+            expanded[field]["Coefficient"],
+            protectedFields[field]
+          ],
+          expanded[field]["Coefficient"]
+        ]
+      ]
     ],
     fields
   ];
+  AssociateTo[newData, "SupportFactors" -> supportFactors];
   domains = regionApplicationDomainRules[region];
   If[
     MatchQ[domains, {(_Rule | _RuleDelayed)...}] &&
@@ -595,11 +779,26 @@ ExpandPhaseSpaceRegion[
         Lookup[expanded[#], "Power"] &,
         fields
       ],
+      "SupportTreatment" -> "InheritedSourceDomain",
+      "ProtectedSupportFactors" -> supportFactors,
       "ConstraintReduction" -> <|
         "BeforeExpansion" -> constraintData,
         "AfterExpansion" -> postConstraintData
       |>,
-      "Source" -> source
+      "SourceIdentity" -> <|
+        "OnShellPhaseSpaceID" -> id,
+        "ProblemID" -> Lookup[data, "ProblemID", Missing["NotSpecified"]],
+        "ContributionMetadata" -> Lookup[
+          data,
+          "ContributionMetadata",
+          Missing["NotSpecified"]
+        ],
+        "RealizationKey" -> Lookup[
+          Lookup[data, "Provenance", <||>],
+          "RealizationKey",
+          Missing["NotSpecified"]
+        ]
+      |>
     |>
   ];
   OnShellPhaseSpaceIR[
@@ -1063,6 +1262,9 @@ regionApplicationMaterializeOverlapIntersection[
       "Assumptions" -> assumptions,
       "LeadingRules" -> leadingRules,
       "VariableDomains" -> variableDomains,
+      "DualCoordinateScalings" -> DeleteDuplicates[
+        Flatten[(Lookup[#, "DualCoordinateScalings", {}] &) /@ regionData, 1]
+      ],
       "SourceRegions" -> regions,
       "IntersectionTargets" ->
         (regionApplicationTargetProvenance /@ orderedTargets)

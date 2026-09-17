@@ -1,7 +1,17 @@
 (* SCET-II region and overlap metadata.  These are Physics declarations:
    Mathematics consumes only an instantiated ScalingRegion. *)
 
-SCETIIRegionSpecifications = <|
+(* Fourier positions in the declared transverse space are conjugate to
+   transverse momenta.  Their powers follow from b_perp.p_perp being invariant;
+   this is explicit model data, not an Exp heuristic in Mathematics. *)
+SCETIIRegionSpecifications = Map[
+  Function[specification, Join[specification, <|
+    "DualCoordinateScalings" -> {<|
+      "Space" -> SCETIIPowerCounting["LightConeBasis"]["TransverseSpace"],
+      "Power" -> -specification["MomentumScaling"]["Transverse"]
+    |>}
+  |>]],
+<|
   "SCETII.Soft" -> <|
     "RegionID" -> "SCETII.Soft",
     "Mode" -> "Soft",
@@ -29,7 +39,7 @@ SCETIIRegionSpecifications = <|
       SCETIIPowerCounting["ModeScalings"]["NBarCollinear"]["Momentum"],
     "LightConeBasis" -> SCETIIPowerCounting["LightConeBasis"]
   |>
-|>;
+|>];
 
 SCETIIOverlapRegions = {
   <|

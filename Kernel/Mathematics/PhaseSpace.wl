@@ -301,7 +301,7 @@ phaseSpaceCutRecord[expression_, momentum_] := Module[
    its numerator or treat an unproved expression as zero. *)
 phaseSpaceDomainExpression[IRScalar[0], data_Association] := IRProduct@Cases[
   Lookup[data, "RawExpression", IRScalar[0]],
-  _IROnShellDelta | _IRPositiveEnergyTheta | _IRCutStateConstraintDelta,
+  _IROnShellDelta | _IRPositiveEnergyTheta | _IRCutStateConstraintDelta | _IRTheta,
   {0, Infinity}
 ];
 phaseSpaceDomainExpression[expression_, _Association] := expression;
@@ -1162,6 +1162,7 @@ phaseSpaceReduceData[
     eliminatedCoordinates,
     constraintJacobians,
     thetaFactors,
+    explicitThetaFactors,
     residualConstraintFactors,
     parameterizations,
     reducedMeasure,
@@ -1247,6 +1248,12 @@ phaseSpaceReduceData[
   jacobians = jacobians /. coordinateRules;
   residualConstraintFactors = residualConstraintFactors /.
     projectionReplacementRules /. replacementRules /. coordinateRules;
+  explicitThetaFactors = DeleteDuplicates@Cases[
+    domainExpression /. constraintExpansionRules /. removalRules /.
+      projectionReplacementRules /. replacementRules /. coordinateRules,
+    _IRTheta,
+    Infinity
+  ];
   parameterizations = phaseSpaceParameterizationData[
       #,
       basisData,
@@ -1312,7 +1319,11 @@ phaseSpaceReduceData[
       "Parameterizations" -> parameterizations,
       "JacobianFactors" -> jacobians,
       "ConstraintJacobianFactors" -> constraintJacobians,
-      "SupportFactors" -> Join[residualConstraintFactors, thetaFactors],
+      "SupportFactors" -> DeleteDuplicates@Join[
+        residualConstraintFactors,
+        thetaFactors,
+        explicitThetaFactors
+      ],
       "ResidualConstraintFactors" -> residualConstraintFactors,
       "CoordinateRules" -> coordinateRules,
       "EliminatedCoordinates" -> eliminatedCoordinates,

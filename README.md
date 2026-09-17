@@ -49,13 +49,13 @@ projection = RunIntegralReduction[task, {
 
 ## 当前能做到哪里
 
-当前生产链可以解析请求、编译模型与源、通过 QGRAF 生成图、构造物理 cut、路由动量、编译测量与运动学约束，并逐个 realization 组装 `BareIntegrandIR`。随后可按显式处方物化 rapidity 因子，生成 `OnShellPhaseSpaceIR`，并在算法适用时构造 overlap/zero-bin 项及 inclusion-exclusion 系数。
+当前生产链可以解析请求、编译模型与源、通过 QGRAF 生成图、构造物理 cut、路由动量、编译测量、等式运动学约束与显式 phase-space support，并逐个 realization 组装 `BareIntegrandIR`。`CutStatePhaseSpaceSupport` 将选定 cut 粒子的 light-cone 投影按 `"Sum"` 或 `"Each"` 聚合后施加显式上界，并物化成 `IRTheta`；它只改变积分域，不选择或修改 rapidity regulator。随后可按唯一活跃的模型处方物化 rapidity 因子，生成 `OnShellPhaseSpaceIR`，并在算法适用时构造 overlap/zero-bin 项及 inclusion-exclusion 系数。
 
 对 full-virtual 任务，当前可以在明确条件下把一个或多个 full-dimensional virtual loops 的 `IntegralTaskIR` 精确投影成一个或多个 IBP subfamilies；当前已接入 FORM、Blade、Kira 与 NeatIBP→Kira 等受限后端接口。IBP family、后端 reduction、master identity、normalization 和解析 master 求值是不同阶段，任一阶段成功都不自动表示原物理贡献已经积分完成。
 
 对当前支持的 real-emission 路径，已实现正光锥紧致化、单 transverse vector 的 Fourier/Bessel 角积分、`t=r^2` 径向有理/Hankel 求值、单 scalar support 标准化、双端点 ordered distribution，以及受限 scalar analytic moments 与积分后 regulator Laurent 展开。每个入口都有独立的数学准入与重建 validator；不满足条件时返回未完成/失败，而不是切换到案例答案。
 
-当前 OPMC 一圈 `Bare` 的八个 real contributions 已通过现有 scalar-endpoint 解析积分链；full-virtual 一圈也有受限 Euler、null-scale 与 IBP 路径。当前冻结 OPMC 二圈 `Bare` 请求已经完成 VV/RV/RR 全部合法 cuts/realizations 的 Bare → rapidity → OnShell → `IntegralTaskIR` 来源覆盖；VV 子集的合法 IBP families 已完成 fresh NeatIBP→Kira exact reduction 并逐源回装，当前该子集为 master-free。
+当前 OPMC 的 `PhaseSpaceSupport` 默认声明为所有 Soft cut 粒子的总 `n·p` 满足 `Σ_s n·p_s<Q`；一圈为 `0<k_s^+<Q`。这一有限域在 zero-bin 中继承，不能被 homogeneous expansion 消掉。当前工作树已补齐同域 realization 的积分前精确聚合、带减除符号时的坐标身份保持、仿射 soft 坐标作用、显式 Fourier 对偶缩放和有限 Bessel 端点处理。一圈 current-collinear、bounded explicit-soft 与带符号 zero-bin 已从当前请求重新构建并完成解析积分；在同一 Becher–Bell 处方下，非零 soft 与非零 zero-bin 的完整和精确相消，region-subtracted 一圈解析式通过独立核对，并经公开入口完成 `Analytic → Dimensional` 的声明阶数展开，`RemainingLimits` 为空。这不是对各项作 scaleless-zero 判定，也不是重整化或所有 pole 相消的声明。纯 `Bare` contribution 集合与含 zero-bin 的 region-subtracted 集合仍由显式接口区分，不自动混用。full-virtual 一圈仍有各自受限的 Euler、null-scale 与 IBP 路径。二圈 RV/RR 的 source coverage、耦合积分与减除仍须按当前有限支撑重新验收；纯 virtual VV 的 IBP 数学不由 real-cut support 直接改变。
 
 **完整二圈积分结果尚未完成。** 当前主线是剩余 RV／RR 的合法数学表示、第三方后端求值、源域/分布条件、ordered regulator limits、逐源终端结果对应，以及随后请求阶段实际要求的 integrated overlap、反项与重整化。详细未完成项只在 [PLAN.md](PLAN.md) 维护。
 
@@ -79,7 +79,7 @@ Get[FileNameJoin[{
 
 框架 context 是 ``EFTrix` ``，模型 context 是 ``EFTrix`Physics`SCETII` ``。核对当前源码时使用显式 `Get`；不要仅凭既有会话中的 `Needs` 成功判断加载了当前工作树。
 
-OPMC 当前问题声明位于 [Examples/OPMC/QuarkDGLAPProblem.wl](Examples/OPMC/QuarkDGLAPProblem.wl)，detector 参数位于 [Examples/OPMC/QuarkDGLAPDetector.wl](Examples/OPMC/QuarkDGLAPDetector.wl)。Example 只声明物理输入与物理检验，不拥有另一套计算算法。
+OPMC 当前问题声明位于 [Examples/OPMC/QuarkDGLAPProblem.wl](Examples/OPMC/QuarkDGLAPProblem.wl)，detector 参数位于 [Examples/OPMC/QuarkDGLAPDetector.wl](Examples/OPMC/QuarkDGLAPDetector.wl)。`OPMCQuarkDGLAPProblem` 的唯一新增物理选项是 `PhaseSpaceSupport`；默认值为 `OPMCQuarkDGLAPPhaseSpaceSupport`，即 Soft cut 总 plus 动量小于 `Q`。调用者可以显式传入另一组 `CutStatePhaseSpaceSupport` 声明（空列表表示不额外施加 support），但这不会改变 SCET-II 当前唯一使用的 Becher–Bell rapidity prescription。Example 只声明物理输入与物理检验，不拥有另一套计算算法。
 
 ## 执行边界
 

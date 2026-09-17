@@ -175,6 +175,11 @@ scalarEndpointPoleBoundaryCertificate[
    domination},
   reduced = ReduceAlgebraIR[expression];
   If[FailureQ[reduced], Return[reduced]];
+  (* Endpoint convergence is certified termwise.  A prior exact radial sum can
+     remain factored by a common scalar coefficient, so expose its additive
+     terms before counting prescribed factors and Bessel branches.  This is
+     pure distributivity within one already-aggregated mathematical kernel. *)
+  reduced = algebraExpandProducts[reduced];
   terms = If[Head[reduced] === IRSum, reduced[[1]], {reduced}];
   prescribedCount = Length[Cases[reduced, _IRPolePrescription, Infinity]];
   termData = MapIndexed[

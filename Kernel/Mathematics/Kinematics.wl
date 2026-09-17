@@ -3,9 +3,15 @@ ClearAll[
   cutStateConstraintSelection,
   cutStateConstraintProjection,
   cutStateConstraintTarget,
+  cutStateSupportMode,
+  cutStateSupportSelection,
+  cutStateSupportProjection,
+  cutStateSupportAggregation,
+  cutStateSupportUpperBound,
   cutStateParticleMode,
   cutStateParticleMatchesSelectionQ,
   cutStateSelectParticles,
+  cutStateSelectSupportParticles,
   cutStateRoutedMomentum,
   cutStateProjectionExpression,
   cutStateSum,
@@ -15,6 +21,8 @@ ClearAll[
   cutStateConstraintDeltaExpression,
   cutStateConstraintExpression,
   cutStateConstraintIR,
+  cutStateSupportExpression,
+  cutStateSupportIR,
   cutStateFactor,
   cutStateKinematicsProvenance,
   cutStateCompiledData
@@ -36,6 +44,26 @@ cutStateConstraintTarget[
   CutStateMomentumConstraint[_, data_Association]
 ] := data["Target"];
 
+cutStateSupportMode[
+  CutStatePhaseSpaceSupport[mode_, _Association]
+] := mode;
+
+cutStateSupportSelection[
+  CutStatePhaseSpaceSupport[_, data_Association]
+] := data["Selection"];
+
+cutStateSupportProjection[
+  CutStatePhaseSpaceSupport[_, data_Association]
+] := data["Projection"];
+
+cutStateSupportAggregation[
+  CutStatePhaseSpaceSupport[_, data_Association]
+] := data["Aggregation"];
+
+cutStateSupportUpperBound[
+  CutStatePhaseSpaceSupport[_, data_Association]
+] := data["UpperBound"];
+
 cutStateParticleMode[CutParticleIR[_, data_Association]] := data["Mode"];
 
 cutStateParticleMatchesSelectionQ[
@@ -55,6 +83,23 @@ cutStateSelectParticles[
   {mode, selection, modeParticles},
   mode = cutStateConstraintMode[constraint];
   selection = cutStateConstraintSelection[constraint];
+  modeParticles = Select[
+    cutData["CutParticles"],
+    cutStateParticleMode[#] === mode &
+  ];
+  Select[
+    modeParticles,
+    cutStateParticleMatchesSelectionQ[#, selection] &
+  ]
+];
+
+cutStateSelectSupportParticles[
+  CutGraphIR[_, cutData_Association],
+  support_CutStatePhaseSpaceSupport
+] := Module[
+  {mode, selection, modeParticles},
+  mode = cutStateSupportMode[support];
+  selection = cutStateSupportSelection[support];
   modeParticles = Select[
     cutData["CutParticles"],
     cutStateParticleMode[#] === mode &
@@ -170,21 +215,83 @@ cutStateConstraintIR[
   |>
 ];
 
+cutStateSupportExpression[
+  support_CutStatePhaseSpaceSupport,
+  particles_List,
+  routing_
+] := Module[
+  {projection, aggregation, upperBound, momenta, projected, arguments},
+  projection = cutStateSupportProjection[support];
+  aggregation = cutStateSupportAggregation[support];
+  upperBound = cutStateTargetExpression[cutStateSupportUpperBound[support]];
+  momenta = cutStateRoutedMomentum[#, routing] & /@ particles;
+  projected = cutStateProjectionExpression[projection, #] & /@ momenta;
+  arguments = Switch[
+    aggregation,
+    "Sum",
+      If[projected === {}, {}, {cutStateDifference[upperBound, cutStateSum[projected]]}],
+    "Each",
+      cutStateDifference[upperBound, #] & /@ projected,
+    _,
+      Return[Failure[
+        "InvalidCutStatePhaseSpaceSupportAggregation",
+        <|"Aggregation" -> aggregation, "Support" -> support|>
+      ]]
+  ];
+  If[arguments === {}, IRScalar[1], IRProduct[IRTheta /@ arguments]]
+];
+
+cutStateSupportIR[
+  support : CutStatePhaseSpaceSupport[_, data_Association],
+  cutGraph_CutGraphIR,
+  routing_
+] := Module[
+  {required, unknown, particles, expression},
+  required = {"Selection", "Projection", "Aggregation", "UpperBound"};
+  unknown = Complement[Keys[data], required];
+  If[
+    ! ContainsAll[Keys[data], required] || unknown =!= {} ||
+      ! MatchQ[data["Selection"], CutStateAllParticles | _CutStateParticlesWhere] ||
+      ! MatchQ[data["Projection"], _CutStateLightConeProjection] ||
+      ! MemberQ[{"Sum", "Each"}, data["Aggregation"]] ||
+      ! FreeQ[data["UpperBound"], _Missing | _Failure | $Failed | Indeterminate | _DirectedInfinity],
+    Return[Failure[
+      "InvalidCutStatePhaseSpaceSupport",
+      <|"Support" -> support, "UnknownKeys" -> unknown|>
+    ]]
+  ];
+  particles = cutStateSelectSupportParticles[cutGraph, support];
+  expression = cutStateSupportExpression[support, particles, routing];
+  If[FailureQ[expression], Return[expression]];
+  <|
+    "Mode" -> cutStateSupportMode[support],
+    "Aggregation" -> cutStateSupportAggregation[support],
+    "UpperBound" -> cutStateSupportUpperBound[support],
+    "Momenta" -> (cutStateRoutedMomentum[#, routing] & /@ particles),
+    "Expression" -> expression
+  |>
+];
+
 cutStateFactor[{}] := IRScalar[1];
 
 cutStateFactor[constraints_List] := IRProduct[
   (#["Expression"] &) /@ constraints
 ];
 
-cutStateKinematicsProvenance[constraints_List] := <|
+cutStateKinematicsProvenance[constraints_List, supports_List] := <|
   "ConstraintModes" -> (#["Mode"] &) /@ constraints,
   "ConstraintCount" -> Length[constraints],
-  "SelectedMomenta" -> (#["Momenta"] &) /@ constraints
+  "SelectedMomenta" -> (#["Momenta"] &) /@ constraints,
+  "PhaseSpaceSupportCount" -> Length[supports],
+  "PhaseSpaceSupport" -> (KeyTake[
+      #,
+      {"Mode", "Aggregation", "UpperBound", "Momenta", "Expression"}
+    ] &) /@ supports
 |>;
 
-cutStateCompiledData[constraints_List] := <|
-  "Factor" -> cutStateFactor[constraints],
-  "Provenance" -> cutStateKinematicsProvenance[constraints]
+cutStateCompiledData[constraints_List, supports_List] := <|
+  "Factor" -> cutStateFactor[Join[constraints, supports]],
+  "Provenance" -> cutStateKinematicsProvenance[constraints, supports]
 |>;
 
 CompileCutStateKinematics[
@@ -192,13 +299,37 @@ CompileCutStateKinematics[
   cutGraph_CutGraphIR,
   routing_
 ] := Module[
-  {constraintDeclarations, compiledConstraints},
-  constraintDeclarations = data["Constraints"];
+  {
+    constraintDeclarations,
+    supportDeclarations,
+    compiledConstraints,
+    compiledSupports,
+    failure
+  },
+  constraintDeclarations = Lookup[data, "Constraints", Missing["NotSpecified"]];
+  supportDeclarations = Lookup[data, "PhaseSpaceSupport", {}];
+  If[
+    ! ListQ[constraintDeclarations] || ! ListQ[supportDeclarations] ||
+      ! AllTrue[constraintDeclarations, MatchQ[#, _CutStateMomentumConstraint] &] ||
+      ! AllTrue[supportDeclarations, MatchQ[#, _CutStatePhaseSpaceSupport] &],
+    Return[Failure[
+      "InvalidCutStateKinematicsDeclarations",
+      <|
+        "Constraints" -> constraintDeclarations,
+        "PhaseSpaceSupport" -> supportDeclarations
+      |>
+    ]]
+  ];
   compiledConstraints = cutStateConstraintIR[#, cutGraph, routing] & /@
     constraintDeclarations;
+  compiledSupports = cutStateSupportIR[#, cutGraph, routing] & /@
+    supportDeclarations;
+  failure = SelectFirst[Join[compiledConstraints, compiledSupports], FailureQ, None];
+  If[FailureQ[failure], Return[failure]];
   CompiledCutStateKinematicsIR[
     cutStateCompiledData[
-      compiledConstraints
+      compiledConstraints,
+      compiledSupports
     ]
   ]
 ];

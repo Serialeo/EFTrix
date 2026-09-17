@@ -11,6 +11,12 @@ ClearAll[
   calculationPhaseSpacePoleRecords,
   calculationPhaseSpaceBranchPolePrescriptions,
   calculationPhaseSpacePoleData,
+  calculationPhaseSpaceAggregationVariableKeys,
+  calculationPhaseSpaceAggregateCompatible,
+  calculationPhaseSpaceCommonProvenance,
+  calculationPhaseSpaceAggregateExpression,
+  calculationPhaseSpaceAggregateMatrixElement,
+  AggregateOnShellPhaseSpaceContributions,
   calculationPhaseSpaceProvenance,
   calculationPhaseSpaceMeasurementFactors,
   calculationPhaseSpaceRapidityFactors,
@@ -262,6 +268,226 @@ calculationPhaseSpacePoleData[data_Association] := Module[
     "T" -> calculationPhaseSpaceBranchPolePrescriptions[records, branchMomenta[[1]]],
     "AntiT" -> calculationPhaseSpaceBranchPolePrescriptions[records, branchMomenta[[2]]]
   |>
+];
+
+calculationPhaseSpaceAggregationVariableKeys[] := {
+  "Expression",
+  "MatrixElementExpression",
+  "PolePrescriptions",
+  "Provenance",
+  "Diagnostics"
+};
+
+calculationPhaseSpaceAggregateCompatible[
+  sources : {OnShellPhaseSpaceIR[_, _Association] ...}
+] := Module[{groups, aggregated, failure, variableKeys},
+  If[sources === {}, Return[{}]];
+  If[! DuplicateFreeQ[sources[[All, 1]]],
+    Return[Failure["DuplicateOnShellAggregationSourceID",
+      <|"SourceIDs" -> sources[[All, 1]]|>]]
+  ];
+  variableKeys = calculationPhaseSpaceAggregationVariableKeys[];
+  groups = Gather[
+    sources,
+    Function[{left, right},
+      SameQ[
+        KeyDrop[left[[2]], variableKeys],
+        KeyDrop[right[[2]], variableKeys]
+      ]
+    ]
+  ];
+  aggregated = Map[
+    If[
+      Length[#] === 1,
+      First[#],
+      AggregateOnShellPhaseSpaceContributions[#]
+    ] &,
+    groups
+  ];
+  failure = SelectFirst[aggregated, FailureQ, Missing["NotFound"]];
+  If[
+    FailureQ[failure],
+    Failure[
+      "CompatibleOnShellAggregationFailed",
+      <|"Cause" -> failure, "Groups" -> groups|>
+    ],
+    aggregated
+  ]
+];
+
+calculationPhaseSpaceCommonProvenance[records_List] := Module[
+  {keys, commonKeys},
+  If[records === {} || ! AllTrue[records, AssociationQ], Return[<||>]];
+  keys = Apply[Intersection, Keys /@ records];
+  commonKeys = Select[
+    keys,
+    Function[key, SameQ @@ Lookup[records, key]]
+  ];
+  AssociationThread[commonKeys, Lookup[First[records], commonKeys]]
+];
+
+calculationPhaseSpaceAggregateExpression[expressions_List] := Module[{sum, reduced},
+  If[expressions === {},
+    Return[Failure["OnShellAggregationExpressionRequired", <||>]]
+  ];
+  sum = canonicalizeIR[IRSum[expressions]];
+  reduced = ReduceAlgebraIR[sum];
+  If[
+    FailureQ[reduced],
+    Failure[
+      "OnShellAggregationAlgebraReductionFailed",
+      <|"Cause" -> reduced, "Expression" -> HoldForm[sum]|>
+    ],
+    reduced
+  ]
+];
+
+calculationPhaseSpaceAggregateMatrixElement[values_List] := Module[
+  {missing, explicit},
+  missing = MissingQ /@ values;
+  If[AllTrue[missing, TrueQ], Return[Missing["NotSpecified"]]];
+  If[AnyTrue[missing, TrueQ],
+    Return[Failure[
+      "OnShellAggregationMatrixElementAvailabilityMismatch",
+      <|"MatrixElementExpressions" -> values|>
+    ]]
+  ];
+  explicit = calculationPhaseSpaceAggregateExpression[values];
+  explicit
+];
+
+AggregateOnShellPhaseSpaceContributions[
+  sources : {OnShellPhaseSpaceIR[_, _Association] ..}
+] := Module[
+  {
+    ids,
+    data,
+    fixed,
+    expressions,
+    expression,
+    matrixElements,
+    matrixElement,
+    provenances,
+    commonProvenance,
+    sourceRecords,
+    realizationKeys,
+    aggregateID,
+    aggregateProvenance,
+    diagnostics,
+    newData
+  },
+  ids = sources[[All, 1]];
+  If[! DuplicateFreeQ[ids],
+    Return[Failure[
+      "DuplicateOnShellAggregationSourceID",
+      <|"SourceIDs" -> ids|>
+    ]]
+  ];
+  data = sources[[All, 2]];
+  If[
+    AnyTrue[
+      data,
+      MemberQ[{"Rejected", "Failed", "Incomplete"},
+        Lookup[#, "Status", "Normalized"]] &
+    ],
+    Return[Failure[
+      "InvalidOnShellAggregationSourceStatus",
+      <|"SourceStatuses" -> Lookup[data, "Status", "Normalized"]|>
+    ]]
+  ];
+  fixed = KeyDrop[#, calculationPhaseSpaceAggregationVariableKeys[]] & /@ data;
+  If[! SameQ @@ fixed,
+    Return[Failure[
+      "OnShellAggregationSemanticsMismatch",
+      <|
+        "SourceIDs" -> ids,
+        "ComparedData" -> fixed,
+        "VariableKeys" -> calculationPhaseSpaceAggregationVariableKeys[]
+      |>
+    ]]
+  ];
+  expressions = Lookup[data, "Expression", Missing["NotSpecified"]];
+  If[AnyTrue[expressions, MissingQ],
+    Return[Failure[
+      "OnShellAggregationExpressionRequired",
+      <|"SourceIDs" -> ids|>
+    ]]
+  ];
+  expression = calculationPhaseSpaceAggregateExpression[expressions];
+  If[FailureQ[expression], Return[expression]];
+  matrixElements = Lookup[data, "MatrixElementExpression", Missing["NotSpecified"]];
+  matrixElement = calculationPhaseSpaceAggregateMatrixElement[matrixElements];
+  If[FailureQ[matrixElement], Return[matrixElement]];
+  provenances = Lookup[data, "Provenance", <||>];
+  If[! AllTrue[provenances, AssociationQ],
+    Return[Failure[
+      "OnShellAggregationProvenanceRequired",
+      <|"SourceIDs" -> ids, "Provenance" -> provenances|>
+    ]]
+  ];
+  commonProvenance = calculationPhaseSpaceCommonProvenance[provenances];
+  realizationKeys = MapThread[
+    Function[{id, provenance},
+      Lookup[provenance, "RealizationKey", {"OnShellPhaseSpaceID", id}]
+    ],
+    {ids, provenances}
+  ];
+  sourceRecords = MapThread[
+    Function[{id, provenance},
+      Join[
+        <|
+          "OnShellPhaseSpaceID" -> id,
+          "RealizationKey" -> Lookup[
+            provenance,
+            "RealizationKey",
+            {"OnShellPhaseSpaceID", id}
+          ]
+        |>,
+        KeyTake[
+          provenance,
+          {"ActualRuleProvenance", "SelectedSlotData", "ReductionProvenance"}
+        ]
+      ]
+    ],
+    {ids, provenances}
+  ];
+  aggregateID = {"OnShellAggregate", ids};
+  aggregateProvenance = Join[
+    commonProvenance,
+    <|
+      "RealizationKey" -> {"Aggregate", realizationKeys},
+      "Aggregation" -> <|
+        "Kind" -> "ExactOnShellContributionSum",
+        "SourceCount" -> Length[sources],
+        "SourceRecords" -> sourceRecords,
+        "ExpressionSumReducedExactly" -> True
+      |>
+    |>
+  ];
+  diagnostics = DeleteDuplicates@Flatten[
+    Lookup[data, "Diagnostics", {}],
+    1
+  ];
+  newData = Join[
+    First[data],
+    <|
+      "Expression" -> expression,
+      "MatrixElementExpression" -> matrixElement,
+      "Provenance" -> aggregateProvenance,
+      "Diagnostics" -> diagnostics
+    |>
+  ];
+  AssociateTo[
+    newData,
+    "PolePrescriptions" -> calculationPhaseSpacePoleData[newData]
+  ];
+  OnShellPhaseSpaceIR[aggregateID, newData]
+];
+
+AggregateOnShellPhaseSpaceContributions[source_OnShellPhaseSpaceIR] := source;
+AggregateOnShellPhaseSpaceContributions[sources_] := Failure[
+  "InvalidOnShellAggregationInput",
+  <|"Sources" -> HoldForm[sources]|>
 ];
 
 calculationPhaseSpaceProvenance[data_Association] := KeyTake[

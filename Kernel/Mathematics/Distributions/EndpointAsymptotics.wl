@@ -6,6 +6,7 @@ ClearAll[
   endpointPowerLessQ,
   endpointPowerLessEqualQ,
   endpointScalarPositiveQ,
+  endpointIRPositiveQ,
   endpointCanonicalScalarPowers,
   endpointScalarLeadingData,
   endpointExactScalarNormalize,
@@ -43,6 +44,43 @@ endpointPowerLessEqualQ[left_, right_, assumptions_] :=
 endpointScalarPositiveQ[value_, assumptions_] := TrueQ@Quiet@Check[
   FullSimplify[value > 0, Assumptions -> assumptions],
   False
+];
+
+(* Positivity of a semantic IR scalar may depend on caller-supplied kinematic
+   assumptions for objects which intentionally do not belong to the ordinary
+   coefficient ring (for example a transverse radius).  Convert only the
+   explicit scalar algebra wrappers and keep every other semantic object
+   opaque and identical in both the condition and the assumptions.  This is a
+   local logical proof; it never rewrites the mathematical result. *)
+endpointIRPositiveQ[expression_, assumptions_] := Module[
+  {convert, ordinary, ordinaryAssumptions},
+  convert[value_] := Which[
+    MatchQ[value, IRScalar[_]], convert[value[[1]]],
+    Head[Unevaluated[value]] === IRSum,
+      Total[convert /@ value[[1]]],
+    Head[Unevaluated[value]] === IRProduct,
+      Times @@ (convert /@ value[[1]]),
+    Head[Unevaluated[value]] === IRPower,
+      convert[value[[1]]]^convert[value[[2]]],
+    Head[Unevaluated[value]] === IRAbs,
+      Abs[convert[value[[1]]]],
+    AtomQ[Unevaluated[value]], value,
+    With[{head = Head[value]}, Context[head] === "System`"],
+      With[{head = Head[value]},
+        Apply[head, convert /@ (List @@ value)]
+      ],
+    True,
+      value
+  ];
+  ordinary = Quiet@Check[convert[expression], $Failed];
+  ordinaryAssumptions = Quiet@Check[convert[assumptions], $Failed];
+  If[ordinary === $Failed || ordinaryAssumptions === $Failed,
+    Return[False, Module]
+  ];
+  TrueQ@Quiet@Check[
+    FullSimplify[ordinary > 0, Assumptions -> ordinaryAssumptions],
+    False
+  ]
 ];
 
 (* Simplification can return an affine exponent either factored or expanded.
@@ -707,8 +745,14 @@ endpointAffineRegulatorPowerData[
 endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
   {bessels, bessel, kappa, argument, ordinaryKappa,
    lowerArgument, upperVariable, upperArgument, lowerSmall, upperSmall,
-   endpoint, localVariable, localizedTerm, localBessel, localArgument,
-   localArgumentPower, negativeKappa, replacements, data},
+   lowerLarge, upperLarge, lowerFinite, upperFinite, lowerCoefficient,
+   upperCoefficient, endpoint, oppositeBehavior, finiteEndpoint = None,
+   localVariable, localizedTerm, localBessel, localArgument,
+   localArgumentPower, negativeKappa, replacements, data, finiteVariable,
+   finiteTerm, finiteBessel, finiteArgument, finiteArgumentData,
+   finiteArgumentCoefficient, finiteArgumentOrdinary, finiteConstantBessel,
+   finiteReducedTerm, finiteComponents, finiteComponentData, finiteLeading,
+   finiteArgumentGap, finiteNextPower, finiteBranch = {}},
   bessels = Cases[term, _IRBesselK, {0, Infinity}];
   If[Length[bessels] =!= 1,
     Return[endpointDistributionFailure[
@@ -733,19 +777,40 @@ endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
       <|"Lower" -> lowerArgument, "Upper" -> upperArgument|>
     ]]
   ];
-  lowerSmall = endpointPowerLessQ[0, lowerArgument["Power"], assumptions] &&
-    endpointPowerLessQ[upperArgument["Power"], 0, assumptions];
-  upperSmall = endpointPowerLessQ[lowerArgument["Power"], 0, assumptions] &&
-    endpointPowerLessQ[0, upperArgument["Power"], assumptions];
-  If[! Xor[lowerSmall, upperSmall],
+  lowerSmall = endpointPowerLessQ[0, lowerArgument["Power"], assumptions];
+  upperSmall = endpointPowerLessQ[0, upperArgument["Power"], assumptions];
+  lowerLarge = endpointPowerLessQ[lowerArgument["Power"], 0, assumptions];
+  upperLarge = endpointPowerLessQ[upperArgument["Power"], 0, assumptions];
+  lowerFinite = endpointPowerEqualQ[lowerArgument["Power"], 0, assumptions] &&
+    endpointIRPositiveQ[lowerArgument["Coefficient"], assumptions];
+  upperFinite = endpointPowerEqualQ[upperArgument["Power"], 0, assumptions] &&
+    endpointIRPositiveQ[upperArgument["Coefficient"], assumptions];
+  If[
+    ! Xor[
+      lowerSmall && (upperLarge || upperFinite),
+      upperSmall && (lowerLarge || lowerFinite)
+    ],
     Return[endpointDistributionFailure[
       "SingleSmallArgumentBesselEndpointRequired",
       <|"Argument" -> argument,
         "LowerPower" -> lowerArgument["Power"],
-        "UpperPower" -> upperArgument["Power"]|>
+        "UpperPower" -> upperArgument["Power"],
+        "LowerFinitePositive" -> lowerFinite,
+        "UpperFinitePositive" -> upperFinite|>
     ]]
   ];
   endpoint = If[lowerSmall, 0, 1];
+  oppositeBehavior = If[
+    endpoint === 0,
+    If[upperLarge,
+      "LargeArgumentExponentiallySuppressed",
+      finiteEndpoint = 1; "FinitePositiveArgumentRegular"
+    ],
+    If[lowerLarge,
+      "LargeArgumentExponentiallySuppressed",
+      finiteEndpoint = 0; "FinitePositiveArgumentRegular"
+    ]
+  ];
   localVariable = If[endpoint === 0,
     variable,
     Unique["EFTrix`Private`endpointBesselLocal$"]
@@ -861,8 +926,7 @@ endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
                 "BesselArgumentLowerPower" -> lowerArgument["Power"],
                 "BesselArgumentUpperPower" -> upperArgument["Power"],
                 "BesselArgumentLocalPower" -> localArgumentPower,
-                "OppositeEndpointBehavior" ->
-                  "LargeArgumentExponentiallySuppressed",
+                "OppositeEndpointBehavior" -> oppositeBehavior,
                 "Power" -> leading["Power"],
                 "Coefficient" -> leading["Coefficient"],
                 "NextPower" -> nextPower|>
@@ -879,9 +943,142 @@ endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
     replacements
   ];
   If[AnyTrue[data, FailureQ],
-    SelectFirst[data, FailureQ],
-    Flatten[data, 1]
-  ]
+    Return[SelectFirst[data, FailureQ]]
+  ];
+  If[finiteEndpoint =!= None,
+    finiteVariable = Unique["EFTrix`Private`endpointBesselFinite$"];
+    finiteTerm = endpointLocalizeExpression[
+      term,
+      variable,
+      finiteEndpoint,
+      finiteVariable
+    ];
+    If[FailureQ[finiteTerm], Return[finiteTerm]];
+    finiteBessel = First@Cases[finiteTerm, _IRBesselK, {0, Infinity}];
+    finiteArgument = finiteBessel[[2]];
+    finiteArgumentData = endpointIRLeadingGapData[
+      finiteArgument,
+      finiteVariable,
+      assumptions
+    ];
+    If[
+      FailureQ[finiteArgumentData] ||
+        Lookup[finiteArgumentData, "Status", "Rejected"] =!= "Accepted" ||
+        ! endpointPowerEqualQ[finiteArgumentData["Power"], 0, assumptions],
+      Return[endpointDistributionFailure[
+        "FiniteBesselArgumentEndpointPowerCountingFailed",
+        <|"Endpoint" -> finiteEndpoint,
+          "ArgumentData" -> finiteArgumentData|>
+      ]]
+    ];
+    finiteArgumentCoefficient = finiteArgumentData["Coefficient"];
+    If[
+      ! endpointIRPositiveQ[finiteArgumentCoefficient, assumptions],
+      Return[endpointDistributionFailure[
+        "PositiveFiniteBesselArgumentEndpointUnproven",
+        <|"Endpoint" -> finiteEndpoint,
+          "Coefficient" -> finiteArgumentCoefficient,
+          "Assumptions" -> assumptions|>
+      ]]
+    ];
+    finiteArgumentGap = If[
+      finiteArgumentData["NextPowerLowerBound"] === Infinity,
+      Infinity,
+      Quiet@Check[
+        FullSimplify[
+          finiteArgumentData["NextPowerLowerBound"] -
+            finiteArgumentData["Power"],
+          Assumptions -> assumptions
+        ],
+        finiteArgumentData["NextPowerLowerBound"] -
+          finiteArgumentData["Power"]
+      ]
+    ];
+    If[
+      finiteArgumentGap =!= Infinity &&
+        ! endpointPowerLessQ[0, finiteArgumentGap, assumptions],
+      Return[endpointDistributionFailure[
+        "PositiveFiniteBesselArgumentGapUnproven",
+        <|"Endpoint" -> finiteEndpoint,
+          "ArgumentData" -> finiteArgumentData,
+          "Gap" -> finiteArgumentGap|>
+      ]]
+    ];
+    finiteConstantBessel = IRBesselK[kappa, finiteArgumentCoefficient];
+    finiteReducedTerm = canonicalizeIR[
+      algebraExpandProducts[
+        finiteTerm /. finiteBessel -> finiteConstantBessel
+      ]
+    ];
+    finiteComponents = If[
+      Head[finiteReducedTerm] === IRSum,
+      finiteReducedTerm[[1]],
+      {finiteReducedTerm}
+    ];
+    finiteComponentData = MapIndexed[
+      Function[{component, componentIndex},
+        finiteLeading = endpointIRLeadingGapData[
+          component,
+          finiteVariable,
+          assumptions
+        ];
+        If[
+          FailureQ[finiteLeading] ||
+            Lookup[finiteLeading, "Status", "Rejected"] =!= "Accepted",
+          Return[endpointDistributionFailure[
+            "FiniteBesselEndpointPowerCountingFailed",
+            <|"Endpoint" -> finiteEndpoint,
+              "ComponentIndex" -> First[componentIndex],
+              "LeadingData" -> finiteLeading|>
+          ], Module]
+        ];
+        finiteNextPower = endpointMinimumPowerValue[
+          {
+            finiteLeading["NextPowerLowerBound"],
+            If[
+              finiteArgumentGap === Infinity,
+              Infinity,
+              finiteLeading["Power"] + finiteArgumentGap
+            ]
+          },
+          assumptions
+        ];
+        If[MissingQ[finiteNextPower],
+          Return[endpointDistributionFailure[
+            "FiniteBesselEndpointGapUndetermined",
+            <|"Endpoint" -> finiteEndpoint,
+              "ComponentIndex" -> First[componentIndex],
+              "LeadingData" -> finiteLeading,
+              "ArgumentGap" -> finiteArgumentGap|>
+          ], Module]
+        ];
+        <|
+          "Name" -> "FinitePositiveBesselArgumentBranch",
+          "BesselAsymptoticComponent" -> First[componentIndex],
+          "SourceTerm" -> term,
+          "Endpoint" -> finiteEndpoint,
+          "BesselOrder" -> kappa,
+          "BesselArgument" -> argument,
+          "BesselArgumentLowerPower" -> lowerArgument["Power"],
+          "BesselArgumentUpperPower" -> upperArgument["Power"],
+          "BesselArgumentLocalPower" -> 0,
+          "BesselArgumentEndpointCoefficient" -> finiteArgumentCoefficient,
+          "OppositeEndpointBehavior" -> "SmallArgumentExpandedSeparately",
+          "Power" -> finiteLeading["Power"],
+          "Coefficient" -> finiteLeading["Coefficient"],
+          "NextPower" -> finiteNextPower,
+          "RemainderWitness" ->
+            "BesselK is analytic in its positive finite real argument; the recorded positive argument gap bounds its first local correction."
+        |>
+      ],
+      finiteComponents
+    ];
+    If[AnyTrue[finiteComponentData, FailureQ],
+      Return[SelectFirst[finiteComponentData, FailureQ]]
+    ];
+    finiteBranch = finiteComponentData
+  ];
+  Join[Flatten[data, 1], finiteBranch]
 ];
 
 endpointRadialBranches[term_, variable_Symbol, assumptions_] := Module[

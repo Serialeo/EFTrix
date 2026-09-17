@@ -41,7 +41,12 @@ radialBesselData[
   radial = radialRecord["Variable"];
   dimension = data["TransverseDimension"];
   assumptions = radialBesselAssumptions[data];
-  expanded = canonicalizeIR[integral[[3]]];
+  (* Radial qualification is termwise.  Exact algebraic sums may remain
+     nested inside products after an upstream gauge-complete aggregation; put
+     the current scalar kernel into distributive additive normal form before
+     classifying radial factors.  This is an exact representation change, not
+     a physical contribution selection or an integration step. *)
+  expanded = canonicalizeIR[algebraExpandProducts[integral[[3]]]];
   monomials = If[Head[expanded] === IRSum, expanded[[1]], {expanded}];
   monomials = Select[monomials, ! radialBesselZeroMonomialQ[#] &];
   termData = radialBesselTermData[
@@ -51,7 +56,11 @@ radialBesselData[
     Return[SelectFirst[termData, FailureQ], Module]
   ];
   remainingRecords = DeleteCases[records, radialRecord];
-  targetExpression = radialBesselSum[Lookup[termData, "Expression"]];
+  targetExpression = If[
+    termData === {},
+    IRScalar[0],
+    radialBesselSum[Lookup[termData, "Expression"]]
+  ];
   targetRepresentation = If[
     remainingRecords === {},
     targetExpression,
@@ -144,6 +153,7 @@ radialBesselData[
             "PoleResolution", "ContactTermResolutions"
           }
         ] & /@ termData,
+        "ExactZeroAfterRadialNormalization" -> TrueQ[termData === {}],
         "ResidualMeasure" -> IRScalar[1],
         "MeasureAccounting" ->
           "The source declared-integral measure is already IncludedInExpression; the radial definite integral consumes its radial dependence and the remaining target measure is unity."
@@ -165,32 +175,36 @@ radialBesselData[
         "Status" -> "NotApplicable",
         "Factor" -> IRScalar[1]
       |>,
-      "BranchConditions" -> Join[
-        Lookup[termData, "FourierScaleBranch"],
-        DeleteDuplicates@Flatten[
-          Lookup[
-            Lookup[termData, "RationalNormalForm"],
-            "BranchConditions",
-            {}
+      "BranchConditions" -> If[
+        termData === {},
+        {},
+        Join[
+          Lookup[termData, "FourierScaleBranch"],
+          DeleteDuplicates@Flatten[
+            Lookup[
+              Lookup[termData, "RationalNormalForm"],
+              "BranchConditions",
+              {}
+            ],
+            1
           ],
-          1
-        ],
-        DeleteDuplicates@Flatten[
-          Lookup[
-            Flatten[Lookup[termData, "PieceIntegrals"], 1],
-            "KinematicConditions",
-            {}
+          DeleteDuplicates@Flatten[
+            Lookup[
+              Flatten[Lookup[termData, "PieceIntegrals"], 1],
+              "KinematicConditions",
+              {}
+            ],
+            1
           ],
-          1
-        ],
-        Map[
-          <|
-            "Condition" -> "InitialRadialConvergenceStrip",
-            "Inequalities" -> #,
-            "Continuation" ->
-              "The recorded exact rational-normal-form Hankel/Bessel representation defines the meromorphic continuation in the dimensional parameters away from its poles, after any recorded prescription/contact proof is established in a common initial strip."
-          |> &,
-          DeleteCases[Lookup[termData, "ConvergenceStrip"], None]
+          Map[
+            <|
+              "Condition" -> "InitialRadialConvergenceStrip",
+              "Inequalities" -> #,
+              "Continuation" ->
+                "The recorded exact rational-normal-form Hankel/Bessel representation defines the meromorphic continuation in the dimensional parameters away from its poles, after any recorded prescription/contact proof is established in a common initial strip."
+            |> &,
+            DeleteCases[Lookup[termData, "ConvergenceStrip"], None]
+          ]
         ]
       ],
       "BoundaryTerms" -> <|
@@ -201,7 +215,11 @@ radialBesselData[
       "Provenance" -> <|
         "SourceFourierReductionID" -> sourceID,
         "SourceTaskID" -> parameterizationData["SourceTask"][[1]],
-        "Construction" -> "ExactRadialRationalHankelReduction"
+        "Construction" -> If[
+          termData === {},
+          "ExactZeroRadialReduction",
+          "ExactRadialRationalHankelReduction"
+        ]
       |>,
       "Diagnostics" -> {}
     |>

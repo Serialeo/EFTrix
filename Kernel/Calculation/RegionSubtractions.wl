@@ -47,7 +47,11 @@ regionSubtractionApplyCoefficient[
       <|"Contribution" -> contribution|>
     ]]
   ];
-  signedExpression = CanonicalizeAlgebraIR[
+  (* Multiplication by the inclusion-exclusion sign does not introduce a new
+     bound scope.  Renaming the expression alone would disconnect its dummy
+     momenta from PhaseSpaceVariables, the measure and the on-shell witnesses.
+     Keep the caller's coordinate identities and normalize scalar algebra only. *)
+  signedExpression = canonicalizeIR[
     IRProduct[{IRScalar[coefficient], expression}]
   ];
   OnShellPhaseSpaceIR[

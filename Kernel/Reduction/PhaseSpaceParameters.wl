@@ -2,6 +2,7 @@
 
 ClearAll[
   phaseSpaceParameterFailure,
+  phaseSpaceParameterCoordinates,
   phaseSpaceParameterData,
   BuildPhaseSpaceParameterization,
   ValidatePhaseSpaceParameterizationIR
@@ -9,11 +10,22 @@ ClearAll[
 
 phaseSpaceParameterFailure[tag_, data_Association : <||>] := Failure[tag, data];
 
+(* Read coordinates only from the mathematical body, never from declaration
+   metadata or provenance.  Pure phase-space tasks have no nested binders at
+   this boundary, so every such coordinate must be in the declared measure. *)
+phaseSpaceParameterCoordinates[expression_] := Module[{walk, found, tag},
+  walk[value : (IRMomentum[_IRDummyMomentum, _] | _IRPhaseSpacePlus)] :=
+    (Sow[value, tag]; value);
+  walk[value_] := algebraMapChildren[walk, value];
+  found = Last[Reap[walk[expression], tag]];
+  If[found === {}, {}, DeleteDuplicates[First[found]]]
+];
+
 phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
   {validation, data, integration, records, plusRecords, sourceVariables,
    targets, scales, declarations, groups, evidence, functions, rules,
    jacobian, mappedRecords, mappedMeasure, mappedExpression, integral,
-   witnesses, transform, chart},
+   witnesses, transform, chart, unbound},
   validation = ValidateIntegralTaskIR[task];
   If[FailureQ[validation], Return[validation]];
   data = task[[2]];
@@ -40,6 +52,19 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
       Sort[Keys[#]] === Sort[{"Variable", "Parameter", "Scale"}] &],
     Return[phaseSpaceParameterFailure["InvalidPhaseSpaceCoordinateCharts"]]];
   sourceVariables = Lookup[records, "Variable"];
+  unbound = Select[
+    phaseSpaceParameterCoordinates[{
+      data["Expression"], integration["Measure"], integration["SupportFactors"],
+      data["Regulators"]["Factors"], data["Transforms"]["MeasurementFactors"]
+    }],
+    ! MemberQ[sourceVariables, #] &
+  ];
+  If[unbound =!= {},
+    Return[phaseSpaceParameterFailure[
+      "UnboundPhaseSpaceCoordinates",
+      <|"Coordinates" -> unbound, "DeclaredVariables" -> sourceVariables|>
+    ]]
+  ];
   If[Sort[Lookup[charts, "Variable"]] =!= Sort[Lookup[plusRecords, "Variable"]],
     Return[phaseSpaceParameterFailure["AllPositiveCoordinatesMustBeMappedOnce"]]];
   targets = Lookup[charts, "Parameter"];

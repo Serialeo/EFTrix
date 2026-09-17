@@ -7,6 +7,8 @@ CalculationRequest::usage = "CalculationRequest[id, data] specifies a complete a
 ResolvedPowerCounting::usage = "ResolvedPowerCounting[modelID, data] is the validated EFT Power-counting definition used by Calculation.";
 ResolvedCalculationSpecification::usage = "ResolvedCalculationSpecification[id, data] contains the validated request contract together with Leading Power EFT data and model-derived internal PerturbativeOrder bookkeeping.";
 CalculationParameter::usage = "CalculationParameter[request, id] returns the uniquely declared scalar parameter after validating the parameter list.";
+PhaseSpaceSupport::usage = "PhaseSpaceSupport is an option for problem declarations that selects explicit cut phase-space support data without changing the rapidity-regulator prescription.";
+CutStatePhaseSpaceSupport::usage = "CutStatePhaseSpaceSupport[mode, data] declares an upper support bound on selected cut-state light-cone momenta. data contains Selection, Projection, Aggregation (Sum or Each), and UpperBound.";
 ResolveCalculation::usage = "ResolveCalculation[model, request] validates Physics declarations and resolves a CalculationRequest before compilation.";
 DetectorGeometry::usage = "DetectorGeometry[data] validates reusable detector geometry without choosing an EFT model, source, sector, normalization, or perturbative order. HardScale must be an IRScalarParameter of mass dimension 1 and Position an IRExternalVector of mass dimension -1; LorentzSpin must be an IRScalarParameter of mass dimension 0; Dimension and LightConeDirection are dimensionless.";
 LightRayDetector::usage = "LightRayDetector[id, geometry, selection] declares a reusable single-particle light-ray measurement; selection is an EFTrix measurement predicate using CandidateParticle.";
@@ -43,6 +45,7 @@ RunIBPFamilyInventory::usage = "RunIBPFamilyInventory[items, budget] builds a cu
 PrepareBareIntegrandAssembly::usage = "PrepareBareIntegrandAssembly[problem, cutGraph, routing, measurement, compiledKinematics] prepares the in-memory cut-level data and validated local choice groups once, without materializing their Cartesian product. The returned context is a transient work object, not a saved scientific result.";
 BareIntegrandRealizationCount::usage = "BareIntegrandRealizationCount[context] returns the exact mixed-radix choice-product size of a prepared bare-integrand assembly context without constructing all realization records. A later indexed realization can still fail if its mathematical consistency checks fail.";
 AssembleBareIntegrandRealization::usage = "AssembleBareIntegrandRealization[id, context, index] decodes exactly one mixed-radix choice combination from a prepared cut-level context and assembles that BareIntegrandIR without rebuilding the other realizations.";
+AggregateOnShellPhaseSpaceContributions::usage = "AggregateOnShellPhaseSpaceContributions[sources] exactly sums a nonempty list of OnShellPhaseSpaceIR realizations only when all integration-domain, measure, cut, regulator, measurement, parameter and region semantics agree. It preserves the source identities in provenance, recomputes pole data from the summed expression, and does not perform integration, subtraction, or regulator limits.";
 
 (* Public structural objects and operations.  Implementation helpers are created
    only after entering EFTrix`Private`. *)
@@ -127,7 +130,8 @@ Scan[
     "CutStateVariable", "BranchAssignment", "CutEdgeAssignment",
     "CanonicalGraphLabel", "CutParticleIR", "CutGraphIR",
     "MarkedCutCanonicalContent", "CutStateKinematics",
-    "CutStateMomentumConstraint", "CutStateAllParticles",
+    "CutStateMomentumConstraint", "CutStatePhaseSpaceSupport", "PhaseSpaceSupport",
+    "CutStateAllParticles",
     "CutStateParticlesWhere", "CutStateLightConeProjection",
     "CutStateTransverseProjection", "CompiledCutStateKinematicsIR",
 
@@ -201,6 +205,7 @@ Scan[
     "ComputeStatisticsSign", "PrepareBareIntegrandAssembly", "BareIntegrandRealizationCount",
     "AssembleBareIntegrandRealization", "AssembleBareIntegrand", "AnnotateContributionRegion",
     "SelectContributions", "ClassifyCutContributions", "ReduceCutPhaseSpace", "NormalizeOnShellPhaseSpace",
+    "AggregateOnShellPhaseSpaceContributions",
     "ExpandRegion", "InstantiateScalingRegion", "ExpandPhaseSpaceRegion",
     "BuildZeroBinContributions", "AssembleRegionSubtractions",
     "ResolvePhaseSpaceConstraints",

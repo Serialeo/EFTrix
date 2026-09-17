@@ -2,9 +2,9 @@
 
 ## 0. 当前实施起点
 
-开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树。新会话先检查该仓库的 `HEAD`、未提交修改和当前 [AGENT.md](AGENT.md)／[ARCHITECTURE.md](ARCHITECTURE.md)，然后从当前物理声明 fresh 重建需要的数学对象。不得从其他 checkout、保存输出或缓存恢复科学状态。
+开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树。新会话先检查该仓库的 `HEAD`、未提交修改和当前 [AGENT.md](AGENT.md)／[ARCHITECTURE.md](ARCHITECTURE.md)，然后从当前物理声明 fresh 重建需要的数学对象。不得从其他 checkout、保存输出或缓存恢复科学状态。 当前相空间支撑、区域作用和解析求和改动位于未提交工作树；不能把已提交基线与当前实现状态混为一谈。
 
-当前冻结 OPMC 二圈 `Bare` 请求已经完成 VV/RV/RR 的合法 cuts、realizations、Bare → rapidity → OnShell → `IntegralTaskIR` 来源覆盖。VV 的合法 full-virtual IBP families 已完成 exact NeatIBP→Kira reduction 与逐源回装，当前该子集为 master-free。**完整二圈积分结果仍未完成。**
+当前待完成的是有限支撑声明下的二圈 RV/RR request-level source coverage、积分与 region-subtracted 终端闭合。现有 full-virtual IBP／NeatIBP→Kira 算法继续作为实现起点，但不能用纯 virtual 的数学结论代替 mixed／real 输入的当前验收。**完整二圈积分结果仍未完成。**
 
 当前最高优先级是：
 
@@ -15,7 +15,7 @@
 5. 请求阶段要求时再完成 integrated overlap/zero-bin、反项、归一化与重整化；
 6. 独立物理检验与资源/故障验收。
 
-已经交付的 Bare 二圈来源覆盖、现有一圈解析链、full-virtual IBP family 构造、endpoint order-0 链等不再作为待办重复建设。
+现有一圈解析算法、full-virtual IBP family 构造和 endpoint order-0 链不重复建设。后续必须使用当前 `PhaseSpaceSupport`、完整 source 集合和显式 region-subtraction 语义推进二圈；不能恢复其他 checkout、保存答案或先前积分域来替代 fresh 数学构造。
 
 ## 1. RV／RR 表示与后端交接
 
@@ -44,6 +44,10 @@
 后端成功只表示完成对应数学任务，不表示整个 contribution/request 完成。
 
 ## 2. 解析积分与 regulator 闭合
+
+### 2.0 多圈有限支撑与区域坐标
+
+在现有一圈解析链上推进二圈 RV/RR 的总 soft-plus 支撑、overlap intersections 与完整 contribution coverage。耦合仿射坐标、非连通或多变量 support、多个同时缩放的 recoil／Fourier 坐标必须先建立有证明的坐标作用和域变换，不能按单坐标公式静默外推。未消去的有限区间 Bessel 核需要独立的解析积分范围及有序极限证明；不得为凑齐终态丢弃它们。OPMC 不增加其他 rapidity prescription 或选项，始终使用既有 Becher–Bell 实现。
 
 ### 2.1 scalar special functions 的 Laurent 展开
 

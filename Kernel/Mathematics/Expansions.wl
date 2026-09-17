@@ -5,6 +5,8 @@
 ClearAll[
   regionExpansionData,
   regionExpansionScalingPairs,
+  regionExpansionScalingOperand,
+  regionExpansionAffineData,
   regionExpansionScalingPower,
   regionExpansionDependsQ,
   regionExpansionDecision,
@@ -21,6 +23,11 @@ ClearAll[
   regionExpansionLeadingSum,
   regionExpansionLeadingProduct,
   regionExpansionLeadingPower,
+  regionExpansionFormalScaleDenominator,
+  regionExpansionFormalScale,
+  regionExpansionFormalSeriesConvert,
+  regionExpansionPolynomialValuation,
+  regionExpansionResolveLeadingCancellation,
   regionExpansionExpandValue,
   ExpandRegion
 ];
@@ -28,13 +35,78 @@ ClearAll[
 regionExpansionData[ScalingRegion[_, data_Association]] := data;
 regionExpansionData[_] := $Failed;
 
-regionExpansionScalingPairs[region_ScalingRegion] := Module[{rules},
+(* A nonzero, fixed scalar multiple has the same homogeneous power as its
+   vector.  Normalize this before matching, so k and -k define one scaling
+   action rather than unrelated syntactic rules. *)
+regionExpansionScalingOperand[expression_] := Module[{parts, coefficient, normalized},
+  normalized = regionExpansionNormalizeCoefficient[expression];
+  If[! MatchQ[normalized, _IRProduct], Return[normalized]];
+  parts = regionExpansionVectorFactorization[normalized];
+  coefficient = coefficientDomainToOrdinary[First[parts]];
+  If[MatchQ[coefficient, _Integer | _Rational] && coefficient =!= 0 &&
+      MatchQ[Last[parts], _IRMomentum | _IRExternalVector],
+    Last[parts], normalized]
+];
+
+(* Infer an exact affine scaling action only for declared scalar coordinates.
+   If c+a x scales with power p, then x(lambda)=(lambda^p(c+a x)-c)/a.
+   The fixed-center coefficient and the exact action are both retained; a
+   shifted coordinate must not be mistaken for a homogeneously small x. *)
+regionExpansionAffineData[coordinate_, pairs_List, coordinates_List, assumptions_] := Module[
+  {records = {}, lhs, coefficient, ordinary, constant, center, record, centers},
+  Do[
+    lhs = ReleaseHold[First[pair]];
+    If[FreeQ[lhs, coordinate], Continue[]];
+    coefficient = phaseSpaceLinearCoefficient[lhs, coordinate];
+    If[coefficient === $Failed, Continue[]];
+    ordinary = coefficientDomainToOrdinary[coefficient];
+    If[! MatchQ[ordinary, _Integer | _Rational] || ordinary === 0, Continue[]];
+    constant = regionExpansionNormalizeCoefficient[IRSum[{
+      lhs, IRProduct[{IRScalar[-ordinary], coordinate}]
+    }]];
+    If[! FreeQ[constant, coordinate], Continue[]];
+    If[AnyTrue[coordinates, ! FreeQ[constant, #] &],
+      Return[Failure["CoupledAffineRegionCoordinatesRequired",
+        <|"Coordinate" -> coordinate, "ScalingOperand" -> lhs|>]]
+    ];
+    If[regionExpansionDependsQ[constant, pairs],
+      Return[Failure["RegionAffineCenterMustBeInvariant",
+        <|"Coordinate" -> coordinate, "CenterTerm" -> constant|>]]
+    ];
+    center = regionExpansionNormalizeCoefficient[
+      IRProduct[{IRScalar[-1/ordinary], constant}]];
+    AppendTo[records, <|"Coordinate" -> coordinate, "Operand" -> lhs,
+      "Slope" -> ordinary, "Constant" -> constant,
+      "Center" -> center, "Power" -> Last[pair]|>],
+    {pair, pairs}
+  ];
+  If[records === {}, Return[Missing["NoAffineScaling"]]];
+  record = First[records];
+  If[! AllTrue[records, SameQ[#["Power"], record["Power"]] &&
+      regionExpansionZeroQ[IRSum[{#["Center"],
+        IRProduct[{IRScalar[-1], record["Center"]}]}]] &],
+    Return[Failure["IncompatibleAffineRegionScalings", <|"Scalings" -> records|>]]
+  ];
+  If[! MatchQ[record["Power"], _Integer | _Rational],
+    Return[Failure["RationalAffineRegionPowerRequired", <|"Scaling" -> record|>]]
+  ];
+  If[record["Power"] > 0 && ! regionExpansionZeroQ[record["Center"]],
+    ordinary = coefficientDomainToOrdinary[record["Center"]];
+    If[MissingQ[ordinary] || ! regionExpansionDecision[ordinary != 0, assumptions],
+      Return[Failure["NonzeroAffineRegionCenterUnproven", <|"Scaling" -> record|>]]
+    ]
+  ];
+  record
+];
+
+regionExpansionScalingPairs[region_ScalingRegion] := Module[{rules, pairs},
   rules = Lookup[regionExpansionData[region], "ScalingRules", Missing["NotSpecified"]];
   If[! MatchQ[rules, {(_Rule | _RuleDelayed)...}], Return[$Failed]];
-  rules /. {
-    Rule[left_, right_] :> {HoldComplete[left], right},
-    RuleDelayed[left_, right_] :> {HoldComplete[left], right}
-  }
+  pairs = Map[Function[rule,
+    With[{operand = regionExpansionScalingOperand[First[rule]]},
+      {HoldComplete[operand], Last[rule]}]], rules];
+  If[AnyTrue[GatherBy[pairs, First], Length[DeleteDuplicates[Last /@ #]] > 1 &],
+    $Failed, DeleteDuplicates[pairs]]
 ];
 
 regionExpansionScalingPower[expr_, pairs_List] := Module[{match},
@@ -61,7 +133,7 @@ regionExpansionCleanSum[terms_List] := Module[{nonzero},
   ]
 ];
 
-regionExpansionVectorValuedQ[_IRMomentum] := True;
+regionExpansionVectorValuedQ[_IRMomentum | _IRExternalVector] := True;
 regionExpansionVectorValuedQ[IRSum[terms_List]] :=
   terms =!= {} && AllTrue[terms, regionExpansionVectorValuedQ];
 regionExpansionVectorValuedQ[IRProduct[factors_List]] :=
@@ -186,6 +258,268 @@ regionExpansionMinimum[orders_List, assumptions_] := Module[{minimum, relation},
   minimum
 ];
 
+(* When the individually leading terms of an exact sum cancel, the next
+   nonzero region power cannot be inferred from those leading records alone.
+   The fallback below introduces a private formal scaling parameter, applies
+   the declared scaling rules to the complete sum, and accepts a result only
+   when the scaled scalar expression is an exact rational function of that
+   parameter.  Its valuation is then algebraic; no finite Series search or
+   guessed truncation order is used. *)
+regionExpansionFormalScaleDenominator[pairs_List, leadingRules_List] := Module[
+  {powers, customPowers},
+  customPowers = Join[
+    Cases[leadingRules, Rule[_, RegionLeadingTerm[p_, _]] :> p],
+    Cases[leadingRules, RuleDelayed[_, RegionLeadingTerm[p_, _]] :> p]
+  ];
+  powers = Join[Last /@ pairs, customPowers];
+  If[
+    ! AllTrue[powers, MatchQ[#, _Integer | _Rational] &],
+    Return[Failure[
+      "RegionFormalScalingRequiresRationalPowers",
+      <|"Powers" -> powers|>
+    ]]
+  ];
+  If[powers === {}, 1, Apply[LCM, Denominator /@ powers]]
+];
+
+regionExpansionFormalScale[
+  expr_, pairs_List, leadingRules_List, lambda_Symbol, denominator_Integer, affine_List
+] := Module[{match, custom, power, left, right, expanded, record},
+  match = SelectFirst[
+    pairs,
+    SameQ[First[#], HoldComplete[expr]] &,
+    Missing["NotScaled"]
+  ];
+  If[! MissingQ[match],
+    power = denominator Last[match];
+    If[! IntegerQ[power],
+      Return[Failure[
+        "RegionFormalScalingPowerNotIntegerized",
+        <|"Power" -> Last[match], "Denominator" -> denominator|>
+      ]]
+    ];
+    Return[canonicalizeIR[IRProduct[{IRScalar[lambda^power], expr}]]]
+  ];
+  record = SelectFirst[affine, SameQ[#["Coordinate"], expr] &, None];
+  If[AssociationQ[record],
+    Return[canonicalizeIR[IRProduct[{
+      IRScalar[1/record["Slope"]],
+      IRSum[{
+        IRProduct[{IRScalar[lambda^(denominator record["Power"])], record["Operand"]}],
+        IRProduct[{IRScalar[-1], record["Constant"]}]
+      }]
+    }]]]
+  ];
+  custom = Replace[Unevaluated[expr], leadingRules, {0}];
+  If[MatchQ[custom, RegionLeadingTerm[_, _]],
+    power = denominator custom[[1]];
+    If[! IntegerQ[power],
+      Return[Failure[
+        "RegionFormalLeadingRulePowerNotIntegerized",
+        <|"Power" -> custom[[1]], "Denominator" -> denominator|>
+      ]]
+    ];
+    Return[canonicalizeIR[
+      IRProduct[{IRScalar[lambda^power], custom[[2]]}]
+    ]]
+  ];
+  If[Head[Unevaluated[expr]] === IRScalarProduct,
+    left = regionExpansionFormalScale[
+      expr[[2]], pairs, leadingRules, lambda, denominator, affine
+    ];
+    right = regionExpansionFormalScale[
+      expr[[3]], pairs, leadingRules, lambda, denominator, affine
+    ];
+    If[FailureQ[left], Return[left]];
+    If[FailureQ[right], Return[right]];
+    expanded = regionExpansionExpandScalarProduct[expr[[1]], left, right];
+    Return[regionExpansionNormalizeCoefficient[expanded]]
+  ];
+  algebraMapChildren[
+    Function[value,
+      regionExpansionFormalScale[
+        value, pairs, leadingRules, lambda, denominator, affine
+      ]
+    ],
+    expr
+  ]
+];
+
+regionExpansionFormalSeriesConvert[expression_, lambda_Symbol] := Module[
+  {frozen = {}, freeze, toOrdinary, fromOrdinary, ordinary, failure = None},
+  freeze[value_] := Module[{position, symbol},
+    position = SelectFirst[
+      Range[Length[frozen]],
+      SameQ[frozen[[#, 2]], value] &,
+      Missing["NotFound"]
+    ];
+    If[! MissingQ[position], Return[frozen[[position, 1]]]];
+    symbol = Unique["EFTrix`Private`regionFormalCoefficient$"];
+    AppendTo[frozen, {symbol, value}];
+    symbol
+  ];
+  toOrdinary[value_] := Which[
+    MatchQ[value, IRScalar[_]], value[[1]],
+    Head[Unevaluated[value]] === IRSum,
+      Total[toOrdinary /@ value[[1]]],
+    Head[Unevaluated[value]] === IRProduct,
+      Times @@ (toOrdinary /@ value[[1]]),
+    Head[Unevaluated[value]] === IRPower,
+      toOrdinary[value[[1]]]^toOrdinary[value[[2]]],
+    AtomQ[Unevaluated[value]], value,
+    FreeQ[value, lambda] && algebraIndices[value] === {} &&
+        ! lorentzVectorQ[value] &&
+        FreeQ[value, _IRNCProduct | _IRMatrixElement], freeze[value],
+    True,
+      failure = Failure[
+        "UnsupportedRegionFormalSeriesNode",
+        <|"Expression" -> HoldForm[value]|>
+      ];
+      0
+  ];
+  fromOrdinary[value_] := Module[{position},
+    If[AtomQ[Unevaluated[value]],
+      position = SelectFirst[
+        Range[Length[frozen]],
+        SameQ[frozen[[#, 1]], value] &,
+        Missing["NotFound"]
+      ];
+      If[! MissingQ[position], Return[frozen[[position, 2]]]];
+      Return[IRScalar[value]]
+    ];
+    Which[
+      Head[Unevaluated[value]] === Plus,
+        canonicalizeIR[IRSum[fromOrdinary /@ (List @@ value)]],
+      Head[Unevaluated[value]] === Times,
+        canonicalizeIR[IRProduct[fromOrdinary /@ (List @@ value)]],
+      Head[Unevaluated[value]] === Power,
+        canonicalizeIR[
+          IRPower[fromOrdinary[value[[1]]], fromOrdinary[value[[2]]]]
+        ],
+      True,
+        Failure[
+          "UnsupportedRegionFormalCoefficientNode",
+          <|"Expression" -> HoldForm[value]|>
+        ]
+    ]
+  ];
+  ordinary = toOrdinary[expression];
+  If[FailureQ[failure], Return[failure]];
+  <|
+    "Ordinary" -> ordinary,
+    "FromOrdinary" -> fromOrdinary,
+    "FrozenObjects" -> frozen
+  |>
+];
+
+regionExpansionPolynomialValuation[polynomial_, lambda_Symbol] := Module[
+  {expanded, rules, powers, minimum, coefficient},
+  expanded = Expand[polynomial];
+  If[TrueQ[expanded === 0],
+    Return[Failure["RegionFormalPolynomialZero", <||>]]
+  ];
+  If[! PolynomialQ[expanded, lambda],
+    Return[Failure[
+      "RegionFormalPolynomialRequired",
+      <|"Expression" -> HoldForm[expanded]|>
+    ]]
+  ];
+  rules = CoefficientRules[expanded, lambda];
+  If[rules === {},
+    Return[Failure["RegionFormalPolynomialCoefficientRulesRequired", <||>]]
+  ];
+  powers = (First[First[#]] &) /@ rules;
+  minimum = Min[powers];
+  coefficient = Total[
+    Last /@ Select[rules, First[First[#]] === minimum &]
+  ];
+  If[TrueQ[coefficient === 0],
+    Return[Failure[
+      "RegionFormalLeadingCoefficientZero",
+      <|"Power" -> minimum|>
+    ]]
+  ];
+  <|"Power" -> minimum, "Coefficient" -> coefficient|>
+];
+
+regionExpansionResolveLeadingCancellation[
+  expression_, previousPower_, region_, pairs_List, assumptions_, leadingRules_List
+] := Module[
+  {denominator, lambda, scaled, failure, normalized, conversion, rational,
+   numerator, denominatorPolynomial, numeratorData, denominatorData,
+   power, coefficientOrdinary, coefficient},
+  (* A leading-rule replacement is not an exact identity: its unknown
+     remainder cannot certify the next coefficient after cancellation. *)
+  If[leadingRules =!= {},
+    Return[Failure["ExactRegionScalingRequiredAfterCancellation", <||>]]
+  ];
+  denominator = regionExpansionFormalScaleDenominator[pairs, leadingRules];
+  If[FailureQ[denominator], Return[denominator]];
+  lambda = Unique["EFTrix`Private`regionScale$"];
+  scaled = regionExpansionFormalScale[
+    expression, pairs, leadingRules, lambda, denominator,
+    Lookup[region[[2]], "AffineCoordinateScalings", {}]
+  ];
+  failure = FirstCase[
+    scaled,
+    item_Failure :> item,
+    Missing["NotFound"],
+    {0, Infinity}
+  ];
+  If[FailureQ[failure], Return[failure]];
+  normalized = regionExpansionNormalizeCoefficient[scaled];
+  conversion = regionExpansionFormalSeriesConvert[normalized, lambda];
+  If[FailureQ[conversion], Return[conversion]];
+  rational = Quiet@Check[
+    Cancel[Together[conversion["Ordinary"]]],
+    $Failed
+  ];
+  If[rational === $Failed,
+    Return[Failure[
+      "RegionFormalRationalNormalizationFailed",
+      <|"Expression" -> HoldForm[conversion["Ordinary"]]|>
+    ]]
+  ];
+  numerator = Numerator[rational];
+  denominatorPolynomial = Denominator[rational];
+  numeratorData = regionExpansionPolynomialValuation[numerator, lambda];
+  If[FailureQ[numeratorData], Return[numeratorData]];
+  denominatorData = regionExpansionPolynomialValuation[
+    denominatorPolynomial, lambda
+  ];
+  If[FailureQ[denominatorData], Return[denominatorData]];
+  power = (numeratorData["Power"] - denominatorData["Power"])/denominator;
+  If[
+    ! regionExpansionDecision[power > previousPower, assumptions],
+    Return[Failure[
+      "RegionFormalCancellationDidNotRaisePower",
+      <|"PreviousPower" -> previousPower, "FormalPower" -> power|>
+    ]]
+  ];
+  coefficientOrdinary = Quiet@Check[
+    Cancel[
+      numeratorData["Coefficient"]/denominatorData["Coefficient"]
+    ],
+    $Failed
+  ];
+  If[coefficientOrdinary === $Failed || TrueQ[coefficientOrdinary === 0],
+    Return[Failure[
+      "RegionFormalLeadingCoefficientUnresolved",
+      <|"Coefficient" -> HoldForm[coefficientOrdinary]|>
+    ]]
+  ];
+  coefficient = conversion["FromOrdinary"][coefficientOrdinary];
+  If[FailureQ[coefficient], Return[coefficient]];
+  coefficient = regionExpansionNormalizeCoefficient[coefficient];
+  If[regionExpansionZeroQ[coefficient],
+    Return[Failure[
+      "RegionFormalLeadingCoefficientReconstructsZero",
+      <|"Power" -> power|>
+    ]]
+  ];
+  regionExpansionResult[power, coefficient]
+];
+
 regionExpansionResult[power_, coefficient_] := <|
   "Status" -> "Accepted",
   "Power" -> power,
@@ -213,12 +547,28 @@ regionExpansionLeadingSum[terms_List, constructor_, region_, pairs_, assumptions
   coefficient = regionExpansionNormalizeCoefficient[coefficient];
   If[regionExpansionZeroQ[coefficient],
     (* Exact cancellation of the full sum is different from cancellation of
-       only its leading terms. Use formal ring operations, not a numerical
-       zero test, before certifying the former. The latter remains unresolved. *)
+       only its leading terms.  First certify an identically zero sum in the
+       formal ring.  Otherwise use the exact rational formal-scaling fallback
+       to determine the next nonzero power; if that proof is unavailable the
+       expansion remains rejected. *)
     full = regionExpansionNormalizeCoefficient[constructor[terms]];
     If[regionExpansionExactZeroQ[full], Return[regionExpansionResult[0, IRScalar[0]]]];
+    coefficient = regionExpansionResolveLeadingCancellation[
+      full,
+      minimum,
+      region,
+      pairs,
+      assumptions,
+      leadingRules
+    ];
+    If[
+      AssociationQ[coefficient] &&
+        Lookup[coefficient, "Status", "Rejected"] === "Accepted",
+      Return[coefficient]
+    ];
     Return[<|"Status" -> "Rejected", "Reason" -> "LeadingTermsCancel",
-      "Source" -> full, "Terms" -> expanded|>]
+      "Source" -> full, "Terms" -> expanded,
+      "FormalScalingFallback" -> coefficient|>]
   ];
   regionExpansionResult[minimum, coefficient]
 ];
@@ -251,7 +601,7 @@ regionExpansionLeadingPower[base_, exponent_, region_, pairs_, assumptions_, lea
 ];
 
 regionExpansionLeading[expr_, region_, pairs_, assumptions_, leadingRules_] := Module[
-  {scaledPower, custom, expanded, metadata, direction, momentum, prescription,
+  {scaledPower, affineRecord, custom, expanded, metadata, direction, momentum, prescription,
    space, scalar, definition, mass, propagatorPower, spaces, tensorID,
    indices, arguments, argumentStructure, argumentExpansions, argumentPowers,
    expandedScalarProduct, integrationVariables,
@@ -264,7 +614,25 @@ regionExpansionLeading[expr_, region_, pairs_, assumptions_, leadingRules_] := M
     Return[regionExpansionResult[custom[[1]], custom[[2]]]]
   ];
 
-  If[! regionExpansionDependsQ[Unevaluated[expr], pairs],
+  affineRecord = SelectFirst[
+    Lookup[region[[2]], "AffineCoordinateScalings", {}],
+    SameQ[#["Coordinate"], expr] &, None
+  ];
+  If[AssociationQ[affineRecord],
+    Return[Which[
+      affineRecord["Power"] == 0, regionExpansionResult[0, expr],
+      regionExpansionZeroQ[affineRecord["Center"]],
+        regionExpansionResult[affineRecord["Power"], expr],
+      affineRecord["Power"] > 0,
+        regionExpansionResult[0, affineRecord["Center"]],
+      True,
+        regionExpansionResult[affineRecord["Power"], canonicalizeIR[IRProduct[{
+          IRScalar[1/affineRecord["Slope"]], affineRecord["Operand"]}]]]
+    ]]
+  ];
+  If[! regionExpansionDependsQ[Unevaluated[expr], pairs] &&
+      AllTrue[Lookup[region[[2]], "AffineCoordinateScalings", {}],
+        FreeQ[expr, #["Coordinate"]] &],
     Return[regionExpansionResult[0, expr]]
   ];
 
@@ -567,7 +935,7 @@ regionExpansionExpandValue[value_, region_, pairs_, assumptions_, leadingRules_]
   regionExpansionLeading[value, region, pairs, assumptions, leadingRules];
 
 ExpandRegion[expr_, region_ScalingRegion] := Module[
-  {pairs, data, assumptions, leadingRules, result},
+  {pairs, data, assumptions, leadingRules, result, affine, failure, workingRegion},
   pairs = regionExpansionScalingPairs[region];
   data = regionExpansionData[region];
   If[pairs === $Failed || data === $Failed,
@@ -584,9 +952,18 @@ ExpandRegion[expr_, region_ScalingRegion] := Module[
       <|"Status" -> "Rejected", "Reason" -> "InvalidLeadingRules"|>
     ]]
   ];
+  affine = DeleteMissing[regionExpansionAffineData[
+      #, pairs, Lookup[data, "ScalarCoordinates", {}], assumptions
+    ] & /@ Lookup[data, "ScalarCoordinates", {}]];
+  failure = SelectFirst[affine, FailureQ, None];
+  If[FailureQ[failure], Return[RegionExpansionIR[expr, <|
+    "Status" -> "Rejected", "Reason" -> "InvalidAffineRegionScaling",
+    "Cause" -> failure, "Region" -> region|>]]];
+  workingRegion = ScalingRegion[region[[1]], Join[data,
+    <|"AffineCoordinateScalings" -> affine|>]];
   result = regionExpansionLeading[
     expr,
-    region,
+    workingRegion,
     pairs,
     assumptions,
     leadingRules

@@ -452,6 +452,24 @@ integralTaskBuildData[
 ];
 
 BuildIntegralTaskIR[
+  sources : {OnShellPhaseSpaceIR[_, _Association] ...},
+  problem : CompiledSCETProblem[_, _Association]
+] := Module[{aggregated, tasks, failure},
+  aggregated = calculationPhaseSpaceAggregateCompatible[sources];
+  If[FailureQ[aggregated], Return[aggregated]];
+  tasks = BuildIntegralTaskIR[#, problem] & /@ aggregated;
+  failure = SelectFirst[tasks, FailureQ, Missing["NotFound"]];
+  If[
+    FailureQ[failure],
+    integralTaskCalculationFailure[
+      "IntegralTaskListConstructionFailed",
+      <|"Cause" -> failure, "AggregatedSources" -> aggregated|>
+    ],
+    tasks
+  ]
+];
+
+BuildIntegralTaskIR[
   source : OnShellPhaseSpaceIR[onShellID_, data_Association],
   CompiledSCETProblem[problemID_, problemData_Association]
 ] := Module[{requestContract, taskData, task, validation},

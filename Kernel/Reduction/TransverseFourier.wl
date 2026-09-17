@@ -112,7 +112,15 @@ transverseFourierData[
       "TransverseOnShellParameterizationRequired"
     ]]
   ];
-  momentumRule = parameterization["MomentumRule"];
+  (* A region may retain only the leading hard component of the record
+     owning the free coordinate.  Its soft recoil can simultaneously appear
+     in another (eliminated) momentum's TransverseSolution.  Recover the common
+     declared light-cone frame from all records sharing this coordinate,
+     never from an assumption about which cut particle owned the pivot. *)
+  momentumRule = Lookup[Select[parameterizations,
+    SameQ[Lookup[#, "TransverseVariable", None], transverse] ||
+      ! FreeQ[Lookup[#, "TransverseSolution", None], transverse] &],
+    "MomentumRule", {}];
   directions = DeleteDuplicates@Cases[
     momentumRule,
     m : IRMomentum[_IRLightConeDirection, parentSpace] :> m,
@@ -141,6 +149,11 @@ transverseFourierData[
       "UnnormalizedTransverseDenominatorRemains"
     ]]
   ];
+  (* The angular transform is linear.  Expose the exact additive terms of
+     a summed scalar source before locating its Fourier characters; otherwise
+     a factored sum of different phases is mistaken for one nonlinear phase. *)
+  stabilized = canonicalizeIR[algebraExpandProducts[stabilized]];
+  If[FailureQ[stabilized], Return[stabilized]];
   terms = If[Head[stabilized] === IRSum, stabilized[[1]], {stabilized}];
   (* The target coordinate identity must not itself contain the eliminated
      vector; otherwise a structural FreeQ check would mistake provenance in the
