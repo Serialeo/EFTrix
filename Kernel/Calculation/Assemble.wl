@@ -70,7 +70,6 @@ ClearAll[
   assemblyStatisticsSlots,
   assemblyStatisticsVertexKey,
   assemblyStatisticsOccurrences,
-  assemblyDirectedEdgeRecord,
   assemblyOpenIndices,
   assemblyStateSums,
   assemblyCanonicalScope,
@@ -794,6 +793,7 @@ assemblyVirtualEdgeContributionRecords[
                 "AssignedRays" -> rays,
                 "StatisticsSlots" -> data["Slots"],
                 "StatisticsRays" -> orderedRays,
+                "WickContractionOrder" -> Lookup[data, "WickContractionOrder", None],
                 "Expression" -> assemblyInsertKernel[
                   data["Kernel"],
                   data["Slots"],
@@ -911,8 +911,8 @@ assemblySourceTermAssignmentProvenance[
     "SourceKernelTermPosition" -> termPosition,
     "AssignmentPosition" -> assignmentPosition,
     "TermRuleIDs" -> ruleIDs,
-    "AssignedEdgeLabels" -> Lookup[assignedRays, "EdgeLabel"],
-    "AssignedEndpoints" -> Lookup[assignedRays, "Endpoint"],
+    "AssignedEdgeLabels" -> (Lookup[#, "EdgeLabel"] & /@ assignedRays),
+    "AssignedEndpoints" -> (Lookup[#, "Endpoint"] & /@ assignedRays),
     "AttachmentAssignments" -> assignments,
     "AttachedAssignments" -> actualAttachmentAssignments
   |>
@@ -1509,7 +1509,8 @@ assemblyRealizationRecord[
         "SlotAssignment",
         "AssignedRays",
         "StatisticsSlots",
-        "StatisticsRays"
+        "StatisticsRays",
+        "WickContractionOrder"
       }
     ] &,
     combination
@@ -2060,6 +2061,7 @@ assemblyStatisticsOccurrences[
             With[{ray = orderedRays[[slotPosition]]},
               <|
                 "VertexLabel" -> vertexLabel,
+                "Branch" -> assemblyVertexBranch[cutData,vertex[[1]]],
                 "VertexPosition" -> First[vertexPosition],
                 "SlotPosition" -> slotPosition,
                 "EdgeLabel" -> ray["EdgeLabel"],
@@ -2081,25 +2083,6 @@ assemblyStatisticsOccurrences[
   If[FailureQ[failure], failure, Flatten[occurrenceGroups, 1]]
 ];
 
-assemblyDirectedEdgeRecord[
-  cutData_Association,
-  edgeLabel_
-] := Module[{edgeData},
-  edgeData = assemblyRawEdge[cutData, edgeLabel][[2]];
-  <|
-    "EdgeLabel" -> edgeLabel,
-    "SourceVertexLabel" -> assemblyCanonicalLabel[
-      cutData["ForwardVertexLabels"],
-      edgeData["Source"]
-    ],
-    "TargetVertexLabel" -> assemblyCanonicalLabel[
-      cutData["ForwardVertexLabels"],
-      edgeData["Target"]
-    ],
-    "Field" -> edgeData["Field"],
-    "DualField" -> edgeData["DualField"]
-  |>
-];
 
 ComputeStatisticsSign[
   problem_,
@@ -2115,9 +2098,9 @@ ComputeStatisticsSign[
     oddEdges,
     oddEdgeLabels,
     occurrences,
-    sourceEdgeLabels,
     realizationKey,
     selectedSlotData,
+    contractionOrders,
     result
   },
   realizationKey = Lookup[
@@ -2158,12 +2141,26 @@ ComputeStatisticsSign[
     realization
   ];
   If[FailureQ[occurrences], Return[occurrences]];
-  sourceEdgeLabels = DeleteDuplicates@Cases[
-    occurrences,
-    occurrence_Association /;
-      occurrence["VertexKind"] === "Source" :>
-        occurrence["EdgeLabel"]
-  ];
+  contractionOrders=Map[Function[edgeLabel,Module[{pair,particle,choice,order,endpoints},
+    pair=Select[occurrences,#["EdgeLabel"]===edgeLabel&];
+    If[Length[pair]=!=2,Return[Failure["WickEdgeRequiresTwoOccurrences",<|"EdgeLabel"->edgeLabel|>],Module]];
+    If[MemberQ[cutData["CutEdgeLabels"],edgeLabel],
+      particle=Select[cutData["CutParticles"],#[[2,"EdgeID"]]===edgeLabel&];
+      If[Length[particle]=!=1,Return[Failure["WickCutParticleUnresolved",<||>],Module]];
+      order=Lookup[First[particle][[2]],"WickContractionOrder",None];
+      If[!ListQ[order] || Sort[order]=!=Sort[Lookup[pair,"Branch"]],
+        Return[Failure["WickCutContractionOrderRequired",<|"EdgeLabel"->edgeLabel|>],Module]];
+      endpoints=Table[First[Select[pair,#["Branch"]===br&]]["Endpoint"],{br,order}],
+      choice=Select[selectedSlotData,#["Kind"]==="VirtualEdge"&&#["ComponentLabel"]===edgeLabel&];
+      If[Length[choice]=!=1,Return[Failure["WickVirtualChoiceUnresolved",<||>],Module]];
+      choice=First[choice];order=Lookup[choice,"WickContractionOrder",None];
+      If[!ListQ[order] || Sort[order]=!={1,2} || Length[choice["StatisticsRays"]]=!=2,
+        Return[Failure["WickVirtualContractionOrderRequired",<|"EdgeLabel"->edgeLabel|>],Module]];
+      endpoints=Lookup[choice["StatisticsRays"][[order]],"Endpoint"]
+    ];
+    <|"EdgeLabel"->edgeLabel,"OrderedEndpoints"->endpoints|>
+  ]],oddEdgeLabels];
+  result=SelectFirst[contractionOrders,FailureQ,None];If[FailureQ[result],Return[result]];
   result = statisticsSignFromResolvedGraph[
     <|
       "CutGraphID" -> cutGraphID,
@@ -2171,11 +2168,9 @@ ComputeStatisticsSign[
       "BranchOrder" -> conventionData["BranchOrder"],
       "ExternalSourceOrder" -> conventionData["ExternalSourceOrder"],
       "PairingCrossingFactor" -> conventionData["PairingCrossingFactor"],
-      "ClosedCycleFactor" -> conventionData["ClosedCycleFactor"],
+      "ContractionOrders" -> contractionOrders,
       "Occurrences" -> occurrences,
-      "OddEdgeLabels" -> oddEdgeLabels,
-      "SourceEdgeLabels" -> sourceEdgeLabels,
-      "DirectedEdges" -> (assemblyDirectedEdgeRecord[cutData, #] & /@ oddEdgeLabels)
+      "OddEdgeLabels" -> oddEdgeLabels
     |>
   ];
   If[FailureQ[result], Return[result]];
@@ -2343,8 +2338,11 @@ assemblyContributionMetadata[
   assemblyPerturbativeOrder[problemData]
 ];
 
-assemblyResolvedBareIntegrandDimension[routingData_Association] := Module[
-  {momenta, invalid, dimensions},
+assemblyResolvedBareIntegrandDimension[routingData_Association, declaredSpace_] := Module[
+  {momenta, invalid, dimensions, declaredDimension},
+  If[! MatchQ[declaredSpace, IRAlgebraSpace[_, KeyValuePattern[{"Dimension" -> _}]]],
+    Return[Failure["BareIntegrandDeclaredMomentumSpaceRequired", <|"Space" -> declaredSpace|>]]];
+  declaredDimension = declaredSpace[[2, "Dimension"]];
   momenta = DeleteDuplicates@Cases[
     {
       Lookup[routingData, "CutMomentumBasis", {}],
@@ -2372,7 +2370,7 @@ assemblyResolvedBareIntegrandDimension[routingData_Association] := Module[
       <|"Momenta" -> invalid|>
     ]]
   ];
-  dimensions = DeleteDuplicates[assemblyMomentumDimension /@ momenta];
+  dimensions = DeleteDuplicates[Prepend[assemblyMomentumDimension /@ momenta, declaredDimension]];
   If[
     Length[dimensions] =!= 1,
     Failure[
@@ -2568,7 +2566,7 @@ assemblySharedBareIntegrandData[
       <|"CutGraphID" -> cutGraphID|>
     ]]
   ];
-  dimension = assemblyResolvedBareIntegrandDimension[routingData];
+  dimension = assemblyResolvedBareIntegrandDimension[routingData, cutData["MomentumSpace"]];
   If[FailureQ[dimension], Return[dimension]];
   modelParameters = Lookup[problemData["RuleDatabase"][[2]], "Parameters", <||>];
   measurementParameters = Lookup[measurementData, "Parameters", <||>];

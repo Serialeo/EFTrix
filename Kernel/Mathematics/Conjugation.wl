@@ -27,7 +27,7 @@ conjugationLookup[data_Association, category_String, key_] := Module[{table},
 
 conjugationValidateMap[data_Association] := Module[{categories, missing},
   categories = {"Scalars", "AlgebraSpaces", "IndexSpaces", "Variances",
-    "Fields", "Representations", "PolePrescriptions", "Tensors"};
+    "Orientations", "Fields", "Representations", "PolePrescriptions", "Tensors"};
   missing = Select[categories, ! AssociationQ[Lookup[data, #, None]] &];
   If[missing =!= {}, conjugationFail["InvalidConjugationMap",
     <|"InvalidCategories" -> missing|>]];
@@ -74,6 +74,7 @@ conjugationMetadataValue[key_, value_, data_Association] := Which[
       "RepresentationSpace", "AdjointSpace", "MomentumSpace"}, key],
     conjugationLookup[data, "AlgebraSpaces", value],
   key === "Variance", conjugationLookup[data, "Variances", value],
+  key === "Orientation", conjugationLookup[data, "Orientations", value],
   MemberQ[{"Definition", "Expression", "Kernel", "Indices", "IndexBindings",
       "OpenIndices", "Slots", "RaySlots", "PolePrescription", "Momentum"}, key],
     conjugationIR[value, data],
@@ -153,6 +154,10 @@ conjugationIR[IRField[id_], data_Association] :=
   IRField[conjugationLookup[data, "Fields", id]];
 conjugationIR[IRRepresentation[id_], data_Association] :=
   IRRepresentation[conjugationLookup[data, "Representations", id]];
+conjugationIR[IRSum[terms_List], data_Association] :=
+  canonicalizeIR[IRSum[conjugationIR[#, data] & /@ terms]];
+conjugationIR[IRProduct[factors_List], data_Association] :=
+  canonicalizeIR[IRProduct[conjugationIR[#, data] & /@ factors]];
 conjugationIR[IRNCProduct[space_, factors_List], data_Association] :=
   IRNCProduct[conjugationLookup[data, "AlgebraSpaces", space],
     Reverse[conjugationIR[#, data] & /@ factors]];
@@ -187,7 +192,7 @@ conjugationIR[expression_List, data_Association] :=
   conjugationIR[#, data] & /@ expression;
 conjugationIR[expression_?AtomQ, _Association] := expression;
 conjugationIR[expression_, data_Association] /; MemberQ[
-  {IRSum, IRProduct, IRBoundExpression, IRIndexBinding, IRScalarProduct,
+  {IRBoundExpression, IRIndexBinding, IRScalarProduct,
     IRPropagatorDenominator, IRScalarPropagatorDenominator, IRAbs, IRExp,
     IRBesselJ, IRBesselK, IRGamma,
     IRLog, IRDelta, IRTheta, IRPositiveEnergyTheta, IROnShellDelta,

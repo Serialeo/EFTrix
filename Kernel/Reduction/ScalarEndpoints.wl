@@ -49,11 +49,9 @@ scalarEndpointData[
   ];
   assumptions = Lookup[data, "Assumptions", {}];
   supportFactors = data["SupportFactors"];
-  If[supportFactors === {},
-    Return[scalarEndpointFailure[
-      "NontrivialScalarSupportRequired"
-    ]]
-  ];
+  (* An empty additional-support list means the entire already declared
+     open unit interval, not missing domain information. The same interval
+     solver proves its endpoints; no boundary is deleted or invented. *)
   If[! AllTrue[supportFactors, MatchQ[#, _IRTheta] &],
     Return[scalarEndpointFailure[
       "ScalarThetaSupportRequired",
@@ -155,7 +153,6 @@ scalarEndpointData[
       "SourceMomentumRouting",
       Missing["NotSpecified"]
     ],
-    "RequestedLimits" -> Lookup[sourceWitnesses, "RequestedLimits", {}],
     "EndpointMap" -> <|
       "SourceLower" -> lower,
       "SourceUpper" -> upper,
@@ -233,8 +230,7 @@ scalarEndpointData[
     "TargetWitnesses" -> targetWitnesses,
     "TransformEvidence" -> evidence,
     "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"],
-    "ExpansionTargets" -> data["ExpansionTargets"]
+    "CalculationTarget" -> data["CalculationTarget"]
   |>
 ];
 

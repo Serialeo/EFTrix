@@ -106,9 +106,17 @@ transverseFourierPhaseData[
    positionSpaceData, coefficient, constant, euclideanCoefficient, ordinary,
    realQ},
   argument = phase[[1]];
+  (* A radial invariant such as k_perp.k_perp may share an exponential
+     with the linear Fourier character.  Identify the character from the
+     explicit position vector rather than counting every scalar product that
+     contains the active transverse vector.  Any remaining nonradial
+     transverse dependence is rejected later, after the self scalar product
+     has been mapped to the radial coordinate. *)
   scalarProducts = DeleteDuplicates@Cases[
     argument,
-    sp_IRScalarProduct /; ! FreeQ[sp, transverse] :> sp,
+    sp_IRScalarProduct /;
+      (SameQ[sp[[2]], transverse] && MatchQ[sp[[3]], _IRExternalVector] ||
+       SameQ[sp[[3]], transverse] && MatchQ[sp[[2]], _IRExternalVector]) :> sp,
     Infinity
   ];
   If[Length[scalarProducts] =!= 1,
@@ -160,12 +168,9 @@ transverseFourierPhaseData[
       transverseFourierProduct[{coefficient, scalarProduct}]
     ]
   }];
-  If[! FreeQ[constant, transverse],
-    Return[transverseFourierFailure[
-      "TransverseDependentFourierPhaseRemainder",
-      <|"Phase" -> HoldForm[phase], "Remainder" -> HoldForm[constant]|>
-    ]]
-  ];
+  (* The remainder may still contain rotational invariants of the active
+     transverse vector.  Their radiality is proved by transverseFourierTerm
+     with the same self-product rule used for the rest of the integrand. *)
   euclideanCoefficient = canonicalizeIR@transverseFourierProduct[{
     IRScalar[-I], coefficient, IRPower[metricFactor, IRScalar[-1]]
   }];
@@ -206,7 +211,7 @@ transverseFourierTerm[
 ] := Module[
   {normalizedTerm, phases, phaseData, position, positionSpace, coefficient,
    scale, order, halfDimension, argument, angularKernel, selfRule, core,
-   transformedCore, constantFactor, zeroScaleAngularLimit},
+   transformedCore, radialPhaseRemainder, constantFactor, zeroScaleAngularLimit},
   normalizedTerm = transverseFourierCombineTopLevelPhases[term, transverse];
   selfRule = With[
     {
@@ -306,10 +311,23 @@ transverseFourierTerm[
       |>
     ]]
   ];
+  radialPhaseRemainder = canonicalizeIR[
+    phaseData["ConstantPhase"] /. selfRule
+  ];
+  If[! FreeQ[radialPhaseRemainder, transverse],
+    Return[transverseFourierFailure[
+      "NonRadialTransverseFourierPhaseRemainder",
+      <|
+        "Phase" -> HoldForm[First[phases]],
+        "Remainder" -> HoldForm[phaseData["ConstantPhase"]],
+        "RadializedRemainder" -> HoldForm[radialPhaseRemainder]
+      |>
+    ]]
+  ];
   constantFactor = If[
-    SameQ[phaseData["ConstantPhase"], IRScalar[0]],
+    SameQ[radialPhaseRemainder, IRScalar[0]],
     IRScalar[1],
-    IRExp[phaseData["ConstantPhase"]]
+    IRExp[radialPhaseRemainder]
   ];
   <|
     "Expression" -> transverseFourierProduct[{

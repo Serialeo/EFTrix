@@ -160,7 +160,7 @@ BuildForwardGraphIRFromQGRAF[
   CompiledSCETProblem[problemID_, problemData_Association],
   QGRAFDiagramRecord[diagramID_, diagramData_Association]
 ] := Module[
-  {fields, vertices, edges, enumerationID},
+  {fields, vertices, edges, enumerationID, topology},
   enumerationID = {problemID, diagramData["DiagramNumber"]};
   fields = forwardGraphDatabaseData[
     problemData["RuleDatabase"]
@@ -168,6 +168,9 @@ BuildForwardGraphIRFromQGRAF[
   vertices = forwardGraphBuildVertex /@ diagramData["Vertices"];
   edges = forwardGraphBuildEdge[fields, #] & /@
     diagramData["Propagators"];
+  topology = GraphTopologyData[First /@ vertices,
+    (Lookup[#[[2]], {"Source", "Target"}] &) /@ edges];
+  If[FailureQ[topology], Return[topology]];
   BuildForwardGraphIR[
     forwardGraphID,
     <|
@@ -175,7 +178,8 @@ BuildForwardGraphIRFromQGRAF[
       "EnumerationID" -> enumerationID,
       "Vertices" -> vertices,
       "Edges" -> edges,
-      "LoopOrder" -> Length[edges] - Length[vertices] + 1,
+      "LoopOrder" -> topology["LoopOrder"],
+      "ConnectedComponentCount" -> topology["ConnectedComponentCount"],
       "PerturbativeOrder" -> forwardGraphPerturbativeOrder[vertices],
       "CombinatorialFactor" -> diagramData["CombinatorialFactor"],
       "QGRAFRawSign" -> diagramData["RawSign"],
@@ -185,7 +189,8 @@ BuildForwardGraphIRFromQGRAF[
         "QGRAFJobID" -> diagramData["QGRAFJobID"],
         "Incoming" -> diagramData["Incoming"],
         "Outgoing" -> diagramData["Outgoing"],
-        "RawLines" -> diagramData["RawLines"]
+        "RawLines" -> diagramData["RawLines"],
+        "AuxiliaryProjection" -> diagramData["AuxiliaryProjection"]
       |>
     |>
   ]

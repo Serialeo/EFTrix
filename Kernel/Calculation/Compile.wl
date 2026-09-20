@@ -15,7 +15,7 @@ ClearAll[
   compileSourceEmissionRules,
   compileSourceRapidityResolution,
   compileRapidityContext,
-  compileValidateRequestedRegulatorOrder,
+  compileValidateRapidityRegulatorDeclaration,
   compileResolvedModelData,
   compileSCETProblem,
   bulkRuleRecords,
@@ -447,14 +447,16 @@ compileValidateSourceContract[
   statisticsRequired = {
     "BranchOrder",
     "ExternalSourceOrder",
-    "PairingCrossingFactor",
-    "ClosedCycleFactor"
+    "PairingCrossingFactor"
   };
   missing = Select[statisticsRequired, ! KeyExistsQ[statisticsData, #] &];
+  If[Complement[Keys[statisticsData],statisticsRequired]=!={},
+    Return[Failure["UnknownStatisticsConventionKeys",
+      <|"Keys"->Complement[Keys[statisticsData],statisticsRequired]|>]]];
   If[
     missing =!= {} ||
       ! MatchQ[statisticsData["BranchOrder"], {___String}] ||
-      ! AllTrue[{"T", "AntiT"}, MemberQ[statisticsData["BranchOrder"], #] &] ||
+      ! SameQ[Sort[statisticsData["BranchOrder"]],Sort[{"T","AntiT"}]] ||
       ! MatchQ[statisticsData["ExternalSourceOrder"], {___String}] ||
       ! DuplicateFreeQ[statisticsData["ExternalSourceOrder"]] ||
       Sort[statisticsData["ExternalSourceOrder"]] =!= Sort[{"T", "AntiT"}],
@@ -670,7 +672,6 @@ compileRapidityContext[
     prescriptionID,
     prescription,
     prescriptionData,
-    limitOrder,
     phaseSpaceKernel,
     materializedKernel
   },
@@ -722,24 +723,6 @@ compileRapidityContext[
   prescription = rapidityPrescriptionRecord[database, prescriptionID];
   If[FailureQ[prescription], Return[prescription]];
   prescriptionData = prescription[[2]];
-  limitOrder = Lookup[
-    prescriptionData,
-    "LimitOrder",
-    Missing["NotSpecified"]
-  ];
-  If[
-    ! MatchQ[limitOrder, {__String}] || ! DuplicateFreeQ[limitOrder],
-    Return[Failure[
-      "InvalidRapidityRegulatorLimitOrder",
-      <|
-        "PrescriptionID" -> prescriptionID,
-        "LimitOrder" -> limitOrder,
-        "MessageTemplate" ->
-          "A bound rapidity prescription must declare a non-empty duplicate-free LimitOrder of named regulator limits.",
-        "MessageParameters" -> {}
-      |>
-    ]]
-  ];
   phaseSpaceKernel = Lookup[
     prescriptionData,
     "PhaseSpaceKernel",
@@ -773,21 +756,23 @@ compileRapidityContext[
     "Binding" -> binding,
     "BindingSource" -> bindingSource,
     "PrescriptionID" -> prescriptionID,
-    "LimitOrder" -> limitOrder,
     "PhaseSpaceKernel" -> materializedKernel
   |>
 ];
 
-compileValidateRequestedRegulatorOrder[
+compileValidateRapidityRegulatorDeclaration[
   context_Association,
   rapidityContext_Association
-] := Module[{expected, requestContract, regulatorLimits, requested},
-  expected = Lookup[
-    rapidityContext,
-    "LimitOrder",
-    Missing["NotSpecified"]
+] := Module[
+  {binding, bindingData, requestContract, regulators, exponent, matches},
+  binding = Lookup[rapidityContext, "Binding", None];
+  If[binding === None, Return[True]];
+  If[! MatchQ[binding, RapidityRegulatorBinding[_, _Association]],
+    Return[Failure[
+      "InvalidCompiledRapidityBinding",
+      <|"Binding" -> binding|>
+    ]]
   ];
-  If[MissingQ[expected], Return[True]];
   requestContract = Lookup[
     context,
     "RequestContract",
@@ -799,32 +784,47 @@ compileValidateRequestedRegulatorOrder[
       <|"RequestContract" -> requestContract|>
     ]]
   ];
-  regulatorLimits = Lookup[
+  regulators = Lookup[
     requestContract,
-    "RegulatorLimits",
+    "Regulators",
     Missing["NotSpecified"]
   ];
-  If[! ListQ[regulatorLimits],
+  If[! ListQ[regulators],
     Return[Failure[
-      "CalculationRegulatorLimitsRequired",
-      <|"RegulatorLimits" -> regulatorLimits|>
+      "CalculationRegulatorsRequired",
+      <|"Regulators" -> regulators|>
     ]]
   ];
-  requested = (# ["Name"]) & /@ regulatorLimits;
-  If[
-    SameQ[requested, expected],
-    True,
-    Failure[
-      "CalculationRegulatorLimitOrderMismatch",
+  bindingData = binding[[2]];
+  exponent = bindingData["Exponent"];
+  matches = Select[
+    regulators,
+    SameQ[
+      coefficientDomainToOrdinary[IRScalarParameterExpression[#]],
+      exponent
+    ] &
+  ];
+  If[Length[matches] =!= 1,
+    Return[Failure[
+      "RapidityExponentRegulatorDeclarationRequired",
       <|
-        "RequestedLimitOrder" -> requested,
-        "PrescriptionLimitOrder" -> expected,
+        "Exponent" -> exponent,
+        "DeclaredRegulators" -> regulators,
         "MessageTemplate" ->
-          "The calculation request regulator order does not match the active Physics prescription. Resolve the request with the declared regulator sequence.",
+          "The active rapidity binding exponent must be declared exactly once in CalculationRequest Regulators.",
         "MessageParameters" -> {}
       |>
-    ]
-  ]
+    ]]
+  ];
+  If[
+    matches[[1, 2, "MassDimension"]] =!= 0 ||
+      matches[[1, 2, "Domain"]] =!= Reals,
+    Return[Failure[
+      "DimensionlessRealRapidityExponentRegulatorRequired",
+      <|"Regulator" -> First[matches]|>
+    ]]
+  ];
+  True
 ];
 
 compileResolvedModelData[
@@ -865,7 +865,7 @@ compileSCETProblem[
     resolvedModel,
     rapidityResolution,
     rapidityContext,
-    regulatorLimitOrderValidation,
+    rapidityRegulatorValidation,
     sourceVertexCatalog
   },
   context = resolveCalculationContext[model, request];
@@ -901,13 +901,12 @@ compileSCETProblem[
     rapidityResolution
   ];
   If[FailureQ[rapidityContext], Return[rapidityContext]];
-  regulatorLimitOrderValidation = compileValidateRequestedRegulatorOrder[
+  rapidityRegulatorValidation = compileValidateRapidityRegulatorDeclaration[
     context,
     rapidityContext
   ];
-  If[
-    FailureQ[regulatorLimitOrderValidation],
-    Return[regulatorLimitOrderValidation]
+  If[FailureQ[rapidityRegulatorValidation],
+    Return[rapidityRegulatorValidation]
   ];
   sourceVertexCatalog = materializeSourceVertexCatalog[
     resolvedModel,
@@ -1035,7 +1034,7 @@ bulkRuleDataForBranch[database_RuleDatabase, ruleID_, "T"] := Module[{rule},
 
 bulkRuleDataForBranch[
   database : RuleDatabase[_, data_Association], ruleID_, "AntiT"
-] := Module[{ruleData, overrideKernel, conjugated},
+] := Module[{ruleData, overrideKernel, conjugated, count, updates, wickOrder},
   ruleData = bulkRuleDataForBranch[database, ruleID, "T"];
   If[FailureQ[ruleData], Return[ruleData]];
   overrideKernel = branchOverrideKernel[database, ruleID, "AntiT"];
@@ -1052,8 +1051,19 @@ bulkRuleDataForBranch[
   If[! MatchQ[conjugated, IRBoundExpression[{_, _List}, _List]],
     Return[Failure["InvalidConjugatedBulkRule",
       <|"RuleID" -> ruleID, "ConjugatedRule" -> conjugated|>]]];
-  Join[ruleData, <|"Kernel" -> conjugated[[1, 1]],
-    "Slots" -> conjugated[[1, 2]], "IndexBindings" -> conjugated[[2]]|>]
+  (* A Hermitian adjoint reverses the order of the field operators as well
+     as conjugating their fields/indices. Reordering only the matrix tensor
+     leaves a wrong Grassmann sequence at an AntiT bulk vertex. Slot IDs keep
+     the kernel/ray association intact under this simultaneous permutation. *)
+  count=Length[conjugated[[1,2]]];
+  updates=<|"Kernel" -> conjugated[[1,1]], "Slots" -> Reverse[conjugated[[1,2]]],
+    "IndexBindings" -> conjugated[[2]],
+    "SlotSymmetry" -> ((count+1-Reverse[#]) & /@ ruleData["SlotSymmetry"])|>;
+  wickOrder=Lookup[ruleData,"WickContractionOrder",None];
+  If[wickOrder=!=None,
+    If[Sort[wickOrder]=!=Range[count],Return[Failure["InvalidBulkWickContractionOrder",<|"RuleID"->ruleID|>]]];
+    AssociateTo[updates,"WickContractionOrder"->(count+1-Reverse[wickOrder])]];
+  Join[ruleData,updates]
 ];
 
 bulkRuleDataForBranch[_RuleDatabase, ruleID_, branch_] := Failure[

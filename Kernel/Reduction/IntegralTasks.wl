@@ -13,7 +13,6 @@ ClearAll[
   integralTaskParameterRecords,
   integralTaskParameterData,
   integralTaskDeclaredSubintegrals,
-  integralTaskExpansionTargets,
   integralTaskBuildData,
   BuildIntegralTaskIR
 ];
@@ -228,16 +227,16 @@ integralTaskParameterData[
   requestContract_Association
 ] := Module[
   {
-    regulatorLimits,
+    regulators,
     renormalization,
     declarations,
     records
   },
-  regulatorLimits = requestContract["RegulatorLimits"];
+  regulators = requestContract["Regulators"];
   renormalization = requestContract["Renormalization"];
   declarations = <|
     "Request" -> requestContract["Parameters"],
-    "Regulators" -> ((# ["Parameter"]) & /@ regulatorLimits),
+    "Regulators" -> regulators,
     "RenormalizationScale" -> If[
       AssociationQ[renormalization],
       renormalization["Scale"],
@@ -266,32 +265,6 @@ integralTaskDeclaredSubintegrals[expression_] := Module[
   validation = ValidateIRDeclaredIntegral /@ integrals;
   failure = SelectFirst[validation, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], failure, integrals]
-];
-
-integralTaskExpansionTargets[
-  data_Association,
-  requestContract_Association
-] := Join[
-  Map[
-    Function[limit,
-      <|
-        "Kind" -> "RegulatorLimit",
-        "Name" -> limit["Name"],
-        "Parameter" -> limit["Parameter"],
-        "Limit" -> limit["Limit"],
-        "ExpansionOrder" -> limit["ExpansionOrder"]
-      |>
-    ],
-    requestContract["RegulatorLimits"]
-  ],
-  If[
-    AssociationQ[Lookup[data, "RegionExpansion", None]],
-    {<|
-      "Kind" -> "RegionExpansion",
-      "Region" -> data["RegionExpansion"]["Region"]
-    |>},
-    {}
-  ]
 ];
 
 integralTaskBuildData[
@@ -418,18 +391,13 @@ integralTaskBuildData[
         provenance,
         "RapidityRegulatorPrescription",
         None
-      ],
-      "RequestedLimits" -> requestContract["RegulatorLimits"]
+      ]
     |>,
     "Transforms" -> <|
       "SourceMomentumRouting" -> data["SourceMomentumMap"],
       "MeasurementFactors" -> data["MeasurementFactors"],
       "WeightApplication" -> "IncludedInExpression"
     |>,
-    "ExpansionTargets" -> integralTaskExpansionTargets[
-      data,
-      requestContract
-    ],
     "CalculationTarget" -> <|
       "Stage" -> requestContract["TargetStage"],
       "AnalyticTarget" -> requestContract["AnalyticTarget"],

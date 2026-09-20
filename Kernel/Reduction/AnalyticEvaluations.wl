@@ -12,12 +12,26 @@ ValidateAnalyticIntegralEvaluationIR[
   object : AnalyticIntegralEvaluationIR[_, data_Association]
 ] := Module[{rebuilt},
   rebuilt = Which[
+    Lookup[data,"EvaluationKind",None] === "ZeroVariableIntegral" && KeyExistsQ[data,"SourceTask"],
+      EvaluateZeroVariableIntegral[data["SourceTask"]],
+    Lookup[data,"EvaluationKind",None] === "SingleCutLaplaceExact" &&
+        ContainsAll[Keys[data],{"SourceKernel","Requirements"}],
+      EvaluateSingleCutLaplaceIntegral[data["SourceKernel"],data["Requirements"]],
+    Lookup[data,"EvaluationKind",None] === "TwoRealLaplaceExact" &&
+        ContainsAll[Keys[data],{"SourceKernels","Requirements"}],
+      ReduceTwoCutUnitEndpointLaplaceIntegral[
+        data["SourceKernels"],
+        data["Requirements"]
+      ],
+    Lookup[data, "EvaluationKind", None] === "LinearityOfDomainScaling" &&
+        ContainsAll[Keys[data], {"SourceTask", "Actions"}],
+      EvaluateDomainScalingIntegral[data["SourceTask"], data["Actions"]],
+    Lookup[data, "EvaluationKind", None] === "HomogeneousDomainScalingZero" &&
+        ContainsAll[Keys[data], {"SourceTask", "Action"}],
+      EvaluateDomainScalingIntegral[data["SourceTask"], data["Action"]],
     Lookup[data, "EvaluationKind", None] === "NullPlaneScalingZero" &&
         KeyExistsQ[data, "SourceTask"],
       EvaluateNullPlaneScalingIntegral[data["SourceTask"]],
-    Lookup[data, "EvaluationKind", None] === "ScalarEndpointOrderedRegulators" &&
-        KeyExistsQ[data, "SourceEvaluation"],
-      CompleteScalarEndpointIntegralRegulators[data["SourceEvaluation"]],
     Lookup[data, "EvaluationKind", None] === "ScalarEndpointMeromorphicSum" &&
         ContainsAll[Keys[data], {"SourceScalarEndpoints", "Requirements"}],
       EvaluateScalarEndpointIntegrals[

@@ -71,7 +71,11 @@ $scetIIBranchConjugation = BranchConjugationMap[
       $scetIIAlgebraSpaces
     ],
     "Variances" -> <|"Up" -> "Down", "Down" -> "Up"|>,
-    "Orientations" -> <|"Incoming" -> "Outgoing", "Outgoing" -> "Incoming"|>,
+    (* A branch adjoint reverses physical incoming/outgoing rays and the
+       labelled ends of each two-point kernel. The compiler uses this complete
+       model map; it does not infer missing endpoint images. *)
+    "Orientations" -> <|"Incoming" -> "Outgoing", "Outgoing" -> "Incoming",
+      "Source" -> "Target", "Target" -> "Source"|>,
     "Fields" -> $scetIIFieldConjugation,
     "Representations" -> <|
       "Fundamental" -> "AntiFundamental",

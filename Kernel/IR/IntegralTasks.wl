@@ -125,7 +125,6 @@ integralTaskRequiredKeys = {
   "Poles",
   "Regulators",
   "Transforms",
-  "ExpansionTargets",
   "CalculationTarget",
   "ContributionIdentity",
   "RegionExpansion",
@@ -173,8 +172,14 @@ integralTaskValidation[data_Association] := Module[
     subintegrals,
     subintegralFailure,
     parameters,
+    regulatorDeclarations,
+    scalarDeclarations,
+    declarationFailure,
+    regulatorExpressions,
     cut,
     momentumBases,
+    virtualBasis,
+    virtualVariables,
     poles,
     regulators,
     transforms,
@@ -289,6 +294,25 @@ integralTaskValidation[data_Association] := Module[
     ]]
   ];
 
+  regulatorDeclarations = Lookup[parameters["Declarations"], "Regulators", None];
+  If[! ListQ[regulatorDeclarations] ||
+      ! AllTrue[regulatorDeclarations, MatchQ[#, _IRScalarParameter] &],
+    Return[integralTaskFailure["IntegralTaskRegulatorDeclarationsRequired", <||>]]
+  ];
+  If[! AllTrue[regulatorDeclarations,
+      Sort[Keys[#[[2]]]] === Sort[{"Expression", "Domain", "Assumptions", "MassDimension"}] &],
+    Return[integralTaskFailure["IntegralTaskRegulatorDefinitionFieldsRequired", <||>]]
+  ];
+  scalarDeclarations = Cases[parameters["Declarations"], p_IRScalarParameter :> p, Infinity];
+  declarationFailure = SelectFirst[ValidateIRScalarParameter /@ scalarDeclarations, FailureQ, None];
+  If[FailureQ[declarationFailure], Return[declarationFailure]];
+  regulatorExpressions = IRScalarParameterExpression /@ regulatorDeclarations;
+  If[! DuplicateFreeQ[First /@ regulatorDeclarations] ||
+      ! DuplicateFreeQ[regulatorExpressions] ||
+      ! AllTrue[regulatorExpressions, MatchQ[#, IRScalar[_Symbol]] && ! NumericQ[#[[1]]] &],
+    Return[integralTaskFailure["IndependentIntegralTaskRegulatorsRequired", <||>]]
+  ];
+
   cut = data["Cut"];
   If[
     ! integralTaskNestedKeysQ[
@@ -312,6 +336,17 @@ integralTaskValidation[data_Association] := Module[
     ]]
   ];
 
+  (* Basis declarations and integration coordinates must agree even for an
+     algebraically zero kernel. Zero numerators do not erase the source domain.
+     This check prevents uncut vacuum graphs from becoming empty integrals. *)
+  virtualBasis = Cases[Join[momentumBases["T"], momentumBases["AntiT"]],
+    MomentumBasisElement[_, momentum_] :> momentum, {1}];
+  virtualVariables = Lookup[Select[variables, #["Role"] === "Integration" &], "Variable", {}];
+  If[! DuplicateFreeQ[virtualBasis] || ! DuplicateFreeQ[virtualVariables] ||
+      ! ContainsAll[Join[virtualVariables, Flatten[(#[[1]] &) /@ subintegrals, 1]], virtualBasis] ||
+      ! ContainsAll[virtualBasis, virtualVariables],
+    Return[integralTaskFailure["IntegralTaskVirtualDomainMismatch",
+      <|"VirtualBasis" -> virtualBasis, "IntegrationVariables" -> virtualVariables|>]]];
   poles = data["Poles"];
   If[
     ! integralTaskNestedKeysQ[poles, {"All", "T", "AntiT"}] ||
@@ -330,12 +365,12 @@ integralTaskValidation[data_Association] := Module[
         "Factors",
         "FactorApplication",
         "Binding",
-        "Prescription",
-        "RequestedLimits"
+        "Prescription"
       }
     ] ||
+      integralTaskUnknownKeys[regulators,
+        {"Factors", "FactorApplication", "Binding", "Prescription"}] =!= {} ||
       ! ListQ[regulators["Factors"]] ||
-      ! ListQ[regulators["RequestedLimits"]] ||
       ! SameQ[regulators["FactorApplication"], "IncludedInExpression"] ||
       ! integralTaskExplicitQ[regulators],
     Return[integralTaskFailure[
@@ -358,25 +393,24 @@ integralTaskValidation[data_Association] := Module[
     ]]
   ];
 
-  If[
-    ! ListQ[data["ExpansionTargets"]] ||
-      ! integralTaskExplicitQ[data["ExpansionTargets"]],
-    Return[integralTaskFailure[
-      "InvalidIntegralTaskExpansionTargets",
-      <|"ExpansionTargets" -> data["ExpansionTargets"]|>
-    ]]
-  ];
-
   calculationTarget = data["CalculationTarget"];
   If[
     ! integralTaskNestedKeysQ[
       calculationTarget,
       {"Stage", "AnalyticTarget", "Renormalization"}
-    ] || ! integralTaskExplicitQ[calculationTarget],
+    ] ||
+      integralTaskUnknownKeys[calculationTarget,
+        {"Stage", "AnalyticTarget", "Renormalization"}] =!= {} ||
+      ! MemberQ[{"Bare", "Subtracted", "Renormalized"}, calculationTarget["Stage"]] ||
+      ! integralTaskExplicitQ[calculationTarget],
     Return[integralTaskFailure[
       "InvalidIntegralTaskCalculationTarget",
       <|"CalculationTarget" -> calculationTarget|>
     ]]
+  ];
+
+  If[calculationTarget["Stage"] === "Bare" && calculationTarget["Renormalization"] =!= None,
+    Return[integralTaskFailure["BareIntegralTaskWithoutRenormalizationRequired", <||>]]
   ];
 
   identity = data["ContributionIdentity"];

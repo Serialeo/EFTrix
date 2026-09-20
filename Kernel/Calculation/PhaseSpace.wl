@@ -77,7 +77,11 @@ calculationPhaseSpaceSourceData[
   If[
     FailureQ[measure],
     measure,
-    Join[data, <|"Measure" -> measure|>]
+    (* A bare full-momentum domain exists even when no on-shell cut is
+       present. The phase-space map subsequently replaces only cut momenta;
+       it must not manufacture the virtual measure as a side effect of a cut. *)
+    Join[data, <|"Measure" -> measure,
+      "IntegrationVariables" -> phaseSpaceVariablesForMomenta[data["IntegrationMomenta"], {}]|>]
   ]
 ];
 

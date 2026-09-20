@@ -217,6 +217,7 @@ calculationCutParticle[
       ],
       "StateDomain" -> ruleData["StateDomain"],
       "StateKernel" -> ruleData["StateKernel"],
+      "WickContractionOrder" -> Lookup[ruleData, "WickContractionOrder", None],
       "OnShellKernel" -> ruleData["OnShellKernel"],
       "IntegrationMeasure" -> ruleData["IntegrationMeasure"],
       "PhaseSpaceFactors" -> phaseSpaceFactors,
@@ -273,8 +274,7 @@ calculationCutBuildCandidate[
       "ForwardGraph" -> forwardGraph,
       "CutSchemeID" -> schemeID,
       "MomentumSpace" -> schemeData["MomentumSpace"],
-      "ForwardGraphLoopOrder" -> Length[forwardData["Edges"]] -
-        Length[forwardData["Vertices"]] + 1,
+      "ForwardGraphLoopOrder" -> forwardData["LoopOrder"],
       "PerturbativeOrder" -> Lookup[
         resolvedCalculationData[problemData["CalculationSpecification"]],
         "PerturbativeOrder",

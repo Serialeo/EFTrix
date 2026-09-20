@@ -1,5 +1,6 @@
-(* SCET-II materialization of explicitly cut-authorized rapidity phase-space
-   factors. The source/Wilson sector does not authorize Becher--Bell factors. *)
+(* Materialize a single explicitly bound cut phase-space prescription.
+   Physics supplies the registered kernel and binding; no model, field, source
+   sector or graph label authorizes an additional regulator factor. *)
 
 ClearAll[
   rapidityBindingData,
@@ -10,7 +11,7 @@ ClearAll[
   rapidityMaterializePhaseSpaceExpression,
   rapidityMaterializeCutMeasureData,
   rapiditySourceAttachmentRegulatorFactors,
-  SCETIIApplyRapidityRegulator
+  ApplyCutPhaseSpaceRegulator
 ];
 
 rapidityBindingData[
@@ -30,8 +31,7 @@ rapidityContext[problemData_Association] := Module[
     prescription,
     prescriptionData,
     expectedKernel,
-    kernel,
-    template
+    kernel
   },
   context = Lookup[
     problemData,
@@ -231,7 +231,7 @@ rapiditySourceAttachmentRegulatorFactors[
       MemberQ[prescriptionIDs, prescriptionID] :> factor
 ];
 
-SCETIIApplyRapidityRegulator[
+ApplyCutPhaseSpaceRegulator[
   integrand : BareIntegrandIR[integrandID_, data_Association],
   CompiledSCETProblem[problemID_, problemData_Association]
 ] := Module[
@@ -357,9 +357,9 @@ SCETIIApplyRapidityRegulator[
   If[FailureQ[validation], validation, result]
 ];
 
-SCETIIApplyRapidityRegulator[integrand_, problem_] := Failure[
+ApplyCutPhaseSpaceRegulator[integrand_, problem_] := Failure[
   "InvalidRapidityApplicationInput",
   <|"IntegrandHead" -> Head[integrand], "ProblemHead" -> Head[problem],
-    "MessageTemplate" -> "SCETIIApplyRapidityRegulator expects a bare integrand and its compiled SCET problem.",
+    "MessageTemplate" -> "ApplyCutPhaseSpaceRegulator expects a bare integrand and its compiled problem.",
     "MessageParameters" -> {}|>
 ];

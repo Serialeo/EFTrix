@@ -523,16 +523,6 @@ integralEquivalenceRegulatorComparison[
       |>
     |>]
   ];
-  If[left["RequestedLimits"] =!= right["RequestedLimits"],
-    Return[<|
-      "Status" -> "Different",
-      "Witness" -> <|
-        "Field" -> "Regulators.RequestedLimits",
-        "Left" -> left["RequestedLimits"],
-        "Right" -> right["RequestedLimits"]
-      |>
-    |>]
-  ];
   If[
     left["Binding"] =!= right["Binding"] ||
       left["Prescription"] =!= right["Prescription"],
@@ -749,8 +739,6 @@ integralEquivalenceCompleteProof[
     rightRegulators,
     leftTransforms,
     rightTransforms,
-    leftExpansionTargets,
-    rightExpansionTargets,
     leftCalculationTarget,
     rightCalculationTarget,
     leftRegion,
@@ -938,28 +926,6 @@ integralEquivalenceCompleteProof[
   ];
   If[! MissingQ[result], Return[result]];
 
-  leftExpansionTargets = integralEquivalenceApplyRules[
-    leftData["ExpansionTargets"],
-    rules
-  ];
-  rightExpansionTargets = rightData["ExpansionTargets"];
-  If[leftExpansionTargets =!= rightExpansionTargets,
-    Return[integralEquivalenceResult[
-      "ProvenDifferent",
-      <|
-        "Phase" -> "CompleteSemantics",
-        "Candidate" -> candidate,
-        "Transformation" -> transformation,
-        "Witness" -> <|
-          "Field" -> "ExpansionTargets",
-          "Left" -> leftExpansionTargets,
-          "Right" -> rightExpansionTargets
-        |>,
-        "LeftIdentity" -> leftData["ContributionIdentity"],
-        "RightIdentity" -> rightData["ContributionIdentity"]
-      |>
-    ]]
-  ];
   leftCalculationTarget = integralEquivalenceApplyRules[
     leftData["CalculationTarget"],
     rules

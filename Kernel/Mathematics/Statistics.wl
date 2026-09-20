@@ -1,181 +1,42 @@
-(* Generic Grassmann-sign combinatorics on a fully resolved graph view. *)
-
-ClearAll[
-  statisticsOccurrencePairs,
-  statisticsPairCrossingQ,
-  statisticsOpenChainCrossingCount,
-  statisticsOddSlotConnections,
-  statisticsOddLineGraph,
-  statisticsClosedOddComponents,
-  statisticsDirectedEdge,
-  statisticsChains,
-  statisticsSignFromResolvedGraph
+(* Exact Wick-pairing parity for explicit ordered Grassmann occurrences and
+   oriented two-point kernels. No graph/loop/process label supplies a sign.
+   A virtual closed-fermion-loop minus follows from pairing/orientation parity;
+   a cycle crossing positive Wightman cuts is not assigned that sign blindly. *)
+ClearAll[statisticsOccurrencePairs,statisticsPairCrossingQ,statisticsSignFromResolvedGraph];
+statisticsOccurrencePairs[occurrences_List] := Module[{labels},
+ labels=Lookup[occurrences,"EdgeLabel",{}];
+ (Flatten[Position[labels,#,{1}]]&) /@ DeleteDuplicates[labels]
 ];
-
-statisticsOccurrencePairs[{}] := {};
-
-statisticsOccurrencePairs[occurrences_List] := Map[
-  Function[edgeLabel,
-    Sort@Flatten@Position[
-      Lookup[occurrences, "EdgeLabel"],
-      edgeLabel
-    ]
-  ],
-  DeleteDuplicates[Lookup[occurrences, "EdgeLabel"]]
-];
-
-statisticsPairCrossingQ[{{a_, b_}, {c_, d_}}] :=
-  (a < c < b < d) || (c < a < d < b);
-
-statisticsOpenChainCrossingCount[
-  occurrences_List,
-  components_List,
-  closedComponents_List
-] := Module[{openComponents, occurrenceLabels, positionsForEdge},
-  openComponents = Complement[components, closedComponents];
-  occurrenceLabels = Lookup[occurrences, "EdgeLabel"];
-  positionsForEdge[edge_] := Flatten@Position[occurrenceLabels, edge];
-  Total@Flatten[
-    Map[
-      Function[componentPair,
-        Count[
-          Flatten[
-            Outer[
-              Function[{leftEdge, rightEdge},
-                With[
-                  {
-                    leftPair = positionsForEdge[leftEdge],
-                    rightPair = positionsForEdge[rightEdge]
-                  },
-                  If[
-                    Length[leftPair] === 2 && Length[rightPair] === 2,
-                    statisticsPairCrossingQ[{leftPair, rightPair}],
-                    False
-                  ]
-                ]
-              ],
-              componentPair[[1]],
-              componentPair[[2]],
-              1
-            ],
-            1
-          ],
-          True
-        ]
-      ],
-      Subsets[openComponents, {2}]
-    ],
-    1
-  ]
-];
-
-statisticsOddSlotConnections[occurrences_List] := Flatten[
-  Partition[Lookup[#, "EdgeLabel"], 2] & /@
-    GatherBy[occurrences, Lookup[#, "VertexLabel"] &],
-  1
-];
-
-statisticsOddLineGraph[edgeLabels_List, connections_List] := Graph[
-  edgeLabels,
-  UndirectedEdge @@@ connections
-];
-
-statisticsClosedOddComponents[
-  lineGraph_Graph,
-  components_List,
-  sourceEdgeLabels_List
-] := Select[
-  components,
-  Intersection[#, sourceEdgeLabels] === {} &&
-    And @@ (VertexDegree[lineGraph, #] === 2 & /@ #) &
-];
-
-statisticsDirectedEdge[records_List, edgeLabel_] := SelectFirst[
-  records,
-  SameQ[Lookup[#, "EdgeLabel", Missing["NotSpecified"]], edgeLabel] &,
-  Missing["DirectedEdgeNotAvailable", edgeLabel]
-];
-
-statisticsChains[
-  components_List,
-  closedComponents_List,
-  directedEdges_List
-] := Map[
-  <|
-    "EdgeLabels" -> #,
-    "DirectedEdges" -> (statisticsDirectedEdge[directedEdges, #1] & /@ #)
-  |> &,
-  Complement[components, closedComponents]
-];
-
+statisticsPairCrossingQ[{{a_,b_},{c_,d_}}] := (a<c<b<d)||(c<a<d<b);
 statisticsSignFromResolvedGraph[data_Association] := Module[
-  {
-    requiredKeys,
-    missingKeys,
-    occurrences,
-    pairs,
-    connections,
-    lineGraph,
-    components,
-    closedComponents,
-    crossings,
-    chains,
-    value
-  },
-  requiredKeys = {
-    "CutGraphID", "ConventionID", "BranchOrder", "ExternalSourceOrder",
-    "PairingCrossingFactor", "ClosedCycleFactor", "Occurrences",
-    "OddEdgeLabels", "SourceEdgeLabels", "DirectedEdges"
-  };
-  missingKeys = Select[requiredKeys, ! KeyExistsQ[data, #] &];
-  If[missingKeys =!= {},
-    Return[Failure[
-      "IncompleteResolvedStatisticsGraph",
-      <|"MissingKeys" -> missingKeys|>
-    ]]
-  ];
-  occurrences = data["Occurrences"];
-  pairs = statisticsOccurrencePairs[occurrences];
-  connections = statisticsOddSlotConnections[occurrences];
-  lineGraph = statisticsOddLineGraph[data["OddEdgeLabels"], connections];
-  components = ConnectedComponents[lineGraph];
-  closedComponents = statisticsClosedOddComponents[
-    lineGraph,
-    components,
-    data["SourceEdgeLabels"]
-  ];
-  crossings = statisticsOpenChainCrossingCount[
-    occurrences,
-    components,
-    closedComponents
-  ];
-  chains = statisticsChains[
-    components,
-    closedComponents,
-    data["DirectedEdges"]
-  ];
-  If[! FreeQ[chains, _Missing],
-    Return[Failure[
-      "IncompleteDirectedStatisticsGraph",
-      <|"DirectedChains" -> chains|>
-    ]]
-  ];
-  value = data["PairingCrossingFactor"]^crossings *
-    data["ClosedCycleFactor"]^Length[closedComponents];
-  StatisticsSignIR[
-    value,
-    <|
-      "CutGraphID" -> data["CutGraphID"],
-      "ConventionID" -> data["ConventionID"],
-      "BranchOrder" -> data["BranchOrder"],
-      "ExternalSourceOrder" -> data["ExternalSourceOrder"],
-      "Occurrences" -> occurrences,
-      "Pairings" -> pairs,
-      "CrossingCount" -> crossings,
-      "OrderedSlotConnections" -> connections,
-      "ExternalSourceEdgeLabels" -> data["SourceEdgeLabels"],
-      "ClosedOddComponents" -> closedComponents,
-      "DirectedChains" -> chains
-    |>
-  ]
+ {required,occurrences,orders,labels,pairs,crossings,orientationRecords,reversals,value},
+ required={"CutGraphID","ConventionID","BranchOrder","ExternalSourceOrder",
+   "PairingCrossingFactor","Occurrences","OddEdgeLabels","ContractionOrders"};
+ If[!ContainsAll[Keys[data],required],Return[Failure["IncompleteResolvedStatisticsGraph",<||>]]];
+ occurrences=data["Occurrences"];orders=data["ContractionOrders"];
+ If[!ListQ[occurrences]||!ListQ[orders]||!AllTrue[occurrences,AssociationQ]||!AllTrue[orders,AssociationQ],
+   Return[Failure["InvalidWickOccurrenceData",<||>]]];
+ labels=Lookup[occurrences,"EdgeLabel",{}];pairs=statisticsOccurrencePairs[occurrences];
+ If[!AllTrue[pairs,Length[#]===2&]||Sort[DeleteDuplicates[labels]]=!=Sort[data["OddEdgeLabels"]]||
+    Sort[Lookup[orders,"EdgeLabel",{}]]=!=Sort[data["OddEdgeLabels"]]||
+    !AllTrue[orders,Sort[Lookup[#,"OrderedEndpoints",{}]]==={"Source","Target"}&]||
+    !MemberQ[{-1,1},data["PairingCrossingFactor"]],
+   Return[Failure["IncompleteOrInconsistentWickPairing",<|"Pairs"->pairs,"Orders"->orders|>]]];
+ crossings=Count[statisticsPairCrossingQ/@Subsets[pairs,{2}],True];
+ orientationRecords=Map[Function[pair,Module[{actual,preferred,edge},
+   edge=occurrences[[First[pair],"EdgeLabel"]];
+   actual=Lookup[occurrences[[pair]],"Endpoint"];
+   preferred=First[Select[orders,#["EdgeLabel"]===edge&]]["OrderedEndpoints"];
+   If[Sort[actual]=!=Sort[preferred],Return[Failure["WickEndpointCoverageMismatch",<|"Edge"->edge|>],Module]];
+   <|"EdgeLabel"->edge,"Positions"->pair,"ActualEndpoints"->actual,
+     "KernelEndpoints"->preferred,"Reversed"->(actual=!=preferred)|>
+ ]],pairs];
+ If[!FreeQ[orientationRecords,_Failure],Return[FirstCase[orientationRecords,f_Failure:>f,None,Infinity]]];
+ reversals=Count[Lookup[orientationRecords,"Reversed",{}],True];
+ value=data["PairingCrossingFactor"]^(crossings+reversals);
+ StatisticsSignIR[value,<|"CutGraphID"->data["CutGraphID"],"ConventionID"->data["ConventionID"],
+   "BranchOrder"->data["BranchOrder"],"ExternalSourceOrder"->data["ExternalSourceOrder"],
+   "Occurrences"->occurrences,"Pairings"->pairs,"CrossingCount"->crossings,
+   "ContractionOrderRecords"->orientationRecords,"ContractionReversalCount"->reversals,
+   "Derivation"->"Wick pairing crossings plus reversals relative to explicitly oriented two-point kernels"|>]
 ];

@@ -91,8 +91,7 @@ nullPlaneScalingSourceContext[task_IntegralTaskIR] := Module[
       "OnShellParameterization" -> Lookup[integration, "OnShellParameterization", {}],
       "ConstraintReduction" -> data["Cut"]["ConstraintReduction"],
       "Parameters" -> data["Parameters"],
-      "RegulatorPrescriptionAndLimits" -> KeyDrop[data["Regulators"], {"Factors"}],
-      "ExpansionTargets" -> data["ExpansionTargets"],
+      "RegulatorPrescription" -> KeyDrop[data["Regulators"], {"Factors"}],
       "RegionExpansion" -> data["RegionExpansion"]|>]];
   independent = (! loopScalarContainsLoopQ[#, loops] &) /@ semantics;
   If[! AllTrue[Values[independent], TrueQ],
@@ -218,7 +217,8 @@ nullPlaneScalingData[task : IntegralTaskIR[id_, data_Association]] := Module[
   proofFormal = Table[Inactive[Subscript]["den",i],{i,Length[formal]}];
   proofRules = Join[Thread[variables->proofVariables],Thread[formal->proofFormal]];
   <|"SourceTask" -> task, "EvaluationKind" -> "NullPlaneScalingZero",
-    "Expression" -> IRScalar[0], "ExternalFactor" -> context["ExternalFactor"],
+    "Expression" -> IRScalar[0], "BareRegulatorStatus" -> "Retained",
+    "ExternalFactor" -> context["ExternalFactor"],
     "LoopIntegrand" -> core, "Dimension" -> dimension,
     "Derivation" -> Join[certificate,<|"SourceDomainWitness" -> context["SourceDomainWitness"],
       "ScalarKernel" -> (scalar /. proofRules),
@@ -235,7 +235,7 @@ nullPlaneScalingData[task : IntegralTaskIR[id_, data_Association]] := Module[
     "AnalyticContinuation" -> "The nonzero generic-dimensional coefficient (L D + degree) times I is zero. Hence I is identically zero as a meromorphic dimensional-regularization integral, including continuation to exceptional integer dimensions; no fixed-dimension 0/0 division is made.",
     "SourceMeasureMatching" -> "Complete source measure, support, regulator and normalization already included; none reapplied.",
     "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"], "ExpansionTargets" -> data["ExpansionTargets"],
+    "CalculationTarget" -> data["CalculationTarget"],
     "Provenance" -> <|"Construction" -> "ReconstructedNullPlaneDilationBoostCertificate"|>|>
 ];
 

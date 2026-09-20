@@ -1,0 +1,238 @@
+(* Exact local SeriesAt execution on sparse mixed-power coefficient tables. *)
+
+expansionSeriesTerms[
+  expression_,
+  stage_Association
+] := Module[
+  {prepared,local,through,series,coefficients,min,max,den,powers,terms,assumptions,unsupported},
+  local=stage["LocalVariable"];
+  through=stage["ThroughOrder"];
+  assumptions=And@@stage["Assumptions"];
+  prepared=expansionScalarOrdinary[expression/.stage["SubstitutionRule"]];
+  unsupported=expansionUnsupportedLocalNodes[prepared,local];
+  If[unsupported=!={},
+    Return[
+      expressionExpansionFailure[
+        "UnsupportedParameterDependentAnalyticHead",
+        <|"StageIndex"->stage["StageIndex"],"Nodes"->unsupported|>
+      ],
+      Module
+    ]
+  ];
+  If[!FreeQ[prepared,IRKampeDeFeriet[args___]/;!FreeQ[{args},local]],
+    Return[
+      expressionExpansionFailure[
+        "ParameterDependentKampeDeFerietExpansionUnsupported",
+        <|"StageIndex"->stage["StageIndex"],
+          "CoordinateID"->stage["CoordinateID"]|>
+      ],
+      Module
+    ]
+  ];
+  series=Quiet@Check[
+    Series[prepared,{local,0,through}],
+    $Failed
+  ];
+  If[series===$Failed || !FreeQ[series,_Series|_SeriesCoefficient|$Failed],
+    Return[
+      expressionExpansionFailure[
+        "LocalSeriesEvaluationFailed",
+        <|"StageIndex"->stage["StageIndex"],
+          "CoordinateID"->stage["CoordinateID"],
+          "PreparedExpression"->prepared|>
+      ],
+      Module
+    ]
+  ];
+  Which[
+    Head[series]===SeriesData && Length[series]===6 &&
+      SameQ[series[[1]],local] && SameQ[series[[2]],0] &&
+      ListQ[series[[3]]] && IntegerQ[series[[4]]] &&
+      IntegerQ[series[[5]]] && IntegerQ[series[[6]]],
+      {coefficients,min,max,den}={series[[3]],series[[4]],series[[5]],series[[6]]};
+      If[den=!=1,
+        Return[
+          expressionExpansionFailure[
+            "IntegerLaurentSeriesRequired",
+            <|"StageIndex"->stage["StageIndex"],"Series"->series|>
+          ],
+          Module
+        ]
+      ];
+      powers=If[
+        coefficients==={},
+        {},
+        min+Range[0,Length[coefficients]-1]
+      ];
+      terms=MapThread[
+        <|"Power"->#1,"Coefficient"->#2|>&,
+        {powers,coefficients}
+      ],
+    True,
+      terms={<|"Power"->0,"Coefficient"->prepared|>}
+  ];
+  terms=Select[
+    terms,
+    !TrueQ[FullSimplify[#["Coefficient"]==0,Assumptions->assumptions]]&
+  ];
+  If[
+    AnyTrue[terms,!FreeQ[#["Coefficient"],local]&],
+    Return[
+      expressionExpansionFailure[
+        "SeriesCoefficientStillDependsOnLocalVariable",
+        <|"StageIndex"->stage["StageIndex"],"Terms"->terms|>
+      ],
+      Module
+    ]
+  ];
+  terms
+];
+
+expansionCoefficientFeynCalcCheck[terms_List,stageIndex_] := Module[
+  {coefficients,checks,failure,versions},
+  coefficients=DeleteDuplicates[Lookup[terms,"Coefficient"]];
+  checks=ValidateFeynCalcRoundTrip/@coefficients;
+  failure=SelectFirst[checks,FailureQ,Missing["NotFound"]];
+  If[
+    FailureQ[failure],
+    Return[
+      expressionExpansionFailure[
+        "ExpansionCoefficientFeynCalcRoundTripFailed",
+        <|"StageIndex"->stageIndex,"Cause"->failure|>
+      ],
+      Module
+    ]
+  ];
+  versions=DeleteDuplicates[Lookup[checks,"FeynCalcVersion",None]];
+  <|
+    "Status"->"Valid",
+    "CoefficientCount"->Length[coefficients],
+    "FeynCalcVersions"->DeleteCases[versions,None]
+  |>
+];
+
+expansionValuationData[terms_List,coordinateCount_Integer] := Module[
+  {powers},
+  If[terms==={},
+    Return[
+      Table[
+        <|"LowestPower"->Infinity,"HighestPower"->-Infinity|>,
+        {coordinateCount}
+      ],
+      Module
+    ]
+  ];
+  powers=Lookup[terms,"Powers"];
+  Table[
+    <|
+      "LowestPower"->Min[powers[[All,index]]],
+      "HighestPower"->Max[powers[[All,index]]]
+    |>,
+    {index,coordinateCount}
+  ]
+];
+
+expansionPoleLedger[terms_List] :=
+  Map[
+    <|
+      "Powers"->#["Powers"],
+      "Coefficient"->#["Coefficient"],
+      "Status"->"Retained"
+    |>&,
+    Select[terms,AnyTrue[#["Powers"],#<0&]&]
+  ];
+
+expansionMaterializeTerms[terms_List,stages_List] := Module[
+  {variables},
+  If[terms==={},Return[0,Module]];
+  variables=Lookup[stages,"LocalVariable"];
+  Total[
+    Function[term,
+      term["Coefficient"] Times@@MapThread[Power,{variables,term["Powers"]}]
+    ]/@terms
+  ]
+];
+
+expansionApplySeriesStage[
+  priorTerms_List,
+  compiledStage_Association,
+  priorStages_List
+] := Module[
+  {expanded,merged,checks,allStages,valuations,expression,expressionCheck,
+   remainder,orderBudget},
+  expanded=Flatten[
+    Map[
+      Function[term,Module[{seriesTerms},
+        seriesTerms=expansionSeriesTerms[term["Coefficient"],compiledStage];
+        If[FailureQ[seriesTerms],Return[seriesTerms,Module]];
+        Map[
+          <|
+            "Powers"->Append[term["Powers"],#["Power"]],
+            "Coefficient"->#["Coefficient"]
+          |>&,
+          seriesTerms
+        ]
+      ]],
+      priorTerms
+    ],
+    1
+  ];
+  If[!FreeQ[expanded,_Failure],
+    Return[FirstCase[expanded,f_Failure:>f],Module]
+  ];
+  merged=Map[
+    Function[group,
+      <|
+        "Powers"->First[group]["Powers"],
+        "Coefficient"->FullSimplify[Total[Lookup[group,"Coefficient"]]]
+      |>
+    ],
+    GatherBy[expanded,Lookup[#,"Powers"]&]
+  ];
+  merged=Select[merged,!TrueQ[FullSimplify[#["Coefficient"]==0]]&];
+  checks=expansionCoefficientFeynCalcCheck[
+    merged,compiledStage["StageIndex"]
+  ];
+  If[FailureQ[checks],Return[checks,Module]];
+  allStages=Append[priorStages,compiledStage];
+  valuations=expansionValuationData[merged,Length[allStages]];
+  expression=expansionMaterializeTerms[merged,allStages];
+  orderBudget=<|
+    "TargetThroughOrder"->compiledStage["ThroughOrder"],
+    "Strategy"->"WholeCoefficientSeries",
+    "InputCoefficientCount"->Length[priorTerms],
+    "OutputCoefficientCount"->Length[merged]
+  |>;
+  remainder=<|
+    "Kind"->"BigO",
+    "CoordinateID"->compiledStage["CoordinateID"],
+    "LocalVariable"->compiledStage["LocalVariable"],
+    "StartsAtPower"->compiledStage["ThroughOrder"]+1,
+    "PriorPowerVectors"->Lookup[priorTerms,"Powers"]
+  |>;
+  expressionCheck=ValidateFeynCalcRoundTrip[expression];
+  If[FailureQ[expressionCheck],
+    Return[
+      expressionExpansionFailure[
+        "ExpansionStageFeynCalcRoundTripFailed",
+        <|"StageIndex"->compiledStage["StageIndex"],"Cause"->expressionCheck|>
+      ],
+      Module
+    ]
+  ];
+  <|
+    "Terms"->merged,
+    "Valuations"->valuations,
+    "PoleLedger"->expansionPoleLedger[merged],
+    "OrderBudget"->orderBudget,
+    "Remainder"->remainder,
+    "Expression"->expression,
+    "ActiveLocalVariables"->Lookup[allStages,"LocalVariable"],
+    "FeynCalcValidation"-><|
+      "Status"->"Valid",
+      "CoefficientValidation"->checks,
+      "StageExpressionVersion"->Lookup[expressionCheck,"FeynCalcVersion",None],
+      "StageExpressionBindingCount"->Lookup[expressionCheck,"BindingCount",None]
+    |>
+  |>
+];

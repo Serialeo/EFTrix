@@ -19,7 +19,9 @@ ClearAll[
 
 lorentzVectorQ[_IRMomentum | _IRExternalVector | _IRRayMomentum] := True;
 lorentzVectorQ[IRPositionDifference[_, _]] := True;
-lorentzVectorQ[IRSum[terms_List]] := terms =!= {} && AllTrue[terms, lorentzVectorQ];
+lorentzVectorQ[IRSum[terms_List]] := Module[{nonzero=DeleteCases[terms,IRScalar[0]]},
+  nonzero =!= {} && AllTrue[nonzero, lorentzVectorQ]
+];
 lorentzVectorQ[IRProduct[factors_List]] := Count[lorentzVectorQ /@ factors, True] === 1;
 lorentzVectorQ[_] := False;
 lorentzVectorSpace[IRMomentum[_, space_]] := space;

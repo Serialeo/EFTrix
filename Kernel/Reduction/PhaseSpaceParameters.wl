@@ -106,8 +106,7 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
     "MeasurementFactors" -> (data["Transforms"]["MeasurementFactors"] /. rules),
     "WeightApplication" -> "IncludedInExpression",
     "SourceMomentumRouting" -> (data["Transforms"]["SourceMomentumRouting"] /. rules),
-    "Poles" -> data["Poles"],
-    "RequestedLimits" -> data["Regulators"]["RequestedLimits"]|>;
+    "Poles" -> data["Poles"]|>;
   integral = IRDeclaredIntegral[Lookup[mappedRecords, "Variable"],
     Lookup[mappedRecords, "Domain"], mappedExpression,
     <|"VariableDimensions" -> Lookup[mappedRecords, "Dimension"],
@@ -133,8 +132,7 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
     "Variables" -> mappedRecords, "TargetWitnesses" -> witnesses,
     "CoordinateScales" -> DeleteDuplicates[scales], "TransformEvidence" -> transform,
     "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"],
-    "ExpansionTargets" -> data["ExpansionTargets"]|>
+    "CalculationTarget" -> data["CalculationTarget"]|>
 ];
 
 BuildPhaseSpaceParameterization[task_IntegralTaskIR, charts_List] := Module[{data},

@@ -1,18 +1,15 @@
 (* Source-aware analytic evaluation of a finite collection of scalar endpoint
-   integrals. Requested regulator limits are retained: this entry evaluates the
-   integrals at generic regulators, not the requested Laurent expansion. *)
+   integrals at generic regulator parameters. The Bare result retains all
+   regulator dependence and performs no regulator limit or Laurent expansion. *)
 ClearAll[
   scalarEndpointPrescribedFactorQ,
   scalarEndpointOrdinaryPoleLimit,
+  scalarEndpointBareRegulatorData,
   scalarEndpointLocalConvergenceCertificate,
   scalarEndpointPoleBoundaryCertificate,
   scalarEndpointOrdinarySources,
   scalarEndpointIntegralData,
-  EvaluateScalarEndpointIntegrals,
-  scalarEndpointLaurentConvert,
-  scalarEndpointLaurentStageData,
-  scalarEndpointOrderedRegulatorData,
-  CompleteScalarEndpointIntegralRegulators
+  EvaluateScalarEndpointIntegrals
 ];
 
 scalarEndpointPrescribedFactorQ[expression_] := MatchQ[
@@ -37,130 +34,223 @@ scalarEndpointOrdinaryPoleLimit[expression_] := expression /. HoldPattern[
   ] /; With[{n = coefficientDomainToOrdinary[exponent]}, IntegerQ[n] && n < 0]
 ] :> IRPower[scalar, exponent];
 
+scalarEndpointBareRegulatorData[
+  source_ScalarEndpointParameterizationIR
+] := Module[
+  {radial,fourier,parameterization,task,regulators,validated,expressions,
+   symbols,failure,binding,bindingData,bindingAssumptions={},
+   declarations,declarationExpressions,parameterSymbols},
+  radial=source[[2,"SourceRadialReduction"]];
+  fourier=radial[[2,"SourceFourierReduction"]];
+  parameterization=fourier[[2,"SourceParameterization"]];
+  task=parameterization[[2,"SourceTask"]];
+  regulators=Lookup[
+    task[[2,"Parameters","Declarations"]],
+    "Regulators",
+    {}
+  ];
+  If[!ListQ[regulators],
+    Return[scalarMomentFailure["ScalarEndpointRegulatorDeclarationsRequired"]]
+  ];
+  validated=ValidateIRScalarParameter/@regulators;
+  failure=SelectFirst[validated,FailureQ,Missing["NotFound"]];
+  If[FailureQ[failure],Return[failure]];
+  expressions=IRScalarParameterExpression/@validated;
+  If[
+    !AllTrue[expressions,MatchQ[#,IRScalar[_Symbol]]&],
+    Return[
+      scalarMomentFailure[
+        "ScalarEndpointSymbolicRegulatorParametersRequired",
+        <|"Regulators"->validated,"Expressions"->expressions|>
+      ]
+    ]
+  ];
+  symbols=DeleteDuplicates[(#[[1]]&)/@expressions];
+  declarations=DeleteDuplicates@Cases[
+    task[[2,"Parameters"]],
+    parameter_IRScalarParameter:>parameter,
+    Infinity
+  ];
+  declarationExpressions=IRScalarParameterExpression/@declarations;
+  parameterSymbols=DeleteDuplicates@Cases[
+    declarationExpressions,
+    IRScalar[s_Symbol]:>s,
+    {1}
+  ];
+  binding=task[[2,"Regulators","Binding"]];
+  If[MatchQ[binding,RapidityRegulatorBinding[_,_Association]],
+    bindingData=binding[[2]];
+    bindingAssumptions=Join[
+      {
+        Element[bindingData["Scale"],bindingData["ScaleDomain"]]
+      },
+      bindingData["ScaleAssumptions"]
+    ]
+  ];
+  <|
+    "SourceTask"->task,
+    "Regulators"->validated,
+    "Symbols"->symbols,
+    "ParameterSymbols"->parameterSymbols,
+    "BindingAssumptions"->bindingAssumptions
+  |>
+];
+
 scalarEndpointLocalConvergenceCertificate[
   ordinaryTerm_, variable_Symbol,
   source_ScalarEndpointParameterizationIR,
   extraAssumptions_List
 ] := Module[
-  {limits, analytic, dimensional, dimensionLimit, initial, assumptions,
-   branches, classified, failure, regulatorSymbols, endpointRecords,
-   backgroundAssumptions, local, suppressed, conditions, domain},
-  limits = source[[2, "TargetWitnesses", "RequestedLimits"]];
-  If[Length[limits] < 2,
-    Return[scalarMomentFailure[
-      "ScalarEndpointOrderedRegulatorLimitsRequired"
-    ]]
+  {regulatorData,regulatorSymbols,radial,sourceAssumptions,assumptions,
+   branches,failure,endpointRecords,backgroundAssumptions,local,suppressed,
+   conditions,branchDomainConditions,domain,domainConditions,
+   parameterSymbols,activeSymbols,continuationAssumptions,activePhysicalAssumptions},
+  regulatorData=scalarEndpointBareRegulatorData[source];
+  If[FailureQ[regulatorData],Return[regulatorData]];
+  regulatorSymbols=regulatorData["Symbols"];
+  parameterSymbols=regulatorData["ParameterSymbols"];
+  radial=source[[2,"SourceRadialReduction"]];
+  sourceAssumptions=Lookup[radial[[2]],"Assumptions",{}];
+  If[!ListQ[sourceAssumptions],
+    Return[scalarMomentFailure["ScalarEndpointInitialAssumptionsRequired"]]
   ];
-  analytic = endpointLimitParameterData[limits[[1]]];
-  If[FailureQ[analytic], Return[analytic]];
-  dimensional = endpointLimitParameterData[limits[[2]]];
-  If[FailureQ[dimensional], Return[dimensional]];
-  dimensionLimit = dimensional["Limit"] /. IRScalar[value_] :> value;
-  initial = endpointInitialAssumptions[source, analytic, dimensional];
-  If[FailureQ[initial], Return[initial]];
-  If[! ListQ[initial],
-    Return[scalarMomentFailure[
-      "ScalarEndpointInitialAssumptionsRequired"
-    ]]
+  sourceAssumptions=Select[
+    Join[
+      sourceAssumptions,
+      regulatorData["BindingAssumptions"]
+    ] /.
+      source[[2,"SourceVariable"]] -> source[[2,"ForwardScalar"]],
+    FreeQ[#,variable]&
   ];
-  assumptions = And @@ Join[initial, extraAssumptions];
-  branches = endpointRadialBranches[
-    ordinaryTerm, variable, Join[initial, extraAssumptions]
+  assumptions=And@@Join[sourceAssumptions,extraAssumptions];
+  branches=endpointRadialBranches[
+    ordinaryTerm,variable,Join[sourceAssumptions,extraAssumptions]
   ];
-  If[FailureQ[branches], Return[branches]];
-  If[branches === {},
+  If[FailureQ[branches],Return[branches]];
+  branchDomainConditions=DeleteDuplicates@Flatten[
+    Lookup[branches,"InitialDomainConditions",{}],
+    1
+  ];
+  If[branches==={},
     Return[<|
-      "Status" -> "Accepted",
-      "OrdinaryTerm" -> ordinaryTerm,
-      "EndpointDomains" -> {
-        <|"Endpoint" -> 0, "Status" -> "ExactZero"|>,
-        <|"Endpoint" -> 1, "Status" -> "ExactZero"|>
+      "Status"->"Accepted",
+      "OrdinaryTerm"->ordinaryTerm,
+      "EndpointDomains"->{
+        <|"Endpoint"->0,"Status"->"ExactZero"|>,
+        <|"Endpoint"->1,"Status"->"ExactZero"|>
       },
-      "BranchData" -> {}
+      "BranchData"->{},
+      "RegulatorSymbols"->regulatorSymbols
     |>]
   ];
-  classified = endpointClassifyBranch[
-      #,
-      analytic["Symbol"],
-      dimensional["Symbol"],
-      dimensionLimit,
-      assumptions
-    ] & /@ branches;
-  failure = SelectFirst[classified, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure]];
-  regulatorSymbols = {analytic["Symbol"], dimensional["Symbol"]};
-  backgroundAssumptions = Select[
-    initial,
-    FreeQ[#, Alternatives @@ regulatorSymbols] &
-  ];
-  endpointRecords = Map[
+  endpointRecords=Map[
     Function[endpoint,
       Catch[
-      local = Select[
-        classified,
-        Lookup[#, "Endpoint", Missing["NotSpecified"]] === endpoint &
-      ];
-      suppressed = Select[
-        classified,
-        Lookup[#, "Endpoint", Missing["NotSpecified"]] === 1 - endpoint &&
-          Lookup[#, "OppositeEndpointBehavior", None] ===
-            "LargeArgumentExponentiallySuppressed" &
-      ];
-      If[local === {} && suppressed =!= {},
-        Throw[
-          <|"Endpoint" -> endpoint,
-            "Status" -> "ExponentiallySuppressed",
-            "WitnessBranches" -> suppressed|>,
-          scalarEndpointLocalRecordTag
-        ]
-      ];
-      If[local === {},
-        Throw[
-          scalarMomentFailure[
-            "ScalarEndpointLocalConvergenceBranchMissing",
-            <|"Endpoint" -> endpoint,
-              "ClassifiedBranches" -> classified|>
+        local=Select[
+          branches,
+          Lookup[#,"Endpoint",Missing["NotSpecified"]]===endpoint&
+        ];
+        suppressed=Select[
+          branches,
+          Lookup[#,"Endpoint",Missing["NotSpecified"]]===1-endpoint &&
+            Lookup[#,"OppositeEndpointBehavior",None]===
+              "LargeArgumentExponentiallySuppressed"&
+        ];
+        If[local==={}&&suppressed=!={},
+          Throw[
+            <|"Endpoint"->endpoint,
+              "Status"->"ExponentiallySuppressed",
+              "WitnessBranches"->suppressed|>,
+            scalarEndpointLocalRecordTag
+          ]
+        ];
+        If[local==={},
+          Throw[
+            scalarMomentFailure[
+              "ScalarEndpointLocalConvergenceBranchMissing",
+              <|"Endpoint"->endpoint,"Branches"->branches|>
+            ],
+            scalarEndpointLocalRecordTag
+          ]
+        ];
+        conditions=(Re[#["Power"]]>-1&)/@local;
+        activeSymbols=Select[
+          parameterSymbols,
+          !FreeQ[
+            {conditions,branchDomainConditions},
+            #
+          ]&
+        ];
+        activePhysicalAssumptions=If[
+          activeSymbols==={},
+          {},
+          Select[
+            Join[sourceAssumptions,extraAssumptions],
+            !FreeQ[#,Alternatives@@activeSymbols]&
+          ]
+        ];
+        continuationAssumptions=If[
+          activeSymbols==={},
+          Join[sourceAssumptions,extraAssumptions],
+          Select[
+            Join[sourceAssumptions,extraAssumptions],
+            FreeQ[#,Alternatives@@activeSymbols]&
+          ]
+        ];
+        backgroundAssumptions=continuationAssumptions;
+        domainConditions=And@@Join[
+          continuationAssumptions,
+          branchDomainConditions,
+          conditions
+        ];
+        domain=Quiet@Check[
+          If[
+            activeSymbols==={},
+            FullSimplify[domainConditions],
+            Reduce[domainConditions,activeSymbols,Reals]
           ],
-          scalarEndpointLocalRecordTag
-        ]
-      ];
-      conditions = (Re[#["Power"]] > -1 &) /@ local;
-      domain = Quiet@Check[
-        Reduce[
-          And @@ Join[backgroundAssumptions, extraAssumptions, conditions],
-          regulatorSymbols,
-          Reals
+          $Failed
+        ];
+        If[domain===$Failed||SameQ[domain,False],
+          scalarMomentFailure[
+            "ScalarEndpointLocalAbsoluteConvergenceDomainUnproven",
+            <|"Endpoint"->endpoint,
+              "Conditions"->conditions,
+              "BranchInitialDomainConditions"->branchDomainConditions,
+              "BackgroundAssumptions"->backgroundAssumptions,
+              "RegulatorSymbols"->regulatorSymbols,
+              "ContinuationSymbols"->activeSymbols,
+              "PhysicalAssumptionsRemovedForInitialDomain"->
+                activePhysicalAssumptions,
+              "ReducedDomain"->domain|>
+          ],
+          <|"Endpoint"->endpoint,
+            "Status"->"LocalAbsoluteConvergenceDomain",
+            "Conditions"->conditions,
+            "ContinuationSymbols"->activeSymbols,
+            "PhysicalAssumptionsRemovedForInitialDomain"->
+              activePhysicalAssumptions,
+            "ReducedDomain"->domain,
+            "WitnessBranches"->local|>
         ],
-        $Failed
-      ];
-      If[domain === $Failed || SameQ[domain, False],
-        scalarMomentFailure[
-          "ScalarEndpointLocalAbsoluteConvergenceDomainUnproven",
-          <|"Endpoint" -> endpoint,
-            "Conditions" -> conditions,
-            "BackgroundAssumptions" -> backgroundAssumptions,
-            "ReducedDomain" -> domain|>
-        ],
-        <|"Endpoint" -> endpoint,
-          "Status" -> "LocalAbsoluteConvergenceDomain",
-          "Conditions" -> conditions,
-          "ReducedDomain" -> domain,
-          "WitnessBranches" -> local|>
-      ],
-      scalarEndpointLocalRecordTag
+        scalarEndpointLocalRecordTag
       ]
     ],
-    {0, 1}
+    {0,1}
   ];
-  failure = SelectFirst[endpointRecords, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure]];
+  failure=SelectFirst[endpointRecords,FailureQ,Missing["NotFound"]];
+  If[FailureQ[failure],Return[failure]];
   <|
-    "Status" -> "Accepted",
-    "OrdinaryTerm" -> ordinaryTerm,
-    "EndpointDomains" -> endpointRecords,
-    "BranchData" -> classified,
-    "ClassificationAssumptions" -> initial,
-    "LocalContinuationBackgroundAssumptions" -> backgroundAssumptions
+    "Status"->"Accepted",
+    "OrdinaryTerm"->ordinaryTerm,
+    "EndpointDomains"->endpointRecords,
+    "BranchData"->branches,
+    "BranchInitialDomainConditions"->branchDomainConditions,
+    "RegulatorSymbols"->regulatorSymbols,
+    "DeclaredParameterSymbols"->parameterSymbols,
+    "ClassificationAssumptions"->sourceAssumptions,
+    "MeromorphicContinuationSemantics"->
+      "Each endpoint is first defined on a nonempty ordinary-convergence domain in the declared scalar parameters that actually occur in its local power conditions. Physical assumptions on those active continuation variables are not imposed on that initial domain; the exact analytic result is then meromorphically continued to the declared physical parameter domain. Assumptions on inactive kinematic quantities remain in force."
   |>
 ];
 
@@ -402,16 +492,14 @@ scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
 ];
 
 scalarEndpointIntegralData[sources_List,requirements_Association] := Module[
-  {validated, identities, targets, limits, converted, evaluated, bindings, value},
+  {validated, identities, targets, converted, evaluated, bindings, value},
   If[sources === {} || ! AllTrue[sources,MatchQ[#,_ScalarEndpointParameterizationIR]&],
     Return[scalarMomentFailure["ScalarEndpointSourceListRequired"]]];
   validated = ValidateScalarEndpointParameterizationIR /@ sources;
   If[AnyTrue[validated,FailureQ],Return[SelectFirst[validated,FailureQ]]];
   identities = Lookup[sources[[All,2]],"ContributionIdentity"];
   targets = Lookup[sources[[All,2]],"CalculationTarget"];
-  limits = (#[[2,"TargetWitnesses","RequestedLimits"]]&) /@ sources;
-  If[! DuplicateFreeQ[identities] || Length[DeleteDuplicates[targets]]=!=1 ||
-      Length[DeleteDuplicates[limits]]=!=1,
+  If[! DuplicateFreeQ[identities] || Length[DeleteDuplicates[targets]]=!=1,
     Return[scalarMomentFailure["ScalarEndpointContributionOrRequestMismatch"]]];
   converted = scalarEndpointOrdinarySources[sources,requirements];
   If[FailureQ[converted],Return[converted]];
@@ -426,8 +514,8 @@ scalarEndpointIntegralData[sources_List,requirements_Association] := Module[
   <|"EvaluationKind"->"ScalarEndpointMeromorphicSum",
     "SourceScalarEndpoints"->sources,"Requirements"->requirements,
     "Expression"->value,"ExpressionConvention"->"Ordinary scalar analytic expression with explicit IR geometric scalar operands",
+    "BareRegulatorStatus"->"Retained",
     "ContributionIdentities"->identities,"CalculationTarget"->First[targets],
-    "RemainingLimits"->First[limits],
     "ScalarBindings"->bindings,"KinematicConditions"->(converted["Assumptions"]/.bindings),
     "Derivation"->(evaluated/.bindings),"PoleData"->converted["PoleData"],
     "PoleBoundaryCertificates"->(converted["PoleBoundaryCertificates"]/.bindings),
@@ -442,201 +530,3 @@ EvaluateScalarEndpointIntegrals[sources_List,requirements_Association] := Module
     {sources[[All,1]],"ScalarEndpointMeromorphicSum"},data]]
 ];
 EvaluateScalarEndpointIntegrals[_,_] := scalarMomentFailure["InvalidScalarEndpointIntegralInput"];
-
-(* The integrated result is an ordinary scalar expression, but it deliberately
-   retains semantic IR operands such as IRTransverseRadius. Their algebra-space
-   metadata can contain the formal dimension symbol and must not be interpreted
-   as mathematical regulator dependence. Freeze those operands as atomic exact
-   coefficients while walking only ordinary scalar heads. *)
-scalarEndpointLaurentConvert[expression_, parameter_Symbol] := Module[
-  {frozen = {}, freeze, toScalar, fromScalar, converted, failure = None},
-  freeze[value_] := Module[{position, symbol},
-    position = SelectFirst[
-      Range[Length[frozen]],
-      SameQ[frozen[[#, 2]], value] &,
-      Missing["NotFound"]
-    ];
-    If[! MissingQ[position], Return[frozen[[position, 1]]]];
-    AppendTo[frozen, {symbol, value}];
-    symbol
-  ];
-  toScalar[value_] := Which[
-    Head[Unevaluated[value]] === IRTransverseRadius,
-      freeze[value],
-    AtomQ[Unevaluated[value]],
-      value,
-    FreeQ[value, parameter],
-      freeze[value],
-    Head[Unevaluated[value]] === Plus,
-      Total[toScalar /@ (List @@ value)],
-    Head[Unevaluated[value]] === Times,
-      Times @@ (toScalar /@ (List @@ value)),
-    Head[Unevaluated[value]] === Power,
-      toScalar[value[[1]]]^toScalar[value[[2]]],
-    Head[Unevaluated[value]] === Gamma,
-      Gamma[toScalar[value[[1]]]],
-    Head[Unevaluated[value]] === Log,
-      Log[toScalar[value[[1]]]],
-    Head[Unevaluated[value]] === Abs,
-      Abs[toScalar[value[[1]]]],
-    Head[Unevaluated[value]] === Exp,
-      Exp[toScalar[value[[1]]]],
-    Head[Unevaluated[value]] === BesselK,
-      BesselK[toScalar[value[[1]]], toScalar[value[[2]]]],
-    True,
-      failure = scalarMomentFailure[
-        "ScalarEndpointUnsupportedLaurentScalarNode",
-        <|"Node" -> HoldForm[value], "Parameter" -> parameter|>
-      ];
-      0
-  ];
-  converted = toScalar[expression];
-  If[FailureQ[failure], Return[failure]];
-  fromScalar[value_] := value /. Dispatch[
-    (#[[1]] -> #[[2]]) & /@ frozen
-  ];
-  <|"Ordinary" -> converted,
-    "FromOrdinary" -> fromScalar,
-    "FrozenObjects" -> frozen|>
-];
-
-scalarEndpointLaurentStageData[
-  expression_, parameter_Symbol, center_, order_Integer?NonNegative
-] := Module[
-  {conversion, series, normal, shift, decomposition, powers, minimumOrder,
-   restored},
-  If[! FreeQ[center, parameter],
-    Return[scalarMomentFailure["ScalarEndpointInvalidLaurentCenter"]]
-  ];
-  conversion = scalarEndpointLaurentConvert[expression, parameter];
-  If[FailureQ[conversion], Return[conversion]];
-  series = Quiet@Check[
-    Series[conversion["Ordinary"], {parameter, center, order}],
-    $Failed
-  ];
-  If[series === $Failed || ! FreeQ[series, _SeriesCoefficient],
-    Return[scalarMomentFailure[
-      "ScalarEndpointOrderedLaurentExpansionFailed",
-      <|"Parameter" -> parameter, "Center" -> center,
-        "Order" -> order|>
-    ]]
-  ];
-  normal = Normal[series];
-  If[! FreeQ[normal, _Series | _SeriesCoefficient | Indeterminate |
-      ComplexInfinity | _DirectedInfinity],
-    Return[scalarMomentFailure[
-      "ScalarEndpointOrderedLaurentExpansionUnresolved",
-      <|"Parameter" -> parameter, "Center" -> center,
-        "Order" -> order, "Series" -> series|>
-    ]]
-  ];
-  decomposition = polynomialLaurentDecomposition[
-    normal /. parameter -> center + shift,
-    {shift}
-  ];
-  If[FailureQ[decomposition],
-    Return[scalarMomentFailure[
-      "ScalarEndpointLaurentOrderDataRequired",
-      <|"Cause" -> decomposition,
-        "Parameter" -> parameter,
-        "Center" -> center,
-        "Order" -> order|>
-    ]]
-  ];
-  powers = (#[[1, 1]] &) /@ decomposition["Terms"];
-  minimumOrder = If[powers === {}, 0, Min[powers]];
-  If[! IntegerQ[minimumOrder],
-    Return[scalarMomentFailure[
-      "ScalarEndpointIntegerLaurentOrderRequired",
-      <|"Powers" -> powers|>
-    ]]
-  ];
-  restored = conversion["FromOrdinary"][normal];
-  If[! FreeQ[restored, _Series | _SeriesCoefficient | Indeterminate |
-      ComplexInfinity | _DirectedInfinity],
-    Return[scalarMomentFailure[
-      "ScalarEndpointLaurentRestorationUnresolved"
-    ]]
-  ];
-  <|"Expression" -> restored,
-    "Parameter" -> parameter,
-    "Center" -> center,
-    "RequestedOrder" -> order,
-    "MinimumPower" -> minimumOrder,
-    "Series" -> series|>
-];
-
-scalarEndpointOrderedRegulatorData[
-  source : AnalyticIntegralEvaluationIR[sourceID_, data_Association]
-] := Module[
-  {validated, limits, current, stages = {}, record, parsed, stage,
-   failure = None},
-  validated = ValidateAnalyticIntegralEvaluationIR[source];
-  If[FailureQ[validated], Return[validated]];
-  If[Lookup[data, "EvaluationKind", None] =!= "ScalarEndpointMeromorphicSum" ||
-      ! KeyExistsQ[data, "RemainingLimits"],
-    Return[scalarMomentFailure[
-      "ScalarEndpointMeromorphicIntegralEvaluationRequired"
-    ]]
-  ];
-  limits = data["RemainingLimits"];
-  If[! ListQ[limits] || limits === {},
-    Return[scalarMomentFailure[
-      "ScalarEndpointRemainingRegulatorLimitsRequired"
-    ]]
-  ];
-  current = data["Expression"];
-  Do[
-    record = limits[[i]];
-    parsed = endpointLimitParameterData[record];
-    If[FailureQ[parsed], failure = parsed; Break[]];
-    stage = scalarEndpointLaurentStageData[
-      current,
-      parsed["Symbol"],
-      parsed["Limit"] /. IRScalar[value_] :> value,
-      parsed["ExpansionOrder"]
-    ];
-    If[FailureQ[stage], failure = stage; Break[]];
-    AppendTo[stages, Join[
-      <|"LimitRecord" -> record, "StageIndex" -> i|>,
-      KeyDrop[stage, "Series"]
-    ]];
-    current = stage["Expression"],
-    {i, Length[limits]}
-  ];
-  If[FailureQ[failure], Return[failure]];
-  If[Length[stages] =!= Length[limits],
-    Return[scalarMomentFailure[
-      "ScalarEndpointOrderedRegulatorCoverageMismatch",
-      <|"RequestedLimitCount" -> Length[limits],
-        "CompletedStageCount" -> Length[stages]|>
-    ]]
-  ];
-  Join[
-    KeyDrop[data, {"EvaluationKind", "Expression", "RemainingLimits"}],
-    <|"EvaluationKind" -> "ScalarEndpointOrderedRegulators",
-      "SourceEvaluation" -> source,
-      "Expression" -> current,
-      "RemainingLimits" -> {},
-      "OrderedRegulatorStages" -> stages,
-      "RegulatorExpansionSemantics" ->
-        "Each requested Laurent series is completed in the declared order. Poles at a completed regulator center remain as explicit powers of its Laurent shift; an empty RemainingLimits field means the requested expansions were performed, not that poles cancel."
-    |>
-  ]
-];
-
-CompleteScalarEndpointIntegralRegulators[
-  source_AnalyticIntegralEvaluationIR
-] := Module[{data},
-  data = scalarEndpointOrderedRegulatorData[source];
-  If[
-    FailureQ[data],
-    data,
-    AnalyticIntegralEvaluationIR[
-      {source[[1]], "OrderedRegulatorsExpanded"},
-      data
-    ]
-  ]
-];
-CompleteScalarEndpointIntegralRegulators[_] :=
-  scalarMomentFailure["InvalidScalarEndpointOrderedRegulatorInput"];

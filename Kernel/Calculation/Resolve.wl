@@ -1,6 +1,8 @@
 (* Generic calculation-request resolution. Physics declares EFT Power counting
    and the model's perturbative Order/loop bookkeeping. The request declares
-   the mathematical target and the analytic operations needed to reach it.
+   the mathematical target and the scalar parameters/regulators needed to
+   define it. Regulator limits or series orders belong to later expression
+   operations, not to the calculation request.
    EFTrix currently calculates Leading Power EFT contributions only; internal
    PerturbativeOrder is derived from LoopOrder. Power refers to the EFT
    expansion (for SCET, lambda); Order refers to perturbative/loop expansion. *)
@@ -17,8 +19,7 @@ ClearAll[
   resolveCalculationEFTPowerQ,
   resolveCalculationParameterValidation,
   resolveCalculationParameterList,
-  resolveCalculationRegulatorLimit,
-  resolveCalculationRegulatorLimits,
+  resolveCalculationRegulatorList,
   resolveCalculationRenormalization,
   resolveCalculationAnalyticTarget,
   resolveCalculationParameterDeclarationConsistency,
@@ -38,7 +39,7 @@ resolveCalculationRequiredRequestKeys[] := {
   "LoopOrder",
   "TargetStage",
   "Parameters",
-  "RegulatorLimits",
+  "Regulators",
   "Renormalization",
   "AnalyticTarget"
 };
@@ -164,99 +165,39 @@ resolveCalculationParameterList[requestID_, parameters_] := Module[
   validated
 ];
 
-resolveCalculationRegulatorLimit[
-  requestID_,
-  limitData_Association
-] := Module[
-  {
-    required,
-    missing,
-    unknown,
-    name,
-    parameter,
-    limit,
-    expansionOrder
-  },
-  required = {"Name", "Parameter", "Limit", "ExpansionOrder"};
-  missing = resolveCalculationMissingKeys[limitData, required];
-  unknown = Complement[Keys[limitData], required];
-  If[missing =!= {},
+resolveCalculationRegulatorList[requestID_, regulators_] := Module[
+  {validated, failure, ids, expressions},
+  If[! ListQ[regulators],
     Return[Failure[
-      "IncompleteRegulatorLimitRequest",
-      <|"RequestID" -> requestID, "MissingKeys" -> missing|>
+      "CalculationRegulatorsListRequired",
+      <|"RequestID" -> requestID, "Regulators" -> regulators|>
     ]]
   ];
-  If[unknown =!= {},
-    Return[Failure[
-      "UnknownRegulatorLimitRequestKeys",
-      <|"RequestID" -> requestID, "Keys" -> unknown|>
-    ]]
+  validated = Map[
+    resolveCalculationParameterValidation[requestID, "Regulator", #] &,
+    regulators
   ];
-  name = limitData["Name"];
-  If[! StringQ[name] || StringLength[StringTrim[name]] == 0,
-    Return[Failure[
-      "RegulatorLimitNameRequired",
-      <|"RequestID" -> requestID, "Name" -> name|>
-    ]]
-  ];
-  parameter = resolveCalculationParameterValidation[
-    requestID,
-    "Regulator:" <> name,
-    limitData["Parameter"]
-  ];
-  If[FailureQ[parameter], Return[parameter]];
-  limit = limitData["Limit"];
-  If[
-    ! MatchQ[limit, _IRScalar] ||
-      ! resolveCalculationExplicitValueQ[limit],
-    Return[Failure[
-      "InvalidRegulatorLimitTarget",
-      <|"RequestID" -> requestID, "Name" -> name, "Limit" -> limit|>
-    ]]
-  ];
-  expansionOrder = limitData["ExpansionOrder"];
-  If[! resolveCalculationNonNegativeIntegerQ[expansionOrder],
-    Return[Failure[
-      "InvalidRegulatorExpansionOrder",
-      <|
-        "RequestID" -> requestID,
-        "Name" -> name,
-        "ExpansionOrder" -> expansionOrder
-      |>
-    ]]
-  ];
-  <|
-    "Name" -> name,
-    "Parameter" -> parameter,
-    "Limit" -> limit,
-    "ExpansionOrder" -> expansionOrder
-  |>
-];
-
-resolveCalculationRegulatorLimit[requestID_, limitData_] := Failure[
-  "InvalidRegulatorLimitRequest",
-  <|"RequestID" -> requestID, "RegulatorLimit" -> HoldForm[limitData]|>
-];
-
-resolveCalculationRegulatorLimits[requestID_, limits_] := Module[
-  {validated, failure, names},
-  If[! ListQ[limits],
-    Return[Failure[
-      "RegulatorLimitsListRequired",
-      <|"RequestID" -> requestID, "RegulatorLimits" -> limits|>
-    ]]
-  ];
-  validated = resolveCalculationRegulatorLimit[requestID, #] & /@ limits;
   failure = SelectFirst[validated, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
-  names = (# ["Name"]) & /@ validated;
-  If[! DuplicateFreeQ[names],
+  If[! AllTrue[validated,
+      Sort[Keys[#[[2]]]] === Sort[{"Expression", "Domain", "Assumptions", "MassDimension"}] &],
+    Return[Failure["RegulatorDefinitionFieldsRequired", <|"RequestID" -> requestID|>]]
+  ];
+  ids = First /@ validated;
+  If[! DuplicateFreeQ[ids],
     Return[Failure[
-      "DuplicateRegulatorLimitNames",
-      <|"RequestID" -> requestID, "Names" -> names|>
+      "DuplicateCalculationRegulatorIDs",
+      <|"RequestID" -> requestID, "RegulatorIDs" -> ids|>
     ]]
   ];
-  validated
+  expressions = IRScalarParameterExpression /@ validated;
+  If[! AllTrue[expressions, MatchQ[#, IRScalar[_Symbol]] && ! NumericQ[#[[1]]] &] ||
+      ! DuplicateFreeQ[expressions],
+    Return[Failure["IndependentSymbolicRegulatorsRequired",
+      <|"RequestID" -> requestID, "Expressions" -> expressions|>]]
+  ];
+  (* A declaration set has no operation ordering. *)
+  SortBy[validated, First]
 ];
 
 resolveCalculationRenormalization[
@@ -383,12 +324,12 @@ resolveCalculationAnalyticTarget[requestID_, target_] := Failure[
 resolveCalculationParameterDeclarationConsistency[
   requestID_,
   parameters_List,
-  regulatorLimits_List,
+  regulators_List,
   renormalization_
 ] := Module[{declarations, groups, conflicting},
   declarations = Join[
     parameters,
-    (# ["Parameter"]) & /@ regulatorLimits,
+    regulators,
     If[AssociationQ[renormalization], {renormalization["Scale"]}, {}]
   ];
   groups = GatherBy[declarations, First];
@@ -420,7 +361,7 @@ resolveCalculationRequestContract[
     loopOrder,
     targetStage,
     parameters,
-    regulatorLimits,
+    regulators,
     renormalization,
     analyticTarget,
     consistency
@@ -484,16 +425,20 @@ resolveCalculationRequestContract[
       |>
     ]]
   ];
+  If[targetStage === "Bare" && requestData["Renormalization"] =!= None,
+    Return[Failure["BareRequestWithoutRenormalizationRequired",
+      <|"RequestID" -> requestID|>]]
+  ];
   parameters = resolveCalculationParameterList[
     requestID,
     requestData["Parameters"]
   ];
   If[FailureQ[parameters], Return[parameters]];
-  regulatorLimits = resolveCalculationRegulatorLimits[
+  regulators = resolveCalculationRegulatorList[
     requestID,
-    requestData["RegulatorLimits"]
+    requestData["Regulators"]
   ];
-  If[FailureQ[regulatorLimits], Return[regulatorLimits]];
+  If[FailureQ[regulators], Return[regulators]];
   renormalization = resolveCalculationRenormalization[
     requestID,
     targetStage,
@@ -508,7 +453,7 @@ resolveCalculationRequestContract[
   consistency = resolveCalculationParameterDeclarationConsistency[
     requestID,
     parameters,
-    regulatorLimits,
+    regulators,
     renormalization
   ];
   If[FailureQ[consistency], Return[consistency]];
@@ -516,7 +461,7 @@ resolveCalculationRequestContract[
     "LoopOrder" -> loopOrder,
     "TargetStage" -> targetStage,
     "Parameters" -> parameters,
-    "RegulatorLimits" -> regulatorLimits,
+    "Regulators" -> regulators,
     "Renormalization" -> renormalization,
     "AnalyticTarget" -> analyticTarget
   |>

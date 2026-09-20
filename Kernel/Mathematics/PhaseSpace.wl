@@ -1118,6 +1118,7 @@ phaseSpaceParameterizationData[
   }] /. coordinateRules;
   <|
     "OriginalMomentum" -> record["Momentum"],
+    "LightConeBasis" -> basis,
     "Mass" -> record["Mass"],
     "Dimension" -> record["Dimension"],
     "PlusVariable" -> plus,

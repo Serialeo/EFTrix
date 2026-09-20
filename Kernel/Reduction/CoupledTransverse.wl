@@ -98,8 +98,7 @@ coupledTransverseData[source : IntegralTaskIR[id_, data_Association]] := Module[
     "Mathematics" -> KeyDrop[mathematics, "Expression"],
     "TargetWitnesses" -> witnesses, "TransformEvidence" -> evidence,
     "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"],
-    "ExpansionTargets" -> data["ExpansionTargets"]|>
+    "CalculationTarget" -> data["CalculationTarget"]|>
 ];
 
 BuildCoupledTransverseRepresentation[source_IntegralTaskIR] := Module[{data},

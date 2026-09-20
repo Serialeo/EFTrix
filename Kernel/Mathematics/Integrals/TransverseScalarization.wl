@@ -61,7 +61,13 @@ transverseScalarNormalize[
         ],
         IRTensor[
           "EikonalScalarDenominator", {}, {projection, pole},
-          Join[metadata, <|"Space" -> parentSpace|>]
+          Join[
+            metadata,
+            <|
+              "AlgebraRole" -> "ScalarDenominator",
+              "Space" -> parentSpace
+            |>
+          ]
         ]
       ]
     ]

@@ -13,7 +13,8 @@ EFTrix 节点上的 **`/workspace/EFTrix` 是当前唯一权威源码 checkout**
 ```text
 /workspace/EFTrix/
 ├── Examples/
-│   └── OPMC/
+│   ├── OPMC/
+│   └── EEC/
 ├── Kernel/
 │   ├── Backends/
 │   ├── Calculation/
@@ -45,7 +46,7 @@ projection = RunIntegralReduction[task, {
 }];
 ```
 
-纯相空间任务可以在各自准入条件成立时依次进入正光锥参数化、Fourier/Bessel、径向求值、scalar-support、endpoint distribution 和 scalar analytic integration。流水线首次失败即停止，并保留原始原因与最后合法 IR；不按图号或过程名自动换路线。
+纯相空间任务可以在各自准入条件成立时依次进入正光锥参数化、Fourier/Bessel、径向求值、scalar-support、endpoint 收敛分析和 exact scalar analytic integration。流水线首次失败即停止，并保留原始原因与最后合法 IR；不按图号或过程名自动换路线。Bare 主线不生成 regulator-expanded endpoint distributions。
 
 ## 当前能做到哪里
 
@@ -53,17 +54,31 @@ projection = RunIntegralReduction[task, {
 
 对 full-virtual 任务，当前可以在明确条件下把一个或多个 full-dimensional virtual loops 的 `IntegralTaskIR` 精确投影成一个或多个 IBP subfamilies；当前已接入 FORM、Blade、Kira 与 NeatIBP→Kira 等受限后端接口。IBP family、后端 reduction、master identity、normalization 和解析 master 求值是不同阶段，任一阶段成功都不自动表示原物理贡献已经积分完成。
 
-对当前支持的 real-emission 路径，已实现正光锥紧致化、单 transverse vector 的 Fourier/Bessel 角积分、`t=r^2` 径向有理/Hankel 求值、单 scalar support 标准化、双端点 ordered distribution，以及受限 scalar analytic moments 与积分后 regulator Laurent 展开。每个入口都有独立的数学准入与重建 validator；不满足条件时返回未完成/失败，而不是切换到案例答案。
+对当前支持的 real-emission 路径，已实现正光锥紧致化、单 transverse vector 的 Fourier/Bessel 角积分、`t=r^2` 径向有理/Hankel 求值、单 scalar support 标准化以及受限 scalar analytic moments。Bare 计算的终点是所有积分完成后的 exact regulator-dependent expression；regulator limit、渐近展开和 Laurent 展开不属于这个边界。独立的 expression-expansion 模块已经位于完整 `BareMatrixElementIR` 之后建立第一阶段能力：它只消费完整 bare 对象，以一次 ordered request 执行有限点 Taylor/Laurent `SeriesAt`，并保留逐级 sparse coefficient、remainder 与 pole/valuation ledger；它不会反向进入 Bare 计算。
 
-当前 OPMC 的 `PhaseSpaceSupport` 默认声明为所有 Soft cut 粒子的总 `n·p` 满足 `Σ_s n·p_s<Q`；一圈为 `0<k_s^+<Q`。这一有限域在 zero-bin 中继承，不能被 homogeneous expansion 消掉。当前工作树已补齐同域 realization 的积分前精确聚合、带减除符号时的坐标身份保持、仿射 soft 坐标作用、显式 Fourier 对偶缩放和有限 Bessel 端点处理。一圈 current-collinear、bounded explicit-soft 与带符号 zero-bin 已从当前请求重新构建并完成解析积分；在同一 Becher–Bell 处方下，非零 soft 与非零 zero-bin 的完整和精确相消，region-subtracted 一圈解析式通过独立核对，并经公开入口完成 `Analytic → Dimensional` 的声明阶数展开，`RemainingLimits` 为空。这不是对各项作 scaleless-zero 判定，也不是重整化或所有 pole 相消的声明。纯 `Bare` contribution 集合与含 zero-bin 的 region-subtracted 集合仍由显式接口区分，不自动混用。full-virtual 一圈仍有各自受限的 Euler、null-scale 与 IBP 路径。二圈 RV/RR 的 source coverage、耦合积分与减除仍须按当前有限支撑重新验收；纯 virtual VV 的 IBP 数学不由 real-cut support 直接改变。
+当前还提供独立的 EFTrix↔FeynCalc 数学表达式互操作层。`MathematicalExpressionView` 从经验证的 task/reduction/evaluation 对象读取当前权威数学 payload；`FeynCalcExpressionData`／`ToFeynCalcExpression` 将 Lorentz、color、Dirac、ordered products、causal denominators、IBP GLI 和 scalar special functions转换为 FeynCalc 10.2.1 可接收的 internal form，`FromFeynCalcExpression` 独立解析 native tree，`ValidateFeynCalcRoundTrip` 验证数学内容往返一致。FeynCalc 按需加载，不参与图生成、积分选择或 expression expansion，也不是第二份权威表达式。当前 fresh 验收覆盖 OPMC 一圈全部 35 个 bare tasks、5 条有限支撑实发射的 phase-space→Fourier→radial→scalar-endpoint 链、真实 IBP projection，以及 EEC 当前二圈的全部解析贡献和完整 bare matrix element；这只证明表示互操作一致性，不改变各物理计算本身的完成状态。
 
-**完整二圈积分结果尚未完成。** 当前主线是剩余 RV／RR 的合法数学表示、第三方后端求值、源域/分布条件、ordered regulator limits、逐源终端结果对应，以及随后请求阶段实际要求的 integrated overlap、反项与重整化。详细未完成项只在 [PLAN.md](PLAN.md) 维护。
+当前 OPMC 的 `PhaseSpaceSupport` 默认声明为所有 Soft cut 粒子的总 `n·p` 满足 `Σ_s n·p_s<Q`；一圈为 `0<k_s^+<Q`。该有限域在 zero-bin 中继承，不能被 homogeneous expansion 消掉。现有一圈算法包含同域 realization 的积分前精确聚合、带减除符号的坐标身份保持、仿射 soft 坐标作用、Fourier 对偶缩放和有限 Bessel 端点处理。共享 Wick/AntiT、Wilson 路径与 QGRAF 投影变化之后，当前源码已 fresh 验收 OPMC 的 0/1/2 圈完整 cut/source-choice 结构：所有 realization 的有序 Wick 奇偶性通过独立 permutation 检查，全部 bulk rules 的 branch-adjoint 往返闭合；0/1 圈 tree-cut 完整密度在两个全局 gluon polarization reference 的同一精确 on-shell 点逐通道相等。该范围不等于完整一圈积分已重新验收，也不等于二圈符号收缩或积分完成；这些请求级工作仍按 PLAN 推进。纯 `Bare` 与含 zero-bin 的 region-subtracted 集合仍由显式接口区分，不自动混用。
+
+**有限支撑 OPMC 的完整二圈积分结果尚未完成。** 当前主线是剩余 RV／RR 的合法数学表示、第三方后端求值、源域/分布条件和逐源 exact-bare 终端结果对应；regulator expansion 不作为 Bare 完成条件。随后其他请求阶段实际要求的 integrated overlap、反项与重整化另行处理。详细未完成项只在 [PLAN.md](PLAN.md) 维护。
+
+## 无纵向截断的 outgoing-dipole soft 问题
+
+`Examples/EEC/BackToBackSoftProblem.wl` 声明 `W_v=P exp[-i g0 Integral_0^Infinity ds v.A]` 与 `O=W_n W_nbar^dagger`，在 `iD=iPartial-g0 A` 约定下取消共同有限端点的规范变换。该问题只测量总横向 recoil，不继承 OPMC 的 `theta(Q-sum kplus)`。
+
+EEC 问题通过 Physics 层的 `SCETIIWithExponentialRapidity[SCETIIReferenceModel]` 明确移除 reference model 的 Becher–Bell cut-local rapidity prescription，并由源几何 `y=b_perp+i tau (n+nbar)`、`tau=Exp[-EulerGamma]/nu>0` 产生 `Exp[-tau Sum[kplus+kminus]]`。随后 `SCETIIWithCutPolarizationReference` 只重建同一模型的物理 gluon cut projector；reference/OPMC 的默认模型本身不被改写。没有物理纵向 cutoff。当前 EEC 默认极化参考为 `n`，对全部图固定，内部传播子保持 Feynman gauge。Bare 积分始终保留有限正 `tau` 与一般 `D`；小 `tau` 或 `D->4` 的展开不属于 Bare 计算。
+
+数学路径由完整被积核决定：纯虚或已证明代数为零的完整任务可使用 `EvaluateDomainScalingIntegral`；非零指数权重破坏共同 boost 齐次性，真实贡献不因此置零。`BuildLightConeScalarKernel` 保留原域和处方；`ReduceNullEikonalLoop` 对明确的单虚 loop/null-transfer 子积分使用 Euler–Schwinger 定理；`EvaluateSingleCutLaplaceIntegral` 在有限 regulator 下完成带正指数权重的单 cut Fourier/Laplace 积分。`ReduceTwoCutUnitEndpointLaplaceIntegral` 对当前受限的两个 massless cuts/unit-transverse-endpoint family 同样在一般 regulator 下完成全部积分：可分离端点部分给出两个一体精确矩的乘积，相关部分在两体角积分后给出普通 `HypergeometricPFQ` 与标准 Kampé de Fériet 双超几何函数。整个路径不取 regulator 极限或 Laurent 展开。
+
+当前指数正则化 EEC 在 `b_perp^2>0`、leading power、一个无质量 reference quark flavor 的声明范围内，零/一/二圈当前 source 集合已经闭合到一般 regulator 下的完整 `BareMatrixElementIR`：纯虚 scaleless 项按纯 DR 亚纯恒等式为零；一实发射、实-虚和当前双实 family 的积分全部完成；Gamma、普通超几何和 Kampé de Fériet 中的维数/快度 regulator 依赖及亚纯 poles 原样保留。可执行入口仍是 `Examples/EEC/BackToBackSoftCalculation.wl` 中的 `EECBackToBackSoftCalculation`。调用者只提供 `QGRAFBackend` 和 `SquaredDistance`；Bare 路径不依赖 HypExp 或 dimensional-expansion convention，也不做 regulator limit、Laurent expansion、counterterm 或 renormalization。
+
+当前 reference 模型只有一个无质量 quark flavor（`T_F=1/2`），不冒充任意 `n_f` 的运行时求和。旧单侧解析处方下的无尺度零不是当前指数正则化 EEC 的答案。新增路径不表示一般多圈积分完备，也不完成有限支撑 OPMC 的 RV/RR；OPMC 受共享语义变化影响的 source/Wick/adjoint 与低阶精确点规范参考检查已经 fresh 执行，完整积分和请求级物理闭合仍按 PLAN 推进。光锥基的正归一化来自输入；null-Euler 方法显式变换到标准化坐标并检查逆变换，不拒绝其他合法归一化。单项解析结果通过 `AnalyticEvaluationSources` 恢复源任务；完整 bare matrix element 通过 `BareMatrixElementSources` 恢复原 source 顺序。
 
 ## 请求与模型范围
 
 当前 SCET-II 模型覆盖 massless soft/n-collinear/nbar-collinear modes、projected collinear quarks、显式 physical-polarization gluon cuts、三个 sector 的 ghost/antighost 以及单 active reference flavor。模型不包含 Glauber，不提供任意 `n_f` 的运行时求和，也不宣称覆盖所有 SCET-II 过程。
 
-`CalculationRequest` 明确携带 `LoopOrder`、`TargetStage`、`Parameters`、有序 `RegulatorLimits`、`Renormalization` 与 `AnalyticTarget`。`LoopOrder`、EFT power counting 与模型派生的 perturbative coupling order 是不同概念；当前 EFT 内容限定为模型声明的 Leading Power。
+`CalculationRequest` 明确携带 `LoopOrder`、`TargetStage`、`Parameters`、`Regulators`、`Renormalization` 与 `AnalyticTarget`。Bare 的正则化声明只包含参数、定义域、假设和质量维数；声明列表的顺序不表示极限顺序，额外的展开字段被拒绝。`Regulators` 只声明定义 bare 问题所需的标量 regulator 参数，不包含极限、极限顺序或展开阶数。`LoopOrder`、EFT power counting 与模型派生的 perturbative coupling order 是不同概念；当前 EFT 内容限定为模型声明的 Leading Power。
 
 ## 从当前源码加载
 

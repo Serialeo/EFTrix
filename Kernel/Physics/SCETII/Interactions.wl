@@ -32,6 +32,7 @@ scetIIQuarkPropagatorRule[
     ruleID,
     <|
       "Slots" -> {antiSlot, quarkSlot},
+      "WickContractionOrder" -> {2, 1},
       "SlotSymmetry" -> {{1, 2}},
       "Kernel" -> IRProduct[{
         IRScalar[I],
@@ -448,7 +449,7 @@ scetIIGhostPropagatorRule[mode_String] := Module[{id, anti, ghost},
   anti = scetIIFieldSlot[{id, "AntiGhost"}, mode <> "AntiGhost", "Source", $scetIIAntiGhostIndexSignature];
   ghost = scetIIFieldSlot[{id, "Ghost"}, mode <> "Ghost", "Target", $scetIIGhostIndexSignature];
   BulkPropagatorRule[id, <|
-    "Slots" -> {anti, ghost}, "SlotSymmetry" -> {{1, 2}},
+    "Slots" -> {anti, ghost}, "WickContractionOrder" -> {2, 1}, "SlotSymmetry" -> {{1, 2}},
     "Kernel" -> IRProduct[{IRScalar[I],
       scetIIAdjointDelta[First[anti["Indices"]], First[ghost["Indices"]]],
       IRPropagatorDenominator[IRRayMomentum[ghost["SlotID"]], IRScalar[0], 1, IRPolePrescription[1]]}],

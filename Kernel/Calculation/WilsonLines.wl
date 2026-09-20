@@ -30,6 +30,8 @@ WilsonEmissionAdjointIndex[
   IRLocalIndexOwner[{"WilsonEmission", lineID, emission}]
 ];
 
+Options[BuildFundamentalWilsonEmissionKernel] = {"GeneratorOrdering" -> "Forward"};
+
 BuildFundamentalWilsonEmissionKernel[
   lineID_,
   direction_,
@@ -38,8 +40,12 @@ BuildFundamentalWilsonEmissionKernel[
   multiplicity_,
   flow_Association,
   lorentzSpace_,
-  adjointSpace_
-] := Module[{emissionIndex, cumulativeIndex},
+  adjointSpace_,
+  OptionsPattern[]
+] := Module[{emissionIndex, cumulativeIndex, ordering},
+  ordering = OptionValue["GeneratorOrdering"];
+  If[! MemberQ[{"Forward", "Reverse"}, ordering],
+    Return[Failure["InvalidWilsonGeneratorOrdering", <|"Ordering" -> ordering|>]]];
   emissionIndex = {lineID, "EmissionIndex"};
   cumulativeIndex = {lineID, "CumulativeIndex"};
   IRProduct[{
@@ -56,7 +62,8 @@ BuildFundamentalWilsonEmissionKernel[
           {1, multiplicity},
           WilsonEmissionAdjointIndex[
             lineID,
-            EmissionIndex[emissionIndex],
+            If[ordering === "Forward", EmissionIndex[emissionIndex],
+              multiplicity + 1 - EmissionIndex[emissionIndex]],
             adjointSpace
           ]
         ]
@@ -68,7 +75,8 @@ BuildFundamentalWilsonEmissionKernel[
         "MatrixSlots" -> {1, 2},
         "GeneratorIndicesArgument" -> 1,
         "LineID" -> lineID,
-        "GeneratorOrder" -> "IncreasingEmissionSlotLeftToRight",
+        "GeneratorOrder" -> If[ordering === "Forward",
+          "IncreasingEmissionSlotLeftToRight", "DecreasingEmissionSlotLeftToRight"],
         "ZeroEmissionValue" -> "FundamentalIdentity"
       |>
     ],
@@ -113,7 +121,12 @@ BuildFundamentalWilsonEmissionKernel[
             "LineID" -> lineID,
             "AlgebraRole" -> "LinearDenominator",
             "TensorSpace" -> lorentzSpace,
-            "MomentumOrder" -> "CumulativeFromFirstEmission"
+            "MomentumOrder" -> "CumulativeFromFirstEmission",
+            (* With exp(-delta s) on each ordered emission, changing to
+               positive path gaps gives j delta on the j-emission sum.
+               The coefficient is irrelevant away from a pole, but must be
+               retained when a routed cumulative momentum vanishes. *)
+            "BoundaryWidthWeight" -> EmissionIndex[emissionIndex]
           |>
         ],
         -1

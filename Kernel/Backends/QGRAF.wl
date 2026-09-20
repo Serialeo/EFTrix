@@ -38,6 +38,7 @@ ClearAll[
   qgraf36ParseVertex,
   qgraf36ParsePropagator,
   qgraf36ValidateDiagramReferences,
+  qgraf36StripAuxiliaryPropagators,
   qgraf36ParseDiagramBlock,
   qgraf36ScanOutput
 ];
@@ -859,6 +860,7 @@ qgraf36ParseVertex[
     <|
       "VertexNumber" -> vertexNumber,
       "ProjectionVertex" -> projectedVertex,
+      "ProjectionVertexAlias" -> parts[[3]],
       "RawRoleProperty" -> parts[[4]],
       "RawPerturbativeOrderProperties" -> rawOrder,
       "Rays" -> {}
@@ -866,65 +868,79 @@ qgraf36ParseVertex[
   ]
 ];
 
-qgraf36ParsePropagator[
-  jobData_Association,
-  line_String
-] := Module[
-  {
-    parts,
-    propagatorNumber,
-    fieldAlias,
-    dualFieldAlias,
-    fieldID,
-    dualFieldID,
-    fieldIndex,
-    dualFieldIndex,
-    targetVertexNumber,
-    sourceVertexNumber,
-    projectedPropagator
-  },
+qgraf36ParsePropagator[jobData_Association, line_String] := Module[
+  {parts, number, fieldAlias, dualAlias, fieldIndex, dualIndex, target, source,
+   reverse, declarations, auxiliary, field, dualField, projected, data},
   parts = qgraf36RequireParts[line, 10, "PROP"];
   If[FailureQ[parts], Return[parts]];
-  If[parts[[1]] =!= "PROP",
-    Return[qgraf36Failure["InvalidQGRAF36PropagatorRecord", <|"Line" -> line|>]]
-  ];
-  propagatorNumber = qgraf36ParsePositiveInteger[parts[[2]]];
-  If[FailureQ[propagatorNumber], Return[propagatorNumber]];
-  fieldAlias = parts[[3]];
-  dualFieldAlias = parts[[6]];
-  fieldID = qgraf36StableField[jobData, fieldAlias];
-  If[FailureQ[fieldID], Return[fieldID]];
-  dualFieldID = qgraf36StableField[jobData, dualFieldAlias];
-  If[FailureQ[dualFieldID], Return[dualFieldID]];
-  fieldIndex = qgraf36ParseSignedInteger[parts[[4]]];
-  If[FailureQ[fieldIndex], Return[fieldIndex]];
-  dualFieldIndex = qgraf36ParseSignedInteger[parts[[7]]];
-  If[FailureQ[dualFieldIndex], Return[dualFieldIndex]];
-  targetVertexNumber = qgraf36ParsePositiveInteger[parts[[9]]];
-  If[FailureQ[targetVertexNumber], Return[targetVertexNumber]];
-  sourceVertexNumber = qgraf36ParsePositiveInteger[parts[[10]]];
-  If[FailureQ[sourceVertexNumber], Return[sourceVertexNumber]];
-  projectedPropagator = qgraf36ProjectedPropagator[
-    jobData,
-    fieldAlias,
-    dualFieldAlias
-  ];
-  If[FailureQ[projectedPropagator], Return[projectedPropagator]];
-  QGRAFPropagatorRecord[
-    propagatorNumber,
-    <|
-      "PropagatorNumber" -> propagatorNumber,
-      "Field" -> fieldID,
-      "FieldIndex" -> fieldIndex,
-      "MomentumLabel" -> parts[[5]],
-      "DualField" -> dualFieldID,
-      "DualFieldIndex" -> dualFieldIndex,
-      "DualMomentumLabel" -> parts[[8]],
-      "TargetVertexNumber" -> targetVertexNumber,
-      "SourceVertexNumber" -> sourceVertexNumber,
-      "ProjectionPropagator" -> projectedPropagator
-    |>
-  ]
+  If[parts[[1]] =!= "PROP", Return[qgraf36Failure["InvalidQGRAF36PropagatorRecord", <|"Line" -> line|>]]];
+  {number, fieldIndex, dualIndex, target, source} = {
+    qgraf36ParsePositiveInteger[parts[[2]]], qgraf36ParseSignedInteger[parts[[4]]],
+    qgraf36ParseSignedInteger[parts[[7]]], qgraf36ParsePositiveInteger[parts[[9]]],
+    qgraf36ParsePositiveInteger[parts[[10]]]};
+  If[! FreeQ[{number, fieldIndex, dualIndex, target, source}, _Failure],
+    Return[FirstCase[{number, fieldIndex, dualIndex, target, source}, f_Failure :> f]]];
+  {fieldAlias, dualAlias} = parts[[{3, 6}]];
+  reverse = qgraf36ReverseProjection[jobData]; If[FailureQ[reverse], Return[reverse]];
+  declarations = Lookup[reverse, "AuxiliaryPropagators", {}];
+  If[! ListQ[declarations] || ! AllTrue[declarations, AssociationQ],
+    Return[qgraf36Failure["InvalidAuxiliaryPropagatorDeclarations"]]];
+  auxiliary = Select[declarations, Sort[Lookup[#, "FieldAliases", {}]] === Sort[{fieldAlias, dualAlias}] &];
+  If[Length[auxiliary] > 1, Return[qgraf36Failure["AmbiguousAuxiliaryPropagator"]]];
+  data = <|"PropagatorNumber" -> number, "FieldIndex" -> fieldIndex,
+    "DualFieldIndex" -> dualIndex, "MomentumLabel" -> parts[[5]],
+    "DualMomentumLabel" -> parts[[8]], "TargetVertexNumber" -> target,
+    "SourceVertexNumber" -> source|>;
+  If[auxiliary =!= {}, Return[QGRAFPropagatorRecord[number, Join[data,
+    <|"AuxiliaryFieldAliases" -> {fieldAlias, dualAlias}|>]]]];
+  field = qgraf36StableField[jobData, fieldAlias];
+  dualField = qgraf36StableField[jobData, dualAlias];
+  projected = qgraf36ProjectedPropagator[jobData, fieldAlias, dualAlias];
+  If[! FreeQ[{field, dualField, projected}, _Failure],
+    Return[FirstCase[{field, dualField, projected}, f_Failure :> f]]];
+  QGRAFPropagatorRecord[number, Join[data,
+    <|"Field" -> field, "DualField" -> dualField, "ProjectionPropagator" -> projected|>]]
+];
+
+(* Backend-neutral reversible stripping of explicitly declared auxiliary edges.
+   Counts, endpoint aliases, augmented connectivity and topology are checked
+   before removal. No absent/failed contribution is replaced by an empty list. *)
+qgraf36StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators_List] := Module[
+  {projection, reverse, declarations, auxiliary, retained, aliases, matches,
+   endpoints, allowed, order, topology, physicalTopology, failure},
+  projection = qgraf36Projection[jobData]; If[FailureQ[projection], Return[projection]];
+  reverse = qgraf36ReverseProjection[jobData]; If[FailureQ[reverse], Return[reverse]];
+  declarations = Lookup[reverse, "AuxiliaryPropagators", {}];
+  auxiliary = Select[propagators, KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &];
+  aliases = Association[(#[[1]] -> #[[2, "ProjectionVertexAlias"]]) & /@ vertices];
+  failure = Catch[Do[
+    If[! MatchQ[Lookup[decl, "FieldAliases", None], {_String, _String}] ||
+        ! IntegerQ[Lookup[decl, "Multiplicity", None]] || decl["Multiplicity"] < 1 ||
+        ! MatchQ[Lookup[decl, "EndpointVertexAliases", None], {{__String}, {__String}}],
+      Throw[qgraf36Failure["InvalidAuxiliaryPropagatorDeclaration", <|"Declaration" -> decl|>]]];
+    matches = Select[auxiliary, Sort[#[[2, "AuxiliaryFieldAliases"]]] === Sort[decl["FieldAliases"]] &];
+    If[Length[matches] =!= decl["Multiplicity"], Throw[qgraf36Failure["AuxiliaryPropagatorMultiplicityMismatch"]]];
+    Do[
+      endpoints = Lookup[edge[[2]], {"TargetVertexNumber", "SourceVertexNumber"}];
+      order = Select[Permutations[{1, 2}], edge[[2, "AuxiliaryFieldAliases"]][[#]] === decl["FieldAliases"] &];
+      allowed = decl["EndpointVertexAliases"];
+      If[! DuplicateFreeQ[endpoints] || ! AnyTrue[order,
+          And @@ MapThread[MemberQ, {allowed, Lookup[aliases, endpoints[[#]]]}] &],
+        Throw[qgraf36Failure["AuxiliaryPropagatorEndpointMismatch"]]],
+      {edge, matches}],
+    {decl, declarations}]; True];
+  If[FailureQ[failure], Return[failure]];
+  topology = GraphTopologyData[First /@ vertices,
+    (Lookup[#[[2]], {"TargetVertexNumber", "SourceVertexNumber"}] &) /@ propagators];
+  If[FailureQ[topology], Return[topology]];
+  If[topology["ConnectedComponentCount"] =!= 1 || topology["LoopOrder"] =!= projection["LoopOrder"],
+    Return[qgraf36Failure["AugmentedQGRAFTopologyMismatch", <|"Topology" -> topology|>]]];
+  retained = Select[propagators, ! KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &];
+  physicalTopology = GraphTopologyData[First /@ vertices,
+    (Lookup[#[[2]], {"TargetVertexNumber", "SourceVertexNumber"}] &) /@ retained];
+  If[FailureQ[physicalTopology], Return[physicalTopology]];
+  <|"Propagators" -> retained, "Evidence" -> <|"AuxiliaryEdges" -> auxiliary,
+    "AugmentedTopology" -> topology, "PhysicalTopology" -> physicalTopology|>|>
 ];
 
 qgraf36ValidateDiagramReferences[
@@ -1005,7 +1021,8 @@ qgraf36ParseDiagramBlock[
     outgoing,
     vertices,
     propagators,
-    referenceValidation
+    referenceValidation,
+    auxiliaryProjection
   },
   lines = qgraf36OutputLines[block];
   If[lines === {},
@@ -1159,6 +1176,9 @@ qgraf36ParseDiagramBlock[
     propagators
   ];
   If[FailureQ[referenceValidation], Return[referenceValidation]];
+  auxiliaryProjection = qgraf36StripAuxiliaryPropagators[jobData, vertices, propagators];
+  If[FailureQ[auxiliaryProjection], Return[auxiliaryProjection]];
+  propagators = auxiliaryProjection["Propagators"];
   QGRAFDiagramRecord[
     {jobID, diagramNumber},
     <|
@@ -1170,7 +1190,8 @@ qgraf36ParseDiagramBlock[
       "Vertices" -> vertices,
       "Propagators" -> propagators,
       "RawLines" -> lines,
-      "QGRAFJobID" -> jobID
+      "QGRAFJobID" -> jobID,
+      "AuxiliaryProjection" -> auxiliaryProjection["Evidence"]
     |>
   ]
 ];

@@ -318,14 +318,16 @@ qgrafProjectionCompileSourceScaffolding[] := <|
     "StableSourceFieldID" -> qgrafProjectionSourceFieldID["T"],
     "SourceAlias" -> "jt",
     "AuxiliaryFieldID" -> "J_T_Anchor",
-    "AuxiliaryAlias" -> "at"
+    "AuxiliaryAlias" -> "at",
+    "BridgeAlias" -> "xb"
   |>,
   "AntiT" -> <|
     "RoleProperty" -> "sa",
     "StableSourceFieldID" -> qgrafProjectionSourceFieldID["AntiT"],
     "SourceAlias" -> "ja",
     "AuxiliaryFieldID" -> "J_AntiT_Anchor",
-    "AuxiliaryAlias" -> "aa"
+    "AuxiliaryAlias" -> "aa",
+    "BridgeAlias" -> "xb"
   |>
 |>;
 
@@ -381,6 +383,14 @@ qgrafProjectionProjectSourcePropagators[
     },
     "Statistics" -> "+",
     "Properties" -> {"external"}
+  |>,
+  (* A distinguished nonphysical edge connects the two labelled insertions.
+     Removing it is a bijection onto physical graphs whose every component
+     contains an insertion. Its unique endpoints preserve automorphism groups.
+     It carries no physical propagator, coupling, cut or integration measure. *)
+  <|
+    "FieldAliases" -> Lookup[Values[sourceScaffolding], "BridgeAlias"],
+    "Statistics" -> "+", "Properties" -> {}
   |>
 };
 
@@ -422,7 +432,8 @@ qgrafProjectionProjectTopologyVertex[
       "Bulk" :> {},
       {"Source", branch_} :> {
         sourceScaffolding[branch]["SourceAlias"],
-        sourceScaffolding[branch]["AuxiliaryAlias"]
+        sourceScaffolding[branch]["AuxiliaryAlias"],
+        sourceScaffolding[branch]["BridgeAlias"]
       }
     }
   ];
@@ -462,26 +473,39 @@ qgrafProjectionPropagatorRecord[
 qgrafProjectionPropagatorAliasKey[aliases_List] :=
   qgrafProjectionStableKey[Sort[aliases]];
 
-(* The external process label is conjugate to the outgoing vertex label.
-   The two source vertices are connected by their physical Born rays: their
-   baseline contributes I-V+1 = (mT+mAntiT)/2-1 topology loops, independently
-   of the requested quantum correction order. *)
-qgrafProjectionTopologyLoopOrder[sourceVertices_List, correctionOrder_Integer] := Module[
-  {degrees, offsets},
-  degrees = Table[
-    DeleteDuplicates@Cases[sourceVertices,
-      CompiledTopologyVertex[_, data_Association] /;
-        data["Role"] === {"Source", branch} &&
-          AllTrue[Values[data["PerturbativeOrder"]], # === 0 &] :>
-        Length[data["Fields"]]],
-    {branch, {"T", "AntiT"}}];
-  offsets = DeleteDuplicates[(Total[#]/2 - 1) & /@ Tuples[degrees]];
-  If[Length[offsets] =!= 1 || ! IntegerQ[First[offsets]] ||
-      ! TrueQ[correctionOrder + First[offsets] >= 0],
-    Failure["SourceTopologyLoopOrderUnresolved", <|
-      "BornSourceDegrees" -> degrees, "RequestedLoopOrder" -> correctionOrder|>],
-    correctionOrder + First[offsets]
-  ]
+(* Determine the augmented graph loop count from a verified valence/coupling
+   identity, not from a process name, a Born multiplicity guess, or a requested
+   loop label. For bulk vertices the weight is degree-2; for an insertion it is
+   the physical degree. With two external labelled insertions and one unique
+   auxiliary bridge the handshake lemma gives L_aug = sum(weights)/2.
+   The current single-job interface rejects models where the coupling budget
+   does not determine a unique integer topology loop count. *)
+qgrafProjectionTopologyLoopOrder[vertices_List, names_List, budget_Association] := Module[
+  {matrix, rhs, solution, target, null, order, rows},
+  rows = Map[Function[vertex, Module[{data = vertex[[2]], role, source},
+    role = data["Role"];
+    source = Switch[role, "Bulk", {0, 0}, {"Source", "T"}, {1, 0},
+      {"Source", "AntiT"}, {0, 1}, _, Return[Failure["UnsupportedTopologyRole", <|"Role" -> role|>], Module]];
+    {Join[Lookup[data["PerturbativeOrder"], names], source],
+     Length[data["Fields"]] - If[role === "Bulk", 2, 0]}
+  ]], vertices];
+  If[! FreeQ[rows, _Failure], Return[FirstCase[rows, f_Failure :> f, None, Infinity]]];
+  matrix = First /@ rows; rhs = Last /@ rows;
+  target = Join[Lookup[budget, names], {1, 1}];
+  solution = Quiet[Check[LinearSolve[matrix, rhs], $Failed]];
+  If[! ListQ[solution] || matrix.solution =!= rhs,
+    Return[Failure["ValenceCouplingLoopOrderUnresolved", <|"Matrix" -> matrix, "Valences" -> rhs|>]]];
+  null = NullSpace[matrix];
+  If[! AllTrue[null, target.# === 0 &],
+    Return[Failure["AmbiguousTopologyLoopOrder", <|"Target" -> target, "NullSpace" -> null|>]]];
+  order = target.solution/2;
+  If[! IntegerQ[order] || order < 0,
+    Return[Failure["InvalidAugmentedTopologyLoopOrder", <|"LoopOrder" -> order|>]]];
+  <|"LoopOrder" -> order,
+    "ValenceIdentity" -> <|"CouplingNames" -> names,
+      "Coefficients" -> Take[solution, Length[names]],
+      "SourceOffsets" -> Take[solution, -2],
+      "VertexRows" -> rows, "Target" -> target|>|>
 ];
 
 qgrafProjectionBuild[
@@ -494,6 +518,8 @@ qgrafProjectionBuild[
     topologyVertices,
     sourceTopologyVertices,
     topologyLoopOrder,
+    topologyLoopData,
+    auxiliaryPropagators,
     propagatorTopologies,
     perturbativeOrderNames,
     targetPerturbativeOrder,
@@ -519,13 +545,14 @@ qgrafProjectionBuild[
   fields = databaseData["Fields"];
   topologyVertices = qgrafProjectionCompileTopologyVertices[problem];
   sourceTopologyVertices = qgrafProjectionSourceTopologyVertices[topologyVertices];
-  topologyLoopOrder = qgrafProjectionTopologyLoopOrder[sourceTopologyVertices,
-    problemData["CalculationSpecification"][[2, "LoopOrder"]]];
-  If[FailureQ[topologyLoopOrder], Return[topologyLoopOrder]];
   propagatorTopologies = qgrafProjectionCompilePropagatorTopologies[problem];
   perturbativeOrderNames = databaseData["PerturbativeOrderNames"];
   targetPerturbativeOrder =
     problemData["CalculationSpecification"][[2]]["PerturbativeOrder"];
+  topologyLoopData = qgrafProjectionTopologyLoopOrder[
+    topologyVertices, perturbativeOrderNames, targetPerturbativeOrder];
+  If[FailureQ[topologyLoopData], Return[topologyLoopData]];
+  topologyLoopOrder = topologyLoopData["LoopOrder"];
   fieldIDs = DeleteDuplicates@Join[
     Flatten[(#[[2]]["Fields"][[All, 1]]) & /@ propagatorTopologies],
     Flatten[(#[[2]]["Fields"][[All, 1]]) & /@ topologyVertices]
@@ -582,12 +609,16 @@ qgrafProjectionBuild[
     ],
     {"In", "Out"}
   ];
-  suppressedRayAliases = DeleteDuplicates@Values[
-    Association@KeyValueMap[
-      Function[{branch, scaffold}, branch -> scaffold["AuxiliaryAlias"]],
-      sourceScaffolding
-    ]
-  ];
+  suppressedRayAliases = DeleteDuplicates@Flatten[
+    Lookup[Values[sourceScaffolding], {"AuxiliaryAlias", "BridgeAlias"}]];
+  auxiliaryPropagators = {<|
+    "FieldAliases" -> Lookup[Values[sourceScaffolding], "BridgeAlias"],
+    "Multiplicity" -> 1,
+    "EndpointVertexAliases" -> Table[
+      (qgrafProjectionAlias[vertexAliases, #[[1]]] &) /@
+        Select[sourceTopologyVertices, #[[2, "Role"]] === {"Source", branch} &],
+      {branch, Keys[sourceScaffolding]}]
+  |>};
   vertexAliasToRecord = Association@Map[
     Function[
       vertex,
@@ -616,6 +647,7 @@ qgrafProjectionBuild[
     "PerturbativeOrderNames" -> perturbativeOrderNames,
     "TargetPerturbativeOrder" -> targetPerturbativeOrder,
     "LoopOrder" -> topologyLoopOrder,
+    "LoopOrderProof" -> topologyLoopData["ValenceIdentity"],
     "RequestedLoopOrder" -> problemData["CalculationSpecification"][[2, "LoopOrder"]],
     "ReverseProjection" -> <|
       "StableFieldAliases" -> Join[
@@ -625,6 +657,7 @@ qgrafProjectionBuild[
       "ExternalAliasToDeclarationByDirection" ->
         externalAliasToDeclarationByDirection,
       "SuppressedRayAliases" -> suppressedRayAliases,
+      "AuxiliaryPropagators" -> auxiliaryPropagators,
       "VertexAliasToRecord" -> vertexAliasToRecord,
       "PropagatorAliasPairToRecord" -> propagatorAliasPairToRecord
     |>

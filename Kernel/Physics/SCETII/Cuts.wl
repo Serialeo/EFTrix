@@ -26,6 +26,10 @@ scetIIQuarkCutRule[
       "T" -> antiSignature,
       "AntiT" -> particleSignature
     |>,
+    (* The positive u-ubar/v-vbar kernels are Wightman contractions with
+       AntiT fields to the left of T fields. This is not the ordered virtual
+       psi-barpsi propagator convention; Wick signs are computed explicitly. *)
+    "WickContractionOrder" -> {"AntiT", "T"},
     "StateVariable" -> {ruleID, "SpinState"},
     "StateDomain" -> {"SpinSummed"},
     "StateKernel" -> SummedStateKernel[
@@ -212,3 +216,50 @@ SCETIIReferenceCutScheme = CutScheme[
     "RequireConnectedBranches" -> True
   |>
 ];
+
+(* Rebuild the physical cut-state kernels from one global declared reference.
+   This is a model choice and is independent of process, graph and loop order.
+   Internal propagators, cut support, flavors and rapidity factors are unchanged.
+   The reference must define a valid polarization basis on the requested cut
+   domain; downstream mathematical operations retain that domain obligation. *)
+ClearAll[SCETIIWithCutPolarizationReference];
+SCETIIWithCutPolarizationReference[SCETModel[id_, data_Association], reference_] := Module[
+  {cuts, rebuilt},
+  cuts = Lookup[data, "CutRules", None];
+  If[! MatchQ[cuts, {CutRule[_, _Association] ...}] ||
+      ! FreeQ[reference, _Failure | _Missing | $Failed | Indeterminate],
+    Return[Failure["SCETIICutReferenceModelRequired", <||>]]];
+  rebuilt = Map[Function[cut, Module[{d = cut[[2]]},
+    If[! KeyExistsQ[d, "PolarizationReference"], cut,
+      If[! ContainsAll[Keys[d], {"Mode", "ParticleField", "OverlapRegions", "PhaseSpaceFactors"}],
+        Return[Failure["IncompleteSCETIIGluonCutDeclaration", <|"CutID" -> cut[[1]]|>], Module]];
+      scetIIGluonCutRule[cut[[1]], d["Mode"], d["ParticleField"],
+        d["OverlapRegions"], d["PhaseSpaceFactors"], reference]
+    ]]], cuts];
+  If[! FreeQ[rebuilt, _Failure], Return[FirstCase[rebuilt, f_Failure :> f, None, Infinity]]];
+  SCETModel[{id, "PhysicalCutReference", reference}, Join[data, <|"CutRules" -> rebuilt|>]]
+];
+SCETIIWithCutPolarizationReference[___] := Failure["SCETIICutReferenceModelRequired", <||>];
+
+(* The source geometry will supply the exponential character. This explicit
+   model operation removes only the reference analytic prescription, never
+   arbitrary measurement/support factors or an unknown active prescription. *)
+ClearAll[SCETIIWithExponentialRapidity];
+SCETIIWithExponentialRapidity[SCETModel[id_,data_Association]] := Module[
+  {cuts,binding,prescription,remaining},
+  cuts=Lookup[data,"CutRules",None];
+  binding=Lookup[data,"DefaultRapidityRegulatorBinding",None];
+  prescription=SCETIIBecherBellAnalyticPrescription[[1]];
+  If[!MatchQ[cuts,{CutRule[_,_Association]...}] ||
+      (binding=!=None && !MatchQ[binding,
+        RapidityRegulatorBinding[_,KeyValuePattern["PrescriptionID"->prescription]]]),
+    Return[Failure["ExplicitReferenceRapidityModelRequired",<||>]]];
+  cuts=Map[Function[cut,CutRule[cut[[1]],Join[cut[[2]],
+    <|"PhaseSpaceFactors"->DeleteCases[Lookup[cut[[2]],"PhaseSpaceFactors",{}],
+      IRCutPhaseSpaceFactor[prescription,_]]|>]]],cuts];
+  remaining=Cases[cuts,_IRCutPhaseSpaceFactor,Infinity];
+  If[remaining=!={},Return[Failure["UnknownCutRapidityFactorsRemain",<|"Factors"->remaining|>]]];
+  SCETModel[{id,"ExponentialSourceGeometry"},Join[data,
+    <|"CutRules"->cuts,"DefaultRapidityRegulatorBinding"->None|>]]
+];
+SCETIIWithExponentialRapidity[___] := Failure["ExplicitReferenceRapidityModelRequired",<||>];

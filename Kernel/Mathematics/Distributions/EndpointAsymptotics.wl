@@ -1,4 +1,6 @@
-(* Exact endpoint leading powers, gaps, Bessel branches and monomial normalization. Mathematical conditions are explicit; no model or task dispatch. *)
+(* Endpoint convergence analysis at generic parameters. Coordinate-local powers
+   and Bessel branches establish integration and causal-boundary domains; the
+   full regulated kernel is retained. This is not a regulator expansion. *)
 
 ClearAll[
   endpointDistributionFailure,
@@ -11,18 +13,14 @@ ClearAll[
   endpointScalarLeadingData,
   endpointExactScalarNormalize,
   endpointIRLeadingData,
-  endpointEikonalMonomialData,
-  endpointNormalizeEikonalMonomials,
   endpointMinimumPowerValue,
   endpointLeadingGapResult,
   endpointScalarLeadingGapData,
   endpointIRLeadingGapData,
   endpointLocalizeExpression,
   endpointLocalLeadingGapData,
-  endpointAffineRegulatorPowerData,
   endpointBesselBranches,
-  endpointRadialBranches,
-  endpointClassifyBranch
+  endpointRadialBranches
 ];
 
 endpointDistributionFailure[tag_, data_Association : <||>] := Failure[tag, data];
@@ -338,174 +336,6 @@ endpointIRLeadingData[expression_, variable_Symbol, assumptions_] := Module[
    exactly c x^a (1-x)^b with integer a,b and x-free c.  On 0<x<1 the extracted
    monomial is strictly positive, so the original +/-i0 prescription is
    unchanged. *)
-endpointEikonalMonomialData[
-  tensor : IRTensor[
-    "EikonalScalarDenominator", {},
-    {IRScalar[scalar_], prescription_IRPolePrescription}, metadata_Association
-  ],
-  variable_Symbol,
-  assumptions_
-] := Module[
-  {lower, upperVariable, upper, lowerPower, upperPower, coefficient,
-   upperCoefficient, monomial, domainAssumptions},
-  lower = endpointScalarLeadingData[scalar, variable, assumptions];
-  If[Lookup[lower, "Status", "Rejected"] =!= "Accepted",
-    Return[Missing["NotAvailable"]]
-  ];
-  upperVariable = Unique["EFTrix`Private`endpointEikonalUpper$"];
-  upper = endpointScalarLeadingData[
-    scalar /. variable -> 1 - upperVariable,
-    upperVariable,
-    assumptions
-  ];
-  If[Lookup[upper, "Status", "Rejected"] =!= "Accepted",
-    Return[Missing["NotAvailable"]]
-  ];
-  lowerPower = lower["Power"];
-  upperPower = upper["Power"];
-  If[! IntegerQ[lowerPower] || ! IntegerQ[upperPower],
-    Return[Missing["NotAvailable"]]
-  ];
-  If[lowerPower === 0 && upperPower === 0,
-    Return[Missing["NotAvailable"]]
-  ];
-  coefficient = lower["Coefficient"];
-  upperCoefficient = upper["Coefficient"];
-  If[! FreeQ[coefficient, variable], Return[Missing["NotAvailable"]]];
-  domainAssumptions = assumptions && 0 < variable < 1;
-  If[
-    ! TrueQ@Quiet@Check[
-      FullSimplify[
-        coefficient == upperCoefficient,
-        Assumptions -> assumptions
-      ],
-      False
-    ],
-    Return[Missing["NotAvailable"]]
-  ];
-  monomial = variable^lowerPower (1 - variable)^upperPower;
-  If[
-    ! TrueQ@Quiet@Check[
-      FullSimplify[
-        scalar == coefficient monomial,
-        Assumptions -> domainAssumptions
-      ],
-      False
-    ],
-    Return[Missing["NotAvailable"]]
-  ];
-  <|
-    "Factor" -> IRScalar[monomial],
-    "ConstantTensor" -> IRTensor[
-      "EikonalScalarDenominator", {},
-      {IRScalar[coefficient], prescription}, metadata
-    ],
-    "LowerPower" -> lowerPower,
-    "UpperPower" -> upperPower,
-    "Coefficient" -> coefficient,
-    "Proof" -> <|
-      "ExactScalarIdentity" -> True,
-      "PositiveFactorDomain" -> HoldForm[0 < variable < 1],
-      "PrescriptionPreserved" -> True
-    |>
-  |>
-];
-
-endpointEikonalMonomialData[_, _, _] := Missing["NotAvailable"];
-
-endpointNormalizeEikonalMonomials[
-  expression_, variable_Symbol, assumptions_
-] := Module[{data, exponent, converted},
-  Which[
-    MatchQ[
-      expression,
-      IRPower[
-        IRTensor[
-          "EikonalScalarDenominator", {},
-          {IRScalar[_], _IRPolePrescription}, _Association
-        ],
-        _
-      ]
-    ],
-      exponent = coefficientDomainToOrdinary[expression[[2]]];
-      data = endpointEikonalMonomialData[
-        expression[[1]], variable, assumptions
-      ];
-      If[
-        ! IntegerQ[exponent] || MissingQ[data],
-        canonicalizeIR[IRPower[
-          endpointNormalizeEikonalMonomials[
-            expression[[1]], variable, assumptions
-          ],
-          expression[[2]]
-        ]],
-        canonicalizeIR[IRProduct[{
-          IRPower[data["Factor"], expression[[2]]],
-          IRPower[data["ConstantTensor"], expression[[2]]]
-        }]]
-      ],
-    MatchQ[
-      expression,
-      IRTensor[
-        "EikonalScalarDenominator", {},
-        {IRScalar[_], _IRPolePrescription}, _Association
-      ]
-    ],
-      data = endpointEikonalMonomialData[expression, variable, assumptions];
-      If[
-        MissingQ[data],
-        expression,
-        canonicalizeIR[IRProduct[{data["Factor"], data["ConstantTensor"]}]]
-      ],
-    Head[Unevaluated[expression]] === IRSum,
-      canonicalizeIR[IRSum[
-        endpointNormalizeEikonalMonomials[#, variable, assumptions] & /@
-          expression[[1]]
-      ]],
-    Head[Unevaluated[expression]] === IRProduct,
-      canonicalizeIR[IRProduct[
-        endpointNormalizeEikonalMonomials[#, variable, assumptions] & /@
-          expression[[1]]
-      ]],
-    Head[Unevaluated[expression]] === IRPower,
-      canonicalizeIR[IRPower[
-        endpointNormalizeEikonalMonomials[
-          expression[[1]], variable, assumptions
-        ],
-        expression[[2]]
-      ]],
-    Head[Unevaluated[expression]] === IRGamma,
-      canonicalizeIR[IRGamma[
-        endpointNormalizeEikonalMonomials[
-          expression[[1]], variable, assumptions
-        ]
-      ]],
-    Head[Unevaluated[expression]] === IRLog,
-      canonicalizeIR[IRLog[
-        endpointNormalizeEikonalMonomials[
-          expression[[1]], variable, assumptions
-        ]
-      ]],
-    Head[Unevaluated[expression]] === IRAbs,
-      canonicalizeIR[IRAbs[
-        endpointNormalizeEikonalMonomials[
-          expression[[1]], variable, assumptions
-        ]
-      ]],
-    Head[Unevaluated[expression]] === IRBesselK,
-      converted = endpointNormalizeEikonalMonomials[#, variable, assumptions] & /@
-        {expression[[1]], expression[[2]]};
-      canonicalizeIR[IRBesselK[converted[[1]], converted[[2]]]],
-    True,
-      expression
-  ]
-];
-
-(* For a Bessel-free radial term, endpoint subtraction only needs a proven
-   lower bound on the first correction after the leading power.  Propagate
-   that bound through exactly the scalar/IR nodes already accepted above.
-   Cancellations can only raise the true next power, so the minimum candidate
-   is a conservative integrability witness. *)
 endpointMinimumPowerValue[values_List, assumptions_] := Module[{finite, candidates},
   finite = DeleteCases[values, Infinity];
   If[finite === {}, Return[Infinity]];
@@ -703,52 +533,14 @@ endpointLocalLeadingGapData[
   ]
 ];
 
-endpointAffineRegulatorPowerData[
-  power_, parameter_Symbol, center_, assumptions_
-] := Module[{base, slope, residual},
-  base = Quiet@Check[
-    FullSimplify[power /. parameter -> center, Assumptions -> assumptions],
-    power /. parameter -> center
-  ];
-  slope = Quiet@Check[
-    FullSimplify[
-      Together[(power - base)/(parameter - center)],
-      Assumptions -> assumptions
-    ],
-    $Failed
-  ];
-  If[slope === $Failed || ! FreeQ[slope, parameter],
-    Return[endpointDistributionFailure[
-      "EndpointRegulatorPowerMustBeAffine",
-      <|"Power" -> power, "Parameter" -> parameter,
-        "Center" -> center|>
-    ]]
-  ];
-  residual = Quiet@Check[
-    FullSimplify[
-      power - base - slope (parameter - center),
-      Assumptions -> assumptions
-    ],
-    $Failed
-  ];
-  If[residual === $Failed || ! TrueQ[residual === 0],
-    Return[endpointDistributionFailure[
-      "EndpointRegulatorPowerMustBeAffine",
-      <|"Power" -> power, "Parameter" -> parameter,
-        "Center" -> center, "Residual" -> residual|>
-    ]]
-  ];
-  <|"BasePower" -> base, "Slope" -> slope,
-    "Residual" -> residual|>
-];
-
 endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
   {bessels, bessel, kappa, argument, ordinaryKappa,
    lowerArgument, upperVariable, upperArgument, lowerSmall, upperSmall,
    lowerLarge, upperLarge, lowerFinite, upperFinite, lowerCoefficient,
    upperCoefficient, endpoint, oppositeBehavior, finiteEndpoint = None,
    localVariable, localizedTerm, localBessel, localArgument,
-   localArgumentPower, negativeKappa, replacements, data, finiteVariable,
+   localArgumentPower, negativeKappa, besselOrderCondition,
+   besselOrderConditionReduced, replacements, data, finiteVariable,
    finiteTerm, finiteBessel, finiteArgument, finiteArgumentData,
    finiteArgumentCoefficient, finiteArgumentOrdinary, finiteConstantBessel,
    finiteReducedTerm, finiteComponents, finiteComponentData, finiteLeading,
@@ -833,16 +625,17 @@ endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
       <|"Order" -> kappa|>
     ]]
   ];
-  If[! TrueQ@Quiet@Check[
-      FullSimplify[
-        (-1 < ordinaryKappa < 0) || (0 < ordinaryKappa < 1),
-        Assumptions -> assumptions
-      ],
-      False
-    ],
+  besselOrderCondition =
+    (-1 < Re[ordinaryKappa] < 0) || (0 < Re[ordinaryKappa] < 1);
+  besselOrderConditionReduced = Quiet@Check[
+    FullSimplify[besselOrderCondition, Assumptions -> assumptions],
+    besselOrderCondition
+  ];
+  If[SameQ[besselOrderConditionReduced, False],
     Return[endpointDistributionFailure[
-      "NonintegerEndpointBesselOrderStripUnproven",
-      <|"Order" -> kappa, "Assumptions" -> assumptions|>
+      "NonintegerEndpointBesselOrderStripExcluded",
+      <|"Order" -> kappa, "Assumptions" -> assumptions,
+        "RequiredInitialDomain" -> besselOrderCondition|>
     ]]
   ];
   negativeKappa = canonicalizeIR[IRProduct[{IRScalar[-1], kappa}]];
@@ -927,6 +720,8 @@ endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
                 "BesselArgumentUpperPower" -> upperArgument["Power"],
                 "BesselArgumentLocalPower" -> localArgumentPower,
                 "OppositeEndpointBehavior" -> oppositeBehavior,
+                "InitialDomainConditions" ->
+                  DeleteCases[{besselOrderConditionReduced}, True],
                 "Power" -> leading["Power"],
                 "Coefficient" -> leading["Coefficient"],
                 "NextPower" -> nextPower|>
@@ -1064,6 +859,8 @@ endpointBesselBranches[term_, variable_Symbol, assumptions_] := Module[
           "BesselArgumentLocalPower" -> 0,
           "BesselArgumentEndpointCoefficient" -> finiteArgumentCoefficient,
           "OppositeEndpointBehavior" -> "SmallArgumentExpandedSeparately",
+          "InitialDomainConditions" ->
+            DeleteCases[{besselOrderConditionReduced}, True],
           "Power" -> finiteLeading["Power"],
           "Coefficient" -> finiteLeading["Coefficient"],
           "NextPower" -> finiteNextPower,
@@ -1113,106 +910,5 @@ endpointRadialBranches[term_, variable_Symbol, assumptions_] := Module[
         "MultipleEndpointBesselKPerRadialTermUnsupported",
         <|"Term" -> HoldForm[normalized], "Bessels" -> bessels|>
       ]
-  ]
-];
-
-endpointClassifyBranch[
-  branch_Association,
-  analyticSymbol_Symbol,
-  dimensionSymbol_Symbol,
-  dimensionLimit_,
-  assumptions_
-] := Module[
-  {power, nextPower, analyticData, alphaBase, fullLimitPower,
-   dimensionData, analyticSlope, dimensionalSlope, positiveGap,
-   limitNextPower, coefficient},
-  power = branch["Power"];
-  nextPower = Lookup[branch, "NextPower", Infinity];
-  coefficient = Lookup[branch, "Coefficient", Missing["NotSpecified"]];
-  If[MissingQ[coefficient],
-    Return[endpointDistributionFailure[
-      "EndpointBranchCoefficientRequired",
-      <|"Branch" -> branch|>
-    ]]
-  ];
-  analyticData = endpointAffineRegulatorPowerData[
-    power, analyticSymbol, 0, assumptions
-  ];
-  If[FailureQ[analyticData], Return[analyticData]];
-  alphaBase = analyticData["BasePower"];
-  analyticSlope = analyticData["Slope"];
-  fullLimitPower = Quiet@Check[
-    FullSimplify[alphaBase /. dimensionSymbol -> dimensionLimit,
-      Assumptions -> assumptions],
-    alphaBase /. dimensionSymbol -> dimensionLimit
-  ];
-  limitNextPower = If[nextPower === Infinity, Infinity,
-    Quiet@Check[
-      FullSimplify[
-        nextPower /. {analyticSymbol -> 0,
-          dimensionSymbol -> dimensionLimit},
-        Assumptions -> assumptions
-      ],
-      nextPower /. {analyticSymbol -> 0,
-        dimensionSymbol -> dimensionLimit}
-    ]
-  ];
-  positiveGap = TrueQ[nextPower === Infinity] ||
-    TrueQ@Quiet@Check[
-      FullSimplify[limitNextPower > fullLimitPower,
-        Assumptions -> assumptions],
-      False
-    ];
-  If[TrueQ@Quiet@Check[
-      FullSimplify[fullLimitPower > -1, Assumptions -> assumptions],
-      False
-    ],
-    Return[Join[branch, <|"Class" -> "EndpointIntegrable",
-      "LimitPower" -> fullLimitPower|>]]
-  ];
-  If[endpointPowerEqualQ[alphaBase, -1, assumptions] &&
-      ! endpointPowerEqualQ[analyticSlope, 0, assumptions],
-    Return[Join[branch, <|
-      "Class" -> "AnalyticEndpointSingular",
-      "LimitPower" -> -1,
-      "AnalyticSlope" -> analyticSlope,
-      "InitialConvergenceCondition" ->
-        Re[analyticSlope analyticSymbol] > 0|>]]
-  ];
-  If[endpointPowerEqualQ[fullLimitPower, -1, assumptions],
-    dimensionData = endpointAffineRegulatorPowerData[
-      alphaBase, dimensionSymbol, dimensionLimit, assumptions
-    ];
-    If[! FailureQ[dimensionData],
-      dimensionalSlope = dimensionData["Slope"];
-      If[! endpointPowerEqualQ[dimensionalSlope, 0, assumptions],
-        Return[Join[branch, <|
-          "Class" -> "DimensionalEndpointSingular",
-          "LimitPower" -> -1,
-          "PowerAtAnalyticLimit" -> alphaBase,
-          "DimensionalSlope" -> dimensionalSlope,
-          "InitialConvergenceCondition" ->
-            Re[dimensionalSlope (dimensionSymbol - dimensionLimit)] > 0|>]]
-      ]
-    ]
-  ];
-  If[FreeQ[power, Alternatives[analyticSymbol, dimensionSymbol]] &&
-      ! FreeQ[power, _Symbol] && positiveGap,
-    Return[Join[branch, <|
-      "Class" -> "ExternalParameterMeromorphicEndpoint",
-      "LimitPower" -> fullLimitPower,
-      "InitialConvergenceCondition" -> Re[fullLimitPower] > -1,
-      "MeromorphicContinuation" ->
-        "The endpoint-local power kernel is continued after subtracting the endpoint test value; additional Taylor subtractions are outside the current scope."
-    |>]]
-  ];
-  endpointDistributionFailure[
-    "UnsupportedEndpointBranchPower",
-    <|"Endpoint" -> Lookup[branch, "Endpoint", Missing["NotSpecified"]],
-      "Power" -> power,
-      "AnalyticBasePower" -> alphaBase,
-      "AnalyticSlope" -> analyticSlope,
-      "FullLimitPower" -> fullLimitPower,
-      "LimitNextPower" -> limitNextPower|>
   ]
 ];

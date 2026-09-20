@@ -95,20 +95,6 @@ transformClassQualification[kind_String] := Switch[
       "Scope" -> "SingleFiniteOpenScalarSupportIntervalMappedAffinelyToOpenUnitInterval",
       "Implementation" -> "Reduction/ScalarEndpoints.wl"
     |>,
-  "EndpointDistributionExpansion",
-    <|
-      "Class" -> kind,
-      "Status" -> "Qualified",
-      "Scope" -> "OrderedZeroOrderAnalyticEndpointExpansionWithDeferredDimensionalBranch",
-      "Implementation" -> "Reduction/EndpointDistributions.wl"
-    |>,
-  "DimensionalEndpointDistributionExpansion",
-    <|
-      "Class" -> kind,
-      "Status" -> "Qualified",
-      "Scope" -> "SecondOrderedZeroOrderDimensionalEndpointExpansionForSimpleBesselBranchPoles",
-      "Implementation" -> "Reduction/EndpointDistributions.wl"
-    |>,
   "MellinBarnes",
     <|
       "Class" -> kind,

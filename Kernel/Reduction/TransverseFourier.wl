@@ -246,8 +246,7 @@ transverseFourierData[
       sourceWitnesses,
       "SourceMomentumRouting",
       Missing["NotSpecified"]
-    ],
-    "RequestedLimits" -> Lookup[sourceWitnesses, "RequestedLimits", {}]
+    ]
   |>;
   targetIntegral = IRDeclaredIntegral[
     Lookup[targetRecords, "Variable"],
@@ -328,8 +327,7 @@ transverseFourierData[
     "TargetWitnesses" -> targetWitnesses,
     "TransformEvidence" -> evidence,
     "ContributionIdentity" -> sourceData["ContributionIdentity"],
-    "CalculationTarget" -> sourceData["CalculationTarget"],
-    "ExpansionTargets" -> sourceData["ExpansionTargets"]
+    "CalculationTarget" -> sourceData["CalculationTarget"]
   |>
 ];
 

@@ -1,0 +1,536 @@
+(* Lightweight ordered expansion requests and compile-once coordinate resolution. *)
+
+(* Public shorthand: a request containing only a pipeline has no derived
+   coordinates. *)
+ExpressionExpansionRequest[id_String,pipeline_List] :=
+  ExpressionExpansionRequest[
+    id,
+    <|"Coordinates"->{}, "Pipeline"->pipeline|>
+  ];
+
+expansionRequestData[
+  request:ExpressionExpansionRequest[id_String,data_Association]
+] := Module[{coordinates,pipeline,unknown},
+  unknown=Complement[Keys[data],{"Coordinates","Pipeline"}];
+  If[unknown=!={},
+    Return[
+      expressionExpansionFailure[
+        "UnknownExpressionExpansionRequestKeys",
+        <|"RequestID"->id,"Keys"->unknown|>
+      ],
+      Module
+    ]
+  ];
+  If[!ContainsAll[Keys[data],{"Coordinates","Pipeline"}],
+    Return[
+      expressionExpansionFailure[
+        "IncompleteExpressionExpansionRequest",
+        <|"RequestID"->id|>
+      ],
+      Module
+    ]
+  ];
+  coordinates=data["Coordinates"];
+  pipeline=data["Pipeline"];
+  If[
+    !ListQ[coordinates] ||
+      !AllTrue[coordinates,MatchQ[#,_DerivedExpansionCoordinate]&] ||
+      !DuplicateFreeQ[Cases[coordinates,DerivedExpansionCoordinate[x_String,_]:>x]],
+    Return[
+      expressionExpansionFailure[
+        "InvalidDerivedExpansionCoordinates",
+        <|"RequestID"->id,"Coordinates"->coordinates|>
+      ],
+      Module
+    ]
+  ];
+  If[
+    pipeline==={} || !ListQ[pipeline] ||
+      !AllTrue[pipeline,MatchQ[#,_SeriesAt]&],
+    Return[
+      expressionExpansionFailure[
+        "NonemptySupportedExpansionPipelineRequired",
+        <|"RequestID"->id,"Pipeline"->pipeline|>
+      ],
+      Module
+    ]
+  ];
+  <|"ID"->id,"Coordinates"->coordinates,"Pipeline"->pipeline|>
+];
+expansionRequestData[request_] :=
+  expressionExpansionFailure[
+    "ExpressionExpansionRequestRequired",
+    <|"Request"->HoldForm[request]|>
+  ];
+
+ValidateExpressionExpansionRequest[request_] := Module[{data},
+  data=expansionRequestData[request];
+  If[FailureQ[data],data,
+    ExpressionExpansionRequest[
+      data["ID"],
+      <|"Coordinates"->data["Coordinates"],"Pipeline"->data["Pipeline"]|>
+    ]
+  ]
+];
+
+expansionDerivedCoordinateData[
+  DerivedExpansionCoordinate[id_String,expression_],
+  catalog_Association
+] := Module[
+  {
+    ordinary,parameterEntries,parameterSymbols,userSymbols,unknown,
+    dependencies,dependencyEntries,polynomial,coefficientRules,constant,
+    dimensions,dimension
+  },
+  ordinary=expansionScalarOrdinary[expression];
+  parameterEntries=Select[
+    catalog["Entries"],
+    MatchQ[Lookup[#,"OrdinaryExpression"],_Symbol]&
+  ];
+  If[parameterEntries==={},
+    Return[
+      expressionExpansionFailure[
+        "SymbolicSourceParametersRequiredForDerivedCoordinates"
+      ],
+      Module
+    ]
+  ];
+  parameterSymbols=Lookup[parameterEntries,"OrdinaryExpression"];
+  userSymbols=coefficientDomainUserSymbols[ordinary];
+  unknown=Complement[userSymbols,parameterSymbols];
+  If[unknown=!={},
+    Return[
+      expressionExpansionFailure[
+        "UndeclaredDerivedCoordinateSymbols",
+        <|"CoordinateID"->id,"Symbols"->unknown|>
+      ],
+      Module
+    ]
+  ];
+  dependencies=Select[parameterSymbols,!FreeQ[ordinary,#]&];
+  If[dependencies==={},
+    Return[
+      expressionExpansionFailure[
+        "DerivedCoordinateMustDependOnSourceParameter",
+        <|"CoordinateID"->id|>
+      ],
+      Module
+    ]
+  ];
+  polynomial=Quiet@Check[PolynomialQ[ordinary,parameterSymbols],False];
+  coefficientRules=If[
+    TrueQ[polynomial],
+    Quiet@Check[CoefficientRules[ordinary,parameterSymbols],$Failed],
+    $Failed
+  ];
+  If[
+    coefficientRules===$Failed ||
+      !AllTrue[Keys[coefficientRules],Total[#]<=1&],
+    Return[
+      expressionExpansionFailure[
+        "AffineDerivedCoordinateRequired",
+        <|"CoordinateID"->id,"Expression"->ordinary|>
+      ],
+      Module
+    ]
+  ];
+  dependencyEntries=Select[
+    parameterEntries,
+    MemberQ[dependencies,Lookup[#,"OrdinaryExpression"]]&
+  ];
+  dimensions=DeleteDuplicates[Lookup[dependencyEntries,"MassDimension"]];
+  constant=FullSimplify[ordinary/.Thread[parameterSymbols->0]];
+  If[
+    Length[dimensions]=!=1 ||
+      (!TrueQ[constant===0] && First[dimensions]=!=0),
+    Return[
+      expressionExpansionFailure[
+        "HomogeneousDerivedCoordinateMassDimensionRequired",
+        <|"CoordinateID"->id,"Dimensions"->dimensions,"ConstantTerm"->constant|>
+      ],
+      Module
+    ]
+  ];
+  dimension=First[dimensions];
+  <|
+    "ID"->id,
+    "Kind"->"Derived",
+    "Expression"->ordinary,
+    "Dependencies"->
+      Lookup[dependencyEntries,"ID"],
+    "DependencySymbols"->dependencies,
+    "MassDimension"->dimension
+  |>
+];
+
+expansionCoordinateGraphData[source_,request_] := Module[
+  {
+    catalog,requestData,direct,derived,derivedData,ids,
+    symbols,jacobian,rank
+  },
+  catalog=expressionExpansionCatalogData[source];
+  If[FailureQ[catalog],Return[catalog,Module]];
+  requestData=expansionRequestData[request];
+  If[FailureQ[requestData],Return[requestData,Module]];
+  direct=Map[
+    Function[entry,
+      <|
+        "ID"->entry["ID"],
+        "Kind"->"SourceParameter",
+        "Expression"->entry["OrdinaryExpression"],
+        "Dependencies"->{entry["ID"]},
+        "DependencySymbols"->{entry["OrdinaryExpression"]},
+        "MassDimension"->entry["MassDimension"]
+      |>
+    ],
+    Select[
+      catalog["Entries"],
+      MatchQ[Lookup[#,"OrdinaryExpression"],_Symbol]&
+    ]
+  ];
+  derivedData=
+    expansionDerivedCoordinateData[#,catalog]&/@requestData["Coordinates"];
+  If[!FreeQ[derivedData,_Failure],
+    Return[FirstCase[derivedData,f_Failure:>f],Module]
+  ];
+  ids=Join[Lookup[direct,"ID"],If[derivedData==={},{},Lookup[derivedData,"ID"]]];
+  If[!DuplicateFreeQ[ids],
+    Return[
+      expressionExpansionFailure[
+        "ExpansionCoordinateIDCollision",
+        <|"CoordinateIDs"->ids|>
+      ],
+      Module
+    ]
+  ];
+  symbols=If[direct==={},{},Lookup[direct,"Expression"]];
+  jacobian=If[
+    derivedData==={},
+    {},
+    Table[
+      D[row["Expression"],symbol],
+      {row,derivedData},{symbol,symbols}
+    ]
+  ];
+  rank=If[jacobian==={},0,MatrixRank[jacobian]];
+  <|
+    "Catalog"->catalog,
+    "Coordinates"->Association[(#["ID"]->#)&/@Join[direct,derivedData]],
+    "IndependentParameterIDs"->If[direct==={},{},Lookup[direct,"ID"]],
+    "IndependentParameterSymbols"->symbols,
+    "DerivedJacobian"->jacobian,
+    "DerivedRank"->rank
+  |>
+];
+
+ExpansionCoordinateGraph[source_,request_] :=
+  expansionCoordinateGraphData[source,request];
+
+expansionStageData[
+  stage:SeriesAt[coordinate_String,center_,through_Integer,opts___Rule]
+] := Module[
+  {optionList={opts},rules,unknown,scale,variable,holdFixed},
+  rules=Association[optionList];
+  If[
+    Length[optionList]=!=Length[Keys[rules]],
+    Return[
+      expressionExpansionFailure[
+        "DuplicateSeriesAtOptions",
+        <|"Coordinate"->coordinate,"Options"->optionList|>
+      ],
+      Module
+    ]
+  ];
+  unknown=Complement[Keys[rules],{"Scale","Variable","HoldFixed"}];
+  If[unknown=!={},
+    Return[
+      expressionExpansionFailure[
+        "UnknownSeriesAtOptions",
+        <|"Coordinate"->coordinate,"Keys"->unknown|>
+      ],
+      Module
+    ]
+  ];
+  scale=Lookup[rules,"Scale",1];
+  variable=Lookup[rules,"Variable",Automatic];
+  holdFixed=Lookup[rules,"HoldFixed",{}];
+  If[
+    !ListQ[holdFixed] || !AllTrue[holdFixed,StringQ] ||
+      !DuplicateFreeQ[holdFixed],
+    Return[
+      expressionExpansionFailure[
+        "SeriesAtHoldFixedParameterIDsRequired",
+        <|"Coordinate"->coordinate,"HoldFixed"->holdFixed|>
+      ],
+      Module
+    ]
+  ];
+  If[
+    variable=!=Automatic &&
+      (!MatchQ[variable,_Symbol] || Context[Unevaluated[variable]]==="System`"),
+    Return[
+      expressionExpansionFailure[
+        "SeriesAtFreshUserVariableRequired",
+        <|"Coordinate"->coordinate,"Variable"->variable|>
+      ],
+      Module
+    ]
+  ];
+  <|
+    "Kind"->"SeriesAt",
+    "Declaration"->stage,
+    "CoordinateID"->coordinate,
+    "Center"->expansionScalarOrdinary[center],
+    "ThroughOrder"->through,
+    "Scale"->expansionScalarOrdinary[scale],
+    "RequestedVariable"->variable,
+    "HoldFixed"->holdFixed
+  |>
+];
+expansionStageData[stage_] :=
+  expressionExpansionFailure[
+    "SupportedExpansionStageRequired",
+    <|"Stage"->HoldForm[stage]|>
+  ];
+
+expansionLocalVariable[
+  sourceExpression_,requestID_,stageIndex_,requested_,usedLocalVariables_List
+] := Module[
+  {symbol,prefix},
+  If[requested=!=Automatic,
+    If[!FreeQ[sourceExpression,requested] || MemberQ[usedLocalVariables,requested],
+      Return[
+        expressionExpansionFailure[
+          "ExpansionVariableCapture",
+          <|"Variable"->requested,"StageIndex"->stageIndex|>
+        ],
+        Module
+      ]
+    ];
+    Return[requested,Module]
+  ];
+  prefix=IntegerString[
+    Abs[Hash[HoldComplete[{sourceExpression,requestID,stageIndex}],"SHA256"]],
+    36
+  ];
+  symbol=Symbol[
+    "EFTrix`ExpansionSymbols`stage$"<>prefix<>"$"<>ToString[stageIndex]
+  ];
+  If[!FreeQ[sourceExpression,symbol] || MemberQ[usedLocalVariables,symbol],
+    expressionExpansionFailure[
+      "GeneratedExpansionVariableCapture",
+      <|"Variable"->symbol,"StageIndex"->stageIndex|>
+    ],
+    symbol
+  ]
+];
+
+expansionCompileSeriesStage[
+  stage_Association,
+  graph_Association,
+  sourceExpression_,
+  requestID_,
+  stageIndex_,
+  eliminatedIDs_List,
+  usedLocalVariables_List
+] := Module[
+  {
+    coordinate,entries,dependencies,holdFixed,unknownFixed,
+    previouslyEliminated,pivotIDs,pivotID,pivotEntry,pivotSymbol,
+    local,center,scale,equation,solutions,rule,residual,assumptions,
+    coordinateMassDimension,localMassDimension
+  },
+  coordinate=Lookup[graph["Coordinates"],stage["CoordinateID"],Missing["NotFound"]];
+  If[MissingQ[coordinate],
+    Return[
+      expressionExpansionFailure[
+        "UnknownExpansionCoordinate",
+        <|"CoordinateID"->stage["CoordinateID"],"StageIndex"->stageIndex|>
+      ],
+      Module
+    ]
+  ];
+  entries=graph["Catalog","Entries"];
+  dependencies=coordinate["Dependencies"];
+  holdFixed=stage["HoldFixed"];
+  unknownFixed=Complement[holdFixed,graph["IndependentParameterIDs"]];
+  If[unknownFixed=!={},
+    Return[
+      expressionExpansionFailure[
+        "UnknownHeldFixedExpansionParameters",
+        <|"StageIndex"->stageIndex,"ParameterIDs"->unknownFixed|>
+      ],
+      Module
+    ]
+  ];
+  If[
+    Complement[holdFixed,dependencies]=!={},
+    Return[
+      expressionExpansionFailure[
+        "SeriesAtHoldFixedMustBeCoordinateDependencies",
+        <|"StageIndex"->stageIndex,
+          "CoordinateID"->coordinate["ID"],
+          "Dependencies"->dependencies,
+          "HoldFixed"->holdFixed|>
+      ],
+      Module
+    ]
+  ];
+  previouslyEliminated=Intersection[dependencies,eliminatedIDs];
+  If[previouslyEliminated=!={},
+    Return[
+      expressionExpansionFailure[
+        "DerivedCoordinateDependsOnPreviouslyExpandedParameter",
+        <|"StageIndex"->stageIndex,
+          "CoordinateID"->coordinate["ID"],
+          "ParameterIDs"->previouslyEliminated|>
+      ],
+      Module
+    ]
+  ];
+  pivotIDs=Complement[dependencies,holdFixed];
+  If[Length[pivotIDs]=!=1,
+    Return[
+      expressionExpansionFailure[
+        "UniqueSeriesPivotParameterRequired",
+        <|"StageIndex"->stageIndex,"CoordinateID"->coordinate["ID"],
+          "Dependencies"->dependencies,"HoldFixed"->holdFixed|>
+      ],
+      Module
+    ]
+  ];
+  pivotID=First[pivotIDs];
+  pivotEntry=SelectFirst[entries,Lookup[#,"ID"]===pivotID&,Missing["NotFound"]];
+  If[MissingQ[pivotEntry],
+    Return[expressionExpansionFailure["ExpansionPivotDeclarationMissing"],Module]
+  ];
+  pivotSymbol=pivotEntry["OrdinaryExpression"];
+  center=stage["Center"];
+  scale=stage["Scale"];
+  local=expansionLocalVariable[
+    sourceExpression,requestID,stageIndex,stage["RequestedVariable"],
+    DeleteDuplicates@Join[
+      usedLocalVariables,
+      graph["IndependentParameterSymbols"],
+      coefficientDomainUserSymbols[center]
+    ]
+  ];
+  If[FailureQ[local],Return[local,Module]];
+  coordinateMassDimension=coordinate["MassDimension"];
+  If[
+    !FreeQ[coordinateMassDimension,Alternatives@@graph["IndependentParameterSymbols"]],
+    Return[
+      expressionExpansionFailure[
+        "ParameterDependentCoordinateMassDimensionUnsupported",
+        <|"StageIndex"->stageIndex,
+          "MassDimension"->coordinateMassDimension|>
+      ],
+      Module
+    ]
+  ];
+  If[
+    !MatchQ[scale,_Integer|_Rational] || scale===0,
+    Return[
+      expressionExpansionFailure[
+        "NonzeroExactNumericalSeriesScaleRequired",
+        <|"StageIndex"->stageIndex,"Scale"->scale|>
+      ],
+      Module
+    ]
+  ];
+  If[
+    !FreeQ[center,Alternatives@@graph["IndependentParameterSymbols"]],
+    Return[
+      expressionExpansionFailure[
+        "SeriesCenterMustBeIndependentOfSourceParameters",
+        <|"StageIndex"->stageIndex,"Center"->center|>
+      ],
+      Module
+    ]
+  ];
+  If[
+    coordinateMassDimension=!=0 && !TrueQ[center===0],
+    Return[
+      expressionExpansionFailure[
+        "NonzeroDimensionfulSeriesCenterUnsupported",
+        <|"StageIndex"->stageIndex,"Center"->center,
+          "MassDimension"->coordinateMassDimension|>
+      ],
+      Module
+    ]
+  ];
+  localMassDimension=coordinateMassDimension;
+  equation=coordinate["Expression"]==center+scale local;
+  solutions=Quiet@Check[Solve[equation,pivotSymbol],$Failed];
+  If[
+    solutions===$Failed || !ListQ[solutions] || Length[solutions]=!=1 ||
+      !MatchQ[First[solutions],{Rule[pivotSymbol,_]}],
+    Return[
+      expressionExpansionFailure[
+        "UniqueAffineSeriesCoordinateInversionRequired",
+        <|"StageIndex"->stageIndex,"Equation"->equation,
+          "PivotParameterID"->pivotID|>
+      ],
+      Module
+    ]
+  ];
+  rule=First[First[solutions]];
+  assumptions=And@@graph["Catalog","Assumptions"];
+  residual=FullSimplify[
+    (coordinate["Expression"]/.rule)-(center+scale local),
+    Assumptions->assumptions
+  ];
+  If[!TrueQ[residual===0],
+    Return[
+      expressionExpansionFailure[
+        "SeriesCoordinateInverseReconstructionFailed",
+        <|"StageIndex"->stageIndex,"Residual"->residual|>
+      ],
+      Module
+    ]
+  ];
+  Join[
+    stage,
+    <|
+      "StageIndex"->stageIndex,
+      "CoordinateKind"->coordinate["Kind"],
+      "CoordinateExpression"->coordinate["Expression"],
+      "CoordinateMassDimension"->coordinate["MassDimension"],
+      "LocalVariable"->local,
+      "LocalVariableMassDimension"->localMassDimension,
+      "PivotParameterID"->pivotID,
+      "PivotSymbol"->pivotSymbol,
+      "SubstitutionRule"->rule,
+      "HeldFixedParameterIDs"->
+        Sort@DeleteDuplicates@Join[holdFixed,Complement[dependencies,{pivotID}]],
+      "Assumptions"->graph["Catalog","Assumptions"]
+    |>
+  ]
+];
+expansionCompileSeriesStage[___] :=
+  expressionExpansionFailure["InternalSeriesStageCompilerContractViolation"];
+
+expansionCompilePipeline[
+  sourceExpression_,
+  requestData_Association,
+  graph_Association
+] := Module[
+  {compiledStages={},eliminated={},stageData,compiled,index,requestID},
+  requestID=requestData["ID"];
+  Do[
+    stageData=expansionStageData[requestData["Pipeline"][[index]]];
+    If[FailureQ[stageData],Return[stageData,Module]];
+    compiled=expansionCompileSeriesStage[
+      stageData,graph,sourceExpression,requestID,index,eliminated,
+      If[compiledStages==={}, {}, Lookup[compiledStages,"LocalVariable"]]
+    ];
+    If[FailureQ[compiled],Return[compiled,Module]];
+    AppendTo[compiledStages,compiled];
+    AppendTo[eliminated,compiled["PivotParameterID"]],
+    {index,Length[requestData["Pipeline"]]}
+  ];
+  <|
+    "Stages"->compiledStages,
+    "EliminatedParameterIDs"->eliminated
+  |>
+];

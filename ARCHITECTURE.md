@@ -6,11 +6,11 @@
 
 EFTrix 面向 EFT 矩阵元计算。当前实现的模型只有 SCET-II，公共编译接口仍使用 `SCETModel`、`SCETSourceContract`、`CompiledSCETProblem` 等名字。多模型复用是职责设计方向，不能据此宣称已交付其他 EFT 模型或任意高圈完整求值。
 
-Power counting 是模型对 EFT 小参数、动量分量、场及物理结构的缩放声明。`EFTPower` 表示这一低能展开的 Power；`LoopOrder` 表示请求的量子修正圈数；`PerturbativeOrder` 是模型定义的内部 coupling 次数。三者不能互相混用。当前 `CalculationRequest` 严格要求 `LoopOrder`、`TargetStage`、`Parameters`、有序 `RegulatorLimits`、`Renormalization` 与 `AnalyticTarget` 六类信息；EFT 内容仍限定为模型声明的 Leading Power。`TargetStage` 当前支持 `Bare`／`Subtracted`／`Renormalized`；一般参数、regulator 参数和重整化 scale 均由带显式 `Domain`／`Assumptions`／`MassDimension` 的 `IRScalarParameter` 表示。每个 regulator limit 显式携带名称、参数、极限值和非负 `ExpansionOrder`，列表顺序就是请求的极限顺序。`Renormalized` 目标必须提供非空 scheme 与质量维数 1 的 scale；其他阶段可显式写 `None`。当前 `AnalyticTarget` 支持 `MatrixElement`，表示空间支持 `MomentumSpace`、`ImpactParameterSpace` 与 `PositionSpace`。`ResolveCalculation` 在读取模型的 perturbative/power-counting 声明前先拒绝缺字段、未知键、冲突参数或非法值；`CompileSCETProblem` 会重新验证 resolved request，并在存在活动 rapidity prescription 时要求请求的 regulator 名称顺序与该处方的 `LimitOrder` 完全一致。
+Power counting 是模型对 EFT 小参数、动量分量、场及物理结构的缩放声明。`EFTPower` 表示这一低能展开的 Power；`LoopOrder` 表示请求的量子修正圈数；`PerturbativeOrder` 是模型定义的内部 coupling 次数。三者不能互相混用。当前 `CalculationRequest` 严格要求 `LoopOrder`、`TargetStage`、`Parameters`、`Regulators`、`Renormalization` 与 `AnalyticTarget` 六类信息；`Regulators` 只声明 bare 问题的 regulator 参数，不携带 limit、limit order 或 series order；EFT 内容仍限定为模型声明的 Leading Power。`TargetStage` 当前支持 `Bare`／`Subtracted`／`Renormalized`；一般参数、regulator 参数和重整化 scale 均由带显式 `Domain`／`Assumptions`／`MassDimension` 的 `IRScalarParameter` 表示。`Regulators` 是一组去重的 `IRScalarParameter` 声明；它们只定义 bare 被积式和解析结果中的 regulator 变量、定义域、假设与质量维数。`Renormalized` 目标必须提供非空 scheme 与质量维数 1 的 scale；其他阶段可显式写 `None`。当前 `AnalyticTarget` 支持 `MatrixElement`，表示空间支持 `MomentumSpace`、`ImpactParameterSpace` 与 `PositionSpace`。`ResolveCalculation` 在读取模型的 perturbative/power-counting 声明前先拒绝缺字段、未知键、冲突参数或非法值；`CompileSCETProblem` 会重新验证 resolved request，并从 Physics binding/prescription 物化实际 regulator kernel，但不会读取或验证任何未来的 regulator limit/order。
 
 [Resolve.wl](Kernel/Calculation/Resolve.wl) 根据显式的 `PerturbativeOrderNames` 和 `PerturbativeOrderPerLoop` 派生内部目标。当前 SCET-II 声明 `StrongCoupling` 每 loop 增加 2，因此内部目标为 `2 LoopOrder`；这个关系不是通用层对所有 EFT 的猜测。模型若不能提供有效声明，解析失败，不要求用户补填内部 coupling order。Leading Power 的验证也不等于已经实现从任意作用量推导全部复合算符 scaling。
 
-本文对后续数学阶段使用以下固定术语，避免把不同动作混为一谈：**scalarization** 只表示在有证明的代数关系下把含向量的 denominator 改写为标量 denominator，既不删除 `IRPolePrescription`，也不执行径向积分；**radial rational/Hankel scope** 专指 §6.15 对 prescription-free 偶径向有理核的 `t=r^2` 正规化以及随后受检的 contact/Hankel/Bessel 求值，不是“一切只含 radial variable 的表达式”；**endpoint distribution scope** 专指 §6.17 对 `ScalarEndpointParameterizationIR` 重新检查后接受的结构，不由上游 `RadialBesselReductionIR` head 自动获得。文中 `Qualified`／validator 成功只证明对应对象满足该入口的当前契约和 proof scope，不表示整个贡献、整个请求或物理量已经闭合。
+本文对后续数学阶段使用以下固定术语，避免把不同动作混为一谈：**scalarization** 只表示在有证明的代数关系下把含向量的 denominator 改写为标量 denominator，既不删除 `IRPolePrescription`，也不执行径向积分；**radial rational/Hankel scope** 专指 §6.15 对 prescription-free 偶径向有理核的 `t=r^2` 正规化以及随后受检的 contact/Hankel/Bessel 求值，不是“一切只含 radial variable 的表达式”；**endpoint convergence scope** 专指 §6.17 对 `ScalarEndpointParameterizationIR` 的局部幂次、Bessel 分支、余项和初始普通收敛域证明，不执行 regulator expansion，也不由上游 `RadialBesselReductionIR` head 自动获得。文中 `Qualified`／validator 成功只证明对应对象满足该入口的当前契约和 proof scope，不表示整个贡献、整个请求或物理量已经闭合。
 
 ## 2. 当前源码根与加载入口
 
@@ -39,7 +39,7 @@ EFTrix 节点上的 `/workspace/EFTrix` 是唯一权威源码 checkout。版本�
 └── README.md
 ```
 
-SCET-II 模型入口只加载模型规则、rapidity binding/application 与区域定义；endpoint continuation 由框架层 `Mathematics/Distributions` 和 `Reduction/EndpointDistributions.wl` 唯一拥有。
+SCET-II 模型入口只加载模型规则、rapidity binding/application 与区域定义；一般参数下的积分端点收敛分析由框架层 `Mathematics/Distributions/EndpointAsymptotics.wl` 和 `Reduction/ScalarIntegrals.wl` 负责。
 
 实现由 `Kernel/EFTrix.wl` 和模型入口的显式加载表接入，不靠目录扫描。核对当前源码时从新的 Wolfram kernel 显式加载：
 
@@ -49,7 +49,7 @@ Get[FileNameJoin[{projectRoot, "Kernel", "EFTrix.wl"}]];
 Get[FileNameJoin[{projectRoot, "Kernel", "EFTrix", "Physics", "SCETII.wl"}]];
 ```
 
-主包中仍有部分名称只是惰性结构符号，例如 `IRPlusDistribution` 以及 FeynCalc 映射用的 head。**符号已声明不等于对应积分、分布或后端算法已实现。** 当前没有把任意请求自动闭合到最终物理结果的通用求值模块，也没有 FeynCalc 或通用外部积分器适配实现；已经接入的特定后端接口及其适用边界以 §6 为准。
+主包中仍有部分名称只是惰性结构符号，例如 `IRPlusDistribution` 以及后端映射用的结构 head。**符号已声明不等于对应积分、分布或后端算法已实现。** 当前没有把任意请求自动闭合到最终物理结果的通用求值模块。EFTrix↔FeynCalc 的数学表达式互操作层已经作为独立表示/一致性能力实现，职责与验收边界见 §6.23；它不是积分或展开后端。已经接入的其他特定后端接口及其适用边界以 §6 为准。
 
 ## 3. 模块职责与计算数据流
 
@@ -103,7 +103,7 @@ gamma_mu A1 ... Ak gamma^mu
 
 准入要求各迹使用显式声明的 Clifford space，且共享同一个已声明对称性和维数的 bilinear vector space；trace normalization 来自各空间的 `TraceIdentity`。适配器使用 `tracen` 与声明的 `Dimension`，不固定四维，不对开放矩阵链使用迹循环性质。显式 `IRMatrixElement` 与由 tensor 编译出的矩阵元素遵守同一双端点／同空间契约，在访问端点槽位前即检查；整个因子化表达式的指标类型在分块前检查，不能用各个 trace 分别合法掩盖和式的自由指标类型不一致。未闭合矩阵网络、非交换顺序不明、索引多重性／方差错误、不同向量空间及未支持 tensor role 均明确失败，不回退到另一条路线或返回零。
 
-当前预迹约简只对源 bilinear 规则精确给出 `v.v = 0` 的向量，使用有序 Clifford 恒等式 `vv = 0`、`vwv = 2(v.w)v`，包括中间单个带指标 gamma。FORM 内建 gamma 子串匹配保留前后字序；每次非零改写缩短两项，迭代到收敛，不使用迹循环或固定次数。标量积映射在同一模块内消去已知零系数，迹后的精确 Gram／自由张量映射也先于排序。有限独立迹公式与实际生产入口已核验一般维数、不同迹归一化、双迹、自由及收缩指标、projector、非零及未知范数、处方与极点保留。短子串之外仍由一般维数 `tracen` 处理，不保证长网络的多项式复杂度；Bare 二圈范围已验收，完整积分结果及资源边界仍按 [PLAN.md](PLAN.md) 的当前任务推进。
+当前预迹约简只对源 bilinear 规则精确给出 `v.v = 0` 的向量，使用有序 Clifford 恒等式 `vv = 0`、`vwv = 2(v.w)v`，包括中间单个带指标 gamma。FORM 内建 gamma 子串匹配保留前后字序；每次非零改写缩短两项，迭代到收敛，不使用迹循环或固定次数。标量积映射在同一模块内消去已知零系数，迹后的精确 Gram／自由张量映射也先于排序。有限独立迹公式与实际生产入口已核验一般维数、不同迹归一化、双迹、自由及收缩指标、projector、非零及未知范数、处方与极点保留。短子串之外仍由一般维数 `tracen` 处理，不保证长网络的多项式复杂度；当前物理请求的全部符号收缩、积分结果及资源边界以 [PLAN.md](PLAN.md) 为准，不从其他源定义或旧运行推定已验收。
 
 当前分段渲染按源 `IRNCProduct` 的子节点到父节点顺序生成 FORM `Local`，局部展开并执行上述零范数规则后 `Hide`，供父节点以原非交换顺序重新引用。每个 occurrence 独立实例化，保留其 trace line 与指标名称；不跨 trace 共享、不提前求迹，也不使用循环重排。完整源的指标作用域检查先于分段执行，拒绝乘积子域间的 bound-bound／bound-free 冲突；合法的共享 free 指标留到父节点收缩，和式备选项内合法的 dummy 复用不改名。`PolyRatFun` 仍只在完整网络收缩后启用。有限独立公式核验覆盖非交换次序、跨节点收缩、合法／非法作用域、一般维数与迹归一化、projector 和处方保留；真实源与请求级资源范围以 [PLAN.md](PLAN.md) 的当前任务为准。这减少嵌套和式从根节点反复展开的成本，不保证任意网络的中间项数有多项式上界。
 
@@ -111,7 +111,7 @@ gamma_mu A1 ... Ak gamma^mu
 
 当前解析器在每层算术语法完整读入后批量构造交换的加法／乘法，避免反复规范化不断增长的前缀；括号与有理系数使用独立收集作用域。每个操作数仍被解析，每个除数仍检查，即使前面出现零也不跳过后续非法输入。有理系数的多项式资格只检查分子和分母实际出现的别名，并要求它们全部属于本次声明的标量集合；闭合语法不引入其他符号，因此缺席变量不影响该判定。张量别名、零分母和非法幂仍拒绝。`Factor` 作为该精确形式有理函数域的受信算术原语保留紧凑因子，供下游因子分离使用；不再用 `Together[value-Factor[value]]` 重复同域算术。该差式既不读取原始源 IR，也不验证回装或原分母定义域，不能当作这些独立证据。回装的结构白名单与完整指标检查保持；一般精确因式分解仍可能主导耗时。
 
-当前实现支持显式 `PolarizationProjector` role：复用公共 projector data／terms 的完整定义与奇异参考检查，直接将 metric／outer-product 分解渲染给 FORM，不先在 Wolfram 中展开张量网络。它保留一般参考向量、符号维数、迹归一化和原始处方，不假设动量已在壳上。有限独立公式核验覆盖两／四 gamma 迹、复合参考、同／不同参考的双 projector、自由指标与方差、off-shell 项以及非法输入；冻结 OPMC 二圈 `Bare` 请求的全部 RV／RR realizations 已在同一 fresh 源码上通过 Bare、rapidity、phase-space 和 IntegralTask 构造，并逐项核对原 cut／realization 身份、参数、目标和 ordered limits。与同一请求已覆盖的 VV 部分合并，当前已完成 Bare 二圈验收，完整积分结果尚未完成。此组装来源覆盖包含两侧各两个内部边、含 three-gluon vertex 或仅含 quark-gluon vertices 的较大网络；它不证明一般网络规模，也不包含积分求值或完整请求的解析闭合，剩余条件见 [PLAN.md](PLAN.md)。
+当前实现支持显式 `PolarizationProjector` role：复用公共 projector data／terms 的完整定义与奇异参考检查，直接将 metric／outer-product 分解渲染给 FORM，不先在 Wolfram 中展开张量网络。它保留一般参考向量、符号维数、迹归一化和原始处方，不假设动量已在壳上。有限独立公式核验覆盖两／四 gamma 迹、复合参考、同／不同参考的双 projector、自由指标与方差、off-shell 项以及非法输入。共享 Wick、AntiT 和 source-path 定义变更后，旧 OPMC 组装运行不是当前源的验收依据。当前精确点的完整实发射密度检查在张量收缩前声明合法 Gram 数据，并对相同粒子的图规范动量标签作等权置换；这与任意运动学下的全符号收缩、积分及请求级资源验收明确区分，后者的未完成范围见 PLAN。
 
 执行器在进程退出后继续逐块读取 stdout／stderr 至 EOF，每块仍计入输出预算；不会把单次缓冲读取误当完整结果。FORM Mathematica 格式的长十进制整数只在合法的反斜杠换行及缩进位置拼接，别名续行和其他反斜杠仍拒绝。真实 FORM 多块输出、精确回装、输出预算边界及通信清理已有限核验；失败携带本次有界通信诊断，仅留在当前调用内存中，不构成日志保存或跨运行参考。
 
@@ -151,7 +151,7 @@ model + source contract + CalculationRequest
     → CompileMeasurement + CompileCutStateKinematics
     → AssembleBareIntegrand → {BareIntegrandIR, ...}
 对每个对象：
-    → SCETIIApplyRapidityRegulator（仅适用模型）
+    → ApplyCutPhaseSpaceRegulator（仅适用模型）
     → ReduceCutPhaseSpace → OnShellPhaseSpaceIR
     → AssembleRegionSubtractions（有明确区域声明且算法适用时）
     → {原贡献, 带系数的 overlap/zero-bin 贡献, ...}
@@ -179,11 +179,10 @@ model + source contract + CalculationRequest
 若随后只剩一个 scalar parameter 且 theta support 可证明为单一有限开区间：
     → BuildScalarEndpointParameterization[radialReduction, x]
     → ScalarEndpointParameterizationIR
-若 §6.17 能在 `x=0`／`x=1` 各自构造受检的 endpoint-local leading/gap／Bessel branch，并证明减除余项及声明 regulator 顺序合法：
-    → BuildEndpointDistributionExpansion[endpointParameterization]
-    → EndpointDistributionExpansionIR
-    → CompleteEndpointDistributionExpansion[analyticExpansion]
-    → OrderedEndpointDistributionIR
+若该 scalar endpoint 集合满足一般 regulator 下的 endpoint convergence 与 exact scalar-moment 条件：
+    → EvaluateScalarEndpointIntegrals[sources, requirements]
+    → AnalyticIntegralEvaluationIR
+积分端点的收敛证明保留一般正则化参数；对应数学范围见 §6.17。正则化参数展开不属于当前 bare route。
 对满足 Euler 参数多项式条件的明确 family integral：
     → EvaluateOneLoopEulerIntegral[problem, integral, requirements]
     → AnalyticIntegralEvaluationIR
@@ -238,11 +237,11 @@ Geometry 的 LorentzSpin 接收完整 `IRScalarParameter`，由通用 geometry �
 
 [Calculation/ContributionClassification.wl](Kernel/Calculation/ContributionClassification.wl) 提供 `ClassifyCutContributions[cuts, bornCuts]`，返回与输入逐一对应的分类记录，**不修改 cut 图，也不写入积分路由**。两个参数都必须是完整 `CutGraphIR` 列表；调用方从当前同一物理通道完整生成 Born 列表，函数不代替 Born 生成、物理通道匹配或全集完备性证明。当前适用范围是两侧连通、Born 两侧均为树图、Born 参照具有一致 multiplicity／forward loop order／coupling bookkeeping 的原始贡献。函数从 retained forward graph 和原始 cut partition 重建 canonical marking，核对全部顶点、cross edges、cut particles、分支圈数及元数据，并检查目标与 Born 的 problem／cut scheme／momentum-space context 一致。空 Born、混合不相容参照、loop-induced Born、重复身份、分区或计数篡改、非原始 region contribution 均明确失败；这些情况不能靠标签猜测处理。
 
-令 `m` 为完整 cut 粒子数，`mBorn` 为显式 Born 参照的 cut 粒子数，则本范围中 `r = m - mBorn`、`v = L_T + L_AntiT`；还必须满足 `ForwardGraphLoopOrder - BornForwardGraphLoopOrder = r + v`。`CorrectionOrder` 记录的正是这个相对拓扑圈阶差，不重新定义耦合微扰阶数。输出 `ClassificationScope -> "WholeCutContributionRelativeToBorn"`、`WholeContributionClass`、`AdditionalFinalStateMultiplicity`、`VirtualCorrectionLoopOrder`、`BranchLoopOrders` 与 `BornReference`；标签用 r 个 R 和 v 个 V 构造，零阶为 Born，不用圈数或案例名称硬编码一张类别表。结构元数据和分类记录是两个层次。
+令 `m` 为完整 cut 粒子数，`mBorn` 为显式 Born 参照的 cut 粒子数，则本范围中 `r = m - mBorn`、`v = L_T + L_AntiT`；还必须满足 `L_forward - L_Born - C_forward + C_Born = r + v`，其中 `C` 是物理 forward graph 的连通分量数，`L=E-V+C`。这允许零粒子、两个孤立源的 vacuum Born，但不允许缺少 Born 参照。`CorrectionOrder` 记录的正是这个相对拓扑圈阶差，不重新定义耦合微扰阶数。输出 `ClassificationScope -> "WholeCutContributionRelativeToBorn"`、`WholeContributionClass`、`AdditionalFinalStateMultiplicity`、`VirtualCorrectionLoopOrder`、`BranchLoopOrders` 与 `BornReference`；标签用 r 个 R 和 v 个 V 构造，零阶为 Born，不用圈数或案例名称硬编码一张类别表。结构元数据和分类记录是两个层次。
 
 在当前单 quark Born 的 OPMC 通道，整图 VV 包括分支圈数 `(2,0)`、`(1,1)`、`(0,2)`；RV 包括 `(1,0)`、`(0,1)` 且比 Born 多一个末态粒子；RR 的两个分支均为树图且比 Born 多两个末态粒子。因此该通道的三粒子 cut 属于整图 RR，不称作三次真实发射。不同 Born multiplicity 不能套用这个具体对应关系。
 
-当前接口已进入提交基线，并在 fresh Born／一圈／二圈完整 cut 集上做分类与独立图关联矩阵秩检查，验证结构选择、非法输入拒绝及三类样本的 Bare → OnShell → IntegralTask 元数据传播。分类覆盖、realization 数量统计、少量 realization 的组装与完整请求解析求值是不同验收范围，不能互相替代。分类记录仅组织验收报告；后端仍只依据完整积分对象、积分域、处方、系数域和受检映射决定准入。
+当前工作树对 vacuum Born、断开的物理 forward graph 与实际连通分量数作显式处理。分类与独立图关联矩阵秩检查、结构选择、非法输入拒绝及 Bare → OnShell → IntegralTask 元数据传播属于程序性验证，不是积分求值。分类覆盖、realization 数量统计、少量 realization 的组装与完整请求解析求值是不同验收范围，不能互相替代。分类记录仅组织验收报告；后端仍只依据完整积分对象、积分域、处方、系数域和受检映射决定准入。
 
 ## 5. BareIntegrandIR：逐 realization 的裸动量积分
 
@@ -274,6 +273,16 @@ AssembleBareIntegrand[
 
 公共 matrix element 的复用只在展开后的测量及外部测度／运动学因子为无指标的中心标量时成立；仅仅不含 `IRCutStateOperator` 不足以作此判断。`MatrixElementReusableQ` 在准备阶段从实际结构计算，`ReductionProvenance.MatrixElementReuse` 记录所用数学分解。带状态算符、指标或非交换结构的输入仍独立约简完整测量表达式。测量是否应用状态算符的构造和 validator 都检查展开后的测量定义，避免隐藏在定义中的状态算符漏检。
 
+### 5.0 显式 Wick 配对、伴随及 Wilson 路径
+
+`Mathematics/Statistics.wl` 从已经排序的 Grassmann occurrences 计算所有 Wick 配对的交叉奇偶性，并加上相对于每条二点核声明次序的反转次数。虚传播子用 `WickContractionOrder` 指定 slot 次序；正能量 Wightman cut 用该字段指定分支次序。模型提供核的定义次序，Calculation 将选定 slot/ray 映射为实际端点，Mathematics 只计算排列奇偶性。闭合虚费米圈的负号由该计算得出，不再对跨越 cut 的环统一额外乘 `ClosedCycleFactor`。该旧字段和旧符号算法已移除。`StatisticsConvention` 的当前字段为 `BranchOrder`、`ExternalSourceOrder`、`PairingCrossingFactor`；当前真空矩阵元的场序列采用 AntiT 在左、T 在右。
+
+`bulkRuleDataForBranch` 在取伴随时同时反转场 slot 次序、重排 slot permutations 与有序二点核声明；只转置矩阵而保留原 Grassmann 次序是不合法的。source 的伴随继续从原算符生成，不能另抄一份 AntiT 顶点。
+
+`BuildFundamentalWilsonEmissionKernel` 的 `GeneratorOrdering -> Forward|Reverse` 控制有序生成元而不改变路径积分的累计动量。`SCETIISemiInfiniteWilsonEmissionRule` 从显式 Future/Past 支撑与 adjoint 布尔值推导耦合符号、pole 和生成元次序。累计 j 次发射的分母保留 `BoundaryWidthWeight=j`；这是每次路径插入带 `exp(-delta s)` 后正路径间隔换元的结果。遇到累计动量零时，不能把该字段丢掉再用 `1/(0+i0)` 作普通标量运算。
+
+以上是当前未提交工作树的接口。已有源的后续重新验收按 PLAN 执行，不把先前实现的检查结论当作当前物理结果。
+
 ### 5.1 当前计算字段
 
 完整必需键和结构要求以 [IR/Integrands.wl](Kernel/IR/Integrands.wl) 中的 `bareIntegrandRequiredKeys`、`bareIntegrandValidation` 为准，不在文档复制一份可独立漂移的 schema。重要职责如下：
@@ -304,7 +313,7 @@ Bare 顶层只接受当前 schema；`Status`、`Measure`、`CutPhaseSpaceFactors
 
 [RapidityRegulator.wl](Kernel/Physics/SCETII/RapidityRegulator.wl) 提供 Becher–Bell prescription 与 binding；[Cuts.wl](Kernel/Physics/SCETII/Cuts.wl) 声明适用 cut 因子。Compile 解析唯一活跃 prescription，绑定 scale/exponent，保存带 `IRCutMomentum` 占位符的 kernel/template；完整 prescription 在 `RuleDatabase` 索引中拥有唯一的编译存放位置。
 
-`SCETIIApplyRapidityRegulator[bare, compiledProblem]` 是 [RapidityApplication.wl](Kernel/Physics/SCETII/RapidityApplication.wl) 的模型入口。它检查 Bare 契约、问题标识及 context 内 prescription/binding/kernel/template 的关联，然后对当前 cut declarations 建立替换规则，同步更新 `Expression` 与 `CutMeasureData`。不在每个因子内重新解析整套数据库。
+`ApplyCutPhaseSpaceRegulator[bare, compiledProblem]` 位于 [CutPhaseSpaceRegulators.wl](Kernel/Calculation/CutPhaseSpaceRegulators.wl)。它只消费 Physics/Compile 已声明并编译好的 prescription、binding 与 cut-local placeholder：重新核验 Bare 契约、问题标识以及 compiled context 与 `RuleDatabase` 中权威 prescription 的关联，再对当前 cut declarations 建立替换规则，同步更新 `Expression` 与 `CutMeasureData`。Calculation 不根据模型名、field/source sector 或图标签推断 regulator，也不在每个因子内重新解析整套数据库。
 
 此入口拒绝把已物化对象再次施加 regulator，包括已经写入空 `RapidityFactors` 的无操作结果；它不是幂等函数。无活跃 binding 但仍有 cut declarations 时失败，source attachment 不能越权授予 Becher–Bell 因子。纯 virtual edge 不附加 real-cut regulator；mixed real–virtual 图中的真实 cut 不因此被跳过。
 
@@ -327,6 +336,8 @@ Bare 顶层只接受当前 schema；`Status`、`Measure`、`CutPhaseSpaceFactors
 `NormalizeOnShellPhaseSpace[bare]` 调用上述变换。对已经是 `OnShellPhaseSpaceIR` 的输入，`NormalizeOnShellPhaseSpace` 和单参数 `ReduceCutPhaseSpace` 直接返回对象；这些 identity 分支不重新计算，也不提供对任意手工编辑 OnShell 对象的全量验证。
 
 OnShell 对象的 `Expression`、物化 `Measure`、积分变量、参数化、约束、支持条件及 measurement/rapidity 因子描述当前表示；同时保留构造完整积分任务所需的逐粒子 `CutMeasureData`、cut/T/AntiT momentum bases、从归约前当前表达式提取的 `PolePrescriptions`、`SourceMomentumMap` 与 `ProblemID`。来源位于一个 `Provenance` 区域，包括必要的 realization 来源；先前表示或来源数据不能冒充当前坐标表达式。相空间参数化仍没有求出剩余积分。
+
+`calculationPhaseSpaceSourceData` 在 cut 坐标化之前就从完整 `IntegrationMomenta` 构造 full integration variables。纯虚贡献以及代数零的贡献也必须保留积分域。`IntegralTaskIR` validator 核对虚 loop basis 是否被顶层 full variables 或显式子积分变量覆盖，不能以没有 real cut 为由漏掉虚积分。每条 on-shell chart 记录完整 `LightConeBasis` 以便后续 source reconstruction。
 
 ### 6.3 Region 与减除项
 
@@ -363,7 +374,7 @@ Fourier 对偶坐标的幂由 Physics 的 `DualCoordinateScalings` 显式声明�
 
 当前比较器可证明的非平凡变量变换只有**按变量记录顺序的一一 dummy 重命名**：源和目标变量不得发生捕获／置换碰撞，role/domain/dimension 必须相同，证据显式记录 substitution、`Jacobian -> IRScalar[1]`、domain/dimension/orientation preserved。一般变量置换、momentum rerouting、constraint rewrite 或其他 Jacobian／边界问题没有当前证明时返回 `"Undetermined"`；需要扩展时按 [PLAN.md](PLAN.md) 的真实任务缺口实施。
 
-`ContributionIdentity`、provenance 和 diagnostics 用于追踪来源，不要求两个数学相同的任务拥有同一 ID。`ProvenEquivalent` 的结果同时携带左右 identity 与所用 transformation evidence，因而后续可以在不丢失原贡献映射的前提下复用同一数学任务。直接的参数域／变量维数、cut 物理语义、pole、regulator 顺序、transform kind、requested target 或 region 分支冲突会给出 `"ProvenDifferent"` witness；需要尚未支持的变换证明则给出 `"Undetermined"` reason。
+`ContributionIdentity`、provenance 和 diagnostics 用于追踪来源，不要求两个数学相同的任务拥有同一 ID。`ProvenEquivalent` 的结果同时携带左右 identity 与所用 transformation evidence，因而后续可以在不丢失原贡献映射的前提下复用同一数学任务。直接的参数域／变量维数、cut 物理语义、pole、regulator factor／binding／prescription、transform kind、requested target 或 region 分支冲突会给出 `"ProvenDifferent"` witness；需要尚未支持的变换证明则给出 `"Undetermined"` reason。
 
 ### 6.6 TransformEvidenceIR 与后端输入资格
 
@@ -484,7 +495,7 @@ adapter 渲染 `kinematics.txt`、`targetIntegrals.txt`、`config.txt` 到本次
 
 [Reduction/PhaseSpaceParameters.wl](Kernel/Reduction/PhaseSpaceParameters.wl) 提供 `BuildPhaseSpaceParameterization[task, charts]` 与 `ValidatePhaseSpaceParameterizationIR`。每个 chart 明确给出 `Variable`、未被源任务占用的无量纲符号 `Parameter`，以及质量维数为一、实且严格为正的 `IRScalarParameter` 型 `Scale`。入口要求覆盖全部剩余 `Plus` 坐标且每个只出现一次；当前只接收纯 `Plus`／`Transverse` 相空间任务，不接收混合 virtual loop、嵌套积分或尚未定义换元作用的端点分布。
 
-变换为 `q = S t/(1-t)`，逆变换 `t = q/(S+q)`，Jacobian 为 `S/(1-t)^2`；`q>0` 对应开区间 `0<t<1`，横向变量继续保留原 full domain 与维数。返回的 `PhaseSpaceParameterizationIR` 包含真正的目标 `IRDeclaredIntegral`、原任务、charts、目标变量、完整 witness 与 `PositivePhaseSpaceCompactification` 证据。完整核进行同一替换并只乘一次 Jacobian；measure、support、regulator 和 measurement 继续标为 `IncludedInExpression`，不能再次相乘。一般指数和 Fourier 核不作拆幂或积分，贡献身份、请求阶段和有序 regulator 极限保持不变。
+变换为 `q = S t/(1-t)`，逆变换 `t = q/(S+q)`，Jacobian 为 `S/(1-t)^2`；`q>0` 对应开区间 `0<t<1`，横向变量继续保留原 full domain 与维数。返回的 `PhaseSpaceParameterizationIR` 包含真正的目标 `IRDeclaredIntegral`、原任务、charts、目标变量、完整 witness 与 `PositivePhaseSpaceCompactification` 证据。完整核进行同一替换并只乘一次 Jacobian；measure、support、regulator 和 measurement 继续标为 `IncludedInExpression`，不能再次相乘。一般指数和 Fourier 核不作拆幂或积分，贡献身份、请求阶段、regulator factors/binding/prescription 与参数声明保持不变。
 
 证据逐 chart 核对双向恒等式、Jacobian 与尺度正性。`BoundaryTerms -> NotApplicable` 只表示这是匹配截断开域上的换元，没有做 IBP、端点求值、极限交换或收敛性断言；不是把物理端点贡献判为零。validator 从原任务和 charts 重新构造整个对象，目标核、Jacobian 或 witness 被独立修改时拒绝。此入口不生成 IBP family、不执行 reverse unitarity，也不扩张 `CompareIntegralTasks` 的证明范围。
 
@@ -538,7 +549,7 @@ adapter 渲染 `kinematics.txt`、`targetIntegrals.txt`、`config.txt` 到本次
 
 其余有理核用暂时的 Euclidean Gram 生成元表示全部 self／mixed scalar products；生成元只用于代数，返回前全部映回 IR，不改变积分变量。正规化后按逆映射重构原有理核，残差必须精确为零。每个原 reference negative-power base 继续作为非零定义域义务保留，即使有理消去减少了显示分母，也不把原奇异集合重新纳入定义域。每个 reference／prescribed scalar denominator 必须对 Gram 生成元 affine，才能提取对称二次型矩阵与常数；mixed coefficient 的一半放入矩阵的两个非对角元，再逐项重构并验证。这不要求不同分母同时对角化，也不预设 numerator 是低阶标量常数。线性 Fourier products、系数、常数相位及有理分子的 Gram degree 都从实际完整输入导出。
 
-输出的 `IRDeclaredIntegral` 保留原 Full vector variables、域和维数，`Jacobian -> IRScalar[1]` 只表示这里没有换积分坐标；绝不是以 Gram 变量替代向量积分时的测度。measure／support 不重复乘入，原 poles、regulator 顺序、contribution identity 和目标阶段保留。`CoupledTransverseScalarization` evidence 的 Qualified 只证明这次局部代数转换；没有角积分、Schwinger 参数化、pole limit、endpoint discard 或分布延拓。
+输出的 `IRDeclaredIntegral` 保留原 Full vector variables、域和维数，`Jacobian -> IRScalar[1]` 只表示这里没有换积分坐标；绝不是以 Gram 变量替代向量积分时的测度。measure／support 不重复乘入，原 poles、regulator factors／binding／prescription、regulator 参数声明、contribution identity 和目标阶段保留。`CoupledTransverseScalarization` evidence 的 Qualified 只证明这次局部代数转换；没有角积分、Schwinger 参数化、pole limit、endpoint discard 或分布延拓。
 
 当前独立验收包括不调用生产 Lorentz reducer 的 light-cone＋形式 Euclidean Gram 重构，并保持有限符号处方参数后检验原完整核与目标核差为零；程序验收覆盖多向量交叉项、非法输入、调用内复用的规则隔离及失败／中止恢复、篡改拒绝。当前真实三粒子 cut 已在独立无头内核中从当前 request／QGRAF 重建其全部 realizations 并通过此表示及 validator。目标表达式缩小不表示完整源证据或进程内存同比缩小；一般有理核的 `Together` 复杂度仍可能很高。此表示的后续职责是作为实际第三方积分后端 adapter／qualification 的输入证据；Gaussian／Schwinger／Feynman 参数化、超对数、MB 或微分系统等重型积分算法由所选后端实现，除非某个具体后端的保真输入转换明确要求，否则 EFTrix 不继续重建同类积分器。
 
@@ -564,57 +575,35 @@ Polynomial pieces 不被赋予发散的 ordinary `r` 积分值。它们对应 `t
 
 非零 prescription 的 homogeneous simple poles 完全留在 ordinary rational normal form 外。`EikonalScalarDenominator` 的 `-1` 次幂或 unit-power `IRScalarPropagatorDenominator` 只有在同一 `t=r^2` 映射下被精确证明为 `c t`，且当前 assumptions 证明 `c` 实且非零时才进入 pole layer；判定不依赖 `IRPower[r,2]` 的特定表达形状。一个 pole 时，prescription-free rational kernel 的 `t` valuation 至少为 1 才按显式零消去；valuation 为 0 时只在 `Re[nu]>0` 的完整 Bessel test weight 上证明 endpoint contact 不贡献后留下普通 `1/t` 核；valuation <0 拒绝。两个 poles 仍必须是相同 `c`、相反 `+i0/-i0`；valuation 至少 2 时由 `t^2` 消去 pair，valuation 恰为 1 时在 `Re[nu]>0` 的初始域留下普通 `1/t`，更低 valuation 拒绝。超过两个 homogeneous prescribed poles、非简单 prescribed pole 或 prescribed affine denominator 仍不属于当前范围。
 
-每项 `TermData` 现在保存 `RadialPowerOffset`、`RationalNormalForm`、逐 piece 的 `PieceIntegrals`、`PoleResolution`、`ContactTermResolutions` 和共同 `ConvergenceStrip`。transform evidence 同时携带 normal-form 参数非零条件、affine 正质量条件与 initial-strip 条件。`ValidateRadialBesselReductionIR` 仍从 `SourceFourierReduction` 完整重跑，所以修改 piece、contact 证明或最终表达式都会产生 reconstruction mismatch。源 `IRDeclaredIntegral` 的 measure 仍已 `IncludedInExpression`；径向积分消费全部 `r` 依赖后 residual measure 为 `IRScalar[1]`。成功只证明本节径向转换，不自动取得 §6.16 support 或 §6.17 endpoint distribution 资格。
+每项 `TermData` 现在保存 `RadialPowerOffset`、`RationalNormalForm`、逐 piece 的 `PieceIntegrals`、`PoleResolution`、`ContactTermResolutions` 和共同 `ConvergenceStrip`。transform evidence 同时携带 normal-form 参数非零条件、affine 正质量条件与 initial-strip 条件。`ValidateRadialBesselReductionIR` 仍从 `SourceFourierReduction` 完整重跑，所以修改 piece、contact 证明或最终表达式都会产生 reconstruction mismatch。源 `IRDeclaredIntegral` 的 measure 仍已 `IncludedInExpression`；径向积分消费全部 `r` 依赖后 residual measure 为 `IRScalar[1]`。成功只证明本节径向转换，不自动完成 §6.16 support 标准化或 §6.17 端点收敛证明。
 
 ### 6.16 单标量 support 区间与 endpoint 标准化
 
 [Reduction/ScalarEndpoints.wl](Kernel/Reduction/ScalarEndpoints.wl) 提供 `BuildScalarEndpointParameterization[radialReduction, parameter]` 与 `ValidateScalarEndpointParameterizationIR`。当前 scope 要求径向积分后恰剩一个 `Role -> "ScalarParameter"`、`Domain -> "OpenUnitInterval"` 的变量，所有残余 support 都是该变量上的 scalar `IRTheta`，并且不存在已经形成的 `IRPlusDistribution` 或 `IREndpointDelta`。求 support 时只允许使用**不含待积分变量**的外部参数假设；上游为 Fourier-scale reality 记录的变量区间／support 内部条件不能被再次当成假设，从而避免循环证明。
 
-若 `Reduce` 在这些参数假设下把声明域与 theta support 精确化成唯一有限开区间 `(a,b)`，入口构造 fresh scalar parameter `x` 的 affine chart `t=a+(b-a)x`、逆变换和正 Jacobian `b-a`，并逐一证明双向恒等式。原 support theta 从 integrand 中移除，因为目标域 `0<x<1` 已经**完全编码同一开支撑**；两个物理边界不删除，而作为目标 `x=0,1` endpoint 保留。regulator factors 同步换元、requested ordered limits 原样保留；本入口不做 endpoint distribution、endpoint value、IBP 或 regulator limit。当前真实 OPMC 代表性核的支撑由 `Q>0` 精确给出 `0<t<1/2`，因而目标 chart 是 `t=x/2`、Jacobian `1/2`，目标 integrand 不再含 `IRTheta`。
+若 `Reduce` 在这些参数假设下把声明域与 theta support 精确化成唯一有限开区间 `(a,b)`，入口构造 fresh scalar parameter `x` 的 affine chart `t=a+(b-a)x`、逆变换和正 Jacobian `b-a`，并逐一证明双向恒等式。原 support theta 从 integrand 中移除，因为目标域 `0<x<1` 已经**完全编码同一开支撑**；两个物理边界不删除，而作为目标 `x=0,1` endpoint 保留。regulator factors 与 regulator 参数声明同步换元／保留；当前对象不携带未来极限或展开目标；本入口不做 endpoint distribution、endpoint value、IBP 或 regulator limit。当前真实 OPMC 代表性核的支撑由 `Q>0` 精确给出 `0<t<1/2`，因而目标 chart 是 `t=x/2`、Jacobian `1/2`，目标 integrand 不再含 `IRTheta`。
 
-### 6.17 Endpoint 分支与声明顺序的 regulator distribution 展开
+### 6.17 一般正则化参数下的端点收敛分析
 
-[Reduction/EndpointDistributions.wl](Kernel/Reduction/EndpointDistributions.wl) 负责当前源对象、binding、witness 和请求顺序；[EndpointAsymptotics.wl](Kernel/Mathematics/Distributions/EndpointAsymptotics.wl) 负责两个物理端点各自的 leading power／gap／Bessel argument 方向与 branch 分类；[EndpointKernels.wl](Kernel/Mathematics/Distributions/EndpointKernels.wl) 负责 IR↔ordinary regulator series 转换和完整 Laurent 窗口准入；[EndpointSubtractions.wl](Kernel/Mathematics/Distributions/EndpointSubtractions.wl) 负责 endpoint-local delta／plus／log-plus 构造、regulator 阶数预算、共同收敛域判定与减除余项证明。`BuildEndpointDistributionExpansion` 返回第一阶段的 `EndpointDistributionExpansionIR`；`CompleteEndpointDistributionExpansion` 从合法第一阶段执行剩余 dimensional expansion，返回 `OrderedEndpointDistributionIR`。两个 validator 都从当前源表示重建，不接受仅编辑状态字段的对象。
+`Mathematics/Distributions/EndpointAsymptotics.wl` 只保留积分所需的局部收敛数学：分别在物理积分端点的局部坐标中确定幂次、余项阶差、Bessel argument 的方向及其初始定义域。这里趋近端点的是**积分坐标**，不是维数或快度正则化参数。局部分析只提供可积性和因果处方边界值的证明，不用局部主项替代完整被积核，也不产生 regulator Laurent 系数。
 
-入口逐项映射 `SourceRadialReduction["TermData"]` 并精确重构源表达式，而不是仅检查上游 head。Bessel-free term 会在 `y=x` 与 `y=1-x` 两个局部坐标中分别计算 exact leading power、coefficient 与正 gap；它不再先假设某一端必须可积。含一个 `IRBesselK` 的 term 则先对其 argument 在两个端点分别 valuation：必须且只能有一个端点的 argument power 为正（小参数），另一个为负（正实大参数）；小参数端点可以是 `x=0`，也可以是 mirrored 的 `x=1`。多个 Bessel、两个端点都小／都大、argument 方向未证明、valuation/gap 未决时整个入口返回 `Failure`，不会丢掉不可接受的项继续。
+Bessel-free 项分别分析两个端点；含单个 `IRBesselK` 的项保留完整 Bessel 函数，利用小 argument 的两个局部分支以及正实大 argument 的指数抑制证明端点收敛。另一个端点若为严格正的有限 argument，则使用该处的解析性，而不将其当作无穷远。argument 正性、幂次、余项阶差或非空初始域无法证明时返回 Failure，不丢掉该贡献。
 
-Bessel term 仍须证明 `-1<kappa<0` 或 `0<kappa<1`，只使用 `Gamma[kappa](z/2)^(-kappa)/2` 与 `Gamma[-kappa](z/2)^kappa/2` 两个主支；每个展开 component 的 next-power 下界同时取 exact IR gap 与 Bessel 下一项 `+2 p_z` 的较小者。另一物理端点由已证明的正实大参数 `K_kappa` 指数抑制负责，不把小参数 branch 复制过去。Bessel-free 与 Bessel branches 最后统一变成带 `Endpoint -> 0|1`、`Power`、`Coefficient`、`NextPower` 和源 term identity 的 local records。
+`Reduction/ScalarIntegrals.wl` 从当前源任务的参数声明和物理假设构造这些证明，不需要预先给出正则化极限、极限顺序或展开阶数。初始普通收敛域与最终亚纯表达式的参数域分别记录；依赖积分指数的初始域不能被静默提升为最终物理限制。特殊函数中的一般参数和 poles 保持不变。
 
-ordinary scalar leading coefficient 进入 `IRScalar` 前，由 `endpointCanonicalScalarPowers` 对幂指数作精确代数展开至固定点，消除 `q^(-2+D/2)` 与 `q^((D-4)/2)` 这类等价系数的表示差异。正规化只作用于普通标量系数，不遍历 enclosing tensor／algebra-space metadata；它不分拆幂的底数、不使用 `PowerExpand`，也不改变 pole prescription。两个 endpoint validator 仍严格比较从当前源重建的完整对象，系数、分布或证明记录被修改时不能靠放宽相等检查通过。
+### 6.17a 完成 scalar bare 积分
 
-每条 local branch 的 exponent 先在 analytic regulator `alpha` 上证明为 affine。若 `alpha->0,D->4` 后 `p>-1`，归为 `EndpointIntegrable`；若 analytic base 恰为 `-1` 且 alpha slope `s_alpha!=0`，归为 `AnalyticEndpointSingular`；若 analytic limit 后在 `D-4` 上为 `-1+s_D(D-4)` 且 `s_D!=0`，归为 `DimensionalEndpointSingular`；与这两个 regulator 无关、但含一般外参数且 gap 为正的 power 可进入 `ExternalParameterMeromorphicEndpoint`，当前只做一次 endpoint test-value subtraction。其他 power 结构失败，不通过过程名或 `KernelClass` 选路线。
+`Mathematics/Integrals/ScalarMoments.wl` 提供正半轴 hyperexponential 核的对数导数／基点正规形、Euler Beta／Gauss 矩、Mellin–Bessel Gamma 矩与受支持的 Meijer-G 表示。`ScalarMomentCharts.wl` 证明有限区间到正半轴的双向 projective chart、方向和 Jacobian，并在公共 Bessel argument 下精确合并全部来源系数。系数抵消由源核重构证明，不按图号、过程或圈数指定。无公共普通收敛带的齐次幂核仅在两个端点各自的初始域中求值，分别亚纯延拓后相加，不把 regulator 设到极点。
 
-对 local coordinate `y=x` 或 `y=1-x`，analytic singular branch 使用同一个方向无关的亚纯延拓 `y^(-1+s alpha)=delta_endpoint/(s alpha)+[1/y]_+ + O(alpha)`。因此 `x^(-1-alpha)(1-x)^(-1+alpha)` 不再是独立特判：它自然生成两个 local records，分别给出 `-delta(x)/alpha` 与 `+delta(1-x)/alpha` 以及各自的 plus 项；一般两个端点可以拥有不同 coefficient、不同 regulator slope 和额外 regular remainder。`endpointCommonConvergenceDomainData` 会显式求所有 local 初始收敛条件的交；交集为 `None` 时证据记录没有共同普通收敛域，各 endpoint 通过各自初始域亚纯延拓，而不是伪造一个 common strip。
+有限 Bessel argument 的端点仍保持有限：例如 `(0,A)` 通过 `u=z/(A-z)` 变换后，核是 `K_nu(A u/(1+u))`，不能改成 `K_nu(A u)`。正 Jacobian、双向恒等式和源核重构必须同时成立。不在当前解析矩适用范围内的核保持未完成，不能改用数值生产系数。
 
-SCET-II 当前 Becher–Bell binding 显式声明 rapidity scale 的实域、正性与质量维数 1。source adapter 要求首条请求名为 `Analytic`，参数等于 binding 的 `Exponent`，极限为 0、`ExpansionOrder -> 0`；第二条名为 `Dimensional`，极限为 4、零阶。binding、limit 或正性证据缺失直接失败。数学内核不按 regulator 符号名字猜测条件，源适配层保留上述窄范围而不冒充任意 regulator scheme。
+`EvaluateScalarEndpointIntegrals[sources, <|"KinematicAssumptions" -> {...}|>]` 消费贡献身份唯一、计算目标一致的完整 scalar-endpoint 集合，返回积分完成且保留正则化参数的解析表达式。每个带 `±i0` 的负整数 eikonal power 先逐完整 additive term 通过处方证书：分母在开支撑上为实且非零；正的辅助边界宽度下，处方因子的模受 ordinary kernel 支配；完整核在两个物理端点具有非空绝对收敛域或指数抑制证据。随后才取因果处方定义所需的边界值并亚纯延拓。这不是移除维数／快度 regulator，不允许仅凭开区间非零就删除端点接触项。
 
-系数阶数不是由调用点手写。`endpointRegulatorOrderBudget[requestedOrder,kernelMinimumOrder,coefficientMinimumOrder]` 使用 `coefficientThroughOrder=requestedOrder-kernelMinimumOrder` 推导乘积分布真正需要的 coefficient window，再由 `endpointLaurentOrderGuard` 对该完整窗口执行 `Series`、位移与精确 Laurent 分解。当前零阶 analytic endpoint kernel 的最低阶为 `alpha^-1`，所以即使最终只要 `O(alpha^0)`，regular coefficient 也必须取到一阶；当前 dimensional endpoint kernel 最低阶为 `(D-4)^-1`，而 coefficient 最多允许简单 pole，因此零阶输出需要 coefficient 的 `{-1,0,1}`。更高 pole 会在窗口准入时失败，不能用某个抽样系数恰为零来推断不存在更低阶 pole。未决 series、非 Laurent power、仍含当前 regulator 的“系数”以及 ordinary-to-IR 不支持结构都返回 `Failure`。
-
-第一阶段把 analytic local singularities 变成各端点自己的 delta/plus distribution，把 dimensional local kernels完整保留到第二阶段，并从源在 `alpha=0` 的表达式中减去这些局部 kernel。余项不重新要求 exact `BesselK` 做一次小参数展开：对每个源 term，已有 branch/gap 证明给出 post-subtraction next power；若另一端是大参数 Bessel，则保留指数抑制证明。第二阶段同理：只要这些 post-subtraction powers 对 `D-4` 是 affine 且在 `D=4` 严格 `>-1`，有限 Laurent 求导至多附加有限次 `log y`，不会降低已经证明的 endpoint power。由此无需假设不同端点或不同 branch 的 residue 必须互相抵消。
-
-对 dimensional local branch `y^(-1+s deltaD)`，第二阶段使用 `delta_endpoint/(s deltaD)+[1/y]_+ + s deltaD[log(y)/y]_+ + ...`；若 coefficient 自身有简单 pole，得到的 delta coefficient 可以含二阶 pole，而 plus/log-plus 系数按上面的自动预算精确组合。每个端点独立构造 `IREndpointDelta` 与 `IRPlusDistribution`，`x=1` 使用 local coordinate `1-x`；regulator series 和替换只作用于真正的数学 operands，tensor／algebra-space metadata 中形式上的 `D` 保持冻结，pole prescription 不被丢弃。
-
-外参数 endpoint 的初始普通收敛条件不是最终参数限制。若某个 post-subtraction local power 只有在诸如 `Re[JL]<0` 或 `Re[JL]<-1` 的子域普通可积，但其结构已被证明属于 `ExternalParameterMeromorphicEndpoint`，第二阶段不会把这个子域偷偷追加到请求假设；完整 Laurent-truncated remainder 会包在 `IREndpointMeromorphicContinuation[variable,endpoints,expression,continuationData]` 中，记录受影响端点、初始收敛条件和 local power 证据，并从该域定义其分布亚纯延拓。这个 head 保留完整 residual kernel，不表示已经对一般 `JL` 做普通积分。
-
-最终 `TargetWitnesses["RequestedLimits"]` 为空表示两条**声明的 Laurent 展开**已执行，不表示 regulator poles 已在贡献间抵消、所有 real/virtual/overlap 已积分或请求级物理量闭合。当前 source adapter 仍只支持 Becher–Bell `Analytic -> Dimensional`、两个 `ExpansionOrder -> 0`、第二极限 `D->4`；更高 coefficient pole／高阶 regulator expansion、需要多次 Taylor subtraction 的更强 external-parameter endpoint、多个 `IRBesselK` 同项、已有 endpoint distribution 的再次展开及其他 regulator scheme 仍超出当前范围。
-
-Bessel endpoint 分类也允许一个端点为小参数、另一端为严格正的有限参数。有限端点的正性必须由同一几何对象及显式运动学假设证明；利用 `K` 在正有限实参数处的解析性给出局部幂与余项界。没有这种证明时保持失败，不把有限端点冒充无穷远的指数抑制。
-
-### 6.17a 内部标量积分、处方证书与积分后 regulator 展开
-
-`Mathematics/Integrals/ScalarMoments.wl` 提供正半轴 hyperexponential 核的对数导数／基点正规形、Euler Beta／Gauss 矩、Mellin–Bessel Gamma 矩与单正 affine factor 的 Meijer-G 表示；`ScalarMomentCharts.wl` 证明有限区间到正半轴的双向 projective chart、方向和 Jacobian，并在公共 Bessel argument 下精确合并**全部**来源系数。系数抵消依靠源核重构恒等式，不按图号、过程或圈数指定；无公共普通收敛带的齐次幂核只允许在两个端点各自的初始域中求值、分别亚纯延拓后再相加，不能先把 regulator 设在极点。
-
-`ScalarMomentCharts.wl` 在做公共 Bessel 系数和之前，先证明源 Bessel argument 的端点值。对范围 `(0,A)` 的正有限 argument，使用 `u=z/(A-z)`（方向由源映射决定）把同一有限域正规化到正半轴；对应核仍是 `K_nu(A u/(1+u))`，不能写成无界 `K_nu(A u)`。正 Jacobian、双向恒等式和源核重构必须同时成立。公共 Bessel 系数先对完整来源求和；Bessel-free 部分则按各自已经证明的 chart 和端点延拓分别求矩后相加，避免把不同坐标约定下的 regular kernels 人为通分成不必要的多 affine 特殊函数。剩余核仍由 moment evaluator 判断是否落入其已证明范围；这一接口不是任意不完全 Bessel 积分器，不会掩盖未消去的非线性 Bessel argument。
-
-`Reduction/ScalarIntegrals.wl` 的 `EvaluateScalarEndpointIntegrals[sources, <|"KinematicAssumptions" -> {...}|>]` 接受贡献身份唯一、计算目标与 regulator 顺序一致的 `ScalarEndpointParameterizationIR` 列表，返回 `EvaluationKind -> "ScalarEndpointMeromorphicSum"` 的 `AnalyticIntegralEvaluationIR`。每个带 `±i0` 的负整数 eikonal power 必须逐完整 additive term 通过处方证书：分母标量在开支撑内被证明为实且非零；对正的辅助 `delta`，有限处方因子的模由对应 ordinary kernel 支配；完整 ordinary term 在两个物理端点分别通过 local power／Bessel branch 检查，并各自给出非空绝对收敛域或 opposite-endpoint 指数抑制证据。随后才取 `delta -> 0` 的开区间极限并做 endpoint-local 亚纯延拓。多个处方因子不会先变成彼此相乘的 standalone distributions，也不会仅凭开区间非零就删除端点接触语义。
-
-积分结果采用 ordinary scalar analytic expression，但 `IRTransverseRadius` 等几何对象仍作为语义 operand 保留。`CompleteScalarEndpointIntegralRegulators[evaluation]` 在重建并验证源积分对象后，严格按 `RemainingLimits` 的声明顺序执行 Laurent 展开。展开前把非数学语义对象整体冻结，因此 algebra-space metadata 中形式上的 `D` 不参与 scalar series；每一步的 Laurent 最低幂由 `polynomialLaurentDecomposition` 对完整截断结果证明，而不是依赖 `SeriesData` 的表面 head。任何 limit parse、series、Laurent decomposition 或 stage 失败都会立即传播；只有完成 stage 数与请求 limit 数完全相等时才允许返回 `RemainingLimits -> {}`。显式的 `1/alpha` 或 `1/(D-4)` pole 可在完成对象中保留，空的 `RemainingLimits` 不表示 pole cancellation 或 renormalization。当前 scalar-to-Laurent walker 只遍历已经声明支持的 ordinary scalar heads；因此若合法 scalar moment 的结果仍以依赖当前 regulator 的 `MeijerG` 或 Gauss hypergeometric 表示保留（源码构造为 `Hypergeometric2F1Regularized`，Wolfram 求值后也可能成为带 Gamma prefactor 的 `Hypergeometric2F1`），积分本身虽然已经有解析表示，ordered regulator stage 仍会以 `ScalarEndpointUnsupportedLaurentScalarNode` 失败。该接口缺口列在 PLAN，不能通过冻结仍含 regulator 的特殊函数来绕过。
-
-这两个 scalar-integral evaluation kind 都由 `Reduction/AnalyticEvaluations.wl` 的 `ValidateAnalyticIntegralEvaluationIR` 从保存的源对象严格重建；修改最终表达式会触发 reconstruction mismatch。接口不重复乘 measure／measurement／Jacobian／source weight，也不把任意提供的列表冒充整个 `CalculationRequest` 的贡献完备性证明。正横向距离分支须由调用者显式声明；当前没有据此外推 `b=0` 的接触项。当前 OPMC 一圈 real 与 zero-bin 的完整数学来源已在有限 `PhaseSpaceSupport` 下重新构造并完成解析求和，非零 bounded soft 与带符号 zero-bin 在现有 Becher–Bell 处方下精确抵消。完整解析和通过独立公式核对，公开 `CompleteScalarEndpointIntegralRegulators` 按 `Analytic → Dimensional` 完成声明阶数的展开并返回空 `RemainingLimits`；剩余 bare poles 仍显式保留。原 `Bare` 集合不因此被自动改成 region-subtracted 对象；请求级包含哪些贡献仍必须由调用方的完整 source 集合明确给出。这不把本接口推广成任意请求的统一求值器。
+积分结果可以包含普通特殊函数和 `IRTransverseRadius` 等语义 operand。`ValidateAnalyticIntegralEvaluationIR` 从当前源重建完整结果；修改最终值或证明数据会失败。结果不包含未来的 regulator 操作意图，不重复乘测度、测量、Jacobian 或图权重。源集合是否覆盖完整物理请求仍由当前图／cut／realization 枚举证明。正横向距离的适用范围不自动包含 `b=0` 接触项。含区域减除的输入不能作为未减除 bare matrix element 汇总。
 
 ### 6.18 显式约化流水线与数学内核所有权
 
-[Reduction/Pipeline.wl](Kernel/Reduction/Pipeline.wl) 提供 `RunIntegralReduction[task, steps]`；每一步声明为 `IntegralReductionStep[operation, arguments]`，`arguments` 不包含上一阶段对象。入口先检查**整条**输入／输出 head 与参数数量，再按顺序执行。允许的 operation 是本章已有的七类变换入口（正光锥、Fourier、radial、scalar-support、两阶段 endpoint、IBP）以及 null-scale evaluator；这是一张数学接口契约表，不是按物理过程或表达式样本选择路线的 registry。
+[Reduction/Pipeline.wl](Kernel/Reduction/Pipeline.wl) 提供 `RunIntegralReduction[task, steps]`；每一步声明为 `IntegralReductionStep[operation, arguments]`，`arguments` 不包含上一阶段对象。入口先检查**整条**输入／输出 head 与参数数量，再按顺序执行。当前 bare pipeline 只暴露正相空间参数化、耦合横向表示、Fourier、radial、scalar-support、IBP 以及受支持的无尺度／齐次零 evaluator；这些步骤不包含正则化参数的极限或展开。
 
 ```wl
 projection = RunIntegralReduction[task, {
@@ -622,19 +611,20 @@ projection = RunIntegralReduction[task, {
 }];
 
 (* 对满足每一步条件的纯相空间 task；charts 已显式声明，x 是新符号。 *)
-ordered = RunIntegralReduction[task, {
+endpointReady = RunIntegralReduction[task, {
   IntegralReductionStep[BuildPhaseSpaceParameterization, {charts}],
   IntegralReductionStep[ReduceTransverseFourier, {}],
   IntegralReductionStep[ReduceRadialBessel, {}],
-  IntegralReductionStep[BuildScalarEndpointParameterization, {x}],
-  IntegralReductionStep[BuildEndpointDistributionExpansion, {}],
-  IntegralReductionStep[CompleteEndpointDistributionExpansion, {}]
+  IntegralReductionStep[BuildScalarEndpointParameterization, {x}]
 }];
+
+(* 完整 scalar-endpoint 集合的 bare 解析积分由 EvaluateScalarEndpointIntegrals
+   显式消费；它不是单对象 RunIntegralReduction step。 *)
 ```
 
 这两个调用示意不同数学输入域，不表示同一个 task 必须同时适合两条序列。成功直接返回实际的最终 IR，不添加“积分全部完成”包装。首次运行失败返回 `IntegralReductionStageFailed`，保留 `Cause`、`StepIndex`、`Operation`、`LastValidResult`、`ExecutedOperations` 与 `ContributionIdentity`；类型／数量不匹配在执行前失败。不会过滤失败项、调用任意 callback、尝试替代路线、运行后端或写入缓存。IBP projection 之后的后端 qualification／执行和 master 求值／回装仍显式使用 §6.8–6.14 的各自契约。
 
-数学内核有固定所有权：`Integrals/CoordinateCharts.wl` 处理 chart 与显式域 support；`Integrals/TransverseFourier.wl` 处理单横向 Fourier/scalarization；`Integrals/RadialRational.wl` 处理 prescription-free 的 `t=r^2` 精确有理正规形，`Integrals/RadialBessel.wl` 只消费该正规形并处理 Hankel/Bessel 定理与 pole/contact 证明；`Distributions/EndpointAsymptotics.wl` 处理 valuation／gap／Bessel direction 与 local branches，`EndpointKernels.wl` 处理 regulator series 转换／Laurent 窗口，`EndpointSubtractions.wl` 处理 local distributions、order budget、convergence-domain 与 remainder 定理；`Reduction` 对应文件负责源任务、binding、requested limits、变量、witness 及证据组装。特别是 support 内核接受显式 domain，不再把 `(0,1)` 藏进算法；当前 scalar-support adapter 仍明确传入 `(0,1)`。所有当前调用及显式加载表直接指向这些唯一实现；同一数学职责只有一个当前所有者。
+数学内核有固定所有权：`Integrals/CoordinateCharts.wl` 处理 chart 与显式域 support；`Integrals/TransverseFourier.wl` 处理单横向 Fourier/scalarization；`Integrals/RadialRational.wl` 处理处方无关的精确有理正规形；`Integrals/RadialBessel.wl` 处理 Hankel/Bessel 定理与因果处方／接触项证明；`Distributions/EndpointAsymptotics.wl` 只处理一般参数下的积分端点收敛分析；`ScalarMoments.wl` 与 `ScalarMomentCharts.wl` 负责当前支持的完整解析积分。对应 Reduction 文件负责源、正则化定义、变量、测度和证据回装。正则化参数展开不属于这些数学任务，也没有作为主包依赖加载。
 
 为避免把当前一圈成功链误写成未来的 route registry，现有约化按**实际数学对象与证明义务**分类如下。类别不是互斥的物理过程标签：同一个 contribution 可以连续使用多类能力；某一类失败只说明该数学前提未证明，不授权按图号、圈数或 Example 名切换预存路线。
 
@@ -645,17 +635,145 @@ ordered = RunIntegralReduction[task, {
 | C. 单横向向量 Fourier／scalarization | `Integrals/TransverseFourier.wl`、`Reduction/TransverseFourier.wl` | 单 full transverse vector、实线性 position-space phase；其余 transverse dependence 必须可局部证明为 radial，propagator power 与 `IRPolePrescription` 原样保留。 | 二圈中若一个横向子积分在另一个 loop 作为 spectator 时仍满足同一结构，可重新使用；存在 `k1_perp.k2_perp` 等耦合角结构时不能把本算法重复调用两次。 |
 | D. 径向有理正规形／Hankel | `Integrals/RadialRational.wl`、`RadialBessel.wl`、`Reduction/RadialBessel.wl` | prescription-free 偶径向依赖先精确映射到 `t=r^2`，统一处理多 affine factors、重复／更高整数幂和多项式 numerator，再把 Polynomial/Homogeneous/Affine pieces 分别交给 contact、Hankel 或 Bessel-K 定理；非零 `±i0` homogeneous simple poles 在独立 proof layer 按 `t` valuation 处理。 | 这套一元有理代数与积分定理可用于二圈中的可分离径向子积分；耦合多径向变量、非有理 denominator、一般 prescribed affine pole 或无共同初始收敛域仍需新的数学能力。 |
 | E. 处方与边界证明 | `Integrals/RadialBessel.wl`、`Reduction/ScalarIntegrals.wl` | numerator-zero cancellation、initial-strip contact-term vanishing，以及开 support 上实非零 prescribed denominator 的 finite-`delta` absolute domination。 | 证明模式可复用，但每个新子积分必须重新证明；一般有理恒等式绝不能自动提升为带 `±i0` 的 distribution 恒等式。 |
-| F. Endpoint-local asymptotics／distribution | `Distributions/EndpointAsymptotics.wl`、`EndpointKernels.wl`、`EndpointSubtractions.wl` 与 `Reduction/EndpointDistributions.wl` | 两个物理端点分别 valuation、leading/gap、单 `IRBesselK` 小／大参数方向、local subtraction、Laurent coefficient window 与 remainder integrability。 | 一维 endpoint 子问题可复用；同项多 Bessel、更强 Taylor subtraction、多变量 corner／overlap singularities 需新的数学范围。 |
-| G. 精确 scalar moments | `Integrals/ScalarMoments.wl` | 正半轴 hyperexponential 正规形、Euler Beta／Gauss、Mellin-Bessel Gamma 与单 affine Bessel 的 Meijer-G 解析矩。 | 定理按输入结构而非圈数复用；当前 regulator-dependent `MeijerG`／`Hypergeometric2F1Regularized` 到 ordered Laurent 的衔接尚未实现，见 PLAN。 |
+| F. 积分端点收敛分析 | `Distributions/EndpointAsymptotics.wl`、`Reduction/ScalarIntegrals.wl` | 对积分坐标作局部 power／gap／Bessel direction 分析，证明完整核的端点收敛和因果边界域；不展开 regulator。 | 同项多个 Bessel、更强奇点或多变量 corner 仍需新的明确证明范围。 |
+| G. 精确 scalar moments | `Integrals/ScalarMoments.wl` | 正半轴 hyperexponential 正规形、Euler Beta／Gauss、Mellin–Bessel Gamma 与受支持 Meijer-G 解析矩。 | 特殊函数中保留一般 regulator 参数即为合法 bare 表示；更广的积分家族仍需按实际输入证明。 |
 | H. 公共 chart 上的贡献合并 | `Integrals/ScalarMomentCharts.wl`、`Reduction/ScalarIntegrals.wl` | 各完整 source contribution 先证明 support 双射、方向、Jacobian 与 kernel reconstruction，再在公共 Bessel argument 下精确相加系数；不按图号预设抵消。 | 可复用于任何满足相同完整变换证据的有限贡献集；它只证明所给列表的精确求和，不证明列表已经覆盖完整 request。 |
 | I. Source integral 的解析零 | `Integrals/OneLoopNullScale.wl` | full-dimensional scaleless volume，或一个 massless quadratic propagator × 单 null external scalar-product rational kernel 的 Lorentz-null-rescaling＋loop-dilation 恒等式。 | 该定理本身是一圈结构；在二圈中只能把另一个 loop 当 spectator 后重新证明出同一完整子积分条件时使用，不能把一圈零直接外推为二圈零。 |
 | J. 一圈 Euler 子积分 | `Integrals/OneLoopEuler.wl` | 一个 loop、一个或两个正指标 quadratic denominators、无 numerator/cut、统一 `+i0`，由 Gaussian/Schwinger 与 Euler 参数积分得到精确边界。 | 可作为重新满足条件的受检一圈子积分／master 定理；不是一般二圈 master 求值器，也不替代 IBP family 与 normalization 衔接。 |
 
-`Reduction/AnalyticEvaluations.wl` 单独拥有 `AnalyticIntegralEvaluationIR` 的通用**重建验证调度**：它依据对象中已经存在的 source/problem 数据调用相应当前 evaluator，并要求完整 `SameQ` 重建；它不拥有 Euler、null-scale、scalar-moment 或 regulator 展开的数学公式，也不根据物理案例选择求值路线。二圈扩展若增加新的解析 evaluation kind，应先定义新的数学准入与 source reconstruction，再把该对象的验证分支接入这里，而不是把新公式塞进 validator。
+`Reduction/AnalyticEvaluations.wl` 单独拥有 `AnalyticIntegralEvaluationIR` 的通用**重建验证调度**：它依据对象中已经存在的 source/problem 数据调用相应当前 evaluator，并要求完整 `SameQ` 重建；它不拥有 Euler、null-scale 或 scalar-moment 的数学公式，也不根据物理案例选择求值路线。二圈扩展若增加新的解析 evaluation kind，应先定义新的数学准入与 source reconstruction，再把该对象的验证分支接入这里，而不是把新公式塞进 validator。
+
+### 6.19 完整积分域上的齐次缩放
+
+新增数学所有者 `Mathematics/Integrals/HomogeneousScaling.wl` 和 source adapter `Reduction/DomainScaling.wl`。公开入口为 `EvaluateDomainScalingIntegral[task, action]`，action 必须明确指定下述一种线性变换：
+
+- `Kind -> Dilation`：所有 full virtual momenta 同时缩放，Jacobian 为 `rho^(L D)`；只接受完整纯虚积分域。
+- `Kind -> NullPlaneBoost, Basis -> basis`：全部真实 cut 的正 plus 坐标和全部 full virtual momenta 同时作同一 null-plane boost，横向坐标保持不变；虚积分 Jacobian 为 1，正 plus 坐标 Jacobian 由变量表计算。
+- `Kind -> NullAnisotropicScaling, Basis -> basis, FixedDirection -> direction`：纯虚动量沿指定 null 方向的投影不变，共轭投影乘 `rho^2`，横向乘 `rho`。该作用是正 dilation 与 proper Lorentz boost 的组合，每个 full vector 的 Jacobian 为 `rho^D`。
+
+adapter 重新验证任务、chart、null Gram、变量覆盖、support 和原始因果处方。数学层逐个 scalar node 计算 weight；不同 weight 的加法、非不变 Fourier/指数权重、有限纵向截断、质量尺度、未知 active node、未解决分布或嵌套子积分均不取得本方法资格。标量 product/sum 的精确线性分解只展开外层可交换代数；其余对象整体视为不求值的原子，另用多项式恒等式重构源，绝不对带 pole 的内部和式擅自消去。
+
+给出 action 列表时，入口在每个已经重构的加法项上依次验证显式候选变换，不按图号、物理类别、过程或圈数路由。所有候选失败则返回该项原始原因并使全体失败。成功返回 `LinearityOfDomainScaling`；单变换返回 `HomogeneousDomainScalingZero`。两个 kind 均由 `ValidateAnalyticIntegralEvaluationIR` 从 SourceTask 和 action(s) 完整重新求值并严格比较。
+
+只有当前请求中已有 regulator 对缩放特征提供非零仿射依赖时，才使用完整 scaling orbit 的 Mellin 端点局部亚纯延拓。正半轴在任意正分界点分成两段，分别从各自收敛半平面求原函数、延拓并求和；程序验证原函数导数和分界点独立性。不声称两个端点有共同普通收敛域，不形成 `0 × 未求值主积分`，也不通过给有限区间补一个无穷尾部来强行齐次化。该 convention 与已有 scalar-moment endpoint-local 延拓一致。
+
+普通 virtual pole 检查按实际可同时相乘的因子判断，不把不同加法项的 poles 当成乘积。重合、相反处方的虚分母失败，包括相差正 spectator 因子的情形。原有因果边界值定义仍是输入前提；本检查不是一般 Landau singularity 求解器。
+
+若 anisotropic action 保持一个完整 eikonal 方向不变，则可把该方向每个分母的已声明 signed boundary width 保持为严格正有限值。`BoundaryWidthWeight`、有限分母和倒数均显式重构并重新验证 weight。先在这些有限宽度下证明积分恒等式，再执行宽度趋零的极限；不能对零累计动量单独赋值，也不能以删除 i0 的普通有理运算替代该步骤。
+
+本方法保持 bare source 的归一化、测度、rapidity、recoil 和 graph weights 各出现一次。对于 Bare 目标，积分完成后直接保留一般 regulator 下的亚纯表达式，不执行 regulator limit 或 Laurent 展开。它不能外推为非齐次测量、不同 rapidity scheme 或未声明 `n_f` 的结果，也不能代替独立 Ward、规范不变性或正定性检验。
+
+Physics 的公共半无限 Wilson 线入口要求同时声明路径 `Future`/`Past` 和是否取伴随，再由统一构造器生成所有重数的 coupling、i0 和 generator 顺序。仅给出 pole/coupling 符号而省略字序的入口不再公开；内部 emission helper 也不猜默认字序。OPMC 的 DIS soft 组合按先入射 n、后出射 nbar 的 transporter 构造，在共同有限端点的规范变换相消；collinear `bar[xi]` 对应相反端点方向。这个源定义修正不应被解释成图级负号补丁，也不授权复用早先源定义的积分结论。
+
+### 6.20 指数权重的 exact bare cut 积分
+
+指数快度处方由 Physics 中 `SCETIIExponentialRapidityShift` 和源的复时空位移声明。`n.nbar` 的归一化从 light-cone basis 读取；在 EEC 例子中，`y=b_perp+i tau(n+nbar)` 产生 `exp[-tau sum(kplus+kminus)]`。它不改变 cut support，不给 purely virtual edge 添加真实能量权重，也不与 Becher–Bell 因子同时使用。Bare 计算始终把有限正 `tau` 当作正则化参数保留到所有积分完成；小 `tau` 操作属于 Bare 之后的表达式展开阶段。
+
+`Reduction/LightConeScalarKernels.wl` 的 `BuildLightConeScalarKernel[task,basis]` 从完整任务重建正光锥坐标、横向 Gram、Fourier 配对和剩余 full virtual scalar products，包括 loop-loop 和 loop-position 活跃坐标。光锥 Gram 归一化 `N=n.nbar` 必须在输入假设下为正，不在 Reduction 固定为 2。源测度已在表达式内，只计一次。它将原处方表示为带方向和宽度的标量分母，指数 character 与矩阵密度分离，并保留原任务供后续重构。该坐标化不是积分或近似，也不通过删除未知指标取得 scalar 资格。
+
+`Mathematics/Integrals/NullEikonalEuler.wl` 与 `Reduction/NullEikonalLoops.wl` 实现 `ReduceNullEikonalLoop`：当前范围是一条 massless on-shell transfer、一个 full virtual loop、受支持的 quadratic 与 null eikonal 分母。正 Schwinger 参数、Gaussian 积分及 Euler 参数给出 Gamma 表示；T/AntiT 的因果相位由输入处方推导。平行分母部分分式、标量坐标仿射逆变换及分子 Laurent 分解分别核验精确重构。重合相反边界、未支持 numerator/family 或无法重构的动量关系失败。它不使用预存一圈 soft current，也不把一般 RV 一律视为无尺度。若 `N=n.nbar` 不等于标准化值，则显式令 `nbarCanonical=2 nbar/N`；对应 loop-minus 坐标的正缩放及其逆变换必须精确重构被积核。Lorentz 积分变量没有改变，测度 Jacobian 为 1。原任务只在 `SourceScalarKernel` 链中保留一次，后续通过源链恢复域与 frame，而不再复制 `SourceTask`。
+
+`Mathematics/Integrals/LaplaceFourier.wl` 拥有正 rate 下的 Fourier/Laplace monomial 定理。`EvaluateSingleCutLaplaceIntegral` 在证明完整矩阵核、rate、正横向距离和测度匹配后直接返回一般 regulator 下的精确 Gamma/Gauss 表示。cut 极点只在开域上实且非零、有限宽度有支配界并实际解得非空初始维数收敛域时转为普通幂核。该 evaluator 不取小 rate 极限，也不执行维数 Laurent 展开；其输出标记为 regulator dependence retained，可直接进入完整 Bare matrix element。
+
+`Mathematics/Integrals/TwoBodyAngles.wl` 和 `Reduction/TwoCutLaplace.wl` 对满足其**受限 unit-transverse-endpoint 范围**的两个 massless cuts 使用总动量分解并计算两体角平均；`W=2 Kplus Kminus/N`、`y=K^2/W` 的范围、Jacobian、两体 phase-space normalization 与源密度均显式重构。非一致端点的可分离 `1/(k1_perp^2 k2_perp^2)` 部分按同一角积分定理确定系数，并在有限 regulator 下作为两个精确一体矩的乘积完成。相关部分的总 transverse/ray 积分保留精确 Gauss 函数 `2F1(U,V;H;z(1-y))`，其中物理 `z<0`；和角平均产生的 `2F1` 一起做最后的 Euler `y` 积分。无角 Gauss 的项直接得到 Beta × `3F2`；含 `2F1(...;y)` 或 `2F1(...;1-y)` 的项由两个 Gauss 级数与 Beta 积分得到标准 Kampé de Fériet 双超几何级数。初始证明域取共同绝对收敛的维数 strip 与 `|z|<1`，随后在参数上亚纯延拓，并沿负实 `z` 轴延拓到任意有限正 regulator 对应的物理值；该路径不穿过 Gauss 的 `[1,infinity)` branch cut。生产表达式不含未求值积分，也不使用小-regulator 渐近。
+
+`IRKampeDeFeriet[A,B,C,D,E,F,x,y]` 是这一标准双超几何函数的显式解析对象，定义为 `sum_{m,n>=0} prod(A)_(m+n) prod(B)_m prod(C)_n / [prod(D)_(m+n) prod(E)_m prod(F)_n] x^m y^n/(m! n!)` 及其从收敛域得到的亚纯延拓；`KampeDeFerietSeriesTerm` 公开返回任意 `(m,n)` 级数项，避免把它变成不可审查的结果标签。当前 EEC 双实相关部分只需要两个这样的函数；这不声称任意双实角结构、更多粒子或一般多变量超几何族已经实现。
+
+Bare 计算路径本身只负责当前积分及其证明；正则化参数的极限、Laurent／渐近展开不重新进入 Bare 请求、积分任务或完整性判据。完整 `BareMatrixElementIR` 之后已经建立独立的 expression-expansion 层第一阶段，当前实现 ordered `SeriesAt`、parameter catalog、affine derived coordinates、stage/pole ledger 与重建验证。它只消费完整 bare 对象，不能改变当前 source 或积分对象的定义；`AsymptoticAt`、multi-chart 和额外特殊函数 backend 仍属后续范围。
+
+### 6.21 完整 integrated bare matrix element 边界
+
+`Reduction/IntegralEvaluationCollections.wl` 提供 `EvaluateZeroVariableIntegral` 与 `AssembleBareMatrixElement`。前者只处理没有积分变量、未解分布、support 或 cut 的明确标量任务，并原样返回 exact scalar bare contribution，不执行任何 regulator expansion。后者消费明确的完整 source-task 列表和对应解析结果，核验 identity 不重不漏、完整源内容完全一致、每个结果可由当前 evaluator 重构、全部积分已完成、所有结果都明确保留 regulator 依赖，并要求属于同一源物理问题、同一微扰阶，且共同 `CalculationTarget` 为 `Bare`、`Renormalization -> None`。区域减除后的 source、未求值积分、截断级数、未执行极限或浮点生产系数不能通过该边界；修改结果也不能仅靠保留一个状态标签通过重建。通过后返回独立的 `BareMatrixElementIR`。
+
+这个边界不负责选择积分算法或猜测缺失图；它证明所给任务集合的完整 bare 求值。完整源内容沿各求值对象的唯一源链保留，集合通过显式 source-ID 顺序重建任务列表，不在顶层再存同一 `SourceTasks` 副本。`AnalyticEvaluationSources[evaluation]` 读取单项来源，`BareMatrixElementSources[object]` 读取完整 Bare 对象的 source 顺序；二者都不等于独立物理验收。`ValidateBareMatrixElementIR` 从 retained evaluation chains 重建完整对象，不接受 hash、success label、空 regulator-limit 列表或已展开表达式替代当前 source 内容。
+
+`Calculation/BareIntegralSources.wl` 的 `BuildBareIntegralTasks[declaration,qgraf]` 只负责当前 Bare request 的 QGRAF/cut/realization 生成、显式测量/支撑和 cut 处方物化、相空间约化与完整 `IntegralTaskIR` 构造。它使用 public assembler 的完整 choice coverage 校验，支持调用方明确提供 `CliffordBackend`，不选择积分路线、不执行 HypExp，也不要求某个 rapidity scheme。通用 `ApplyCutPhaseSpaceRegulator` 从已编译的处方和 binding 物化 cut 授权占位符；模型专有的处方定义仍在 Physics。
+
+`Reduction/LaplaceIntegralCollections.wl` 的 `EvaluateLaplaceIntegralCollection[tasks,frame,requirements]` 消费明确的未积分 Bare source 集合，在零变量、全虚齐次、一实发射/一实发射伴随一个 null-transfer 虚圈以及当前受限双实 unit-transverse-endpoint 数学范围内完成积分。它不生成图、不读取过程名或 R/V 标签、不通过缺失贡献得到零，也不接受任何 expansion backend 或 dimensional convention。只有全部 supplied sources 已经完成积分时才调用 `AssembleBareMatrixElement`。`Examples/EEC/BackToBackSoftCalculation.wl` 只组合 source builder、exact-bare evaluator 和物理输入。
+
+这些对象的来源去重解决的是已确认的重复副本，不声称任意高圈下的峰值内存已受控。独立的 Abelian、fermion、规范与 RG 检验不能由 source coverage 替代；有限支撑 OPMC 的积分范围及待验证内容仍见 PLAN。
+
+### 6.22 完整 Bare 对象之后的通用表达式展开层（第一阶段已实现）
+
+当前已经建立独立的 **expression-expansion** 层，第一阶段只消费验证完成的 `BareMatrixElementIR`。它不生成图、不改变 source coverage、不执行积分、不加入 counterterm，也不反向决定 Bare 是否完成；任何单项 `AnalyticIntegralEvaluationIR` 都不能绕过完整 bare 边界直接进入该层。展开结果是完整 bare matrix element 的截断解析表示，使用独立 `ExpressionExpansionIR`，不能重新包装成 `BareMatrixElementIR`。以后若 `Subtracted`、`Renormalized` 等阶段需要复用同一数学引擎，必须另行扩展明确 source contract，当前实现不提前接受这些对象。
+
+展开变量的数学资格来自**完整 bare source 已明确声明的 scalar parameters**，而不是参数的物理标签。`ExpansionParameterCatalog` 从 retained source-task declarations 与解析 evaluator 顶层显式 `Requirements` 收集并去重 `IRScalarParameter`；它不递归扫描整个结果对象，因此内部 integration/chart 参数不会被意外暴露为用户展开坐标。catalog 记录 role、assumptions、mass dimension、source/evaluation ordinal 和最终 bare expression 中是否实际出现；来源只用于诊断和审计，不选择展开算法。冲突声明必须失败，任意未声明裸符号不能直接被指定为展开变量。
+
+可展开坐标必须来自当前解析对象中已经声明的 scalar parameters，或由当前 expansion request 通过已声明参数之间的精确可逆关系构造的 derived local coordinates。调用点不能随手传入一个未声明 symbol。若未来其他物理层需要把带 provenance 的局部坐标交给 expansion engine，应通过新的明确接口扩展；当前模块不预先设计 subtraction/forest 专有坐标或层次结构。
+
+这一区分对 OPMC 是必要的。`OPMC.JL` 不是 regulator，而是 request 中的普通无量纲 `IRScalarParameter`；`LightRayDetector` 把它放进能量分数权重 `z^(2-D-JL)`，因此积分完成后的 Gamma/Beta/Meijer-G/超几何参数会真实依赖 `JL`。对 `JL` 在某个指定点附近作 Taylor/Laurent 展开，与对 `D` 或 rapidity regulator 作展开属于同一个解析表达式操作；但是 `JL` 平面上的 pole 只是该参数的解析奇点，不能被自动命名为 UV/IR/rapidity pole。展开中心同样不能由 OPMC 名称或 detector 类型猜测，必须由独立展开请求显式给出。
+
+`Examples/OPMC/OPMC_Research.tex` 进一步表明，OPMC 需要的不是若干互相独立的 series variables，而是同一个解析参数空间上的**相关局部坐标**。采用文稿记号，`d=4-2 epsilon_d`，
+`delta_D=J_L+2`、`delta_cap=J_L+2-2 epsilon_d`、`delta_B=J_L+2-4 epsilon_d`。因此 `delta_D`、`delta_cap`、`delta_B` 不能和 `J_L,epsilon_d` 一起被当成五个独立变量。resolved pipeline 必须保存 independent parameter basis、derived-coordinate relations、Jacobian/rank 以及每个 stage 的 held-fixed directions；任何秩不一致或把同一方向重复当独立参数的请求直接失败。
+
+文稿明确给出 joint matrix elements 的 ordered analytic hierarchy：先在 generic `J_L`、fixed `epsilon_d` 下展开 `eta_R -> 0`，混合分母按 `eta_R << delta_alpha` 解释；随后在 fixed `epsilon_d` 下分别分析 `delta_D=0` 与 `delta_B=0` 的局部 charts，再处理 residual `epsilon_d`，最后才 specialize `delta_cap -> 0`。这里 `delta_D=0` 与 `delta_B=0` 是 `J_L` 平面上两个不同的局部 chart，不是要求它们同时为零。当前第一阶段已经提供这些 affine derived coordinates 所需的 dependency/Jacobian/pivot 基础，但 multi-chart 与“已展开 local variable 再重参数化”为新 coordinate 的执行尚未实现，因此这里仍是后续验收目标。`PP_x`、forest subtraction、counterterm 与 renormalization 始终属于后续物理层。
+
+公共接口应分成“轻量用户声明”和“内部解析计划”两层。用户不直接构造或逐次调用低层 `ExpansionCoordinate`／`ExpansionOperation`，而是一次提交完整的有序 pipeline，例如概念上：
+
+```wl
+ExpressionExpansionRequest["OPMC.local", {
+  SeriesAt["OPMC.JL", J0, 2],
+  SeriesAt["SCETII.D", 4, 0, "Scale" -> -2, "Variable" -> epsilon]
+}]
+```
+
+这表示“先把完整 bare 表达式在 `JL=J0` 附近保留到二阶，再把所得全部系数按 `D=4-2 epsilon` 展开到 `epsilon^0`”；用户只调用一次 `ExpandAnalyticExpression[bare,request]`。`ExpressionExpansionRequest`、`DerivedExpansionCoordinate` 与 `SeriesAt` 已是当前公开接口；关键契约是**列表顺序就是展开顺序，而整条 pipeline 在任何 Series 执行前先完成 coordinate/pivot/local-variable 编译**。
+
+内部先把简洁请求编译成完整 resolved stage list：每一 stage 含精确局部坐标、pivot、held-fixed IDs、fresh local variable、affine inverse 与质量维数。执行后正式 `ExpansionStageIR` 再记录 actual valuation、`WholeCoefficientSeries` order-budget strategy、sparse mixed-power coefficients、Big-O remainder、pole ledger 和 FeynCalc consistency。`ExpressionExpansionIR` 只保留一次完整 bare source、原始 request、parameter catalog、coordinate graph、stage ledger 和最终 `Expression`；最后一级 coefficient/pole 表不在顶层重复保存。
+
+`ExpandAnalyticExpression[bare,request]` 是唯一主执行入口，且当前只接受完整 `BareMatrixElementIR`。`ValidateExpressionExpansionIR[result]` 从 retained bare source + 原始 request 重新编译同一 pipeline 并要求 exact `SameQ` 重建；单项解析 contribution 会被 `CompleteBareExpansionSourceRequired` 拒绝。展开请求不能重新进入 `CalculationRequest` 或 `IntegralTaskIR`。
+
+局部坐标仍然是内部正确性的核心，但不应成为普通用户的配置负担。`SeriesAt[parameterID,center,order]` 会自动生成 deterministic fresh local variable；用户也可用 `"Variable"->epsilon` 指定显示符号。若需要 `D=4-2 epsilon`，声明 `"Scale"->-2` 即可。当前 compiler 要求 Scale 为非零 exact integer/rational，center 不得依赖 source parameters；有量纲 coordinate 当前仅支持 center=0。重复 local variable、source-symbol capture、无唯一 pivot 或 affine inverse 无法精确重建都会在 pipeline 执行前失败。
+
+有量纲参数也不要求用户先人为引入某个物理尺度。有限点局部坐标可以与源参数具有相同质量维数，series coefficient 自然携带补偿维数；若算法更适合无量纲 bookkeeping parameter，编译器可以内部引入 fresh dimensionless homotopy variable，并把它严格消去于最终用户表示。只有当物理展开本身要求额外外部尺度时，该尺度才必须由用户显式声明。精确参数化只是变量变换，不等于 renormalization 或 counterterm insertion。
+
+当前用户层已经实现 `SeriesAt`：有限中心附近的 Taylor/Laurent 展开。用户只声明 coordinate、center 和最终 `ThroughOrder`，可选给出 exact affine `Scale`、显示 `Variable` 和 `HoldFixed` parameter IDs；实际最低 Laurent 次数从完整当前 coefficient 的 series 得到，负次幂、常数项和正次幂都进入 sparse mixed-power coefficient table。第一阶段的 `Scale` 限定为非零 exact integer/rational；有量纲 coordinate 当前只支持零中心，local variable 保留同一质量维数。
+
+`AsymptoticAt` 尚未实现。零点／无穷远方向、含 logs 的 leading-power asymptotic、以及真正 simultaneous multivariate truncation 仍是本模块后续能力，不能用当前 `SeriesAt` 或普通 `Limit` 冒充。
+
+整个 request 的 pipeline 是有序列表，顺序本身是数学输入，但**有序不等于用户逐步调用**。一次 `ExpandAnalyticExpression` 从左到右自动执行所有已编译 `SeriesAt` stages；前一 stage 的 sparse coefficient expressions 自动成为后一 stage 的输入。交换两个 `SeriesAt` 的顺序就是不同请求，模块不假设极限可交换。`AsymptoticAt` 与 simultaneous multivariate truncation 尚未实现。
+
+执行前先编译整条 pipeline：所有 coordinate、pivot、fresh local variable、重复变量与 affine inverse 在任何 `Series` 开始前完成验证。当前 `SeriesAt` 对每一个完整 coefficient expression 直接执行到用户目标阶数的 exact Wolfram `Series`；因此 Gamma、普通 hypergeometric 等 System heads 的因子级 pole 补阶由同一个完整 series 运算负责，不要求用户手工给内部阶数。stage history 将该策略明确记录为 `WholeCoefficientSeries` 的 order budget。未来只有在引入需要拆分特殊函数任务的独立 backend 时，才实现显式 subexpression budget propagation；当前文档不宣称该 planner 已存在。
+
+执行表示保存 sparse mixed-power coefficient table；每条记录由整数 power vector 与 coefficient expression 组成。后一 stage 直接逐 coefficient 执行，不需要重新解析前一级已经 materialize 的普通和式。每一级只通过 `InputStage` 引用前一级，不复制完整 source expression；同时保存 resolved coordinate、目标阶、实际 Laurent valuation、order-budget record、coefficient table、remainder 和可重建 stage expression。
+
+为了保留文稿式的逐步理解，最终对象还必须保存一条完整 stage ledger。每个 `ExpansionStageIR` 至少记录：stage index、原始用户声明、resolved local coordinate、independent/derived coordinate relations、held-fixed parameters、hierarchy assumptions、输入 stage 引用、输入 valuation、自动推导的 order budget、coefficient tree、remainder、输出表示以及 FeynCalc round-trip certificate。普通用户不需要逐步调用这些 stages，但可以通过 `ExpansionHistory[result]` 查看摘要，并通过 `ExpansionStageExpression[result,i]` 重建任一步的数学表达式。stage ledger 保存在内存结果中，不写科研缓存；共享的前级表达式允许通过 stage 引用避免无意义的全量副本。
+
+stage ledger 还要维护独立的 **pole/valuation ledger**。它按 coordinate 和 stage 记录已证明存在的最低/最高幂、mixed monomials（例如 `eta_R^-1 epsilon_d^-k`）、产生这些项的 source stage，以及后续是否仍保留、被明确组合或已经由外层物理阶段证明抵消。任何 simplification 都不能仅因“后面应当消掉”而从 ledger 删除 pole。subtraction/renormalization 等后续层可以消费这个 ledger，但 expansion layer 本身不执行 principal-part projection、forest subtraction、counterterm 或 pole cancellation。
+
+顶层 pipeline 当前实现为线性 ordered `SeriesAt` stages。互不相容的局部中心（例如 `delta_D=0` 与 `delta_B=0`）需要的显式 multi-chart stage 尚未实现；未来加入时只描述解析展开的多个局部中心，不承载 subtraction/forest 语义。
+
+公共结果不得只给一个 `Normal[Series[...]]` 后的裸表达式；至少要能按 pipeline stage 和整数次数精确提取 coefficient，并能区分“该次系数精确为零”和“没有证明更低次不存在”。finite part 只是某个 stage 的零次 coefficient，不是默认输出，也不能与 renormalized result 混同。
+
+当前第一阶段直接对完整 coefficient 使用 Wolfram `Series`，因此 Gamma/Beta、普通 hypergeometric、Meijer-G 等只有在当前内核能真正给出所需 series 时才成功。任何依赖当前 local variable 的未知非-System analytic head 都失败；参数依赖的 `IRKampeDeFeriet` 当前明确返回 `ParameterDependentKampeDeFerietExpansionUnsupported`，不会冻结成 coefficient。未来增加特殊函数 backend 时仍只按数学 head/参数结构接收任务，不读取 OPMC/EEC、颜色结构或已知系数。
+
+`ExpressionExpansionIR` 保留 source 物理阶段和 `TruncatedExpansion` 表示状态两个不同概念。例如从 `BareMatrixElementIR` 得到的结果仍然是 **bare matrix element 的展开表示**，不是新的 Bare 完成对象。validator 必须从原 source 和完整 request 重算并 `SameQ`；删掉 pole、只留 finite part、改变操作顺序、修改 coefficient 或 remainder 都不能通过。以后 subtraction／renormalization 是否消费 exact source、某个展开结果或两者，由那些阶段自己的物理契约决定，不能塞进本模块。
+
+### 6.23 FeynCalc 数学表达式互操作层
+
+[Reduction/ExpressionViews.wl](Kernel/Reduction/ExpressionViews.wl) 与 [Backends/FeynCalc.wl](Kernel/Backends/FeynCalc.wl) 已实现独立的 EFTrix↔FeynCalc 数学表达式互操作。它只处理**数学 expression payload**，不生成图、不选贡献、不改变积分域/support/处方/provenance、不执行积分，也不包含 Series、Limit、Laurent 或 asymptotic 操作；因此它是 expression-expansion 层的前置表示能力，而不是 expansion backend。
+
+`MathematicalExpressionView[object]` 对当前可验证的 integral/reduction/evaluation containers 给出唯一数学 payload：`BareIntegrandIR`／`IntegralTaskIR` 给出完整表达式；phase-space、Fourier 与 scalar-endpoint 参数化对象给出其 target `IRDeclaredIntegral` 的 integrand；radial reduction 给出径向积分后的 expression；light-cone scalar、virtual-loop integrated、analytic evaluation、IBP projection/master evaluation 与完整 `BareMatrixElementIR` 分别给出其当前权威数学表达式。变量域、support、measure witness 和 provenance 仍留在原对象中，view 不重复乘任何因子。
+
+公共互操作入口是 `FeynCalcExpressionData`、`ToFeynCalcExpression`、`FromFeynCalcExpression` 与 `ValidateFeynCalcRoundTrip`。forward conversion 先解析 EFTrix algebra bindings 与 index signature，再把 Lorentz scalar products/linear momenta、indices、metrics、Dirac gamma/slash/chains/traces、fundamental/adjoint color tensors、ordered products、IBP `GLI` 和带 causal sign/power 的 generic denominators 转为 FeynCalc 10.2.1 的 native internal heads。复合 momentum 保持线性分解；`+/-i0` 的 sign 和 denominator power 不被丢弃。未知 production algebra role 明确失败，不能作为 opaque scalar 混过去。
+
+inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExpressionData` 只记录 atomic vector/index/coordinate identities、参与的 algebra spaces 与 FeynCalc version；`FromFeynCalcExpression` 从调用方实际提供的 native FeynCalc tree 重新解析加法、乘法、momentum linearity、Pair、Dirac/color words、GLI 与 generic denominators。修改 FeynCalc 侧的系数、denominator power 或 causal sign 会得到相应修改后的 EFTrix 数学表达式，因此 round trip 是实际的双向解析检查，而不是成功标签。
+
+嵌入的 transverse 几何读取 algebra-space 声明：例如当前 SCET-II transverse space 的 `EuclideanNormFactor -> -1` 使其 scalar product 映为 parent Lorentz `Pair` 的负号，`IRTransverseRadius` 映为 `Sqrt[-Pair[...]]`；这一规则来自空间 metadata，不由过程名决定。bridge 优先使用 `FeynCalcDimension`，没有时才回退到通用 dimension 声明。
+
+普通 Wolfram scalar analytic heads（Gamma/Beta、trigonometric、Bessel、ordinary hypergeometric、Meijer-G 等）作为 scalar coefficient 原样进入 FeynCalc。当前 bare 双实结果使用的 `IRKampeDeFeriet` 是唯一显式保留的 EFTrix special-function scalar head；它只允许 scalar arguments，FeynCalc 不负责其解析化简。bridge 没有“未知 head 自动冻结成 scalar”的回退。
+
+`ValidateFeynCalcRoundTrip` 的一致性条件是：数学 payload 本身先通过当前 object validator；forward expression 能由 FCI 接受；reverse parser 能从 native tree 重建；最后 canonical mathematical content 与原 payload 精确一致，或只差显式分配律。证明不会对 causal denominator base 做 Together/Cancel，也不会执行 regulator expansion。EFTrix IR 始终是权威表示；下一 reduction/expansion stage 继续消费 canonical EFTrix expression，而不是 FeynCalc 改写后的副本。
+
+当前 fresh 验收覆盖：OPMC 一圈当前 35 个 bare integral tasks；其中 5 条有限支撑实发射路径从 task 经 phase-space、Fourier、radial 到 scalar-endpoint 五级全部 round-trip；一个真实 multi-subfamily IBP projection；以及 EEC 当前二圈完整 `BareMatrixElementIR` 的 152 个 source、148 个解析 evaluation 和含 Kampé de Fériet 的最终裸表达式。这个互操作证明是表达式表示一致性，不把 OPMC 尚未完成的物理积分宣称为闭合。未来每个 `ExpansionStageIR` 的 coefficient tree 和可重建 stage expression 必须复用同一 round-trip 规则。
 
 ## 7. QGRAF：协议、执行与资源生命周期
 
 [QGRAFProjection.wl](Kernel/Calculation/QGRAFProjection.wl) 将 compiled 规则/source topology 投影为后端数据；[Backends/QGRAF.wl](Kernel/Backends/QGRAF.wl) 只负责该明确任务的渲染、执行和解析。用户请求的圈数、内部 coupling 目标与投影后图拓扑的圈数应按各自字段解释，不能用后端正常退出证明请求的物理贡献已经完备。
+
+当前投影对两个带标签的源加入一条明确的非物理 self-conjugate auxiliary bridge，使没有物理发射的源也具有后端允许的顶点度数，并包含物理上不连通的真空项。逆投影验证该唯一 bridge 的数目、端点、增广连通性及 cycle rank 后才剥离它；它不产生物理传播子、cut 或积分变量。物理 multigraph 的拓扑由 `GraphTopologyData` 按 `E-V+C` 重建。该辅助构造保持带标签源的图自同构权重。
+
+增广 loop 数从完整有限顶点集的 valence/coupling 线性恒等式推导：bulk 使用 degree-2，source 使用物理 degree；coupling budget 与源数须给出唯一非负整数。线性关系不存在或预算未消去解的歧义时拒绝。它不是把用户 LoopOrder 当成 QGRAF topology loops，也不由 Born 的最小粒子数猜测。当前 scope 仍为两个标签源，不宣称任意多算符插入。
 
 公开接口为 `CompileQGRAF36Job[workID, compiledProblem, backend]`、`RunQGRAF36[job]`、`ParseQGRAF36Output[job]`。`backend` 使用 `QGRAFBackend["3.6", <|"Executable" -> executable, "JobDirectory" -> directory|>]`；路径由调用者提供，本机配置见 AGENT，不写入通用算法。
 
@@ -699,12 +817,12 @@ ordered = RunIntegralReduction[task, {
 
 1. **生产对象构造与契约**：代表性 OPMC 输入从 request resolve／compile、QGRAF、forward graph、physical cut、momentum routing、measurement／kinematics、`BareIntegrandIR`、rapidity materialization、`OnShellPhaseSpaceIR` 到 `IntegralTaskIR`；同时覆盖相关量纲／索引／measure 约束、QGRAF parser、失败传播和通信资源生命周期。`CompareIntegralTasks`、transform evidence 及 coefficient/backend-input qualification 的程序边界也在当前覆盖中。
 2. **full-virtual polynomial-family 路径**：满足 §6.8 的 full-dimensional 条件时，可从含一个或多个 virtual loops 的当前 `IntegralTaskIR` 构造 `IBPFamilyProjectionIR`；完整 scalar-product 空间按 `L(L+1)/2+LE` 构造，缺失方向由 exact-rank auxiliary closure 补齐，独立 denominator 保持单 family，相关／过完备 affine denominator 只有在非零常数 relation 与 prescription residual 都被精确证明时才拆成多个独立 subfamilies。projection validator 会从 source task 重算 loop context、coordinate bindings、denominator records、relation、coordinate map、Laurent decomposition 和全局组合；程序性覆盖包含多 loop-loop／loop-external coordinates、不可约 numerator、`E=0` vacuum 与拒绝 unresolved subintegral。该链已从当前真实 OPMC 二圈 request/source 构造合法 full-virtual family，并在当前源码身份下通过 NeatIBP→Kira exact reduction；当前已验收的 VV family 为 master-free。各 `IBPReductionProblemIR` 仍分别进入 direct Kira 或 NeatIBP→Kira scope，§6.14 要求全部 reduction results 完整覆盖后才能统一回装 masters。满足 §6.12 单 massless quadratic × 单 null scalar-product 条件的 source task 仍只在严格单圈入口下由 `EvaluateOneLoopNullScaleIntegral` 返回可重建的零 `AnalyticIntegralEvaluationIR`。Euler 解析、null-scale zero 与 master／normalization 衔接各有独立重建检查，彼此不外推。只有 `Plus`／`Transverse` phase-space coordinates 的 real-emission 任务不会因此自动取得 IBP projection 或 null-scale 资格，当前也不执行 reverse unitarity。
-3. **受限 real-emission 直接解析路径**：§6.11 的 positive light-cone compactification、§6.13 的单 full transverse Fourier/Bessel 角积分、局部 eikonal／propagator scalarization、§6.15 的 `t=r^2` radial rational/Hankel、§6.16 的单 scalar support 标准化以及 §6.17 的 ordered endpoint distribution 都各自有重建 validator。Fourier scalarization 保留 propagator power／pole 并对未允许的方向依赖失败；radial evaluator 对 prescription-free 偶径向有理核统一做 exact normal form，覆盖多 affine factors、重复／更高整数幂和多项式 numerator，并对非偶／非有理结构、一般 prescribed denominator 或无共同初始收敛带失败；endpoint expansion 在 `x=0`／`x=1` 独立做 local valuation，单个 Bessel 的小参数端点可在任一侧，Bessel-free 双端点也可同时产生 local singular branches。analytic/dimensional distribution、共同或分离的初始收敛域、external-parameter meromorphic continuation 与 Laurent order budget 都由同一结构算法证明；多个 Bessel 同项、非 affine regulator exponent 或余项证明未完成时失败。因此一个上游对象验证成功不表示后续每一入口都会接受它。
+3. **受限 real-emission 直接解析路径**：§6.11 的 positive light-cone compactification、§6.13 的单 full transverse Fourier/Bessel 角积分、局部 eikonal／propagator scalarization、§6.15 的 `t=r^2` radial rational/Hankel、§6.16 的单 scalar support 标准化、§6.17 的 endpoint convergence proof 与 §6.17a 的 exact scalar integration 都各自有重建 validator。Fourier scalarization 保留 propagator power／pole 并对未允许的方向依赖失败；radial evaluator 对 prescription-free 偶径向有理核统一做 exact normal form，覆盖多 affine factors、重复／更高整数幂和多项式 numerator，并对非偶／非有理结构、一般 prescribed denominator 或无共同初始收敛带失败。endpoint 分析只研究积分坐标在物理端点的局部幂次、Bessel argument 分支、余项阶差和初始普通收敛域；它不对维数、快度或其他 regulator 做 Laurent/series expansion。随后 `EvaluateScalarEndpointIntegrals` 在这些证明成立时对完整 kernel 做 exact analytic integration，并通过亚纯延拓保留全部 regulator 依赖。多个 Bessel 同项、当前 special-function scope 外的核或余项证明未完成时失败。因此一个上游对象验证成功不表示后续每一入口都会接受它。
 
 独立物理检验与上述程序性范围严格分开。一般运动学、颜色、重数与多圈规范恒等式、integrated overlap、跨贡献 regulator cancellation 以及最终物理量验证按 [PLAN.md](PLAN.md) 的未完成范围推进；程序 validator、后端 reduction 或文档更新均不能替代这些物理检验。
 
 仍未交付的能力包括：其余 real-emission／phase-space 任务的完整表示覆盖，尤其多 transverse vector、张量角结构、耦合多径向变量、非有理 radial denominator、一般 prescribed affine radial pole、§6.12a 严格分离缩放范围之外的 mixed virtual／phase-space、declared subintegral 的受检 spectator 化与确有需要时的 reverse unitarity；§6.17 scope 外的多个 Bessel 同项、需要多次 endpoint Taylor subtraction 的更强外参数奇点、更高 regulator 展开阶、一般更广 Bessel asymptotic；真实多圈请求中其余 full-virtual contributions 的完整 family 覆盖、可证明去重与逐 family 后端 reduction；当前直接解析 scope 外仍有非空 master 时所需的 loop eikonal／general-polynomial master 解析与更广函数空间；请求级完整贡献的 integrated overlap/zero-bin、反项、归一化和重整化；任意 `n_f`、Glauber 或其他 EFT 模型；任意 multiplicity／运动学的一般物理证明。NeatIBP→Kira 本身仍只负责 reduction；只有额外通过 §6.14 的 master identity、解析值和归一化检查后，才可形成相应积分后的源投影表达式。
 
-当前存在完整任务、有限等价判定、变换证据、`L>=1` full-virtual IBP 投影（包括完整 loop-loop／loop-external scalar-product closure、不可约 numerator、`E=0` vacuum 与受检相关 affine denominator 到独立 subfamilies 的 exact decomposition）、坐标／Fourier／`t=r^2` 一元径向有理正规形与 Hankel/Bessel、scalar-support／endpoint-local ordered-distribution 对象、Euler／严格单圈 null-scale 解析对象以及多 subfamily master 回装入口；§6.18 另提供显式、失败即停止的步骤组合。它们各有本文声明的输入边界。真实 OPMC 二圈 source 已证明这条 full-virtual adapter 与 native NeatIBP→Kira 可在至少一个实际 family 上闭环；其余真实多圈 family 覆盖、mixed virtual／phase-space、declared-subintegral spectator 证明、耦合／非有理或一般 prescribed 的径向结构、高阶／更强 endpoint subtraction 以及请求级物理闭合仍未由这一代表性 family 得到保证。
+当前存在完整任务、有限等价判定、变换证据、`L>=1` full-virtual IBP 投影（包括完整 loop-loop／loop-external scalar-product closure、不可约 numerator、`E=0` vacuum 与受检相关 affine denominator 到独立 subfamilies 的 exact decomposition）、坐标／Fourier／`t=r^2` 一元径向有理正规形与 Hankel/Bessel、scalar-support／endpoint convergence proof、exact scalar-moment 解析对象、Euler／严格单圈 null-scale 解析对象以及多 subfamily master 回装入口；§6.18 另提供显式、失败即停止的步骤组合。它们各有本文声明的输入边界。真实 OPMC 二圈 source 已证明这条 full-virtual adapter 与 native NeatIBP→Kira 可在至少一个实际 family 上闭环；其余真实多圈 family 覆盖、mixed virtual／phase-space、declared-subintegral spectator 证明、耦合／非有理或一般 prescribed 的径向结构、更广 endpoint/special-function scope 以及请求级物理闭合仍未由这一代表性 family 得到保证。
 
 源码变化时更新本文相应章节，不追加并行的目录、字段或施工状态；物理定义变化时按影响范围重新计算和验收。权限、无答案路由、资源与临时验证清理规则仍统一遵守 AGENT。

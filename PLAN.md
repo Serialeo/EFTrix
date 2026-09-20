@@ -2,26 +2,35 @@
 
 ## 0. 当前实施起点
 
-开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树。新会话先检查该仓库的 `HEAD`、未提交修改和当前 [AGENT.md](AGENT.md)／[ARCHITECTURE.md](ARCHITECTURE.md)，然后从当前物理声明 fresh 重建需要的数学对象。不得从其他 checkout、保存输出或缓存恢复科学状态。 当前相空间支撑、区域作用和解析求和改动位于未提交工作树；不能把已提交基线与当前实现状态混为一谈。
+开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树。新会话先检查 HEAD、未提交修改和 AGENT/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
 
-当前待完成的是有限支撑声明下的二圈 RV/RR request-level source coverage、积分与 region-subtracted 终端闭合。现有 full-virtual IBP／NeatIBP→Kira 算法继续作为实现起点，但不能用纯 virtual 的数学结论代替 mixed／real 输入的当前验收。**完整二圈积分结果仍未完成。**
+当前未提交工作树使用 `BuildBareIntegralTasks` 构造未积分源，`EvaluateLaplaceIntegralCollection` 在 Reduction 中消费明确的任务集合；Calculation 不依赖积分方法或 HypExp。完整 integrated Bare 的数据边界是 `BareMatrixElementIR`：只有全部 supplied sources 一一覆盖、所有积分完成且 regulator 依赖原样保留时，`AssembleBareMatrixElement` 才能构造该对象。`CalculationRequest` 现在只以 `Regulators` 声明 bare regulator 参数；`IntegralTaskIR` 和各 bare transform 不再携带 `RegulatorLimits`、`RequestedLimits`、`ExpansionTargets` 或 `ExpansionOrder`。零变量、纯虚无尺度、一实发射、受支持的一实发射伴随虚圈，以及当前 two-massless-cut/unit-transverse-endpoint 双实 family 均直接在一般 regulator 下完成，不执行 regulator limit/asymptotic/Laurent expansion。双实相关部分的最后 Euler 积分使用普通 `3F2` 和标准 Kampé de Fériet 双超几何函数作为 exact analytic result。解析证据沿唯一源链保留，通过 `AnalyticEvaluationSources` 或 `BareMatrixElementSources` 恢复源列表，不将旧输出或 hash 当作物理证明。
+
+EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复位移实现的指数快度正则化且没有物理纵向截断。OPMC 仍保持有限 soft-plus 支撑和原有 Becher–Bell 处方；DIS 源的 Wilson 线须从完整入射/出射路径与伴随声明生成，不再通过独立 pole/coupling 符号和默认 generator ordering 定义多发射算符。当前 OPMC soft 组合是 `W_nbar,Future W_n,Past`，有限插入点的规范变换相消；collinear `bar[xi]` 右侧的线为 `W_n,Future^dagger`。历史手写符号结果不能成为当前基准。
+
+有限支撑 OPMC 的完整二圈符号矩阵收缩、积分和 region-subtracted 终端闭合仍未完成。已有 source/Wick/branch-adjoint 与低阶精确点规范检查不能代替全请求符号收缩和积分验收；后续仍须按真实张量网络结构控制中间表达式增长，并完成 mixed virtual/real、有限支撑、减除和请求级物理闭合。任何达到执行预算的部分贡献或前缀结果都不能当作全覆盖。
 
 当前最高优先级是：
 
-1. 剩余 RV／RR 的合法数学表示与真实解析求值；
+1. 有限支撑 OPMC 中剩余 RV／RR 的合法数学表示与真实解析求值；
 2. 所选第三方后端需要的保真 adapter、资格证明和结果回装；
-3. source domain、prescription、distribution 与 ordered regulator limits 的闭合；
-4. 终端结果对当前完整 source 集合逐一对应；
-5. 请求阶段要求时再完成 integrated overlap/zero-bin、反项、归一化与重整化；
-6. 独立物理检验与资源/故障验收。
+3. source domain、prescription、distribution 与 exact analytic continuation 的闭合；
+4. 终端结果对当前完整 source 集合逐一对应并进入 `BareMatrixElementIR`；
+5. 其他请求阶段要求时再处理 integrated overlap/zero-bin、表达式展开、反项、归一化与重整化，以及相应独立物理检验。
 
-现有一圈解析算法、full-virtual IBP family 构造和 endpoint order-0 链不重复建设。后续必须使用当前 `PhaseSpaceSupport`、完整 source 集合和显式 region-subtraction 语义推进二圈；不能恢复其他 checkout、保存答案或先前积分域来替代 fresh 数学构造。
+现有 exact 一圈解析算法、full-virtual IBP family 构造和积分端点收敛分析不重复建设。后续必须使用当前 `PhaseSpaceSupport`、完整 source 集合和显式 region-subtraction 语义推进二圈；不能恢复其他 checkout、保存答案或先前积分域来替代 fresh 数学构造。
 
 ## 1. RV／RR 表示与后端交接
 
+### 1.0 共享实现变化后的物理验收
+
+- 继续完成修正 DIS 路径下 OPMC 全请求的符号收缩与积分后物理验收，特别是 mixed virtual/real、有限支撑、减除和 RG 一致性。全部规则实例的 Wick 置换与伴随往返检查不等于这些积分已完成；精确点参考矢量独立性也不等于一般运动学 Ward 恒等式。
+- 将 outgoing-dipole 的 double-real 参考矢量检验扩展为完整符号 Ward 恒等式和更广运动学/多重数的验证。单个精确非共线点的规范独立性检验与 Abelian/fermion-channel 独立恒等式不能替代一般非阿贝尔证明。
+- 受限齐次 evaluator 对未知的 virtual pinch、非齐次 regulator/measurement 和有限边界保持 Failure；这些情况需要合法边界分析与实际解析积分，不扩展“零”的适用范围来通过任务。
+
 ### 1.1 真实输入暴露的表示缺口
 
-当前剩余 RV／RR 中仍有以下结构需要按真实输入逐项证明和处理：
+当前有限支撑 OPMC 与已声明解析范围之外的 RV／RR 中仍有以下结构需要按真实输入逐项证明和处理：
 
 - prescribed denominators 位于 additive block 内，不能送入普通有理消去；
 - 多个来源/测量 Fourier phase 可能相加或嵌套，只有在共同定义域和完整重构成立时才能合并；
@@ -43,19 +52,19 @@
 
 后端成功只表示完成对应数学任务，不表示整个 contribution/request 完成。
 
-## 2. 解析积分与 regulator 闭合
+## 2. Exact bare 解析积分闭合
 
 ### 2.0 多圈有限支撑与区域坐标
 
-在现有一圈解析链上推进二圈 RV/RR 的总 soft-plus 支撑、overlap intersections 与完整 contribution coverage。耦合仿射坐标、非连通或多变量 support、多个同时缩放的 recoil／Fourier 坐标必须先建立有证明的坐标作用和域变换，不能按单坐标公式静默外推。未消去的有限区间 Bessel 核需要独立的解析积分范围及有序极限证明；不得为凑齐终态丢弃它们。OPMC 不增加其他 rapidity prescription 或选项，始终使用既有 Becher–Bell 实现。
+在现有一圈解析链上推进二圈 RV/RR 的总 soft-plus 支撑、overlap intersections 与完整 contribution coverage。耦合仿射坐标、非连通或多变量 support、多个同时缩放的 recoil／Fourier 坐标必须先建立有证明的坐标作用和域变换，不能按单坐标公式静默外推。未消去的有限区间 Bessel 核需要独立的解析积分范围、定义域和亚纯延拓证明；不得为凑齐终态丢弃它们。OPMC 不增加其他 rapidity prescription 或选项，始终使用既有 Becher–Bell 实现。
 
-### 2.1 scalar special functions 的 Laurent 展开
+### 2.1 scalar special functions 的 exact bare 表示
 
-`ScalarMoments.wl` 在现有合法范围可以产生 regulator-dependent `MeijerG` 与 hypergeometric 表示。当前积分后 Laurent 转换仍不能一般处理这些依赖 regulator 的特殊函数。后续必须为实际出现的参数族提供有明确 branch/domain 的解析展开或等价变换；不得把仍依赖 regulator 的特殊函数冻结成常数系数。
+`ScalarMoments.wl` 在合法范围可以产生 regulator-dependent `MeijerG`、Gamma、Beta 与 hypergeometric 表示。只要积分已经完成、定义域/branch/analytic continuation 明确且没有残留未求值积分，这些 regulator-dependent special functions 本身就是合法的 Bare 解析结果，不要求在本阶段 Laurent 展开。完整 Bare 之后的独立 expression-expansion 模块第一阶段已经建立；展开意图仍不能重新写入 Bare 请求或积分对象，其 special-function 范围按 §3.5 单独扩展。
 
 ### 2.2 endpoint 与多变量奇点
 
-现有 §6.17 双端点 order-0 distribution 链保持当前能力。新的待办只由真实任务暴露：更高 regulator expansion、同项多个 Bessel、更强 Taylor subtraction、多变量 corner/overlap singularities 或当前 branch 证明之外的结构。每次扩展必须保留 local source reconstruction 和 remainder integrability 证明。
+现有 endpoint 数学只在确实需要定义 exact regulator-dependent distribution/meromorphic continuation 时参与 Bare 积分。新的待办只由真实任务暴露：同项多个 Bessel、更强 endpoint subtraction、多变量 corner/overlap singularities 或当前 branch 证明之外的结构。不得为了得到某个 Laurent coefficient 而把 regulator expansion 反向写进 Bare 积分算法。
 
 ### 2.3 mixed virtual／phase-space
 
@@ -66,13 +75,55 @@
 - 依赖 phase-space coordinates 的 virtual kernel 应采用何种合法后端表示；
 - 是否确有需要引入 declared-subintegral spectator 或 reverse unitarity；若需要，必须先建立精确数学契约。
 
-## 3. 请求级终端闭合
+## 3. 通用 expression-expansion 模块
 
-需要一个可重建的终端接续，使每个 source contribution 的最终解析对象、RemainingLimits、剩余 masters、未解决条件和 contribution identity 都能与原 `CalculationRequest` 一一对应。完成条件不是“表达式看起来为零”或“后端无 master”，而是当前 source 集合全部进入合法终态或明确 Failure/未完成状态。
+这个模块位于完整解析对象之后，不属于 Bare 积分，也不只服务 regulator。首个 source 类型为 `BareMatrixElementIR`；展开请求与 `CalculationRequest` 完全分离。参数候选从 source chain 中已经声明的 `IRScalarParameter` 建 catalog：request `Parameters`、`Regulators`、measurement/source parameters 都可以成为展开变量，来源只做审计，不决定算法。OPMC 的 `OPMC.JL` 是第一个必须覆盖的非-regulator 例子：它通过 light-ray weight `z^(2-D-JL)` 进入积分指数和 special-function 参数，因此必须能在用户显式指定的 `JL=J0` 附近展开；不得在 OPMC Example 或 detector 中硬编码 `J0`。
 
-对 `Bare` 请求，不擅自增加反项或重整化。对 `Subtracted`／`Renormalized` 请求，后续必须在积分结果上完成请求实际要求的 overlap/zero-bin、regulator cancellation、counterterms、normalization 与 scheme/scale 处理，并保留各步数学依据。
+### 3.0 FeynCalc interchange 前置层 — 已完成
 
-## 4. 多图性能与资源
+统一的数学 expression bridge 已实现：`MathematicalExpressionView` 读取经 validator 证明的当前数学 payload；`FeynCalcExpressionData`／`ToFeynCalcExpression` 转换到 FeynCalc 10.2.1 native internal form；`FromFeynCalcExpression` 独立解析调用方提供的 native tree；`ValidateFeynCalcRoundTrip` 检查 canonical mathematical content。Lorentz/color/Dirac/noncommutative algebra、linear composite momenta、causal denominator sign/power、IBP GLI、普通 scalar special functions以及 bare 双实的 Kampé de Fériet scalar head 均有明确规则；未知 production algebra role 不允许 opaque fallback。
+
+fresh 验收已经覆盖 OPMC 当前 35 个 bare tasks、5 条有限支撑 real-emission 的 task→phase-space→Fourier→radial→scalar-endpoint 全链、真实 IBP projection，以及 EEC 当前二圈完整 bare expression 与全部解析 contributions。该层没有 Series/Limit/Laurent/asymptotic、过程名 dispatch 或 source selection。后续 expansion stage 必须复用同一 round-trip contract，不另建第二套 FeynCalc 表示。
+
+### 3.1 source parameter catalog — 第一阶段已完成
+
+`ExpansionParameterCatalog[bare]` 当前只接受完整 `BareMatrixElementIR`，从 retained source-task parameter declarations 与解析 evaluator 顶层显式 `Requirements` 收集 `IRScalarParameter`，按 ID 去重并拒绝冲突；不会递归扫描整个结果对象，因此内部 integration/chart 参数不会成为用户展开变量。catalog 记录 declaration、role、assumptions、mass dimension、source/evaluation ordinal 以及最终 bare expression 中是否实际出现。物理 role 只做 provenance，不参与 series backend 路由。
+
+### 3.2 user pipeline 与 affine derived coordinates — 第一阶段已完成
+
+用户通过一个 `ExpressionExpansionRequest` 一次列出 ordered `SeriesAt` stages，不逐次调用底层展开。`SeriesAt[parameterID,center,throughOrder]` 自动生成 deterministic fresh local coordinate，也可显式给显示 `Variable`；`D=4-2 epsilon` 由 `"Scale"->-2` 精确声明。当前 compiler 在执行前验证所有 coordinate、pivot、local-variable 捕获/重复、affine inverse 与质量维数；第一阶段 Scale 限于非零 exact integer/rational，有量纲 coordinate 仅支持零中心。
+
+`DerivedExpansionCoordinate[id,expression]` 已支持由 source symbolic parameters 构造的 affine coordinate，并记录 dependency/Jacobian/rank。实际验收已确认 `deltaD=D-4` 与直接 `D=4-2 epsilon` 得到同一展开结果，未声明 symbol 会失败。`OPMC_Research.tex` 的 `delta_D=J_L+2`、`delta_cap=delta_D-2 epsilon_d`、`delta_B=delta_D-4 epsilon_d` 可以由这一图表示；但互不相容中心的 multi-chart 执行，以及从一个已经截断的局部 chart 重心到另一个 chart，当前未实现。后者不能通过简单变量替换伪造，因为有限阶旧中心展开一般不足以决定新中心局部级数。
+
+### 3.3 compile-once ordered `SeriesAt` pipeline — 第一阶段已完成
+
+一次 request 的 stage 列表就是展开顺序；`ExpandAnalyticExpression[bare,request]` 在任何 `Series` 执行前先编译整条 pipeline，因此未知 coordinate、无唯一 pivot、重复 local variable 等错误不会等前一级昂贵展开后才暴露。执行器在 sparse mixed-power coefficient table 上逐 stage 变换，后一 stage 直接处理前一级 coefficient expressions。
+
+当前 order-budget 策略明确记录为 `WholeCoefficientSeries`：每个完整 coefficient expression 直接交给 Wolfram `Series` 到用户目标阶数，Gamma/普通 hypergeometric 等 System heads 的内部 pole 补阶由同一次完整 series 运算承担；尚未实现拆分特殊函数子任务的显式 budget propagation。不同 `SeriesAt` 顺序不默认可交换。`AsymptoticAt`、simultaneous multivariate truncation 与显式 multi-chart stage 仍是下一阶段能力。
+
+OPMC manuscript 的 generic-`J_L` hierarchy 继续作为后续物理验收目标：`eta_R -> 0` 在 fixed `epsilon_d`、generic `J_L` 下执行，再从共同上游结果建立 `delta_D=0` 与 `delta_B=0` 两个局部 chart。当前已用不含物理系数的纯数学核验证 `eta_R -> delta_D -> epsilon_d` 三段编译/执行：`eta_R^-2`、`(delta_D eta_R)^-1` 等 mixed poles 会一直留在 sparse coefficient/pole ledger；这只验证通用解析流水线，不是 OPMC 计算结果。`PP_x`、subtraction、counterterm 与 renormalization 不进入这个模块。
+
+### 3.4 expansion history、pole ledger 与 result boundary — 第一阶段已完成
+
+每一级 `ExpansionStageIR` 当前保存原始 declaration、resolved coordinate/pivot、held-fixed IDs、input-stage reference、`ThroughOrder`、sparse mixed-power coefficients、实际 valuation、`WholeCoefficientSeries` order-budget record、Big-O remainder、pole ledger、active local variables、可重建 expression 与 FeynCalc validation。`ExpansionHistory`、`ExpansionStageExpression`、`ExpansionCoefficient` 和 `ExpansionPoleLedger` 提供只读访问。记录仅存在当前内存对象中，不产生科研缓存。
+
+pole ledger 保存所有当前 power vector 中含负次幂的项，并标记为 `Retained`；后续预期抵消不能使 expansion layer 删除它们。`ExpressionExpansionIR` 只保留一次完整 bare source、request、catalog、coordinate graph、stage ledger 和最终 expression，不在顶层复制最后一级 coefficient/pole table。进入 pipeline 前完整 bare source 自身必须先通过 FeynCalc round-trip；每级 coefficients 与重建 expression 再分别验证。`ValidateExpressionExpansionIR` 从 retained bare + request fresh 重跑整条 pipeline 并要求 exact `SameQ`。当前负向验收确认：篡改 stage pole ledger 会触发 `ExpansionStagePoleLedgerMismatch`，篡改最终表达式会触发 `ExpressionExpansionReconstructionMismatch`。`ExpansionCoefficient` 只在已请求的 `ThroughOrder` 范围内把缺项解释为精确零，越界 power 返回 Failure。finite part 只由该 accessor 显式提取，绝不自动替代完整展开结果。
+
+### 3.5 special-function expansion ownership
+
+当前第一阶段直接使用完整 coefficient 的 Wolfram `Series`。Gamma/Beta、普通 hypergeometric、Meijer-G 等只有内核实际给出所需 series 时才成功；依赖当前 local variable 的未知非-System analytic head 明确失败。参数依赖的 `IRKampeDeFeriet` 当前返回 `ParameterDependentKampeDeFerietExpansionUnsupported`，不能冻结成 coefficient。以后若增加专用 backend，必须先定义数学任务、输入资格、branch/版本契约和结果重构，且不能读取 OPMC/EEC 或预知物理系数。每级 coefficients 和 stage expression 都复用 FeynCalc round-trip。
+
+### 3.6 下一实施范围
+
+下一步优先补**显式 multi-chart stage**，使同一个共同上游展开结果可以分别建立 `delta_D=0` 与 `delta_B=0` 等互不相容局部 charts，而不是把一个已经截断的局部 series 非法重心到另一个中心。随后实现真实需要的 `AsymptoticAt`（方向、幂/对数 ordering、remainder）和参数依赖 Kampé de Fériet 等特殊函数的独立数学 backend。OPMC 完整物理 `J_L`/rapidity 流水线只能在相应完整 analytic source 闭合后做请求级验收；未完成 OPMC 积分和论文手写结果都不能成为生产系数。
+
+## 4. 请求级终端闭合
+
+后续 Bare 请求级接续统一使用 `AssembleBareMatrixElement` 的 source 内容重构与逐一覆盖语义。Bare 完成条件不是“表达式看起来为零”、不是“后端无 master”，也不是 regulator limit 已经执行；而是当前完整 source 集合的每一项都已经得到无残留积分的 exact regulator-dependent 解析结果，并能够共同构成 `BareMatrixElementIR`。有限支撑 OPMC 与新 master 家族都必须接入这一边界。
+
+对 `Bare` 请求，不执行 regulator expansion，不擅自增加反项或重整化；一般 `D`、rapidity regulator 及其亚纯 poles 原样保留。严格 scaleless virtual integral 在纯 DR 中仍允许按其亚纯恒等式为零。对 `Subtracted`／`Renormalized` 以及未来 expression-expansion 请求，后续在 `BareMatrixElementIR` 之后建立独立模块和数学边界。
+
+## 5. 多图性能与资源
 
 性能整改继续以控制中间表达式规模和消除重复精确工作为主，不用扩大样本、提高并发或循环 benchmark 代替算法修正。
 
@@ -86,7 +137,7 @@
 
 未经用户授权不得用持久科研缓存、checkpoint 或落盘中间对象解决内存问题。
 
-## 5. 独立物理验收
+## 6. 独立物理验收
 
 程序 validator、exact reconstruction、IBP reduction 和解析积分公式都不能替代物理验收。随着二圈请求闭合，需要分别执行并记录适用范围内的：
 
@@ -98,7 +149,7 @@
 
 这些物理检验只验证其明确对象，不把局部恒等式外推成整个框架的普遍正确性。
 
-## 6. 按需扩展范围
+## 7. 按需扩展范围
 
 以下不是当前主线，只有真实请求需要时才实施：
 
@@ -111,6 +162,6 @@
 
 扩展仍遵守同一原则：模型负责物理声明，Mathematics 负责通用数学，Reduction 负责证据化转换/回装，Backends 负责协议；不得按过程名、图号或已知答案增加特判。
 
-## 7. 完成标准
+## 8. 完成标准
 
 一个计划项只有在目标代码实际实现、当前输入重建通过、相应数学/程序检查真实执行、临时产物清理，并且所需物理验收按适用范围完成后才能从本文件删除。未执行的检查不能写成通过；仅有设计、文件存在或状态标签不能折算为实现进度。

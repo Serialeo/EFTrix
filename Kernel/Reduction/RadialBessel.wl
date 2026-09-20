@@ -20,7 +20,7 @@ radialBesselData[
     dimension, assumptions, expanded, monomials, termData, remainingRecords,
     targetExpression, targetRepresentation, targetIntegral, validation,
     parameterization, parameterizationData, sourceWitnesses, evidence,
-    evidenceValidation, supportFactors, regulatorFactors, requestedLimits,
+    evidenceValidation, supportFactors, regulatorFactors,
     targetWitnesses
   },
   validated = ValidateTransverseFourierReductionIR[source];
@@ -92,7 +92,6 @@ radialBesselData[
   ];
   supportFactors = Lookup[sourceWitnesses, "SupportFactors", {}];
   regulatorFactors = Lookup[sourceWitnesses, "RegulatorFactors", {}];
-  requestedLimits = Lookup[sourceWitnesses, "RequestedLimits", {}];
   If[
     ! FreeQ[supportFactors, radial] ||
       ! FreeQ[regulatorFactors, radial],
@@ -133,8 +132,7 @@ radialBesselData[
       sourceWitnesses,
       "SourceMomentumRouting",
       Missing["NotSpecified"]
-    ],
-    "RequestedLimits" -> requestedLimits
+    ]
   |>;
   evidence = TransformEvidenceIR[
     {sourceID, "RadialBesselTransform"},
@@ -238,13 +236,11 @@ radialBesselData[
     "ResidualMeasure" -> IRScalar[1],
     "SupportFactors" -> supportFactors,
     "RegulatorFactors" -> regulatorFactors,
-    "RequestedLimits" -> requestedLimits,
     "Assumptions" -> assumptions,
     "TargetWitnesses" -> targetWitnesses,
     "TransformEvidence" -> evidence,
     "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"],
-    "ExpansionTargets" -> data["ExpansionTargets"]
+    "CalculationTarget" -> data["CalculationTarget"]
   |>
 ];
 
