@@ -113,23 +113,23 @@ OPMC manuscript 的 generic-`J_L` hierarchy 继续作为后续物理验收目标
 
 pole ledger 保存所有当前 power vector 中含负次幂的项，并标记为 `Retained`；后续预期抵消不能使 expansion layer 删除它们。进入 pipeline 前完整 bare source 自身必须先通过 FeynCalc round-trip；每级 coefficients 与重建 expression 再分别验证。`ValidateExpressionExpansionIR` fresh 重建线性请求，`ValidateExpressionExpansionAtlasIR` fresh 重建公共前缀及全部 chart，并均要求 exact `SameQ`。`ExpansionCoefficient` 只在已请求的 `ThroughOrder` 范围内把缺项解释为精确零，越界 power 返回 Failure；零次 coefficient 只是普通 Laurent coefficient，不在这个层里被自动解释成“最终有限值”或 renormalized result。
 
-### 3.5 ordered principal-part / counterterm extraction — Example 已闭合，production 尚未实现
+### 3.5 `PrincipalPart` 小操作 — 已完成
 
-`Examples/Expansion/TwoRegulatorOrderedPoleExtraction.wl` 是当前这一层后续接口的语义基准。它不把 Bare 矩阵元写成预制 Laurent 级数，而是先构造并验证一个完整 `BareMatrixElementIR`，其 closed form 由 `Gamma[eta]`、`Gamma[-eps]`、`x^eps` 和 regulator-dependent powers 组成；所有 `1/eta`、`1/eps^k` poles 都由现有 expansion 模块从闭式表达式中计算出来。
+当前不建立自动 counterterm／operator-mixing 流水线。operator basis 本身可能随圈数或理论探索而扩张，甚至在计算前并不知道闭合空间，因此这部分物理解释继续由用户掌握。EFTrix 只提供一个与 source provenance、Bare IR、过程名和 renormalization scheme 都无关的小型数学操作：
 
-该 Example 固定的一圈 scalar 顺序是：
+`PrincipalPart[expression, variable]`.
 
-`Bare(eta,eps) -> mixed Laurent representation -> Z_eta -> subtract Z_eta M^(0) -> eta->0 -> M1(eps) -> expand M1 again in eps -> Z_eps -> residual M2`.
+输入必须已经是关于 `variable` 的**有限 Laurent expression**。实现只做与该变量有关的代数分配和逐项检查，然后返回所有负整数幂项。任何不含 `variable` 的对象都被当作 opaque coefficient，因此普通 Mathematica scalar expression 与标准 FeynCalc internal expression 可以直接混合使用；`Pair[Momentum[b],...]`、Dirac `Dot`、color tensors、其他 regulator 或普通参数都原样保留在 coefficient 中。这个函数不调用 `Series`、不取 `Limit`、不做 subtraction，也不把结果命名成 `Z`。
 
-第一步处理 `eta` 时 `eps` 仍是活跃 regulator，因此 `Z_eta` **可以且通常会依赖 `eps`**；Example 实际得到 `Z_eta = Exp[EulerGamma eps] x^eps Gamma[-eps]/eta`。完成第一步 subtraction 并取有序 `eta->0` 后，传给下一步的 `M1(eps)` 不再含 `eta`；第二次展开的输入是这个 residual matrix element，而不是原 Bare，也不是第一次 mixed table 中任意保留下来的含 `eta` 表达式，因此随后得到的 `Z_eps` 不再含 `eta`。
+如果 `variable` 仍出现在 `Gamma[variable]`、`1/(1+variable)`、非整数幂、未知 analytic head 等非 Laurent 结构里，`PrincipalPart` 返回 Failure。这里故意不尝试“帮用户展开一下”，因为那已经属于另一个数学问题。用户可以在拿到 principal part 后自行决定是否相减、取极限、换变量、比较 operator structures 或扩大 basis。
 
-这个 Example 还做了双路径 exact check：从完整 mixed Laurent representation 去掉 `eta` principal part 并取 `etaLocal->0` 得到的 eps series，与从 exact Bare 独立减去 exact `Z_eta`、取 `eta->0` 得到 `M1` 后再对 eps 展开的结果完全一致。当前 production 中**尚无** `OrderedPoleExtractionIR`、`ExtractOrderedPoles` 或自动 `Z` 求解器；下一实现必须从这个 Example 的数学关系出发，不得把 `Z=-PP` 当作通用规则。在更高阶或矩阵 mixing 情况，`Z` 必须结合 Born/低阶矩阵元和已有 counterterm products 解出，并记录每一步的 `Z_i` 与 residual matrix element `M_i`。
+`Examples/Expansion/TwoRegulatorPrincipalPart.wl` 从一个 closed-form Gamma/幂函数 Bare fixture 出发，先由现有 expansion 模块生成 mixed Laurent expression，再调用 `PrincipalPart[...,etaLocal]`；另一个 regulator `epsLocal` 完整保留在 pole coefficient 中。Example 随后只用普通 Mathematica 操作由用户显式相减和取极限，再对得到的 eps series 调用第二次 `PrincipalPart`。这些后续操作不是 `PrincipalPart` 的一部分。`Examples/Expansion/PrincipalPartFeynCalc.wl` 直接用 FeynCalc 10.2.1 的 Lorentz、Dirac、color expression 验证 coefficient structure 原样通过。
 
 ### 3.6 special-function expansion ownership 与后续顺序
 
-当前第一阶段直接使用完整 coefficient 的 Wolfram `Series`。Gamma/Beta、普通 hypergeometric、Meijer-G 等只有内核实际给出所需 series 时才成功；依赖当前 local variable 的未知非-System analytic head 明确失败。参数依赖的 `IRKampeDeFeriet` 当前返回 `ParameterDependentKampeDeFerietExpansionUnsupported`，不能冻结成 coefficient。以后若增加专用 backend，必须先定义数学任务、输入资格、branch/版本契约和结果重构，且不能读取 OPMC/EEC 或预知物理系数。每级 coefficients 和 stage expression 都复用 FeynCalc round-trip。
+当前 expression-expansion 第一阶段仍直接使用完整 coefficient 的 Wolfram `Series`。Gamma/Beta、普通 hypergeometric、Meijer-G 等只有内核实际给出所需 series 时才成功；依赖当前 local variable 的未知非-System analytic head 明确失败。参数依赖的 `IRKampeDeFeriet` 当前返回 `ParameterDependentKampeDeFerietExpansionUnsupported`，不能冻结成 coefficient。以后若增加专用 backend，必须先定义数学任务、输入资格、branch/版本契约和结果重构，且不能读取 OPMC/EEC 或预知物理系数。每级 coefficients 和 stage expression 都复用 FeynCalc round-trip。
 
-下一实现优先级是：先把上一节已经由 closed-form Example 固定的**有序 principal-part / counterterm extraction**做成通用 production IR，并定义高阶时如何由 Born/低阶矩阵元和 counterterm products 决定需要的正幂深度；之后再推进参数依赖 Kampé de Fériet 等特殊函数 backend，以及确有需求时的 simultaneous multivariate coefficient selection。通用 `AsymptoticAt`/transseries 分析不是当前 EFT regulator-renormalization 流程的下一步，也不能拿来替代 ordered Laurent expansion、subtraction 和 regulator limit；若未来另有独立数学需求，应作为不同问题重新定义契约。
+后续不预设自动 renormalization/operator-basis pipeline。理论探索需要什么小操作，就在明确数学边界后逐个增加；operator basis 的发现、闭合与物理解释不交给框架猜测。任意 Gamma/超几何闭式表达式如何稳定地产生完整请求级 Laurent 数据仍是独立的 expansion 难题；参数依赖 Kampé de Fériet、真正 simultaneous multivariate coefficient selection 等也按各自数学需求推进。通用 `AsymptoticAt`/transseries 分析同样不是当前 regulator 工作流的替代物。
 
 ## 4. 请求级终端闭合
 

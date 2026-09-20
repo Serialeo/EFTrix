@@ -679,7 +679,7 @@ Physics 的公共半无限 Wilson 线入口要求同时声明路径 `Future`/`Pa
 
 `IRKampeDeFeriet[A,B,C,D,E,F,x,y]` 是这一标准双超几何函数的显式解析对象，定义为 `sum_{m,n>=0} prod(A)_(m+n) prod(B)_m prod(C)_n / [prod(D)_(m+n) prod(E)_m prod(F)_n] x^m y^n/(m! n!)` 及其从收敛域得到的亚纯延拓；`KampeDeFerietSeriesTerm` 公开返回任意 `(m,n)` 级数项，避免把它变成不可审查的结果标签。当前 EEC 双实相关部分只需要两个这样的函数；这不声称任意双实角结构、更多粒子或一般多变量超几何族已经实现。
 
-Bare 计算路径本身只负责当前积分及其证明；正则化参数的极限、Laurent／渐近展开不重新进入 Bare 请求、积分任务或完整性判据。完整 `BareMatrixElementIR` 之后已经建立独立的 expression-expansion 层，当前实现 ordered `SeriesAt`、parameter catalog、affine derived coordinates、终端 `MultiChart` 分叉、stage/pole ledger 与 fresh reconstruction。它只消费完整 bare 对象，不能改变当前 source 或积分对象的定义。当前下一层重点是基于完整 Laurent coefficient representation 的 ordered principal-part/counterterm extraction；通用 `AsymptoticAt`/transseries 若未来有独立数学需求再另行定义，不属于当前 regulator-renormalization 主线。
+Bare 计算路径本身只负责当前积分及其证明；正则化参数的极限、Laurent／渐近展开不重新进入 Bare 请求、积分任务或完整性判据。完整 `BareMatrixElementIR` 之后已经建立独立的 expression-expansion 层，当前实现 ordered `SeriesAt`、parameter catalog、affine derived coordinates、终端 `MultiChart` 分叉、stage/pole ledger 与 fresh reconstruction。它只消费完整 bare 对象，不能改变当前 source 或积分对象的定义。另有一个完全独立的 `PrincipalPart[expression,variable]` 数学 primitive，只对已经得到的有限 Laurent expression 做负幂投影；它不属于 Bare、operator-mixing 或 renormalization 流水线。通用 `AsymptoticAt`/transseries 若未来有独立数学需求再另行定义。
 
 ### 6.21 完整 integrated bare matrix element 边界
 
@@ -723,24 +723,39 @@ OPMC 的 `J_L`、维数参数或 rapidity regulator 在这个数学层没有不�
 
 `ValidateExpressionExpansionIR` 和 `ValidateExpressionExpansionAtlasIR` 都从 retained complete Bare source 与原始 request fresh 重跑并要求 exact `SameQ`。修改 coefficient、pole ledger、stage expression、分叉顺序或 chart expression 都不能靠标签伪装成成功。stage/atlas 记录只存在内存对象，不写科研缓存。
 
-#### 6.22d ordered principal-part / counterterm extraction 的下一层边界
+#### 6.22d `PrincipalPart`：与物理解释解耦的 Laurent 小操作
 
-expression-expansion 的输出是后续有序奇点提取的输入，但**当前 production 代码尚未实现这一层**。`PP_x`、counterterm assignment、forest subtraction、regulator removal 和 renormalization 不能塞回 `SeriesAt`，也不能由 parameter name 决定。
+当前不建立自动 ordered-renormalization、counterterm 或 operator-mixing IR。理论探索中 operator basis 本身可能随圈数出现新结构，框架不能要求用户在计算前声明一个实际上尚未发现的闭合 basis，也不能从 pole expression 猜测某个结构应被解释成哪个 `Z` 或 mixing entry。
 
-`Examples/Expansion/TwoRegulatorOrderedPoleExtraction.wl` 已用一个完整、可验证的两-regulator closed-form Bare fixture 固定了一圈 scalar 情形的数学顺序。Bare 输入由 `Gamma[eta]`、`Gamma[-eps]`、`x^eps` 和 regulator-dependent powers 组成，没有手写 `1/eta` 或 `1/eps` Laurent pole。现有 expansion 层从这个闭式对象计算 mixed Laurent representation，然后 Example 独立检查：
+因此这里只提供一个独立 primitive：
+
+`PrincipalPart[expression, variable]`.
+
+它的输入是普通 Mathematica expression；标准 FeynCalc internal form 是其自然用例之一，但不是额外的所有权层。`variable` 必须是 commuting scalar symbol，而 `expression` 必须已经是关于该 symbol 的有限 Laurent expression。实现首先只做 `Expand[expression,variable]` 这种与所选变量有关的代数分配，然后逐 additive term 验证该变量只以显式整数幂出现。若一项可写成
 
 \[
-Z_{\eta}(\eta,\epsilon)
-=\frac{e^{\gamma_E\epsilon}x^\epsilon\Gamma(-\epsilon)}{\eta}.
+x^n C,
+\qquad n\in\mathbb Z,
+\qquad \partial_x C=0,
 \]
 
-这说明第一个 counterterm **可以依赖尚未处理的后续 regulator**；在处理 `eta` 时，`eps` 仍是活跃参数。随后必须先按相应低阶结构减去该 counterterm contribution，再执行有序 `eta->0`，得到不再含 `eta` 的 residual matrix element `M1(eps)`。所谓“再次展开”是对这个 `M1(eps)` 再做 eps Laurent expansion，而不是继续在原 Bare 上取另一个 principal part，也不是保留一个仍含 `eta` 的 residual table 直接宣称为下一阶段矩阵元。因此第二阶段得到的 `Z_eps` 不再含 `eta`。
+则 `C` 被整体当作 opaque coefficient；`n<0` 的项进入返回结果，其余项不返回。
 
-Example 同时从两条路径验证这个边界：一条从完整 mixed Laurent representation 去掉 `eta` principal part 并取 `etaLocal->0`；另一条从 exact closed Bare 减去 exact `Z_eta` 后取 `eta->0` 得到 `M1`，再独立对 eps 展开。两条 eps series 完全相同。
+这个 coefficient 可以是任意不含 `x` 的结构，包括普通 scalar functions、另一个 regulator、`Pair[Momentum[b],Momentum[p]]`、Dirac `Dot`、SUN color tensors 或其他标准 FeynCalc heads。`PrincipalPart` 不需要把这些对象转换回 EFTrix IR，也不调用 FeynCalc simplification；它只依赖 Wolfram expression tree 中“是否含当前变量”与“当前变量的整数幂”这两个事实。
 
-这个一圈 scalar fixture 只因 `M^(0)=1` 才能直接把相应 principal part 识别为 `Z_eta M^(0)` 或 `Z_eps M^(0)`。production 实现不得把 `Z=-PP` 或 `Z=PP` 硬编码成普遍定律；在高阶和矩阵/operator mixing 情况，必须结合 Born/低阶矩阵元、已有 `Z`、counterterm products 与明确 scheme 解出本阶 `Z_i`，并记录每次 subtraction 后的 residual matrix element `M_i`。需要保留多少正幂也由这套高阶代数决定。
+反过来，下面这些输入必须失败而不是自动展开：
 
-因此当前后续实现顺序是：先从这个 closed-form Example 出发建立通用 ordered principal-part/counterterm IR 与高阶 coefficient-depth contract；再处理真正需要的特殊函数 expansion backend。通用 `AsymptoticAt`/transseries 不是 regulator renormalization 的替代物，也不是当前下一实施优先级；如果未来另有数学需求，必须作为独立问题重新定义。
+\[
+\frac{1}{x(1+x)},\qquad
+\frac{\Gamma(x)}{x},\qquad
+x^{-1/2}.
+\]
+
+原因是它们还不是关于 `x` 的有限 Laurent representation；决定如何展开、展开到几阶、选择哪个 branch 都属于上游数学问题，不属于 principal-part projection。
+
+`Examples/Expansion/TwoRegulatorPrincipalPart.wl` 先用现有 expansion layer 从 closed-form Gamma/幂函数 Bare fixture 得到 mixed Laurent expression，然后调用 `PrincipalPart[...,etaLocal]`；`epsLocal` 仍完整保留在 coefficient 中。Example 后面的 subtraction 与 `Limit` 都是用户显式写出的普通 Mathematica 操作，用来说明一种可能的研究流程，而不是 `PrincipalPart` 的语义。`Examples/Expansion/PrincipalPartFeynCalc.wl` 则直接在 FeynCalc 10.2.1 的 Lorentz、Dirac 和 color expression 上验证这些 coefficient 原样保留。
+
+因此 principal part 只是一个“algebraic microscope”：它把当前已知 Laurent expression 的 pole terms 准确拿出来；这些 terms 是否代表 counterterm、是否暴露新 operator、是否需要扩大 basis、下一步是否相减或取极限，都由用户根据理论问题决定。
 
 ### 6.23 FeynCalc 数学表达式互操作层
 

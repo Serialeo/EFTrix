@@ -1,42 +1,35 @@
-(* Process-independent two-regulator fixture for the post-Bare expansion
-   layer.  The Bare input is a closed meromorphic expression built from Gamma
+(* Process-independent two-regulator fixture for PrincipalPart.
+
+   The Bare input is a closed meromorphic expression built from Gamma
    functions and regulator-dependent powers.  No Laurent pole is written into
-   the Bare expression by hand.
+   the Bare expression by hand.  The existing expansion layer first produces
+   an already-computed mixed Laurent expression.
 
-   This Example fixes the ordered one-loop scalar semantics with tree
-   normalization M^(0)=1:
+   PrincipalPart is then used only as a small mathematical operation:
 
-     Bare(eta,eps)
-       -> one requested mixed Laurent representation
-       -> Z_eta from the eta principal part
-       -> subtract Z_eta M^(0), then eta->0
-       -> M1(eps)
-       -> expand M1 in eps again
-       -> Z_eps from the eps principal part
-       -> subtract Z_eps M^(0)
-       -> M2(eps).
+     PrincipalPart[series, etaLocal]
 
-   The first counterterm is allowed to depend on the regulator that has not yet
-   been removed.  Thus Z_eta(eta,eps) may contain eps dependence.  After the
-   eta subtraction and ordered eta->0 limit, M1 and the later Z_eps contain no
-   eta.
+   projects that finite Laurent expression onto negative powers of etaLocal,
+   keeping epsLocal dependence inside the coefficients.  The user remains in
+   control of what to do with the result.  This Example manually subtracts the
+   returned principal part and takes etaLocal -> 0, then applies PrincipalPart
+   again to the resulting epsLocal series.
 
-   This is an executable mathematical fixture, not a production Z-factor
-   solver.  Higher perturbative orders and operator mixing also require the
-   appropriate lower-order counterterm products and Born/mixing structures. *)
+   No operator basis, counterterm, Z factor, subtraction scheme or
+   renormalization interpretation is inferred by PrincipalPart. *)
 
 Needs["EFTrix`"];
-ClearAll[TwoRegulatorOrderedPoleExtractionExample];
+ClearAll[TwoRegulatorPrincipalPartExample];
 
-TwoRegulatorOrderedPoleExtractionExample[] := Module[
+TwoRegulatorPrincipalPartExample[] := Module[
   {
     etaParameter,epsParameter,xParameter,
     transverseFactor,bareExpression,structureTag,metadata,task,
     taskValidation,evaluation,bare,bareValidation,closedBareView,closedBare,
     request,expanded,expansionValidation,etaStage,mixedSeries,
-    etaResidueExact,zEtaExact,zEtaSeries,zEtaFromMixed,
+    etaResidueExact,expectedEtaPrincipalPart,etaPrincipalPart,
     m1Exact,m1SeriesFromMixed,m1SeriesIndependent,
-    zEps,m2Series,finalOrderedLimit
+    expectedEpsPrincipalPart,epsPrincipalPart,m2Series,finalOrderedLimit
   },
 
   etaParameter=IRScalarParameter[
@@ -149,7 +142,7 @@ TwoRegulatorOrderedPoleExtractionExample[] := Module[
       |>,
       "RegionExpansion"->None,
       "Provenance"-><|
-        "Purpose"->"TwoRegulatorOrderedPoleExtractionFixture"
+        "Purpose"->"TwoRegulatorPrincipalPartFixture"
       |>,
       "Diagnostics"->{}
     |>
@@ -187,8 +180,8 @@ TwoRegulatorOrderedPoleExtractionExample[] := Module[
 
   (* Ask the existing expansion layer for a genuine mixed Laurent
      representation.  The positive orders are retained as ordinary algebraic
-     data; this one-loop fixture does not claim to determine the depth required
-     by a future higher-loop counterterm recursion. *)
+     data; this Example does not assign them any counterterm or operator-basis
+     interpretation. *)
   request=ExpressionExpansionRequest[
     "ExpansionFixture.MixedLaurentSeries",
     {
@@ -204,64 +197,59 @@ TwoRegulatorOrderedPoleExtractionExample[] := Module[
   etaStage=ExpansionStageExpression[expanded,1];
   mixedSeries=ExpansionStageExpression[expanded,2];
 
-  (* Independent first-regulator residue from the exact Bare expression. *)
+  (* Independent first principal part from the exact Bare residue.
+     This check is external to PrincipalPart: it verifies that the already
+     computed mixed Laurent expression contains the correct eta pole. *)
   etaResidueExact=FullSimplify[
     Limit[eta closedBare,eta->0],
     Assumptions->x>0
   ];
-  zEtaExact=etaResidueExact/eta;
+  expectedEtaPrincipalPart=
+    Normal@Series[
+      etaResidueExact/.eps->epsLocal,
+      {epsLocal,0,1}
+    ]/etaLocal;
 
-  (* The mixed Laurent representation contains the same Z_eta, now itself
-     expanded in eps through the requested eps order. *)
-  zEtaSeries=Normal@Series[
-    etaResidueExact/.eps->epsLocal,
-    {epsLocal,0,1}
-  ];
-  zEtaSeries=zEtaSeries/etaLocal;
-  zEtaFromMixed=
-    Coefficient[mixedSeries,etaLocal,-1]/etaLocal;
+  etaPrincipalPart=PrincipalPart[mixedSeries,etaLocal];
+  If[FailureQ[etaPrincipalPart],Return[etaPrincipalPart,Module]];
 
   If[
     !TrueQ[
       FullSimplify[
-        zEtaFromMixed-zEtaSeries,
+        etaPrincipalPart-expectedEtaPrincipalPart,
         Assumptions->x>0
       ]===0
     ],
     Return[
       Failure[
-        "ExpansionFixtureEtaCountertermMismatch",
-        <|"FromMixedSeries"->zEtaFromMixed,"Independent"->zEtaSeries|>
+        "ExpansionFixtureEtaPrincipalPartMismatch",
+        <|
+          "Actual"->etaPrincipalPart,
+          "Expected"->expectedEtaPrincipalPart
+        |>
       ],
       Module
     ]
   ];
 
-  (* Subtract the exact first counterterm, then take the ordered eta->0 limit.
-     The object passed to the second extraction contains no eta. *)
-  m1Exact=FullSimplify[
-    Limit[closedBare-zEtaExact,eta->0],
-    Assumptions->x>0
-  ];
-  If[!FreeQ[m1Exact,eta],
-    Return[
-      Failure[
-        "ExpansionFixtureEtaSurvivedOrderedLimit",
-        <|"ResidualMatrixElement"->m1Exact|>
-      ],
-      Module
-    ]
-  ];
-
-  (* The same M1 is recovered from the complete mixed Laurent representation:
-     remove its eta principal part and then set etaLocal=0. *)
+  (* Everything after PrincipalPart is deliberately ordinary user-controlled
+     algebra.  The primitive itself does not subtract or take a limit. *)
   m1SeriesFromMixed=FullSimplify[
-    Limit[mixedSeries-zEtaFromMixed,etaLocal->0],
+    Limit[
+      mixedSeries-etaPrincipalPart,
+      etaLocal->0
+    ],
     Assumptions->x>0
   ];
 
-  (* "Expand again": independently expand M1, not Bare, in the second
-     regulator. *)
+  (* Independent exact route used only as an Example cross-check. *)
+  m1Exact=FullSimplify[
+    Limit[
+      closedBare-etaResidueExact/eta,
+      eta->0
+    ],
+    Assumptions->x>0
+  ];
   m1SeriesIndependent=Normal@Series[
     m1Exact/.eps->epsLocal,
     {epsLocal,0,1}
@@ -276,34 +264,43 @@ TwoRegulatorOrderedPoleExtractionExample[] := Module[
     ],
     Return[
       Failure[
-        "ExpansionFixtureSecondExpansionMismatch",
+        "ExpansionFixtureSecondSeriesMismatch",
         <|
           "FromMixedSeries"->m1SeriesFromMixed,
-          "IndependentSecondExpansion"->m1SeriesIndependent
+          "IndependentSeries"->m1SeriesIndependent
         |>
       ],
       Module
     ]
   ];
 
-  (* M1 has a double dimensional pole.  With M^(0)=1, the one-loop fixture
-     identifies Z_eps with the complete eps principal part. *)
-  zEps=
+  expectedEpsPrincipalPart=
     Coefficient[m1SeriesIndependent,epsLocal,-2]/epsLocal^2+
       Coefficient[m1SeriesIndependent,epsLocal,-1]/epsLocal;
+  epsPrincipalPart=PrincipalPart[m1SeriesFromMixed,epsLocal];
+  If[FailureQ[epsPrincipalPart],Return[epsPrincipalPart,Module]];
 
-  If[!FreeQ[zEps,Alternatives[eta,etaLocal]],
+  If[
+    !TrueQ[
+      FullSimplify[
+        epsPrincipalPart-expectedEpsPrincipalPart,
+        Assumptions->x>0
+      ]===0
+    ],
     Return[
       Failure[
-        "ExpansionFixtureSecondCountertermContainsFirstRegulator",
-        <|"Zeps"->zEps|>
+        "ExpansionFixtureEpsPrincipalPartMismatch",
+        <|
+          "Actual"->epsPrincipalPart,
+          "Expected"->expectedEpsPrincipalPart
+        |>
       ],
       Module
     ]
   ];
 
   m2Series=FullSimplify[
-    m1SeriesIndependent-zEps,
+    m1SeriesFromMixed-epsPrincipalPart,
     Assumptions->x>0
   ];
   finalOrderedLimit=FullSimplify[
@@ -318,48 +315,49 @@ TwoRegulatorOrderedPoleExtractionExample[] := Module[
     "Expansion"->expanded,
     "EtaExpansionStage"->etaStage,
     "MixedLaurentSeries"->mixedSeries,
-    "OrderedExtractionFixture"->{
+    "PrincipalPartFixture"->{
       <|
         "Step"->1,
-        "CoordinateID"->"ExpansionFixture.eta",
-        "ExactZ"->zEtaExact,
-        "ZInMixedSeries"->zEtaSeries,
-        "PrincipalPartFromMixedSeries"->zEtaFromMixed,
-        "CountertermContribution"->-zEtaExact,
-        "OrderedLimit"->HoldForm[eta->0],
-        "ResidualMatrixElement"->m1Exact
+        "Variable"->etaLocal,
+        "InputExpression"->mixedSeries,
+        "PrincipalPart"->etaPrincipalPart,
+        "OtherVariableRetained"->
+          !FreeQ[etaPrincipalPart,epsLocal],
+        "UserRemainderBeforeLimit"->
+          FullSimplify[mixedSeries-etaPrincipalPart],
+        "UserResultAfterLimit"->m1SeriesFromMixed
       |>,
       <|
         "Step"->2,
-        "CoordinateID"->"ExpansionFixture.eps",
-        "InputMatrixElement"->m1Exact,
-        "SecondExpansion"->m1SeriesIndependent,
-        "SameSeriesRecoveredFromMixedExpansion"->m1SeriesFromMixed,
-        "Z"->zEps,
-        "CountertermContribution"->-zEps,
-        "ResidualMatrixElement"->m2Series
+        "Variable"->epsLocal,
+        "InputExpression"->m1SeriesFromMixed,
+        "PrincipalPart"->epsPrincipalPart,
+        "UserRemainderBeforeLimit"->m2Series,
+        "UserResultAfterLimit"->finalOrderedLimit
       |>
     },
-    "FinalOrderedLimit"->finalOrderedLimit,
+    "IndependentChecks"-><|
+      "EtaPrincipalPart"->expectedEtaPrincipalPart,
+      "SecondSeries"->m1SeriesIndependent,
+      "EpsPrincipalPart"->expectedEpsPrincipalPart
+    |>,
     "Semantics"-><|
-      "FirstZMayDependOnLaterRegulator"->True,
-      "FirstResidualContainsFirstRegulator"->False,
-      "SecondZContainsFirstRegulator"->False,
-      "SecondExpansionInput"->
-        "ResidualMatrixElementAfterFirstSubtractionAndOrderedLimit",
+      "PrincipalPartInfersOperatorBasis"->False,
+      "PrincipalPartInfersCounterterm"->False,
+      "PrincipalPartTakesLimit"->False,
+      "PrincipalPartExpandsClosedFunctions"->False,
       "BareContainsExplicitLaurentPoles"->False
     |>
   |>
 ];
 
 (* Example:
-   result=TwoRegulatorOrderedPoleExtractionExample[];
+   result=TwoRegulatorPrincipalPartExample[];
 
    The Bare object contains only Gamma functions and regulator-dependent
-   powers; the Laurent poles are generated by the expansion module.
+   powers; the Laurent expression is generated by the expansion module.
 
-   The first Z_eta is allowed to depend on eps.  Only after subtracting it and
-   taking eta->0 do we obtain M1(eps).  The second expansion is performed on
-   M1, so Z_eps contains no eta.
-
-   No production ordered-extraction API is called by this Example. *)
+   PrincipalPart is then applied to the already-computed series.  The user,
+   not PrincipalPart, decides whether to subtract the result, take a limit,
+   interpret it as a counterterm, or use it to explore new operator
+   structures. *)
