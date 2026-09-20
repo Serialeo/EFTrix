@@ -20,21 +20,29 @@ ToFeynCalcExpression::usage = "ToFeynCalcExpression[objectOrExpression] converts
 FeynCalcExpressionData::usage = "FeynCalcExpressionData[objectOrExpression] returns a native FeynCalc Expression and its atomic Bindings, algebra Spaces and package version. Parameter dependence remains explicit; no saved source expression is used by the inverse.";
 FromFeynCalcExpression::usage = "FromFeynCalcExpression[expression,data] parses native FeynCalc operations using the atomic environment from FeynCalcExpressionData. It reconstructs mathematics from the supplied expression and does not return a saved source copy. Unsupported native nodes fail.";
 ValidateFeynCalcRoundTrip::usage = "ValidateFeynCalcRoundTrip[objectOrExpression] validates the mathematical payload, converts it to FeynCalc internal form, verifies no unsupported EFTrix algebra remains, and independently parses the native result and compares its canonical mathematical content with the source.";
-ExpressionExpansionRequest::usage = "ExpressionExpansionRequest[id,pipeline] or ExpressionExpansionRequest[id,<|\"Coordinates\"->coordinates,\"Pipeline\"->pipeline|>] declares one ordered expansion pipeline applied only after complete BareMatrixElementIR construction. It is independent of CalculationRequest and never changes Bare completion.";
+ExpressionExpansionRequest::usage = "ExpressionExpansionRequest[id,pipeline] or ExpressionExpansionRequest[id,<|\"Coordinates\"->coordinates,\"Pipeline\"->pipeline|>] declares one post-Bare analytic expansion request. A pipeline is either an ordered SeriesAt sequence or an optional common SeriesAt prefix followed by one terminal MultiChart stage.";
 DerivedExpansionCoordinate::usage = "DerivedExpansionCoordinate[id,expression] declares an affine local analytic coordinate built only from scalar parameters already declared by the complete bare source.";
-SeriesAt::usage = "SeriesAt[coordinateID,center,throughOrder,options] declares one Taylor/Laurent stage. The first implementation supports an exact nonzero integer/rational Scale, a fresh display Variable and HoldFixed parameter IDs.";
+SeriesAt::usage = "SeriesAt[coordinateID,center,throughOrder,options] declares one Taylor/Laurent stage. The current implementation supports an exact nonzero integer/rational Scale, a fresh display Variable and HoldFixed parameter IDs.";
+ExpansionChart::usage = "ExpansionChart[id,pipeline] declares one named nonempty local chart consisting only of ordered SeriesAt stages. It is meaningful only inside a terminal MultiChart stage.";
+MultiChart::usage = "MultiChart[charts] declares a terminal branch point with at least two uniquely named ExpansionChart objects. Every chart starts from the same exact common upstream coefficient state; charts are never applied sequentially to one another.";
 ExpansionStageIR::usage = "ExpansionStageIR[id,data] stores one resolved expansion stage, its sparse mixed-power coefficient terms, valuation/pole ledger, order budget, remainder, reconstructed expression and FeynCalc consistency record.";
-ExpressionExpansionIR::usage = "ExpressionExpansionIR[id,data] is a truncated analytic representation of a complete BareMatrixElementIR after one ordered expansion pipeline. It is not a BareMatrixElementIR and performs no subtraction or renormalization.";
+ExpansionChartIR::usage = "ExpansionChartIR[id,data] stores one chart-local stage ledger and final local expression downstream of a shared common expansion prefix.";
+ExpressionExpansionIR::usage = "ExpressionExpansionIR[id,data] is a single-chart truncated analytic representation of a complete BareMatrixElementIR after one ordered expansion pipeline. It is not a BareMatrixElementIR and performs no subtraction or renormalization.";
+ExpressionExpansionAtlasIR::usage = "ExpressionExpansionAtlasIR[id,data] stores one common expansion prefix and multiple independent local chart expansions of the same complete BareMatrixElementIR. It has no single mathematical expression and carries no subtraction or renormalization semantics.";
 ExpansionParameterCatalog::usage = "ExpansionParameterCatalog[bare] reconstructs and deduplicates scalar parameters from complete bare source tasks plus explicit top-level analytic requirements, retaining roles, assumptions, mass dimensions and provenance.";
 ExpansionCoordinateGraph::usage = "ExpansionCoordinateGraph[source,request] combines source parameters with request-declared affine derived coordinates and records their dependency Jacobian/rank.";
-ValidateExpressionExpansionRequest::usage = "ValidateExpressionExpansionRequest[request] validates only the structural ordered expansion declaration. Source-dependent coordinate validation occurs when the pipeline is compiled.";
-ExpandAnalyticExpression::usage = "ExpandAnalyticExpression[bare,request] compiles and executes the ordered SeriesAt pipeline only after a complete BareMatrixElementIR has been validated, preserving a per-stage coefficient/pole ledger and validating every coefficient through the FeynCalc round-trip contract. It does not expand individual bare contributions before the complete bare sum exists.";
-ExpansionHistory::usage = "ExpansionHistory[result] returns the ordered stage declarations, resolved coordinates, valuations and retained pole counts of a validated ExpressionExpansionIR.";
-ExpansionPoleLedger::usage = "ExpansionPoleLedger[result] returns the retained per-stage pole/valuation records of an ExpressionExpansionIR without performing subtraction or cancellation.";
-ExpansionStageExpression::usage = "ExpansionStageExpression[result,i] reconstructs the exact truncated expression after stage i; i=0 returns the completed source expression before expansion.";
-ExpansionCoefficient::usage = "ExpansionCoefficient[result,powers] extracts the coefficient of a mixed local-coordinate power vector from the final coefficient tree. A missing term inside every requested ThroughOrder is exact zero; a power beyond any computed order returns Failure rather than pretending that an uncomputed coefficient vanishes.";
+ValidateExpressionExpansionRequest::usage = "ValidateExpressionExpansionRequest[request] validates the structural linear-or-terminal-multichart declaration only. Source-dependent coordinate and pivot validation occurs when the complete request is compiled.";
+ExpandAnalyticExpression::usage = "ExpandAnalyticExpression[bare,request] compiles the complete request before executing any Series. A linear request returns ExpressionExpansionIR; a terminal MultiChart request returns ExpressionExpansionAtlasIR whose charts all branch from one common upstream coefficient state.";
+ExpansionHistory::usage = "ExpansionHistory[result] returns stage summaries. For an ExpressionExpansionAtlasIR it returns common and chart-local histories; ExpansionHistory[atlas,chartID] returns the combined common-plus-chart sequence.";
+ExpansionPoleLedger::usage = "ExpansionPoleLedger[result] returns retained pole/valuation records without performing subtraction or cancellation. For an atlas it can return all charts or one combined chart path.";
+ExpansionStageExpression::usage = "ExpansionStageExpression[result,i] reconstructs stage i of a linear result; ExpansionStageExpression[atlas,chartID,i] addresses one chart path. i=0 returns the completed source expression before expansion.";
+ExpansionCoefficient::usage = "ExpansionCoefficient[result,powers] extracts a final mixed-power coefficient from a linear result; ExpansionCoefficient[atlas,chartID,powers] does the same along one common-plus-chart path. A power beyond any computed ThroughOrder returns Failure.";
+ExpansionChartIDs::usage = "ExpansionChartIDs[atlas] returns the declared chart IDs in deterministic request order.";
+ExpansionChartExpression::usage = "ExpansionChartExpression[atlas,chartID] returns the final truncated local expression for one chart of an ExpressionExpansionAtlasIR.";
 ValidateExpansionStageIR::usage = "ValidateExpansionStageIR[stage] validates one stored expansion stage and its FeynCalc-compatible reconstructed expression.";
-ValidateExpressionExpansionIR::usage = "ValidateExpressionExpansionIR[result] recompiles the full pipeline from its retained source and original request and requires exact reconstruction.";
+ValidateExpansionChartIR::usage = "ValidateExpansionChartIR[chart] validates one chart-local stage sequence and final expression.";
+ValidateExpressionExpansionIR::usage = "ValidateExpressionExpansionIR[result] recompiles a linear pipeline from its retained source and original request and requires exact reconstruction.";
+ValidateExpressionExpansionAtlasIR::usage = "ValidateExpressionExpansionAtlasIR[atlas] recompiles the complete common-prefix and multi-chart request from its retained source and requires exact reconstruction.";
 IRKampeDeFeriet::usage = "IRKampeDeFeriet[combinedNumerator,firstNumerator,secondNumerator,combinedDenominator,firstDenominator,secondDenominator,x,y] denotes the Kampé de Fériet double hypergeometric function Sum_{m,n>=0} [(combinedNumerator)_(m+n) (firstNumerator)_m (secondNumerator)_n]/[(combinedDenominator)_(m+n) (firstDenominator)_m (secondDenominator)_n] x^m y^n/(m! n!), with the exact meromorphic continuation from its convergent double-series domain.";
 KampeDeFerietSeriesTerm::usage = "KampeDeFerietSeriesTerm[function,m,n] returns the exact (m,n) double-series term of an IRKampeDeFeriet function for nonnegative integers m,n.";
 ReduceTwoCutUnitEndpointLaplaceIntegral::usage = "ReduceTwoCutUnitEndpointLaplaceIntegral[scalarKernels,requirements] exactly integrates the currently supported two-massless-cut unit-transverse-endpoint family at generic regulator parameters. The finite-regulator answer uses ordinary generalized hypergeometric functions and Kampé de Fériet functions; no regulator limit or Laurent expansion is performed.";
@@ -117,7 +125,9 @@ Scan[
     "ScalarEndpointParameterizationIR",
     "AnalyticIntegralEvaluationIR", "BareMatrixElementIR", "IBPMasterEvaluationIR",
     "ExpressionExpansionRequest", "DerivedExpansionCoordinate", "SeriesAt",
-    "ExpansionStageIR", "ExpressionExpansionIR",
+    "ExpansionChart", "MultiChart",
+    "ExpansionStageIR", "ExpansionChartIR", "ExpressionExpansionIR",
+    "ExpressionExpansionAtlasIR",
     "IRRepresentation", "IRTransverseDelta", "IRTransverseRadius",
     "IRRapidityScale", "IRRapidityExponent",
 
@@ -217,7 +227,9 @@ Scan[
     "ExpansionParameterCatalog", "ExpansionCoordinateGraph",
     "ValidateExpressionExpansionRequest", "ExpandAnalyticExpression",
     "ExpansionHistory", "ExpansionPoleLedger", "ExpansionStageExpression", "ExpansionCoefficient",
-    "ValidateExpansionStageIR", "ValidateExpressionExpansionIR",
+    "ExpansionChartIDs", "ExpansionChartExpression",
+    "ValidateExpansionStageIR", "ValidateExpansionChartIR",
+    "ValidateExpressionExpansionIR", "ValidateExpressionExpansionAtlasIR",
     "BuildPhaseSpaceParameterization", "ValidatePhaseSpaceParameterizationIR",
     "ReduceTransverseFourier", "ValidateTransverseFourierReductionIR",
     "BuildCoupledTransverseRepresentation", "ValidateCoupledTransverseRepresentationIR",

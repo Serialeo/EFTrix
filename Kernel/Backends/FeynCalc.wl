@@ -52,7 +52,10 @@ fcBridgeCoordinateQ[x_] := MemberQ[
   Length[x]>0 && AllTrue[List@@x,IntegerQ];
 fcBridgeScalarHeadQ[h_] := MemberQ[
     {Plus,Times,Power,Exp,Log,Abs,Re,Im,Conjugate,Gamma,Beta,PolyGamma,
-     Pochhammer,Factorial,Sin,Cos,Tan,Cot,Sec,Csc,Sinh,Cosh,Tanh,ArcTan,ArcSin,ArcCos,
+     Pochhammer,Factorial,
+     Sin,Cos,Tan,Cot,Sec,Csc,Sinh,Cosh,Tanh,Coth,Sech,Csch,
+     ArcSin,ArcCos,ArcTan,ArcCot,ArcSec,ArcCsc,
+     ArcSinh,ArcCosh,ArcTanh,ArcCoth,ArcSech,ArcCsch,
      BesselJ,BesselY,BesselI,BesselK,Hypergeometric2F1,HypergeometricPFQ,
      Hypergeometric0F1,Hypergeometric1F1,HypergeometricU,MeijerG,PolyLog,Zeta,
      HeavisideTheta,DiracDelta,Sign,Piecewise,ConditionalExpression,

@@ -8,9 +8,119 @@ ExpressionExpansionRequest[id_String,pipeline_List] :=
     <|"Coordinates"->{}, "Pipeline"->pipeline|>
   ];
 
+expansionChartDeclarationData[
+  chart:ExpansionChart[id_String,pipeline_List]
+] := Module[{},
+  If[
+    StringLength[id]===0 || pipeline==={} ||
+      !AllTrue[pipeline,MatchQ[#,_SeriesAt]&],
+    Return[
+      expressionExpansionFailure[
+        "NonemptySeriesAtChartPipelineRequired",
+        <|"Chart"->HoldForm[chart]|>
+      ],
+      Module
+    ]
+  ];
+  <|"ID"->id,"Declaration"->chart,"Pipeline"->pipeline|>
+];
+expansionChartDeclarationData[chart_] :=
+  expressionExpansionFailure[
+    "ExpansionChartRequired",
+    <|"Chart"->HoldForm[chart]|>
+  ];
+
+expansionMultiChartDeclarationData[
+  stage:MultiChart[charts_List]
+] := Module[{chartData,ids},
+  If[Length[charts]<2,
+    Return[
+      expressionExpansionFailure[
+        "AtLeastTwoExpansionChartsRequired",
+        <|"Stage"->HoldForm[stage]|>
+      ],
+      Module
+    ]
+  ];
+  chartData=expansionChartDeclarationData/@charts;
+  If[!FreeQ[chartData,_Failure],
+    Return[FirstCase[chartData,f_Failure:>f],Module]
+  ];
+  ids=Lookup[chartData,"ID"];
+  If[!DuplicateFreeQ[ids],
+    Return[
+      expressionExpansionFailure[
+        "DuplicateExpansionChartIDs",
+        <|"ChartIDs"->ids|>
+      ],
+      Module
+    ]
+  ];
+  <|"Declaration"->stage,"Charts"->chartData|>
+];
+expansionMultiChartDeclarationData[stage_] :=
+  expressionExpansionFailure[
+    "MultiChartRequired",
+    <|"Stage"->HoldForm[stage]|>
+  ];
+
+expansionPipelineDeclarationData[pipeline_List] := Module[
+  {chartPositions,prefix,multi},
+  If[pipeline==={},
+    Return[
+      expressionExpansionFailure["NonemptySupportedExpansionPipelineRequired"],
+      Module
+    ]
+  ];
+  chartPositions=Flatten@Position[pipeline,_MultiChart,{1}];
+  If[chartPositions==={},
+    If[!AllTrue[pipeline,MatchQ[#,_SeriesAt]&],
+      Return[
+        expressionExpansionFailure[
+          "SupportedExpansionStageRequired",
+          <|"Pipeline"->pipeline|>
+        ],
+        Module
+      ]
+    ];
+    Return[
+      <|"Kind"->"Linear","CommonPipeline"->pipeline,"MultiChart"->None|>,
+      Module
+    ]
+  ];
+  If[
+    Length[chartPositions]=!=1 || First[chartPositions]=!=Length[pipeline],
+    Return[
+      expressionExpansionFailure[
+        "TerminalSingleMultiChartRequired",
+        <|"Pipeline"->pipeline|>
+      ],
+      Module
+    ]
+  ];
+  prefix=Most[pipeline];
+  If[!AllTrue[prefix,MatchQ[#,_SeriesAt]&],
+    Return[
+      expressionExpansionFailure[
+        "OnlySeriesAtMayPrecedeMultiChart",
+        <|"Pipeline"->pipeline|>
+      ],
+      Module
+    ]
+  ];
+  multi=expansionMultiChartDeclarationData[Last[pipeline]];
+  If[FailureQ[multi],Return[multi,Module]];
+  <|"Kind"->"MultiChart","CommonPipeline"->prefix,"MultiChart"->multi|>
+];
+expansionPipelineDeclarationData[pipeline_] :=
+  expressionExpansionFailure[
+    "ExpansionPipelineListRequired",
+    <|"Pipeline"->HoldForm[pipeline]|>
+  ];
+
 expansionRequestData[
   request:ExpressionExpansionRequest[id_String,data_Association]
-] := Module[{coordinates,pipeline,unknown},
+] := Module[{coordinates,pipeline,pipelineData,unknown},
   unknown=Complement[Keys[data],{"Coordinates","Pipeline"}];
   If[unknown=!={},
     Return[
@@ -44,13 +154,12 @@ expansionRequestData[
       Module
     ]
   ];
-  If[
-    pipeline==={} || !ListQ[pipeline] ||
-      !AllTrue[pipeline,MatchQ[#,_SeriesAt]&],
+  pipelineData=expansionPipelineDeclarationData[pipeline];
+  If[FailureQ[pipelineData],
     Return[
       expressionExpansionFailure[
-        "NonemptySupportedExpansionPipelineRequired",
-        <|"RequestID"->id,"Pipeline"->pipeline|>
+        "InvalidExpressionExpansionPipeline",
+        <|"RequestID"->id,"Cause"->pipelineData|>
       ],
       Module
     ]
@@ -510,27 +619,93 @@ expansionCompileSeriesStage[
 expansionCompileSeriesStage[___] :=
   expressionExpansionFailure["InternalSeriesStageCompilerContractViolation"];
 
+expansionCompileSeriesSequence[
+  declarations_List,
+  graph_Association,
+  sourceExpression_,
+  scopeID_,
+  startIndex_Integer,
+  initialEliminated_List,
+  initialUsedLocalVariables_List
+] := Module[
+  {
+    compiledStages={},eliminated=initialEliminated,
+    usedLocalVariables=initialUsedLocalVariables,
+    stageData,compiled,index,offset
+  },
+  Do[
+    index=startIndex+offset-1;
+    stageData=expansionStageData[declarations[[offset]]];
+    If[FailureQ[stageData],Return[stageData,Module]];
+    compiled=expansionCompileSeriesStage[
+      stageData,graph,sourceExpression,scopeID,index,
+      eliminated,usedLocalVariables
+    ];
+    If[FailureQ[compiled],Return[compiled,Module]];
+    AppendTo[compiledStages,compiled];
+    AppendTo[eliminated,compiled["PivotParameterID"]];
+    AppendTo[usedLocalVariables,compiled["LocalVariable"]],
+    {offset,Length[declarations]}
+  ];
+  <|
+    "Stages"->compiledStages,
+    "EliminatedParameterIDs"->eliminated,
+    "UsedLocalVariables"->usedLocalVariables
+  |>
+];
+
 expansionCompilePipeline[
   sourceExpression_,
   requestData_Association,
   graph_Association
 ] := Module[
-  {compiledStages={},eliminated={},stageData,compiled,index,requestID},
+  {requestID,plan,common,compiledCharts},
   requestID=requestData["ID"];
-  Do[
-    stageData=expansionStageData[requestData["Pipeline"][[index]]];
-    If[FailureQ[stageData],Return[stageData,Module]];
-    compiled=expansionCompileSeriesStage[
-      stageData,graph,sourceExpression,requestID,index,eliminated,
-      If[compiledStages==={}, {}, Lookup[compiledStages,"LocalVariable"]]
-    ];
-    If[FailureQ[compiled],Return[compiled,Module]];
-    AppendTo[compiledStages,compiled];
-    AppendTo[eliminated,compiled["PivotParameterID"]],
-    {index,Length[requestData["Pipeline"]]}
+  plan=expansionPipelineDeclarationData[requestData["Pipeline"]];
+  If[FailureQ[plan],Return[plan,Module]];
+  common=expansionCompileSeriesSequence[
+    plan["CommonPipeline"],graph,sourceExpression,requestID,1,{},{}
+  ];
+  If[FailureQ[common],Return[common,Module]];
+  If[plan["Kind"]==="Linear",
+    Return[
+      <|
+        "Kind"->"Linear",
+        "Stages"->common["Stages"],
+        "EliminatedParameterIDs"->common["EliminatedParameterIDs"],
+        "UsedLocalVariables"->common["UsedLocalVariables"]
+      |>,
+      Module
+    ]
+  ];
+  compiledCharts=Map[
+    Function[chart,Module[{branch},
+      branch=expansionCompileSeriesSequence[
+        chart["Pipeline"],graph,sourceExpression,
+        {requestID,"Chart",chart["ID"]},
+        Length[common["Stages"]]+1,
+        common["EliminatedParameterIDs"],
+        common["UsedLocalVariables"]
+      ];
+      If[FailureQ[branch],Return[branch,Module]];
+      <|
+        "ID"->chart["ID"],
+        "Declaration"->chart["Declaration"],
+        "Stages"->branch["Stages"],
+        "EliminatedParameterIDs"->branch["EliminatedParameterIDs"],
+        "UsedLocalVariables"->branch["UsedLocalVariables"]
+      |>
+    ]],
+    plan["MultiChart","Charts"]
+  ];
+  If[!FreeQ[compiledCharts,_Failure],
+    Return[FirstCase[compiledCharts,f_Failure:>f],Module]
   ];
   <|
-    "Stages"->compiledStages,
-    "EliminatedParameterIDs"->eliminated
+    "Kind"->"MultiChart",
+    "Stages"->common["Stages"],
+    "EliminatedParameterIDs"->common["EliminatedParameterIDs"],
+    "UsedLocalVariables"->common["UsedLocalVariables"],
+    "Charts"->compiledCharts
   |>
 ];

@@ -93,21 +93,21 @@ fresh 验收已经覆盖 OPMC 当前 35 个 bare tasks、5 条有限支撑 real-
 
 用户通过一个 `ExpressionExpansionRequest` 一次列出 ordered `SeriesAt` stages，不逐次调用底层展开。`SeriesAt[parameterID,center,throughOrder]` 自动生成 deterministic fresh local coordinate，也可显式给显示 `Variable`；`D=4-2 epsilon` 由 `"Scale"->-2` 精确声明。当前 compiler 在执行前验证所有 coordinate、pivot、local-variable 捕获/重复、affine inverse 与质量维数；第一阶段 Scale 限于非零 exact integer/rational，有量纲 coordinate 仅支持零中心。
 
-`DerivedExpansionCoordinate[id,expression]` 已支持由 source symbolic parameters 构造的 affine coordinate，并记录 dependency/Jacobian/rank。实际验收已确认 `deltaD=D-4` 与直接 `D=4-2 epsilon` 得到同一展开结果，未声明 symbol 会失败。`OPMC_Research.tex` 的 `delta_D=J_L+2`、`delta_cap=delta_D-2 epsilon_d`、`delta_B=delta_D-4 epsilon_d` 可以由这一图表示；但互不相容中心的 multi-chart 执行，以及从一个已经截断的局部 chart 重心到另一个 chart，当前未实现。后者不能通过简单变量替换伪造，因为有限阶旧中心展开一般不足以决定新中心局部级数。
+`DerivedExpansionCoordinate[id,expression]` 已支持由 source symbolic parameters 构造的 affine coordinate，并记录 dependency/Jacobian/rank；affine 判定按总单项式次数执行，交叉乘积不会被误收。实际验收已确认 `deltaD=D-4` 与直接 `D=4-2 epsilon` 得到同一展开结果，未声明 symbol 会失败。顶层 request 现在可在可选的公共 `SeriesAt` 前缀之后使用一个终端 `MultiChart`，其中每个 `ExpansionChart` 从完全相同的公共 sparse coefficient state 独立开始，因此同一底层参数可以在兄弟 chart 中采用不同局部中心。一个 chart 内若试图把已经截断过的底层参数重新换中心仍明确失败；有限阶旧中心展开不能通过变量替换伪造新中心局部级数。
 
 ### 3.3 compile-once ordered `SeriesAt` pipeline — 第一阶段已完成
 
 一次 request 的 stage 列表就是展开顺序；`ExpandAnalyticExpression[bare,request]` 在任何 `Series` 执行前先编译整条 pipeline，因此未知 coordinate、无唯一 pivot、重复 local variable 等错误不会等前一级昂贵展开后才暴露。执行器在 sparse mixed-power coefficient table 上逐 stage 变换，后一 stage 直接处理前一级 coefficient expressions。
 
-当前 order-budget 策略明确记录为 `WholeCoefficientSeries`：每个完整 coefficient expression 直接交给 Wolfram `Series` 到用户目标阶数，Gamma/普通 hypergeometric 等 System heads 的内部 pole 补阶由同一次完整 series 运算承担；尚未实现拆分特殊函数子任务的显式 budget propagation。不同 `SeriesAt` 顺序不默认可交换。`AsymptoticAt`、simultaneous multivariate truncation 与显式 multi-chart stage 仍是下一阶段能力。
+当前 order-budget 策略明确记录为 `WholeCoefficientSeries`：每个完整 coefficient expression 直接交给 Wolfram `Series` 到用户目标阶数，Gamma/普通 hypergeometric 等 System heads 的内部 pole 补阶由同一次完整 series 运算承担；尚未实现拆分特殊函数子任务的显式 budget propagation。不同 `SeriesAt` 顺序不默认可交换。整个线性前缀和所有 chart-local pipeline 会在第一次 `Series` 前全部编译；`AsymptoticAt` 与 simultaneous multivariate truncation 仍是下一阶段能力。
 
-OPMC manuscript 的 generic-`J_L` hierarchy 继续作为后续物理验收目标：`eta_R -> 0` 在 fixed `epsilon_d`、generic `J_L` 下执行，再从共同上游结果建立 `delta_D=0` 与 `delta_B=0` 两个局部 chart。当前已用不含物理系数的纯数学核验证 `eta_R -> delta_D -> epsilon_d` 三段编译/执行：`eta_R^-2`、`(delta_D eta_R)^-1` 等 mixed poles 会一直留在 sparse coefficient/pole ledger；这只验证通用解析流水线，不是 OPMC 计算结果。`PP_x`、subtraction、counterterm 与 renormalization 不进入这个模块。
+OPMC manuscript 的 generic-`J_L` hierarchy 继续作为后续物理验收目标：`eta_R -> 0` 在 fixed `epsilon_d`、generic `J_L` 下执行，再从共同上游结果分别建立不同局部 chart。当前通用数学核已经验证“公共前缀 → 多个互不串行的局部 chart”的编译和执行：每个分支只消费同一个公共 coefficient state，mixed poles 沿各自 sparse coefficient/pole ledger 保留；这只验证通用解析机制，不是 OPMC 计算结果。`PP_x`、subtraction、counterterm 与 renormalization 不进入这个模块。
 
 ### 3.4 expansion history、pole ledger 与 result boundary — 第一阶段已完成
 
-每一级 `ExpansionStageIR` 当前保存原始 declaration、resolved coordinate/pivot、held-fixed IDs、input-stage reference、`ThroughOrder`、sparse mixed-power coefficients、实际 valuation、`WholeCoefficientSeries` order-budget record、Big-O remainder、pole ledger、active local variables、可重建 expression 与 FeynCalc validation。`ExpansionHistory`、`ExpansionStageExpression`、`ExpansionCoefficient` 和 `ExpansionPoleLedger` 提供只读访问。记录仅存在当前内存对象中，不产生科研缓存。
+每一级 `ExpansionStageIR` 当前保存原始 declaration、resolved coordinate/pivot、held-fixed IDs、input-stage reference、`ThroughOrder`、sparse mixed-power coefficients、实际 valuation、`WholeCoefficientSeries` order-budget record、Big-O remainder、pole ledger、active local variables、可重建 expression 与 FeynCalc validation。线性请求继续返回 `ExpressionExpansionIR`；multi-chart 请求返回 `ExpressionExpansionAtlasIR`，其中公共 stages 只保存一次，各 `ExpansionChartIR` 只保存本分支的 stage ledger 和最终局部 expression。`ExpansionHistory`、`ExpansionStageExpression`、`ExpansionCoefficient`、`ExpansionPoleLedger`、`ExpansionChartIDs` 和 `ExpansionChartExpression` 提供只读访问。atlas 本身没有单一数学表达式，必须显式选择 chart。记录仅存在当前内存对象中，不产生科研缓存。
 
-pole ledger 保存所有当前 power vector 中含负次幂的项，并标记为 `Retained`；后续预期抵消不能使 expansion layer 删除它们。`ExpressionExpansionIR` 只保留一次完整 bare source、request、catalog、coordinate graph、stage ledger 和最终 expression，不在顶层复制最后一级 coefficient/pole table。进入 pipeline 前完整 bare source 自身必须先通过 FeynCalc round-trip；每级 coefficients 与重建 expression 再分别验证。`ValidateExpressionExpansionIR` 从 retained bare + request fresh 重跑整条 pipeline 并要求 exact `SameQ`。当前负向验收确认：篡改 stage pole ledger 会触发 `ExpansionStagePoleLedgerMismatch`，篡改最终表达式会触发 `ExpressionExpansionReconstructionMismatch`。`ExpansionCoefficient` 只在已请求的 `ThroughOrder` 范围内把缺项解释为精确零，越界 power 返回 Failure。finite part 只由该 accessor 显式提取，绝不自动替代完整展开结果。
+pole ledger 保存所有当前 power vector 中含负次幂的项，并标记为 `Retained`；后续预期抵消不能使 expansion layer 删除它们。进入 pipeline 前完整 bare source 自身必须先通过 FeynCalc round-trip；每级 coefficients 与重建 expression 再分别验证。`ValidateExpressionExpansionIR` fresh 重建线性请求，`ValidateExpressionExpansionAtlasIR` fresh 重建公共前缀及全部 chart，并均要求 exact `SameQ`。当前负向验收确认：篡改 stage pole ledger、线性最终表达式或任一 chart 的最终表达式都会被拒绝。`ExpansionCoefficient` 只在已请求的 `ThroughOrder` 范围内把缺项解释为精确零，越界 power 返回 Failure。finite part 只由该 accessor 显式提取，绝不自动替代完整展开结果。
 
 ### 3.5 special-function expansion ownership
 
@@ -115,7 +115,7 @@ pole ledger 保存所有当前 power vector 中含负次幂的项，并标记为
 
 ### 3.6 下一实施范围
 
-下一步优先补**显式 multi-chart stage**，使同一个共同上游展开结果可以分别建立 `delta_D=0` 与 `delta_B=0` 等互不相容局部 charts，而不是把一个已经截断的局部 series 非法重心到另一个中心。随后实现真实需要的 `AsymptoticAt`（方向、幂/对数 ordering、remainder）和参数依赖 Kampé de Fériet 等特殊函数的独立数学 backend。OPMC 完整物理 `J_L`/rapidity 流水线只能在相应完整 analytic source 闭合后做请求级验收；未完成 OPMC 积分和论文手写结果都不能成为生产系数。
+下一步实现真实需要的 `AsymptoticAt`（方向、幂/对数 ordering、remainder）、真正 simultaneous multivariate truncation，以及参数依赖 Kampé de Fériet 等特殊函数的独立数学 backend。multi-chart 已只作为通用解析分叉能力存在，不承载 subtraction/forest 语义，也不允许从一个已经截断的 chart 非法重心到另一个中心。OPMC 完整物理 `J_L`/rapidity 流水线只能在相应完整 analytic source 闭合后做请求级验收；未完成 OPMC 积分和论文手写结果都不能成为生产系数。
 
 ## 4. 请求级终端闭合
 
