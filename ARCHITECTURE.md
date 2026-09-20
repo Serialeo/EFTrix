@@ -679,7 +679,7 @@ Physics 的公共半无限 Wilson 线入口要求同时声明路径 `Future`/`Pa
 
 `IRKampeDeFeriet[A,B,C,D,E,F,x,y]` 是这一标准双超几何函数的显式解析对象，定义为 `sum_{m,n>=0} prod(A)_(m+n) prod(B)_m prod(C)_n / [prod(D)_(m+n) prod(E)_m prod(F)_n] x^m y^n/(m! n!)` 及其从收敛域得到的亚纯延拓；`KampeDeFerietSeriesTerm` 公开返回任意 `(m,n)` 级数项，避免把它变成不可审查的结果标签。当前 EEC 双实相关部分只需要两个这样的函数；这不声称任意双实角结构、更多粒子或一般多变量超几何族已经实现。
 
-Bare 计算路径本身只负责当前积分及其证明；正则化参数的极限、Laurent／渐近展开不重新进入 Bare 请求、积分任务或完整性判据。完整 `BareMatrixElementIR` 之后已经建立独立的 expression-expansion 层，当前实现 ordered `SeriesAt`、parameter catalog、affine derived coordinates、终端 `MultiChart` 分叉、stage/pole ledger 与 fresh reconstruction。它只消费完整 bare 对象，不能改变当前 source 或积分对象的定义；`AsymptoticAt`、真正 simultaneous multivariate truncation 和额外特殊函数 backend 仍属后续范围。
+Bare 计算路径本身只负责当前积分及其证明；正则化参数的极限、Laurent／渐近展开不重新进入 Bare 请求、积分任务或完整性判据。完整 `BareMatrixElementIR` 之后已经建立独立的 expression-expansion 层，当前实现 ordered `SeriesAt`、parameter catalog、affine derived coordinates、终端 `MultiChart` 分叉、stage/pole ledger 与 fresh reconstruction。它只消费完整 bare 对象，不能改变当前 source 或积分对象的定义。当前下一层重点是基于完整 Laurent coefficient representation 的 ordered principal-part/counterterm extraction；通用 `AsymptoticAt`/transseries 若未来有独立数学需求再另行定义，不属于当前 regulator-renormalization 主线。
 
 ### 6.21 完整 integrated bare matrix element 边界
 
@@ -695,72 +695,52 @@ Bare 计算路径本身只负责当前积分及其证明；正则化参数的极
 
 ### 6.22 完整 Bare 对象之后的通用表达式展开层
 
-当前已经建立独立的 **expression-expansion** 层，只消费验证完成的 `BareMatrixElementIR`。它不生成图、不改变 source coverage、不执行积分、不加入 counterterm，也不反向决定 Bare 是否完成；任何单项 `AnalyticIntegralEvaluationIR` 都不能绕过完整 bare 边界直接进入该层。线性 pipeline 的截断表示使用 `ExpressionExpansionIR`；带终端 multi-chart 分叉的请求使用 `ExpressionExpansionAtlasIR`，公共上游只保存一次、每个局部 chart 使用独立 `ExpansionChartIR`。这些对象都不能重新包装成 `BareMatrixElementIR`。以后若 `Subtracted`、`Renormalized` 等阶段需要复用同一数学引擎，必须另行扩展明确 source contract，当前实现不提前接受这些对象。
+当前已经建立独立的 **expression-expansion** 层，只消费验证完成的 `BareMatrixElementIR`。它不生成图、不改变 source coverage、不执行积分、不加入 counterterm，也不反向决定 Bare 是否完成；任何单项 `AnalyticIntegralEvaluationIR` 都不能绕过完整 bare 边界直接进入该层。线性 pipeline 使用 `ExpressionExpansionIR`；带终端 multi-chart 分叉的请求使用 `ExpressionExpansionAtlasIR`，公共上游只保存一次、每个局部 chart 使用独立 `ExpansionChartIR`。这些对象都是完整 Bare 矩阵元的局部 Laurent coefficient representation，不能重新包装成 `BareMatrixElementIR`。
 
-展开变量的数学资格来自**完整 bare source 已明确声明的 scalar parameters**，而不是参数的物理标签。`ExpansionParameterCatalog` 从 retained source-task declarations 与解析 evaluator 顶层显式 `Requirements` 收集并去重 `IRScalarParameter`；它不递归扫描整个结果对象，因此内部 integration/chart 参数不会被意外暴露为用户展开坐标。catalog 记录 role、assumptions、mass dimension、source/evaluation ordinal 和最终 bare expression 中是否实际出现；来源只用于诊断和审计，不选择展开算法。冲突声明必须失败，任意未声明裸符号不能直接被指定为展开变量。
+#### 6.22a “完整展开”的含义
 
-可展开坐标必须来自当前解析对象中已经声明的 scalar parameters，或由当前 expansion request 通过已声明参数之间的精确可逆关系构造的 derived local coordinates。调用点不能随手传入一个未声明 symbol。若未来其他物理层需要把带 provenance 的局部坐标交给 expansion engine，应通过新的明确接口扩展；当前模块不预先设计 subtraction/forest 专有坐标或层次结构。
+这里“完整”首先指**被展开的是完整闭式解析对象**。真实 Bare 矩阵元通常由 Gamma/Beta、普通或多变量超几何函数、regulator-dependent powers、对数以及其他 exact meromorphic factors 组成；生产算法不能要求调用者先把它人工整理成 `1/epsilon`、`1/eta` 等 Laurent 片段，也不能只挑出看起来 singular 的因子再分别展开。`ExpandAnalyticExpression` 从完整 `MathematicalExpressionView[bare]` 出发，对整个当前 coefficient expression 调用 `Series`，因此某个 pole、mixed pole 或正幂系数必须由闭式表达式本身算出来。
 
-这一区分对 OPMC 是必要的。`OPMC.JL` 不是 regulator，而是 request 中的普通无量纲 `IRScalarParameter`；`LightRayDetector` 把它放进能量分数权重 `z^(2-D-JL)`，因此积分完成后的 Gamma/Beta/Meijer-G/超几何参数会真实依赖 `JL`。对 `JL` 在某个指定点附近作 Taylor/Laurent 展开，与对 `D` 或 rapidity regulator 作展开属于同一个解析表达式操作；但是 `JL` 平面上的 pole 只是该参数的解析奇点，不能被自动命名为 UV/IR/rapidity pole。展开中心同样不能由 OPMC 名称或 detector 类型猜测，必须由独立展开请求显式给出。
+“完整”不表示要构造数学上的无限级数。每个 `SeriesAt[coordinate,center,ThroughOrder]` 都明确给出当前请求要保留到的最高幂次；负幂、零次和请求范围内的正幂共同形成 sparse mixed-power coefficient table。`ThroughOrder` 是**系数范围**，不是误差条、收敛半径或 QCD 微扰级数收敛性的陈述。正幂在更高微扰阶可能与低阶 counterterm poles 相乘并贡献目标系数，因此后续高阶 renormalization 层必须根据自己的递推关系决定需要多深的正幂；当前 expansion 层不猜这个深度。
 
-`Examples/OPMC/OPMC_Research.tex` 进一步表明，OPMC 需要的不是若干互相独立的 series variables，而是同一个解析参数空间上的**相关局部坐标**。采用文稿记号，`d=4-2 epsilon_d`，
-`delta_D=J_L+2`、`delta_cap=J_L+2-2 epsilon_d`、`delta_B=J_L+2-4 epsilon_d`。因此 `delta_D`、`delta_cap`、`delta_B` 不能和 `J_L,epsilon_d` 一起被当成五个独立变量。resolved pipeline 必须保存 independent parameter basis、derived-coordinate relations、Jacobian/rank 以及每个 stage 的 held-fixed directions；任何秩不一致或把同一方向重复当独立参数的请求直接失败。
+当前 `ExpansionStageIR` 仍保留一个 `Remainder`/`BigO` 记录，其含义仅是 Wolfram `Series` 返回的“首个未计算幂次” bookkeeping，用来证明请求级 coefficient table 的范围。这个字段不得被解释成物理 remainder、数值精度、渐近误差或收敛性结论。
 
-文稿明确给出 joint matrix elements 的 ordered analytic hierarchy：先在 generic `J_L`、fixed `epsilon_d` 下展开 `eta_R -> 0`，混合分母按 `eta_R << delta_alpha` 解释；随后在 fixed `epsilon_d` 下分别分析不同局部 charts，再处理 residual `epsilon_d`，最后才 specialize 其他坐标。这里不同局部中心不是要求它们同时成立。通用层现在通过终端 `MultiChart` 表达这种数学分叉：所有公共和 chart-local stages 都在任何 `Series` 前完成编译，每个 chart 从完全相同的公共 sparse coefficient state 开始，兄弟 chart 可以对同一底层参数选择不同 affine 中心；一个 chart 内从已截断参数重新换中心仍被拒绝。这个能力不读取 OPMC 名称、颜色结构或 subtraction 语义。`PP_x`、forest subtraction、counterterm 与 renormalization 始终属于后续物理层。
+#### 6.22b 参数、坐标与 ordered `SeriesAt`
 
-公共接口应分成“轻量用户声明”和“内部解析计划”两层。用户不直接构造或逐次调用低层 `ExpansionCoordinate`／`ExpansionOperation`，而是一次提交完整的有序 pipeline，例如概念上：
+展开变量的数学资格来自完整 bare source 已明确声明的 scalar parameters，而不是参数的物理标签。`ExpansionParameterCatalog` 从 retained source-task declarations 与解析 evaluator 顶层显式 `Requirements` 收集并去重 `IRScalarParameter`；它不递归扫描整个结果对象，因此内部 integration/chart 参数不会被意外暴露为用户展开坐标。catalog 记录 role、assumptions、mass dimension、source/evaluation ordinal 和最终 bare expression 中是否实际出现；这些 provenance 只用于诊断和审计，不选择展开算法。
 
-```wl
-ExpressionExpansionRequest["local-analysis", <|
-  "Coordinates" -> {
-    DerivedExpansionCoordinate["left", x],
-    DerivedExpansionCoordinate["right", x-1]
-  },
-  "Pipeline" -> {
-    SeriesAt["shared", 0, 1],
-    MultiChart[{
-      ExpansionChart["left-chart", {
-        SeriesAt["left", 0, 2, "Variable" -> u]
-      }],
-      ExpansionChart["right-chart", {
-        SeriesAt["right", 0, 2, "Variable" -> v]
-      }]
-    }]
-  }
-|>]
-```
+用户通过一个 `ExpressionExpansionRequest` 一次提交 ordered `SeriesAt` pipeline。`SeriesAt[parameterID,center,throughOrder]` 自动生成 deterministic fresh local coordinate，也可显式给 `"Variable"`；`D=4-2 epsilon` 可由 `"Scale"->-2` 精确声明。`DerivedExpansionCoordinate[id,expression]` 允许由已声明 scalar parameters 构造 affine coordinate，并记录 dependency/Jacobian/rank。compiler 在任何 `Series` 开始前验证整个公共路径和所有 chart-local 路径的 coordinate、pivot、held-fixed directions、fresh local variables、affine inverse 与质量维数。
 
-上例假定 `x` 与 `shared` 都是当前 source 已声明的无量纲 scalar parameters；它表示先执行公共 `shared` 展开，再从该精确公共状态分别建立两个局部 chart。用户只调用一次 `ExpandAnalyticExpression[bare,request]`。`ExpressionExpansionRequest`、`DerivedExpansionCoordinate`、`SeriesAt`、`MultiChart` 与 `ExpansionChart` 是当前公开声明接口；关键契约是**线性顺序和分叉结构都是数学输入，而整个公共前缀和全部 chart pipeline 在任何 `Series` 执行前完成 coordinate/pivot/local-variable 编译**。
+顶层 pipeline 当前支持线性 ordered `SeriesAt`，或“可选公共 `SeriesAt` 前缀 + 一个终端 `MultiChart`”。每个 `ExpansionChart` 从完全相同的公共 sparse coefficient state 独立开始；兄弟 chart 可以对同一底层参数选择不同 affine 中心。一个 chart 内不能把已经形成有限请求级 coefficient representation 的同一底层方向直接变量替换成另一个中心并冒充新的局部级数。交换线性 stage 顺序、改变 chart 内顺序或选择不同 chart 都是不同数学请求，模块不假设这些局部操作可交换。
 
-内部先把简洁请求编译成 resolved common stage list 和可选 chart stage lists：每一 stage 含精确局部坐标、pivot、held-fixed IDs、fresh local variable、affine inverse 与质量维数。执行后正式 `ExpansionStageIR` 记录 actual valuation、`WholeCoefficientSeries` order-budget strategy、sparse mixed-power coefficients、Big-O remainder、pole ledger 和 FeynCalc consistency。线性 `ExpressionExpansionIR` 只保留一次完整 bare source、原始 request、parameter catalog、coordinate graph、stage ledger 和最终 `Expression`；`ExpressionExpansionAtlasIR` 同样只保留一次 source/request/catalog/graph 和公共 stage ledger，各 `ExpansionChartIR` 仅保存分支局部 stages 与最终 expression。
+OPMC 的 `J_L`、维数参数或 rapidity regulator 在这个数学层没有不同算法身份；只要它们是合法 scalar parameters/derived coordinates，就服从同一局部展开契约。OPMC 的 `delta_D`、`delta_cap`、`delta_B` 等相关坐标不能与它们依赖的底层参数一起被假装成互相独立变量；resolved pipeline 保存 independent basis 与 derived-coordinate relations。OPMC/EEC 在这里都只是 source/validation examples，不能成为过程名 dispatch。
 
-`ExpandAnalyticExpression[bare,request]` 是唯一主执行入口，且当前只接受完整 `BareMatrixElementIR`。线性请求返回 `ExpressionExpansionIR`；含终端 `MultiChart` 的请求返回没有单一顶层表达式的 `ExpressionExpansionAtlasIR`，调用方必须通过 chart accessor 明确选择局部结果。`ValidateExpressionExpansionIR` 与 `ValidateExpressionExpansionAtlasIR` 都从 retained bare source + 原始 request fresh 重新编译并要求 exact `SameQ` 重建；单项解析 contribution 会被 `CompleteBareExpansionSourceRequired` 拒绝。展开请求不能重新进入 `CalculationRequest` 或 `IntegralTaskIR`。
+#### 6.22c mixed Laurent representation 与现有结果边界
 
-局部坐标仍然是内部正确性的核心，但不应成为普通用户的配置负担。`SeriesAt[parameterID,center,order]` 会自动生成 deterministic fresh local variable；用户也可用 `"Variable"->epsilon` 指定显示符号。若需要 `D=4-2 epsilon`，声明 `"Scale"->-2` 即可。当前 compiler 要求 Scale 为非零 exact integer/rational，center 不得依赖 source parameters；有量纲 coordinate 当前仅支持 center=0。重复 local variable、source-symbol capture、无唯一 pivot 或 affine inverse 无法精确重建都会在 pipeline 执行前失败。
+当前 order-budget strategy 是 `WholeCoefficientSeries`：每个完整 coefficient expression 直接交给 Wolfram `Series` 到请求阶数，Gamma 和普通 System special functions 的内部 pole 补阶由同一次完整 series 运算承担。执行结果保存 sparse mixed-power coefficient table、actual valuation、pole ledger、stage expression 与 FeynCalc round-trip evidence。后一 stage 处理前一级的完整 coefficient expressions，不重新回到 Bare integration，也不只处理 pole terms。
 
-有量纲参数也不要求用户先人为引入某个物理尺度。有限点局部坐标可以与源参数具有相同质量维数，series coefficient 自然携带补偿维数；若算法更适合无量纲 bookkeeping parameter，编译器可以内部引入 fresh dimensionless homotopy variable，并把它严格消去于最终用户表示。只有当物理展开本身要求额外外部尺度时，该尺度才必须由用户显式声明。精确参数化只是变量变换，不等于 renormalization 或 counterterm insertion。
+`ExpansionHistory`、`ExpansionStageExpression`、`ExpansionCoefficient`、`ExpansionPoleLedger`、`ExpansionChartIDs` 和 `ExpansionChartExpression` 都是只读访问。`ExpansionCoefficient` 在已请求范围内返回某个 mixed power coefficient；零次 coefficient 只是 coefficient table 的一个普通元素，不在本层被自动命名为“最终有限值”。pole ledger 保存所有当前 power vector 中含负次幂的项；任何 pole 都不能仅因为后续物理上“应该抵消”就在 expansion 层被删除。
 
-当前用户层已经实现 `SeriesAt`：有限中心附近的 Taylor/Laurent 展开。用户只声明 coordinate、center 和最终 `ThroughOrder`，可选给出 exact affine `Scale`、显示 `Variable` 和 `HoldFixed` parameter IDs；实际最低 Laurent 次数从完整当前 coefficient 的 series 得到，负次幂、常数项和正次幂都进入 sparse mixed-power coefficient table。第一阶段的 `Scale` 限定为非零 exact integer/rational；有量纲 coordinate 当前只支持零中心，local variable 保留同一质量维数。
+`ValidateExpressionExpansionIR` 和 `ValidateExpressionExpansionAtlasIR` 都从 retained complete Bare source 与原始 request fresh 重跑并要求 exact `SameQ`。修改 coefficient、pole ledger、stage expression、分叉顺序或 chart expression 都不能靠标签伪装成成功。stage/atlas 记录只存在内存对象，不写科研缓存。
 
-`AsymptoticAt` 尚未实现。零点／无穷远方向、含 logs 的 leading-power asymptotic、以及真正 simultaneous multivariate truncation 仍是本模块后续能力，不能用当前 `SeriesAt` 或普通 `Limit` 冒充。
+#### 6.22d ordered principal-part / counterterm extraction 的下一层边界
 
-整个 request 的 pipeline 首先是一条有序公共路径，顺序本身是数学输入，但**有序不等于用户逐步调用**。线性请求从左到右自动执行全部 `SeriesAt`；multi-chart 请求只允许一个终端 `MultiChart`，其每个非空 `ExpansionChart` 又是一条局部有序 `SeriesAt` 路径。公共 stage 的 sparse coefficient expressions 被同一份地交给每个分支，chart 之间从不互相消费结果。交换线性 stage 顺序或改变 chart 内顺序就是不同请求，模块不假设极限可交换。`AsymptoticAt` 与 simultaneous multivariate truncation 尚未实现。
+expression-expansion 的输出是后续有序奇点提取的输入，但**当前 production 代码尚未实现这一层**。`PP_x`、counterterm assignment、forest subtraction、regulator removal 和 renormalization 不能塞回 `SeriesAt`，也不能由 parameter name 决定。
 
-执行前先编译完整请求：公共 stages 与所有 chart-local stages 的 coordinate、pivot、fresh local variable、重复变量与 affine inverse 都在任何 `Series` 开始前完成验证。重复 chart ID、非终端或嵌套 `MultiChart`、以及一个 chart 内依赖已消去底层参数的重新中心化都会失败。当前 `SeriesAt` 对每一个完整 coefficient expression 直接执行到用户目标阶数的 exact Wolfram `Series`；因此 Gamma、普通 hypergeometric 等 System heads 的因子级 pole 补阶由同一个完整 series 运算负责，不要求用户手工给内部阶数。stage history 将该策略明确记录为 `WholeCoefficientSeries` 的 order budget。未来只有在引入需要拆分特殊函数任务的独立 backend 时，才实现显式 subexpression budget propagation；当前文档不宣称该 planner 已存在。
+`Examples/Expansion/TwoRegulatorOrderedPoleExtraction.wl` 已用一个完整、可验证的两-regulator closed-form Bare fixture 固定了一圈 scalar 情形的数学顺序。Bare 输入由 `Gamma[eta]`、`Gamma[-eps]`、`x^eps` 和 regulator-dependent powers 组成，没有手写 `1/eta` 或 `1/eps` Laurent pole。现有 expansion 层从这个闭式对象计算 mixed Laurent representation，然后 Example 独立检查：
 
-执行表示保存 sparse mixed-power coefficient table；每条记录由整数 power vector 与 coefficient expression 组成。后一 stage 直接逐 coefficient 执行，不需要重新解析前一级已经 materialize 的普通和式。每一级只通过 `InputStage` 引用前一级，不复制完整 source expression；同时保存 resolved coordinate、目标阶、实际 Laurent valuation、order-budget record、coefficient table、remainder 和可重建 stage expression。
+\[
+Z_{\eta}(\eta,\epsilon)
+=\frac{e^{\gamma_E\epsilon}x^\epsilon\Gamma(-\epsilon)}{\eta}.
+\]
 
-为了保留文稿式的逐步理解，最终对象还必须保存一条完整 stage ledger。每个 `ExpansionStageIR` 至少记录：stage index、原始用户声明、resolved local coordinate、independent/derived coordinate relations、held-fixed parameters、hierarchy assumptions、输入 stage 引用、输入 valuation、自动推导的 order budget、coefficient tree、remainder、输出表示以及 FeynCalc round-trip certificate。普通用户不需要逐步调用这些 stages，但可以通过 `ExpansionHistory[result]` 查看摘要，并通过 `ExpansionStageExpression[result,i]` 重建任一步的数学表达式。stage ledger 保存在内存结果中，不写科研缓存；共享的前级表达式允许通过 stage 引用避免无意义的全量副本。
+这说明第一个 counterterm **可以依赖尚未处理的后续 regulator**；在处理 `eta` 时，`eps` 仍是活跃参数。随后必须先按相应低阶结构减去该 counterterm contribution，再执行有序 `eta->0`，得到不再含 `eta` 的 residual matrix element `M1(eps)`。所谓“再次展开”是对这个 `M1(eps)` 再做 eps Laurent expansion，而不是继续在原 Bare 上取另一个 principal part，也不是保留一个仍含 `eta` 的 residual table 直接宣称为下一阶段矩阵元。因此第二阶段得到的 `Z_eps` 不再含 `eta`。
 
-stage ledger 还要维护独立的 **pole/valuation ledger**。它按 coordinate 和 stage 记录已证明存在的最低/最高幂、mixed monomials（例如 `eta_R^-1 epsilon_d^-k`）、产生这些项的 source stage，以及后续是否仍保留、被明确组合或已经由外层物理阶段证明抵消。任何 simplification 都不能仅因“后面应当消掉”而从 ledger 删除 pole。subtraction/renormalization 等后续层可以消费这个 ledger，但 expansion layer 本身不执行 principal-part projection、forest subtraction、counterterm 或 pole cancellation。
+Example 同时从两条路径验证这个边界：一条从完整 mixed Laurent representation 去掉 `eta` principal part 并取 `etaLocal->0`；另一条从 exact closed Bare 减去 exact `Z_eta` 后取 `eta->0` 得到 `M1`，再独立对 eps 展开。两条 eps series 完全相同。
 
-顶层 pipeline 当前支持线性 ordered `SeriesAt`，或“可选公共 `SeriesAt` 前缀 + 一个终端 `MultiChart`”。`MultiChart` 只描述同一解析对象从公共上游分叉出的多个局部中心，不承载 subtraction/forest 语义。兄弟 chart 可以共享同一底层 pivot 并选择不同中心；同一 chart 内对已截断 pivot 再重心仍明确失败。
+这个一圈 scalar fixture 只因 `M^(0)=1` 才能直接把相应 principal part 识别为 `Z_eta M^(0)` 或 `Z_eps M^(0)`。production 实现不得把 `Z=-PP` 或 `Z=PP` 硬编码成普遍定律；在高阶和矩阵/operator mixing 情况，必须结合 Born/低阶矩阵元、已有 `Z`、counterterm products 与明确 scheme 解出本阶 `Z_i`，并记录每次 subtraction 后的 residual matrix element `M_i`。需要保留多少正幂也由这套高阶代数决定。
 
-公共结果不得只给一个 `Normal[Series[...]]` 后的裸表达式；至少要能按 pipeline stage 和整数次数精确提取 coefficient，并能区分“该次系数精确为零”和“没有证明更低次不存在”。finite part 只是某个 stage 的零次 coefficient，不是默认输出，也不能与 renormalized result 混同。
-
-当前第一阶段直接对完整 coefficient 使用 Wolfram `Series`，因此 Gamma/Beta、普通 hypergeometric、Meijer-G 等只有在当前内核能真正给出所需 series 时才成功。任何依赖当前 local variable 的未知非-System analytic head 都失败；参数依赖的 `IRKampeDeFeriet` 当前明确返回 `ParameterDependentKampeDeFerietExpansionUnsupported`，不会冻结成 coefficient。未来增加特殊函数 backend 时仍只按数学 head/参数结构接收任务，不读取 OPMC/EEC、颜色结构或已知系数。
-
-`ExpressionExpansionIR` 与 `ExpressionExpansionAtlasIR` 都保留 source 物理阶段和截断解析表示两个不同概念。例如从 `BareMatrixElementIR` 得到的结果仍然是 **bare matrix element 的展开表示**，不是新的 Bare 完成对象。atlas 故意没有单一 `MathematicalExpressionView`；调用者必须用 `ExpansionChartExpression` 等接口选择 chart。validator 必须从原 source 和完整 request 重算并 `SameQ`；删掉 pole、只留 finite part、改变操作/分叉顺序、修改 coefficient、remainder 或任一 chart expression 都不能通过。以后 subtraction／renormalization 是否消费 exact source、某个展开结果或两者，由那些阶段自己的物理契约决定，不能塞进本模块。
+因此当前后续实现顺序是：先从这个 closed-form Example 出发建立通用 ordered principal-part/counterterm IR 与高阶 coefficient-depth contract；再处理真正需要的特殊函数 expansion backend。通用 `AsymptoticAt`/transseries 不是 regulator renormalization 的替代物，也不是当前下一实施优先级；如果未来另有数学需求，必须作为独立问题重新定义。
 
 ### 6.23 FeynCalc 数学表达式互操作层
 
