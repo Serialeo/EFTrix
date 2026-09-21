@@ -679,7 +679,7 @@ Physics 的公共半无限 Wilson 线入口要求同时声明路径 `Future`/`Pa
 
 `IRKampeDeFeriet[A,B,C,D,E,F,x,y]` 是这一标准双超几何函数的显式解析对象，定义为 `sum_{m,n>=0} prod(A)_(m+n) prod(B)_m prod(C)_n / [prod(D)_(m+n) prod(E)_m prod(F)_n] x^m y^n/(m! n!)` 及其从收敛域得到的亚纯延拓；`KampeDeFerietSeriesTerm` 公开返回任意 `(m,n)` 级数项，避免把它变成不可审查的结果标签。当前 EEC 双实相关部分只需要两个这样的函数；这不声称任意双实角结构、更多粒子或一般多变量超几何族已经实现。
 
-Bare 计算路径本身只负责当前积分及其证明；正则化参数的极限、Laurent／渐近展开不重新进入 Bare 请求、积分任务或完整性判据。完整 `BareMatrixElementIR` 之后已经建立独立的 expression-expansion 层，当前实现 ordered `SeriesAt`、parameter catalog、affine derived coordinates、终端 `MultiChart` 分叉、stage/pole ledger 与 fresh reconstruction。它只消费完整 bare 对象，不能改变当前 source 或积分对象的定义。另有一个完全独立的 `PrincipalPart[expression,variable]` 数学 primitive，只对已经得到的有限 Laurent expression 做负幂投影；它不属于 Bare、operator-mixing 或 renormalization 流水线。通用 `AsymptoticAt`/transseries 若未来有独立数学需求再另行定义。
+Bare 计算路径本身只负责当前积分及其证明；正则化参数的极限、Laurent／渐近展开不重新进入 Bare 请求、积分任务或完整性判据。EFTrix 的生产链在完整 `BareMatrixElementIR` 处结束；之后的 regulator／Laurent／渐近 expression expansion 由调用者自行处理，不再由框架维护展开请求、展开 IR 或 Series 调度。另有一个完全独立的 `PrincipalPart[expression,variable]` 数学 primitive，只对已经得到的有限 Laurent expression 做负幂投影；它不属于 Bare、operator-mixing 或 renormalization 流水线。一般 Laurent／Taylor／asymptotic／transseries 展开均由调用者侧工具负责，不在当前 EFTrix 生产接口内。
 
 ### 6.21 完整 integrated bare matrix element 边界
 
@@ -693,91 +693,27 @@ Bare 计算路径本身只负责当前积分及其证明；正则化参数的极
 
 这些对象的来源去重解决的是已确认的重复副本，不声称任意高圈下的峰值内存已受控。独立的 Abelian、fermion、规范与 RG 检验不能由 source coverage 替代；有限支撑 OPMC 的积分范围及待验证内容仍见 PLAN。
 
-### 6.22 完整 Bare 对象之后的通用表达式展开层
+### 6.22 `PrincipalPart`：用户侧展开之后的 Laurent 小操作
 
-当前已经建立独立的 **expression-expansion** 层，只消费验证完成的 `BareMatrixElementIR`。它不生成图、不改变 source coverage、不执行积分、不加入 counterterm，也不反向决定 Bare 是否完成；任何单项 `AnalyticIntegralEvaluationIR` 都不能绕过完整 bare 边界直接进入该层。线性 pipeline 使用 `ExpressionExpansionIR`；带终端 multi-chart 分叉的请求使用 `ExpressionExpansionAtlasIR`，公共上游只保存一次、每个局部 chart 使用独立 `ExpansionChartIR`。这些对象都是完整 Bare 矩阵元的局部 Laurent coefficient representation，不能重新包装成 `BareMatrixElementIR`。
+EFTrix 不负责从完整 `BareMatrixElementIR` 自动生成 Laurent/Taylor/asymptotic series。用户如需展开，可先通过 `MathematicalExpressionView` 取得验证后的完整数学 expression，再在框架外自行选择变量、中心、阶数、分支和展开工具。展开结果不属于 Bare 对象，也不进入 Bare 的 source coverage 或完成判据。
 
-#### 6.22a “完整展开”的含义
-
-这里“完整”首先指**被展开的是完整闭式解析对象**。真实 Bare 矩阵元通常由 Gamma/Beta、普通或多变量超几何函数、regulator-dependent powers、对数以及其他 exact meromorphic factors 组成；生产算法不能要求调用者先把它人工整理成 `1/epsilon`、`1/eta` 等 Laurent 片段，也不能只挑出看起来 singular 的因子再分别展开。`ExpandAnalyticExpression` 从完整 `MathematicalExpressionView[bare]` 出发，每个 `SeriesAt` stage 都处理前一级的完整 coefficient expression：V1 支持类优先交给 `ExactLaurentCoefficients`，否则只在原 whole-expression Wolfram `Series` 已可精确工作的范围内兼容性 fallback。因此某个 pole、mixed pole 或正幂系数必须由闭式表达式本身算出来，而不是由调用者预填。
-
-“完整”不表示要构造数学上的无限级数。每个 `SeriesAt[coordinate,center,ThroughOrder]` 都明确给出当前请求要保留到的最高幂次；负幂、零次和请求范围内的正幂共同形成 sparse mixed-power coefficient table。`ThroughOrder` 是**系数范围**，不是误差条、收敛半径或 QCD 微扰级数收敛性的陈述。正幂在更高微扰阶可能与低阶 counterterm poles 相乘并贡献目标系数，因此后续高阶 renormalization 层必须根据自己的递推关系决定需要多深的正幂；当前 expansion 层不猜这个深度。
-
-当前 `ExpansionStageIR` 仍保留一个 `Remainder`/`BigO` 记录，其含义仅是 Wolfram `Series` 返回的“首个未计算幂次” bookkeeping，用来证明请求级 coefficient table 的范围。这个字段不得被解释成物理 remainder、数值精度、渐近误差或收敛性结论。
-
-#### 6.22b 参数、坐标与 ordered `SeriesAt`
-
-展开变量的数学资格来自完整 bare source 已明确声明的 scalar parameters，而不是参数的物理标签。`ExpansionParameterCatalog` 从 retained source-task declarations 与解析 evaluator 顶层显式 `Requirements` 收集并去重 `IRScalarParameter`；它不递归扫描整个结果对象，因此内部 integration/chart 参数不会被意外暴露为用户展开坐标。catalog 记录 role、assumptions、mass dimension、source/evaluation ordinal 和最终 bare expression 中是否实际出现；这些 provenance 只用于诊断和审计，不选择展开算法。
-
-用户通过一个 `ExpressionExpansionRequest` 一次提交 ordered `SeriesAt` pipeline。`SeriesAt[parameterID,center,throughOrder]` 自动生成 deterministic fresh local coordinate，也可显式给 `"Variable"`；`D=4-2 epsilon` 可由 `"Scale"->-2` 精确声明。`DerivedExpansionCoordinate[id,expression]` 允许由已声明 scalar parameters 构造 affine coordinate，并记录 dependency/Jacobian/rank。compiler 在任何 `Series` 开始前验证整个公共路径和所有 chart-local 路径的 coordinate、pivot、held-fixed directions、fresh local variables、affine inverse 与质量维数。
-
-顶层 pipeline 当前支持线性 ordered `SeriesAt`，或“可选公共 `SeriesAt` 前缀 + 一个终端 `MultiChart`”。每个 `ExpansionChart` 从完全相同的公共 sparse coefficient state 独立开始；兄弟 chart 可以对同一底层参数选择不同 affine 中心。一个 chart 内不能把已经形成有限请求级 coefficient representation 的同一底层方向直接变量替换成另一个中心并冒充新的局部级数。交换线性 stage 顺序、改变 chart 内顺序或选择不同 chart 都是不同数学请求，模块不假设这些局部操作可交换。
-
-OPMC 的 `J_L`、维数参数或 rapidity regulator 在这个数学层没有不同算法身份；只要它们是合法 scalar parameters/derived coordinates，就服从同一局部展开契约。OPMC 的 `delta_D`、`delta_cap`、`delta_B` 等相关坐标不能与它们依赖的底层参数一起被假装成互相独立变量；resolved pipeline 保存 independent basis 与 derived-coordinate relations。OPMC/EEC 在这里都只是 source/validation examples，不能成为过程名 dispatch。
-
-#### 6.22c mixed Laurent representation 与现有结果边界
-
-当前 stage 的总体 strategy 仍是 `WholeCoefficientSeries`，含义是每个前级完整 coefficient expression 作为一个整体求当前坐标的 coefficient data，而不是先手工拆出 pole factors。具体 coefficient backend 可为 `ExactLaurentCoefficients` 或兼容性的 `WholeCoefficientSeries` fallback：支持类优先进入前者，未覆盖但 Wolfram 原路径已有 exact series 的对象才退回后者。`OrderBudget` 保存 `CoefficientBackends`、`ExactEngineFallbackReasons`，以及与每个 `PriorPowerVectors` 一一对应的 `LocalValuations`。后者记录输入 coefficient 对**当前新坐标**的真实最低幂，即使该幂高于 `ThroughOrder`、当前 stage 没有 materialize 任何新项也不会丢失；stage 顶层 `Valuations` 则只描述当前已经保留的 sparse mixed-power representation。空 coefficient table 明确定义为精确零：后续 stage 继续得到空表，`Expression=0`，pole ledger 和 prior-power provenance 都用空列表而不是 `Missing`。Gamma/Beta/PolyGamma pole 与 regular factor 的内部补阶仍由**完整表达式一次 exact Series**负责；尚不存在拆分 factor/subexpression 后显式传播内部 budget 的 planner。
-
-`ExpansionHistory`、`ExpansionStageExpression`、`ExpansionCoefficient`、`ExpansionPoleLedger`、`ExpansionChartIDs` 和 `ExpansionChartExpression` 都是只读访问。`ExpansionCoefficient` 在已请求范围内返回某个 mixed power coefficient；零次 coefficient 只是 coefficient table 的一个普通元素，不在本层被自动命名为“最终有限值”。pole ledger 保存所有当前 power vector 中含负次幂的项；任何 pole 都不能仅因为后续物理上“应该抵消”就在 expansion 层被删除。
-
-`ValidateExpressionExpansionIR` 和 `ValidateExpressionExpansionAtlasIR` 都从 retained complete Bare source 与原始 request fresh 重跑并要求 exact `SameQ`。修改 coefficient、pole ledger、stage expression、分叉顺序或 chart expression 都不能靠标签伪装成成功。stage/atlas 记录只存在内存对象，不写科研缓存。
-
-#### 6.22d `ExactLaurentCoefficients`：纯数学 exact local-series engine
-
-`ExactLaurentCoefficients[expression,{variable,center,throughOrder}]` 是不依赖 Bare、过程名、regulator 角色或物理阶段的纯数学入口。用户只定义局部问题：哪个 commuting scalar symbol、哪个有限中心、最终保留到哪个整数幂，以及必要的 `Assumptions`。返回 association 至少包含真实局部 `LowestPower`、整数 power→exact coefficient map、逐项 `Terms`、由请求范围内系数重构的有限表达式和 backend 标记。`LowestPower` 不等于“最低保留幂”：若真实 valuation 高于 `throughOrder`，`Terms` 可以为空但 `LowestPower` 仍保留真实值；例如常数请求 through `-1` 得到空 coefficient map、`Expression=0`、`LowestPower=0`，而 `eps` 请求 through `0` 得到空 map、`LowestPower=1`。
-
-当前 direct 支持类包括 sums/products、rational algebra、非负整数幂，以及 branch 可证明的非整数/参数幂、`Exp`、natural `Log`、Euler `Gamma[z]`、complete `Beta[a,b]` 和显式非负整数阶 `PolyGamma[n,z]`。负整数幂要求底数在中心要么明确为 0、要么 assumptions 能证明非零；非整数/参数幂要求底数在中心证明位于正实 branch，variable-dependent exponent 还必须有限。`Log` argument 必须证明为正。Gamma 与 PolyGamma 共用 nonpositive-integer pole-status 判定；complete Beta 分别判定 `a`、`b`、`a+b` 三个 Gamma factors，从而把真正的 pole/cancellation 留给完整 exact series。incomplete Gamma/Beta、多参数 arity 不在 V1；PolyGamma order 必须是显式非负整数。无 assumptions 的 `Gamma[a+eps]`、`PolyGamma[0,a+eps]` 或 `Beta[a+eps,b]` 在 pole status 未定时都明确 Failure，而不是按 generic 参数偷偷展开。
-
-通过 qualification 后，V1 将**完整支持表达式**一次性交给 Wolfram exact `Series`，只接受整数 Laurent powers，并把 `SeriesData` 转成自己的 exact coefficient contract。这个策略故意先保证正确边界，而不是假装已经有 factorized planner。完整表达式 evaluation 会自动完成 pole-order compensation：例如 `Gamma[-eps]^2 Exp[c eps]` 只请求 through `eps^0` 时，finite coefficient 仍自动包含 regular exponential 的 `eps^2` 信息。用户不需要知道或指定这个内部深度。当前尚未实现“先拆 factors/special functions，再根据 valuations 自己传播各子任务 order budget”的独立 planner；以后增加时必须保持同一个 public coefficient contract。
-
-held-fixed 参数的局部特殊值不能被偷偷按 generic 情况处理。例如 `1/(a+eps)` 在没有足够 assumptions 时既可能是普通 Taylor，也可能在 `a=0` 变成 Laurent pole，因此 V1 返回 `ExactLaurentNegativePowerLocalZeroUndetermined`；给出可证明的 `a!=0` 条件后才展开。类似地，branch 不充分的 `Sqrt[a+eps]` 会失败，而 `Assumptions->a>0` 后可精确展开。这种 Failure 是数学 contract，而不是数值/收敛警告。
-
-标准 FeynCalc Lorentz、color、Dirac、vector structure 只要不含当前 local variable，就作为 coefficient 原样保留；engine 不需要理解这些 coefficient 的物理含义。非有限 coefficient（`ComplexInfinity`、`Indeterminate` 等）明确失败。`Examples/Expansion/ExactLaurentCoefficients.wl` 固定 Gamma×Exp×power、rational、Log、branch-safe power、negative `ThroughOrder`、complete Beta、regular/pole PolyGamma、Gamma 双 pole 自动补阶、unsupported arity/order 与 nonfinite coefficient cases。
-
-`SeriesAt` 在编译好 local coordinate 后优先调用这个 engine。fallback 是显式白名单：只有 `ExactLaurentUnsupportedVariableDependentHead`、unsupported Log/Gamma/Beta/PolyGamma arity、unsupported PolyGamma order 等“V1 尚未实现”标签才可进入既有 whole-expression Wolfram `Series`；local zero/nonzero 未定、branch/pole status 未定、nonfinite、essential singularity、非整数 Laurent power 等数学资格 Failure 直接终止。这样 pipeline 不会用 generic 参数假设绕过 direct engine 的严格局部 contract。backend、fallback tag 与 local valuations 都写入 `OrderBudget`；direct 用户调用 `ExactLaurentCoefficients` 本身从不 fallback。
-
-#### 6.22e `PrincipalPart`：与物理解释解耦的 Laurent 小操作
-
-当前不建立自动 ordered-renormalization、counterterm 或 operator-mixing IR。理论探索中 operator basis 本身可能随圈数出现新结构，框架不能要求用户在计算前声明一个实际上尚未发现的闭合 basis，也不能从 pole expression 猜测某个结构应被解释成哪个 `Z` 或 mixing entry。
-
-因此这里只提供一个独立 primitive：
+框架只保留一个与物理解释解耦的 primitive：
 
 `PrincipalPart[expression, variable]`.
 
-它的输入是普通 Mathematica expression；标准 FeynCalc internal form 是其自然用例之一，但不是额外的所有权层。`variable` 必须是 commuting scalar symbol，而 `expression` 必须已经是关于该 symbol 的有限 Laurent expression。实现首先只做 `Expand[expression,variable]` 这种与所选变量有关的代数分配，然后逐 additive term 验证该变量只以显式整数幂出现。若一项可写成
+它的输入可以是普通 Mathematica expression；标准 FeynCalc internal form 也是自然用例。`variable` 必须是 commuting scalar symbol，普通 expression 必须已经是关于该 symbol 的**有限整数幂 Laurent expression**。用户直接传入 Wolfram `Series` 已经计算出的 `SeriesData` 也可以，但只接受以 0 为中心、整数幂且显式范围至少到 `O(1)` 的对象，因此全部负幂已经实际存在；此时 `Normal` 只是去掉 SeriesData 包装，不重新计算展开。普通 expression 仅做 `Expand[expression,variable]`，它保留不含当前变量的大系数块，只拆开混合不同变量幂次的代数组合；随后每项只检查 `Exponent` 是整数且除掉该幂后 coefficient 不再含当前变量。其他 regulator、Lorentz／Dirac／color／vector 结构因此都作为 opaque coefficient 原样保留。
 
-\[
-x^n C,
-\qquad n\in\mathbb Z,
-\qquad \partial_x C=0,
-\]
+`PrincipalPart` 不调用 `Series`、不取 `Limit`、不做 subtraction，不推断 counterterm、operator basis、mixing 或 renormalization。若变量仍出现在 `Gamma[variable]`、`1/(1+variable)`、非整数幂或其他尚未成为有限 Laurent representation 的结构中，函数返回 Failure，而不是替用户决定如何展开。
 
-则 `C` 被整体当作 opaque coefficient；`n<0` 的项进入返回结果，其余项不返回。
-
-这个 coefficient 可以是任意不含 `x` 的结构，包括普通 scalar functions、另一个 regulator、`Pair[Momentum[b],Momentum[p]]`、Dirac `Dot`、SUN color tensors 或其他标准 FeynCalc heads。`PrincipalPart` 不需要把这些对象转换回 EFTrix IR，也不调用 FeynCalc simplification；它只依赖 Wolfram expression tree 中“是否含当前变量”与“当前变量的整数幂”这两个事实。
-
-反过来，下面这些输入必须失败而不是自动展开：
-
-\[
-\frac{1}{x(1+x)},\qquad
-\frac{\Gamma(x)}{x},\qquad
-x^{-1/2}.
-\]
-
-原因是它们还不是关于 `x` 的有限 Laurent representation；决定如何展开、展开到几阶、选择哪个 branch 都属于上游数学问题，不属于 principal-part projection。
-
-`Examples/Expansion/TwoRegulatorPrincipalPart.wl` 先用现有 expansion layer 从 closed-form Gamma/幂函数 Bare fixture 得到 mixed Laurent expression，然后调用 `PrincipalPart[...,etaLocal]`；`epsLocal` 仍完整保留在 coefficient 中。Example 后面的 subtraction 与 `Limit` 都是用户显式写出的普通 Mathematica 操作，用来说明一种可能的研究流程，而不是 `PrincipalPart` 的语义。`Examples/Expansion/PrincipalPartFeynCalc.wl` 则直接在 FeynCalc 10.2.1 的 Lorentz、Dirac 和 color expression 上验证这些 coefficient 原样保留。
-
-因此 principal part 只是一个“algebraic microscope”：它把当前已知 Laurent expression 的 pole terms 准确拿出来；这些 terms 是否代表 counterterm、是否暴露新 operator、是否需要扩大 basis、下一步是否相减或取极限，都由用户根据理论问题决定。
+因此这个工具只负责从**用户已经得到的 Laurent 表达式**中准确取出负整数幂项。是否相减、取极限、解释为 counterterm、比较 operator structure 或改变处理顺序，均由用户控制。
 
 ### 6.23 FeynCalc 数学表达式互操作层
 
-[Reduction/ExpressionViews.wl](Kernel/Reduction/ExpressionViews.wl) 与 [Backends/FeynCalc.wl](Kernel/Backends/FeynCalc.wl) 已实现独立的 EFTrix↔FeynCalc 数学表达式互操作。它只处理**数学 expression payload**，不生成图、不选贡献、不改变积分域/support/处方/provenance、不执行积分，也不包含 Series、Limit、Laurent 或 asymptotic 操作；因此它是 expression-expansion 层的前置表示能力，而不是 expansion backend。
+[Reduction/ExpressionViews.wl](Kernel/Reduction/ExpressionViews.wl) 与 [Backends/FeynCalc.wl](Kernel/Backends/FeynCalc.wl) 已实现独立的 EFTrix↔FeynCalc 数学表达式互操作。它只处理**数学 expression payload**，不生成图、不选贡献、不改变积分域/support/处方/provenance、不执行积分，也不包含 Series、Limit、Laurent 或 asymptotic 操作；因此它不会自动展开完整 Bare；调用者可将取得的 expression payload 交给自己的展开流程。
 
 `MathematicalExpressionView[object]` 对当前可验证的 integral/reduction/evaluation containers 给出唯一数学 payload：`BareIntegrandIR`／`IntegralTaskIR` 给出完整表达式；phase-space、Fourier 与 scalar-endpoint 参数化对象给出其 target `IRDeclaredIntegral` 的 integrand；radial reduction 给出径向积分后的 expression；light-cone scalar、virtual-loop integrated、analytic evaluation、IBP projection/master evaluation 与完整 `BareMatrixElementIR` 分别给出其当前权威数学表达式。变量域、support、measure witness 和 provenance 仍留在原对象中，view 不重复乘任何因子。
 
-公共互操作入口是 `FeynCalcExpressionData`、`ToFeynCalcExpression`、`FromFeynCalcExpression` 与 `ValidateFeynCalcRoundTrip`。forward conversion 先解析 EFTrix algebra bindings 与 index signature，再把 Lorentz scalar products/linear momenta、indices、metrics、Dirac gamma/slash/chains/traces、fundamental/adjoint color tensors、ordered products、IBP `GLI` 和带 causal sign/power 的 generic denominators 转为 FeynCalc 10.2.1 的 native internal heads。复合 momentum 保持线性分解；`+/-i0` 的 sign 和 denominator power 不被丢弃。未知 production algebra role 明确失败，不能作为 opaque scalar 混过去。
+公共互操作入口是 `FeynCalcExpressionData`、`ToFeynCalcExpression`、`FromFeynCalcExpression` 与 `ValidateFeynCalcRoundTrip`。forward conversion 先解析 EFTrix algebra bindings 与 index signature，再把 Lorentz scalar products/linear momenta、indices、metrics、Dirac gamma/slash/chains/traces、fundamental/adjoint color tensors、ordered products、IBP `GLI` 和带 causal sign/power 的 generic denominators 转为 当前运行环境中的 FeynCalc 的 native internal heads。复合 momentum 保持线性分解；`+/-i0` 的 sign 和 denominator power 不被丢弃。未知 production algebra role 明确失败，不能作为 opaque scalar 混过去。
 
 inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExpressionData` 只记录 atomic vector/index/coordinate identities、参与的 algebra spaces 与 FeynCalc version；`FromFeynCalcExpression` 从调用方实际提供的 native FeynCalc tree 重新解析加法、乘法、momentum linearity、Pair、Dirac/color words、GLI 与 generic denominators。修改 FeynCalc 侧的系数、denominator power 或 causal sign 会得到相应修改后的 EFTrix 数学表达式，因此 round trip 是实际的双向解析检查，而不是成功标签。
 
@@ -785,9 +721,9 @@ inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExp
 
 普通 Wolfram scalar analytic heads（Gamma/Beta、trigonometric、Bessel、ordinary hypergeometric、Meijer-G 等）作为 scalar coefficient 原样进入 FeynCalc。当前 bare 双实结果使用的 `IRKampeDeFeriet` 是唯一显式保留的 EFTrix special-function scalar head；它只允许 scalar arguments，FeynCalc 不负责其解析化简。bridge 没有“未知 head 自动冻结成 scalar”的回退。
 
-`ValidateFeynCalcRoundTrip` 的一致性条件是：数学 payload 本身先通过当前 object validator；forward expression 能由 FCI 接受；reverse parser 能从 native tree 重建；最后 canonical mathematical content 与原 payload 精确一致，或只差显式分配律。证明不会对 causal denominator base 做 Together/Cancel，也不会执行 regulator expansion。EFTrix IR 始终是权威表示；下一 reduction/expansion stage 继续消费 canonical EFTrix expression，而不是 FeynCalc 改写后的副本。
+`ValidateFeynCalcRoundTrip` 的一致性条件是：数学 payload 本身先通过当前 object validator；forward expression 能由 FCI 接受；reverse parser 能从 native tree 重建；最后 canonical mathematical content 与原 payload 精确一致，或只差显式分配律。证明不会对 causal denominator base 做 Together/Cancel，也不会执行 regulator expansion。EFTrix IR 始终是权威表示；后续框架 reduction 继续消费 canonical EFTrix expression，用户侧展开也应从这个受检数学 payload 出发，而不是把 FeynCalc 改写后的副本当成第二份权威来源。
 
-当前 fresh 验收覆盖：OPMC 一圈当前 35 个 bare integral tasks；其中 5 条有限支撑实发射路径从 task 经 phase-space、Fourier、radial 到 scalar-endpoint 五级全部 round-trip；一个真实 multi-subfamily IBP projection；以及 EEC 当前二圈完整 `BareMatrixElementIR` 的 152 个 source、148 个解析 evaluation 和含 Kampé de Fériet 的最终裸表达式。这个互操作证明是表达式表示一致性，不把 OPMC 尚未完成的物理积分宣称为闭合。未来每个 `ExpansionStageIR` 的 coefficient tree 和可重建 stage expression 必须复用同一 round-trip 规则。
+当前 fresh 验收覆盖：OPMC 一圈当前 35 个 bare integral tasks；其中 5 条有限支撑实发射路径从 task 经 phase-space、Fourier、radial 到 scalar-endpoint 五级全部 round-trip；一个真实 multi-subfamily IBP projection；以及 EEC 当前二圈完整 `BareMatrixElementIR` 的 152 个 source、148 个解析 evaluation 和含 Kampé de Fériet 的最终裸表达式。这个互操作证明是表达式表示一致性，不把 OPMC 尚未完成的物理积分宣称为闭合。用户侧后续展开不属于 EFTrix 的互操作验收对象；框架只保证当前权威 Bare／reduction／evaluation 数学 payload 的受检转换。
 
 ## 7. QGRAF：协议、执行与资源生命周期
 

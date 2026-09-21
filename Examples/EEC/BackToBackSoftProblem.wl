@@ -30,7 +30,7 @@ EECSoftImpactParameter = ValidateIRExternalVector@IRExternalVector[
   <|"GeometricRole" -> "Position", "Domain" -> Reals, "MassDimension" -> -1|>];
 (* tau=e^(-EulerGamma)/nu.  In the Bare calculation tau is an explicit
    positive regulator length and remains finite through all integrations.
-   Any later small-tau expansion belongs to the post-Bare expression stage. *)
+   Any later small-tau expansion is a user-side operation after the complete Bare result. *)
 EECSoftRapidityTimeParameter = ValidateIRScalarParameter@IRScalarParameter[
   "EEC.tau", <|"Expression" -> IRScalar[EECSoftRapidityTime], "Domain" -> Reals,
     "Assumptions" -> {EECSoftRapidityTime > 0}, "MassDimension" -> -1|>];

@@ -1,64 +1,73 @@
 (* Principal-part projection of an already-computed finite Laurent
    expression.
 
-   This is deliberately a small mathematical operation.  It does not call
-   Series, take limits, inspect Bare objects, infer counterterms, or know about
-   operator bases.  The selected variable is treated as a commuting scalar
-   Laurent coordinate.  Any expression free of that variable—including native
-   FeynCalc Lorentz/color/Dirac/vector structures—is an opaque coefficient. *)
+   This is deliberately a small mathematical operation. It does not compute
+   a series, take limits, inspect Bare objects, infer counterterms, or know
+   about operator bases. The selected variable is a commuting scalar Laurent
+   coordinate. Any expression free of that variable—including native
+   FeynCalc Lorentz/color/Dirac/vector structures—is an opaque coefficient.
+
+   A SeriesData object is accepted only when it is already an integer-power
+   series about zero and its explicit range reaches O(1) or higher, so every
+   negative-power term is present. Normal is then only a representation
+   conversion; no new expansion is computed. *)
 
 ClearAll[
   principalPartFailure,
-  principalPartMonomialData,
-  principalPartTermData,
-  principalPartNormalizedTerms,
+  principalPartNormalize,
+  principalPartTermPower,
   PrincipalPart
 ];
 
 principalPartFailure[tag_,data_:<||>] := Failure[tag,data];
 
-principalPartMonomialData[expression_,variable_Symbol] := Module[
-  {factors,parts,failure},
-  Which[
-    FreeQ[Unevaluated[expression],variable],
-      <|"Power"->0,"Coefficient"->expression|>,
-
-    SameQ[Unevaluated[expression],variable],
-      <|"Power"->1,"Coefficient"->1|>,
-
-    MatchQ[Unevaluated[expression],Power[variable,_Integer]],
-      <|
-        "Power"->Unevaluated[expression][[2]],
-        "Coefficient"->1
-      |>,
-
-    Head[Unevaluated[expression]]===Times,
-      factors=List@@Unevaluated[expression];
-      parts=principalPartMonomialData[#,variable]&/@factors;
-      failure=SelectFirst[parts,FailureQ,Missing["NotFound"]];
-      If[FailureQ[failure],Return[failure,Module]];
-      <|
-        "Power"->Total[Lookup[parts,"Power"]],
-        "Coefficient"->Times@@Lookup[parts,"Coefficient"]
-      |>,
-
-    True,
-      principalPartFailure[
-        "NonLaurentDependence",
-        <|
-          "Variable"->HoldForm[variable],
-          "OffendingExpression"->HoldForm[expression]
-        |>
+principalPartNormalize[
+  expression_,
+  variable_Symbol
+] := Module[{source=expression,data,normalized},
+  If[Head[source]===SeriesData,
+    data=List@@source;
+    If[
+      Length[data]=!=6 ||
+        !SameQ[data[[1]],variable] ||
+        !SameQ[data[[2]],0] ||
+        !IntegerQ[data[[5]]] ||
+        data[[5]]<0 ||
+        data[[6]]=!=1,
+      Return[
+        principalPartFailure[
+          "CompleteIntegerLaurentSeriesRequired",
+          <|
+            "Variable"->HoldForm[variable],
+            "Series"->HoldForm[expression]
+          |>
+        ],
+        Module
       ]
+    ];
+    source=Normal[source]
+  ];
+
+  normalized=Quiet@Check[Expand[source,variable],$Failed];
+  If[
+    normalized===$Failed,
+    principalPartFailure[
+      "PrincipalPartAlgebraicNormalizationFailed",
+      <|"Variable"->HoldForm[variable]|>
+    ],
+    normalized
   ]
 ];
 
-principalPartTermData[term_,variable_Symbol] := Module[{data},
-  data=principalPartMonomialData[term,variable];
-  If[FailureQ[data],Return[data,Module]];
+principalPartTermPower[
+  term_,
+  variable_Symbol
+] := Module[{power,coefficient},
+  If[FreeQ[Unevaluated[term],variable],Return[0,Module]];
+
+  power=Quiet@Check[Exponent[term,variable],$Failed];
   If[
-    !IntegerQ[data["Power"]] ||
-      !FreeQ[data["Coefficient"],variable],
+    !IntegerQ[power],
     Return[
       principalPartFailure[
         "NonLaurentDependence",
@@ -70,41 +79,38 @@ principalPartTermData[term_,variable_Symbol] := Module[{data},
       Module
     ]
   ];
-  data
-];
 
-principalPartNormalizedTerms[expression_,variable_Symbol] := Module[
-  {normalized,terms,data,failure},
-  normalized=Quiet@Check[Expand[expression,variable],$Failed];
-  If[normalized===$Failed,
+  coefficient=Quiet@Check[term/variable^power,$Failed];
+  If[
+    coefficient===$Failed || !FreeQ[coefficient,variable],
     Return[
       principalPartFailure[
-        "PrincipalPartAlgebraicNormalizationFailed",
-        <|"Variable"->HoldForm[variable]|>
+        "NonLaurentDependence",
+        <|
+          "Variable"->HoldForm[variable],
+          "OffendingExpression"->HoldForm[term]
+        |>
       ],
       Module
     ]
   ];
-  terms=If[Head[normalized]===Plus,List@@normalized,{normalized}];
-  data=principalPartTermData[#,variable]&/@terms;
-  failure=SelectFirst[data,FailureQ,Missing["NotFound"]];
-  If[FailureQ[failure],Return[failure,Module]];
-  MapThread[
-    Append[#1,"Term"->#2]&,
-    {data,terms}
-  ]
+
+  power
 ];
 
-PrincipalPart[expression_,variable_Symbol] := Module[{terms},
-  terms=principalPartNormalizedTerms[expression,variable];
-  If[FailureQ[terms],Return[terms,Module]];
-  Total[
-    Lookup[
-      Select[terms,#["Power"]<0&],
-      "Term",
-      {}
-    ]
-  ]
+PrincipalPart[
+  expression_,
+  variable_Symbol
+] := Module[{normalized,terms,powers,failure},
+  normalized=principalPartNormalize[expression,variable];
+  If[FailureQ[normalized],Return[normalized,Module]];
+
+  terms=If[Head[normalized]===Plus,List@@normalized,{normalized}];
+  powers=principalPartTermPower[#,variable]&/@terms;
+  failure=SelectFirst[powers,FailureQ,Missing["NotFound"]];
+  If[FailureQ[failure],Return[failure,Module]];
+
+  Total@Pick[terms,powers,_Integer?Negative]
 ];
 
 PrincipalPart[_,variable_] :=

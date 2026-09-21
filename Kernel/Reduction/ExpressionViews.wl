@@ -27,18 +27,7 @@ mathematicalViewSpec[IBPFamilyProjectionIR] :=
   {ValidateIBPFamilyProjectionIR, {2,"IntegralCombination"}};
 mathematicalViewSpec[IBPMasterEvaluationIR] :=
   {ValidateIBPMasterEvaluationIR, {2,"SourceIntegratedExpression"}};
-mathematicalViewSpec[ExpansionStageIR] :=
-  {ValidateExpansionStageIR, {2,"Expression"}};
-mathematicalViewSpec[ExpressionExpansionIR] :=
-  {ValidateExpressionExpansionIR, {2,"Expression"}};
 mathematicalViewSpec[_] := None;
-
-MathematicalExpressionView[
-  _ExpressionExpansionAtlasIR
-] := Failure[
-  "ExpressionExpansionAtlasHasNoSingleMathematicalExpression",
-  <|"Accessor"->"ExpansionChartExpression"|>
-];
 
 MathematicalExpressionView[object_] := Module[{spec, checked, result},
   spec=mathematicalViewSpec[Head[object]];

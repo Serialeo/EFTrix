@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+eftrix_runtime_directory="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+source "$eftrix_runtime_directory/eftrix-env.sh"
+
+if [[ ! -x "$EFTRIX_WOLFRAM_KERNEL" ]]; then
+    printf 'eftrix-kernel：未找到可执行的 WolframKernel：%s\n请将 WolframKernel 加入 PATH，或在 Config/local.env 中设置 EFTRIX_WOLFRAM_KERNEL 的完整路径。\n' "$EFTRIX_WOLFRAM_KERNEL" >&2
+    exit 127
+fi
+if [[ ! -f "$EFTRIX_SOURCE_ROOT/Kernel/EFTrix.wl" ]]; then
+    printf 'eftrix-kernel：找不到 EFTrix 源码：%s/Kernel/EFTrix.wl\n请检查项目目录，或设置 EFTRIX_SOURCE_ROOT。\n' "$EFTRIX_SOURCE_ROOT" >&2
+    exit 66
+fi
+
+# Preserve the previous session's useful file-descriptor allowance without
+# failing on hosts whose hard limit is lower than 8192.
+eftrix_soft_nofile="$(ulimit -Sn)"
+eftrix_hard_nofile="$(ulimit -Hn)"
+if [[ "$eftrix_soft_nofile" != unlimited && "$eftrix_soft_nofile" -lt 8192 ]]; then
+    eftrix_target_nofile=8192
+    if [[ "$eftrix_hard_nofile" != unlimited && "$eftrix_hard_nofile" -lt 8192 ]]; then
+        eftrix_target_nofile="$eftrix_hard_nofile"
+    fi
+    ulimit -Sn "$eftrix_target_nofile"
+fi
+
+# A dedicated init file keeps the environment explicit. All caller arguments,
+# including RemoteEvaluate -wstp/-linkmode/-linkname/-linkprotocol, remain intact.
+exec "$EFTRIX_WOLFRAM_KERNEL" -noinit -initfile "$eftrix_runtime_directory/init.wl" "$@"

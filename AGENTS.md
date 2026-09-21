@@ -22,7 +22,7 @@ EFTrix 的框架边界是 **effective field theory matrix-element calculation**�
 
 模型中的场、作用量或规则、表示、规范与正则化约定、算符、测量和边界条件不是禁用对象。它们必须有唯一明确的定义，并能展开为实际参与计算的数学表达式。图论动量分配、张量与指标运算、线性代数、级数和区域展开、积分恒等式等通用算法允许按数学结构分支，但必须说明适用条件；不得偷换成按具体物理案例分支。
 
-“算到底”以用户请求的物理量、微扰阶数、目标阶段和精度为准。生成图、构造 IR、完成 IBP reduction、返回主积分或通过程序校验，都不等于完成该物理计算。**对 `Bare` 目标，当前明确终点是完整的 integrated bare matrix element：所有应有的虚、实-虚、双实等贡献完整覆盖，所有积分完成，并保留一般维数与快度等 regulator 的完整依赖及其亚纯 poles；不得在 Bare 阶段执行 regulator limit、渐近展开、Laurent expansion、finite-part 投影、counterterm 或 renormalization。严格 scaleless virtual integral 在纯 dimensional regularization 中可以按其亚纯恒等式为零。** 表达式展开属于 Bare 之后的独立模块，不能反向成为 Bare 是否完成的判据。其他目标阶段需要的重叠减除、反项、归一化和重整化按其请求另行完成；请求本身不需要的步骤不得擅自添加。未求值主积分、遗漏贡献或未解决条件必须明确报告为未完成，不能静默置零、过滤后报成功或填入预知答案。
+“算到底”以用户请求的物理量、微扰阶数、目标阶段和精度为准。生成图、构造 IR、完成 IBP reduction、返回主积分或通过程序校验，都不等于完成该物理计算。**对 `Bare` 目标，当前明确终点是完整的 integrated bare matrix element：所有应有的虚、实-虚、双实等贡献完整覆盖，所有积分完成，并保留一般维数与快度等 regulator 的完整依赖及其亚纯 poles；不得在 Bare 阶段执行 regulator limit、渐近展开、Laurent expansion、finite-part 投影、counterterm 或 renormalization。严格 scaleless virtual integral 在纯 dimensional regularization 中可以按其亚纯恒等式为零。** 完整 Bare 之后的 regulator／Laurent／渐近表达式展开由用户自行处理，不属于 EFTrix 生产计算链，也不能反向成为 Bare 是否完成的判据；EFTrix 只保留不执行展开的 `PrincipalPart` 小工具，用于从用户已经得到的有限 Laurent 表达式中提取负整数幂。其他目标阶段需要的重叠减除、反项、归一化和重整化按其请求另行完成；请求本身不需要的步骤不得擅自添加。未求值主积分、遗漏贡献或未解决条件必须明确报告为未完成，不能静默置零、过滤后报成功或填入预知答案。
 
 生产最终结果必须是解析对象，可以是具有明确定义域、分支和作用规则的分布、特殊函数、矩阵或其他解析表达式；不要求所有正确结果都是普通标量。数值积分、浮点微分方程运输、浮点边界值、PSLQ 或其他数值拟合只能作为独立校验，不能产生生产系数、生产边界常数或替代未完成的符号求值；关闭数值校验通道不得改变生产符号路径的数学定义。必须区分合法解析最终表示与尚未完成的计算。外部工具只能承担明确的数学任务，输入、变换、约定和当前输出必须可审查；任意回调返回一个数或一个 Completed 标签不能作为正确性证明。
 
