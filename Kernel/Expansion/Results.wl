@@ -366,7 +366,14 @@ ValidateExpansionStageIR[
       Lookup[remainder,"Kind",None]=!="BigO" ||
       Lookup[remainder,"CoordinateID",None]=!=resolved["CoordinateID"] ||
       Lookup[remainder,"LocalVariable",None]=!=resolved["LocalVariable"] ||
-      Lookup[remainder,"StartsAtPower",None]=!=data["ThroughOrder"]+1,
+      Lookup[remainder,"StartsAtPower",None]=!=data["ThroughOrder"]+1 ||
+      !ListQ[Lookup[remainder,"PriorPowerVectors",None]] ||
+      !AllTrue[
+        Lookup[remainder,"PriorPowerVectors",{}],
+        ListQ[#] &&
+          Length[#]===data["StageIndex"]-1 &&
+          AllTrue[#,IntegerQ]&
+      ],
     Return[
       expressionExpansionFailure[
         "ExpansionStageRemainderMismatch",
@@ -392,6 +399,29 @@ ValidateExpansionStageIR[
         Lookup[orderBudget,"ExactEngineFallbackReasons",{}],
         StringQ
       ] ||
+      !ListQ[Lookup[orderBudget,"LocalValuations",None]] ||
+      !AllTrue[
+        Lookup[orderBudget,"LocalValuations",{}],
+        AssociationQ[#] &&
+          Sort[Keys[#]]===Sort[{"PriorPowers","LowestPower"}] &&
+          ListQ[#["PriorPowers"]] &&
+          Length[#["PriorPowers"]]===data["StageIndex"]-1 &&
+          AllTrue[#["PriorPowers"],IntegerQ] &&
+          (IntegerQ[#["LowestPower"]] ||
+            SameQ[#["LowestPower"],Infinity])&
+      ] ||
+      If[
+        Lookup[orderBudget,"LocalValuations",{}]==={},
+        {},
+        Lookup[
+          Lookup[orderBudget,"LocalValuations",{}],
+          "PriorPowers"
+        ]
+      ]=!=Lookup[remainder,"PriorPowerVectors",{}] ||
+      Lookup[orderBudget,"InputCoefficientCount",None]=!=
+        Length[Lookup[remainder,"PriorPowerVectors",{}]] ||
+      Lookup[orderBudget,"InputCoefficientCount",None]=!=
+        Length[Lookup[orderBudget,"LocalValuations",{}]] ||
       Lookup[orderBudget,"OutputCoefficientCount",None]=!=
         Length[data["CoefficientTerms"]],
     Return[

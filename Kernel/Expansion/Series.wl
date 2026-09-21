@@ -1,12 +1,26 @@
 (* Exact local SeriesAt execution on sparse mixed-power coefficient tables. *)
 
+expansionExactEngineFallbackAllowedQ[tag_String] := MemberQ[
+  {
+    "ExactLaurentUnsupportedVariableDependentHead",
+    "ExactLaurentUnsupportedLogArity",
+    "ExactLaurentUnsupportedGammaArity",
+    "ExactLaurentUnsupportedBetaArity",
+    "ExactLaurentUnsupportedPolyGammaArity",
+    "ExactLaurentUnsupportedPolyGammaOrder"
+  },
+  tag
+];
+expansionExactEngineFallbackAllowedQ[_] := False;
+
 expansionSeriesTerms[
   expression_,
   stage_Association
 ] := Module[
   {
     prepared,local,through,series,coefficients,min,max,den,powers,
-    terms,assumptions,unsupported,exactResult,exactFailureTag,backend
+    terms,assumptions,unsupported,exactResult,exactFailureTag,backend,
+    localLowest
   },
   local=stage["LocalVariable"];
   through=stage["ThroughOrder"];
@@ -43,6 +57,7 @@ expansionSeriesTerms[
     Return[
       <|
         "Terms"->exactResult["Terms"],
+        "LocalLowestPower"->exactResult["LowestPower"],
         "Backend"->"ExactLaurentCoefficients",
         "ExactEngineFallbackReason"->None
       |>,
@@ -51,6 +66,21 @@ expansionSeriesTerms[
   ];
 
   exactFailureTag=exactResult[[1]];
+  If[
+    !expansionExactEngineFallbackAllowedQ[exactFailureTag],
+    Return[
+      expressionExpansionFailure[
+        "ExactLaurentCoefficientQualificationFailed",
+        <|
+          "StageIndex"->stage["StageIndex"],
+          "CoordinateID"->stage["CoordinateID"],
+          "PreparedExpression"->prepared,
+          "Cause"->exactResult
+        |>
+      ],
+      Module
+    ]
+  ];
   backend="WholeCoefficientSeries";
 
   series=Quiet@Check[
@@ -84,6 +114,7 @@ expansionSeriesTerms[
           Module
         ]
       ];
+      localLowest=min;
       powers=If[
         coefficients==={},
         {},
@@ -94,6 +125,19 @@ expansionSeriesTerms[
         {powers,coefficients}
       ],
     True,
+      localLowest=If[
+        TrueQ[
+          Quiet@Check[
+            FullSimplify[
+              prepared==0,
+              Assumptions->assumptions
+            ],
+            False
+          ]
+        ],
+        Infinity,
+        0
+      ];
       terms={<|"Power"->0,"Coefficient"->prepared|>}
   ];
   terms=Select[
@@ -112,6 +156,7 @@ expansionSeriesTerms[
   ];
   <|
     "Terms"->terms,
+    "LocalLowestPower"->localLowest,
     "Backend"->backend,
     "ExactEngineFallbackReason"->exactFailureTag
   |>
@@ -119,7 +164,11 @@ expansionSeriesTerms[
 
 expansionCoefficientFeynCalcCheck[terms_List,stageIndex_] := Module[
   {coefficients,checks,failure,versions},
-  coefficients=DeleteDuplicates[Lookup[terms,"Coefficient"]];
+  coefficients=If[
+    terms==={},
+    {},
+    DeleteDuplicates[Lookup[terms,"Coefficient"]]
+  ];
   checks=ValidateFeynCalcRoundTrip/@coefficients;
   failure=SelectFirst[checks,FailureQ,Missing["NotFound"]];
   If[
@@ -132,7 +181,11 @@ expansionCoefficientFeynCalcCheck[terms_List,stageIndex_] := Module[
       Module
     ]
   ];
-  versions=DeleteDuplicates[Lookup[checks,"FeynCalcVersion",None]];
+  versions=If[
+    checks==={},
+    {},
+    DeleteDuplicates[Lookup[checks,"FeynCalcVersion",None]]
+  ];
   <|
     "Status"->"Valid",
     "CoefficientCount"->Length[coefficients],
@@ -188,8 +241,9 @@ expansionApplySeriesStage[
   priorStages_List
 ] := Module[
   {
-    applications,expanded,backends,fallbackReasons,merged,checks,allStages,
-    valuations,expression,expressionCheck,remainder,orderBudget
+    applications,expanded,backends,fallbackReasons,localValuations,
+    merged,checks,allStages,valuations,expression,expressionCheck,
+    remainder,orderBudget
   },
   applications=Map[
     Function[term,Module[{seriesResult,seriesTerms},
@@ -206,6 +260,8 @@ expansionApplySeriesStage[
           |>&,
           seriesTerms
         ],
+        "PriorPowers"->term["Powers"],
+        "LocalLowestPower"->seriesResult["LocalLowestPower"],
         "Backend"->seriesResult["Backend"],
         "ExactEngineFallbackReason"->
           seriesResult["ExactEngineFallbackReason"]
@@ -216,13 +272,32 @@ expansionApplySeriesStage[
   If[!FreeQ[applications,_Failure],
     Return[FirstCase[applications,f_Failure:>f],Module]
   ];
-  expanded=Flatten[Lookup[applications,"Terms"],1];
-  backends=DeleteDuplicates[Lookup[applications,"Backend"]];
+  expanded=If[
+    applications==={},
+    {},
+    Flatten[Lookup[applications,"Terms"],1]
+  ];
+  backends=If[
+    applications==={},
+    {},
+    DeleteDuplicates[Lookup[applications,"Backend"]]
+  ];
   fallbackReasons=DeleteCases[
     DeleteDuplicates[
-      Lookup[applications,"ExactEngineFallbackReason",None]
+      If[
+        applications==={},
+        {},
+        Lookup[applications,"ExactEngineFallbackReason",None]
+      ]
     ],
     None
+  ];
+  localValuations=Map[
+    <|
+      "PriorPowers"->#["PriorPowers"],
+      "LowestPower"->#["LocalLowestPower"]
+    |>&,
+    applications
   ];
   merged=Map[
     Function[group,
@@ -246,6 +321,7 @@ expansionApplySeriesStage[
     "Strategy"->"WholeCoefficientSeries",
     "CoefficientBackends"->backends,
     "ExactEngineFallbackReasons"->fallbackReasons,
+    "LocalValuations"->localValuations,
     "InputCoefficientCount"->Length[priorTerms],
     "OutputCoefficientCount"->Length[merged]
   |>;
@@ -254,7 +330,7 @@ expansionApplySeriesStage[
     "CoordinateID"->compiledStage["CoordinateID"],
     "LocalVariable"->compiledStage["LocalVariable"],
     "StartsAtPower"->compiledStage["ThroughOrder"]+1,
-    "PriorPowerVectors"->Lookup[priorTerms,"Powers"]
+    "PriorPowerVectors"->If[priorTerms==={}, {}, Lookup[priorTerms,"Powers"]]
   |>;
   expressionCheck=ValidateFeynCalcRoundTrip[expression];
   If[FailureQ[expressionCheck],

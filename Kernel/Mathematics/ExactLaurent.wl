@@ -15,6 +15,7 @@ ClearAll[
   exactLaurentLocalValue,
   exactLaurentFiniteLocalValueQ,
   exactLaurentPositiveLocalValueQ,
+  exactLaurentGammaPoleStatus,
   exactLaurentValidateExpression,
   exactLaurentSeriesTerms,
   exactLaurentReconstruct,
@@ -71,13 +72,46 @@ exactLaurentPositiveLocalValueQ[
     exactLaurentDecision[value>0,assumptions]
 ];
 
+exactLaurentGammaPoleStatus[
+  value_,
+  assumptions_,
+  metadata_Association:<||>
+] := Which[
+  !exactLaurentFiniteLocalValueQ[value],
+    exactLaurentFailure[
+      "ExactLaurentGammaArgumentNotFinite",
+      Join[metadata,<|"LocalArgumentValue"->value|>]
+    ],
+  IntegerQ[value] && value<=0,
+    "Pole",
+  exactLaurentDecision[
+    Not[Element[value,Integers] && value<=0],
+    assumptions
+  ],
+    "Regular",
+  True,
+    exactLaurentFailure[
+      "ExactLaurentGammaPoleStatusUndetermined",
+      Join[
+        metadata,
+        <|
+          "LocalArgumentValue"->value,
+          "Assumptions"->assumptions
+        |>
+      ]
+    ]
+];
+
 exactLaurentValidateExpression[
   expression_,
   variable_Symbol,
   center_,
   assumptions_
 ] := Module[
-  {head,args,base,exponent,value,checks,failure},
+  {
+    head,args,base,exponent,value,checks,failure,
+    statuses,betaValues,polyGammaOrder
+  },
 
   If[
     FreeQ[Unevaluated[expression],variable],
@@ -209,6 +243,19 @@ exactLaurentValidateExpression[
       ],
 
     Log,
+      If[
+        Length[args]=!=1,
+        Return[
+          exactLaurentFailure[
+            "ExactLaurentUnsupportedLogArity",
+            <|
+              "Expression"->HoldForm[expression],
+              "Arity"->Length[args]
+            |>
+          ],
+          Module
+        ]
+      ];
       failure=exactLaurentValidateExpression[
         First[args],variable,center,assumptions
       ];
@@ -230,6 +277,19 @@ exactLaurentValidateExpression[
       ],
 
     Gamma,
+      If[
+        Length[args]=!=1,
+        Return[
+          exactLaurentFailure[
+            "ExactLaurentUnsupportedGammaArity",
+            <|
+              "Expression"->HoldForm[expression],
+              "Arity"->Length[args]
+            |>
+          ],
+          Module
+        ]
+      ];
       failure=exactLaurentValidateExpression[
         First[args],variable,center,assumptions
       ];
@@ -237,40 +297,114 @@ exactLaurentValidateExpression[
       value=exactLaurentLocalValue[
         First[args],variable,center,assumptions
       ];
+      failure=exactLaurentGammaPoleStatus[
+        value,
+        assumptions,
+        <|
+          "Expression"->HoldForm[expression],
+          "Variable"->HoldForm[variable],
+          "Center"->center
+        |>
+      ];
+      If[FailureQ[failure],failure,True],
+
+    Beta,
       If[
-        !exactLaurentFiniteLocalValueQ[value],
+        Length[args]=!=2,
         Return[
           exactLaurentFailure[
-            "ExactLaurentGammaArgumentNotFinite",
+            "ExactLaurentUnsupportedBetaArity",
             <|
               "Expression"->HoldForm[expression],
-              "Variable"->HoldForm[variable],
-              "Center"->center
+              "Arity"->Length[args]
             |>
           ],
           Module
         ]
       ];
-      Which[
-        IntegerQ[value] && value<=0,
-          True,
-        exactLaurentDecision[
-          Not[Element[value,Integers] && value<=0],
-          assumptions
+      checks=exactLaurentValidateExpression[
+        #,variable,center,assumptions
+      ]&/@args;
+      failure=SelectFirst[checks,FailureQ,Missing["NotFound"]];
+      If[FailureQ[failure],Return[failure,Module]];
+      betaValues={
+        exactLaurentLocalValue[
+          args[[1]],variable,center,assumptions
         ],
-          True,
-        True,
+        exactLaurentLocalValue[
+          args[[2]],variable,center,assumptions
+        ],
+        exactLaurentLocalValue[
+          args[[1]]+args[[2]],variable,center,assumptions
+        ]
+      };
+      statuses=MapThread[
+        exactLaurentGammaPoleStatus[
+          #1,
+          assumptions,
+          <|
+            "Expression"->HoldForm[expression],
+            "Variable"->HoldForm[variable],
+            "Center"->center,
+            "BetaGammaFactor"->#2
+          |>
+        ]&,
+        {
+          betaValues,
+          {"FirstArgument","SecondArgument","ArgumentSum"}
+        }
+      ];
+      failure=SelectFirst[statuses,FailureQ,Missing["NotFound"]];
+      If[FailureQ[failure],failure,True],
+
+    PolyGamma,
+      If[
+        Length[args]=!=2,
+        Return[
           exactLaurentFailure[
-            "ExactLaurentGammaPoleStatusUndetermined",
+            "ExactLaurentUnsupportedPolyGammaArity",
             <|
               "Expression"->HoldForm[expression],
-              "LocalArgumentValue"->value,
-              "Variable"->HoldForm[variable],
-              "Center"->center,
-              "Assumptions"->assumptions
+              "Arity"->Length[args]
             |>
-          ]
-      ],
+          ],
+          Module
+        ]
+      ];
+      polyGammaOrder=args[[1]];
+      If[
+        !FreeQ[polyGammaOrder,variable] ||
+          !IntegerQ[polyGammaOrder] ||
+          polyGammaOrder<0,
+        Return[
+          exactLaurentFailure[
+            "ExactLaurentUnsupportedPolyGammaOrder",
+            <|
+              "Expression"->HoldForm[expression],
+              "Order"->polyGammaOrder
+            |>
+          ],
+          Module
+        ]
+      ];
+      failure=exactLaurentValidateExpression[
+        args[[2]],variable,center,assumptions
+      ];
+      If[FailureQ[failure],Return[failure,Module]];
+      value=exactLaurentLocalValue[
+        args[[2]],variable,center,assumptions
+      ];
+      failure=exactLaurentGammaPoleStatus[
+        value,
+        assumptions,
+        <|
+          "Expression"->HoldForm[expression],
+          "Variable"->HoldForm[variable],
+          "Center"->center,
+          "PolyGammaOrder"->polyGammaOrder
+        |>
+      ];
+      If[FailureQ[failure],failure,True],
 
     _,
       exactLaurentFailure[
@@ -288,9 +422,13 @@ exactLaurentSeriesTerms[
   series_,
   variable_Symbol,
   center_,
+  through_Integer,
   assumptions_
 ] := Module[
-  {coefficients,min,max,den,powers,terms},
+  {
+    coefficients,min,max,den,powers,terms,lowest,
+    seriesIsZero
+  },
 
   Which[
     Head[series]===SeriesData &&
@@ -317,6 +455,8 @@ exactLaurentSeriesTerms[
         ]
       ];
 
+      lowest=min;
+
       powers=If[
         coefficients==={},
         {},
@@ -329,9 +469,24 @@ exactLaurentSeriesTerms[
       ],
 
     FreeQ[series,variable],
-      terms={
-        <|"Power"->0,"Coefficient"->series|>
-      },
+      seriesIsZero=TrueQ[
+        Quiet@Check[
+          FullSimplify[
+            series==0,
+            Assumptions->assumptions
+          ],
+          False
+        ]
+      ];
+      lowest=If[seriesIsZero,Infinity,0];
+      terms=Which[
+        seriesIsZero,
+          {},
+        through<0,
+          {},
+        True,
+          {<|"Power"->0,"Coefficient"->series|>}
+      ],
 
     True,
       Return[
@@ -367,7 +522,10 @@ exactLaurentSeriesTerms[
     ]
   ];
 
-  terms
+  <|
+    "Terms"->terms,
+    "LowestPower"->lowest
+  |>
 ];
 
 exactLaurentReconstruct[
@@ -391,7 +549,7 @@ ExactLaurentCoefficients[
   OptionsPattern[]
 ] := Module[
   {
-    assumptions,validation,series,terms,coefficients,
+    assumptions,validation,series,seriesData,terms,coefficients,
     lowest,reconstructed
   },
 
@@ -442,19 +600,16 @@ ExactLaurentCoefficients[
     ]
   ];
 
-  terms=exactLaurentSeriesTerms[
-    series,variable,center,assumptions
+  seriesData=exactLaurentSeriesTerms[
+    series,variable,center,through,assumptions
   ];
-  If[FailureQ[terms],Return[terms,Module]];
+  If[FailureQ[seriesData],Return[seriesData,Module]];
+
+  terms=seriesData["Terms"];
+  lowest=seriesData["LowestPower"];
 
   coefficients=Association[
     (Lookup[#,"Power"]->Lookup[#,"Coefficient"])&/@terms
-  ];
-
-  lowest=If[
-    terms==={},
-    Infinity,
-    Min[Lookup[terms,"Power"]]
   ];
 
   reconstructed=exactLaurentReconstruct[
