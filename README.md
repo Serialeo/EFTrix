@@ -41,7 +41,7 @@ EFTrix 节点上的 **`/workspace/EFTrix` 是当前唯一权威源码 checkout**
 
 通用物理声明使用 `EFTModel`、`EFTField`、`EFTSourceOperator` 和 `SourceContract`；`CompileMatrixElementProblem` 产生 `CompiledMatrixElementProblem`。SCET-II 的物理定义仍在独立模型包。当前仍只有该模型和明确受限的 source/cut、Leading Power 与坐标能力；目录和命名整理是待验收候选，未扩大数学适用范围。
 
-用户声明物理问题、measurement、regulator、几何参数和计算目标后调用计算入口，不需要选择积分算法或编写操作计划。Integration 从当前被积函数、积分域和处方建立内部步骤；方法不适用时返回具体的未完成原因。`RunIntegralPipeline` 是供数学开发使用的显式组合接口，生产链复用其操作契约。
+用户声明物理问题、measurement、regulator、几何参数和计算目标后调用计算入口，不需要选择积分算法或编写操作计划。Integration 从当前被积函数、积分域和处方建立内部步骤；当前工作树候选先分离无积分准入与求值：检查齐次缩放、Laplace character／处方，或 phase-space/Fourier 的相位、径向性与支撑条件，复用已构造的表示再执行；cut／loop 数只限制操作的坐标数。已选步骤失败即停止；IBP projection 尚未接入自动 reduction/master 闭合。真实输入与并发的剩余验收见 [PLAN.md](PLAN.md)。`RunIntegralPipeline` 是供数学开发使用的显式组合接口，生产链复用其操作契约。
 
 当前工作树的最终 Bare 契约包含 `AnalyticContext`，保留参数定义、有效条件与分支约定；不保存来源树，也不因读取结果重新积分。该契约及执行层候选的剩余验收见 [PLAN.md](PLAN.md)。
 
@@ -57,7 +57,7 @@ EFTrix 节点上的 **`/workspace/EFTrix` 是当前唯一权威源码 checkout**
 
 EFTrix 的用户可见解析终点是紧凑的完整 `BareMatrixElementIR`。控制端输入与紧凑 evaluation 内容关联只在 `AssembleBareMatrixElement` 构造时临时用于覆盖和一致性检查，成功后不再保存在最终对象中；最终 Bare 只保留 exact `Expression`、`AnalyticContext`、regulator-retained 状态与 `CalculationTarget`。`ValidateBareMatrixElementIR` 和 `MathematicalExpressionView` 只检查／读取这个终态对象，不重新构造 sources、不调用 evaluator、不重新计算。框架不再提供对该对象自动做 regulator／Laurent／渐近展开的模块；调用者可通过 `MathematicalExpressionView` 取得完整数学表达式，并在 EFTrix 之外按自己的变量、中心、阶数与分支约定做展开。展开结果不属于 Bare 完整性证明，也不会回写成 `BareMatrixElementIR`。
 
-`ParallelWorkers` 为独立 cut、realization 和积分工作单元设置并发上限；IBP inventory 共用同一个 scheduler。`WithExecutionSession[settings, expression]` 创建本次请求独占 kernels，源构造和积分复用它们；源码启动时加载一次，各阶段共享上下文在阶段结束释放，逐任务只发送必要输入。`ControllerThreads`／`WorkerThreads` 可显式配置，默认保留运行时设置。失败后停止提交、取消本次在途工作并报告清理问题；用户已有 kernels 不参与本次调度。FORM Clifford 的调用各有独占通信子目录，允许与外层并行一起使用，TFORM 原生线程仍由 backend 单独声明。当前动态队列使独立 realization 连续完成组装与相空间约化，双实重型准入与其他积分共享调度；完整数学组仍在成员全部准入后才求和。EEC 的 `SourceExecution` 与 `IntegralExecution` 分别接收各阶段选项，可选 `ThreadPolicy` 提供上述线程配置。以上是待验收候选，高负载与真实多图验收范围见 [PLAN.md](PLAN.md)。
+`ParallelWorkers` 为独立 cut、realization 和积分工作单元设置并发上限；IBP inventory 共用同一个 scheduler，其预算仅约束并发、分块大小和执行时间，不声明 CPU 线程总预算；实际并发为 1 时在 controller 本地执行。`WithExecutionSession[settings, expression]` 创建本次请求独占 kernels，源构造和积分复用它们；源码启动时加载一次，各阶段共享上下文在阶段结束释放，逐任务只发送必要输入。`ControllerThreads`／`WorkerThreads` 可显式配置，默认保留运行时设置。失败后停止提交、取消本次在途工作并报告清理问题；用户已有 kernels 不参与本次调度。FORM Clifford 的调用各有独占通信子目录，允许与外层并行一起使用，TFORM 原生线程仍由 backend 单独声明。当前动态队列使独立 realization 连续完成组装与相空间约化，双实重型准入与其他积分共享调度；完整数学组仍在成员全部准入后才求和。EEC 的 `SourceExecution` 与 `IntegralExecution` 分别接收各阶段选项，可选 `ThreadPolicy` 提供上述线程配置。以上是待验收候选，高负载与真实多图验收范围见 [PLAN.md](PLAN.md)。
 
 为排查逐图错误，`EvaluateBareIntegralCollectionWithLedger[tasks,cuts,bornCuts,context]` 在同次计算中返回 `<|"BareMatrixElement"->bare,"ContributionLedger"->ledger|>`。`ledger["Contributions"]` 保存逐图／逐 cut 的拓扑、Born-relative R/V 分类、real mode/sector、uncut propagator、独立虚圈代表线，以及完整被积函数与积分域；图号从本次 cut/forward graph 取得，不进入数学 worker 输入。`ledger["IntegralGroups"]` 按本次实际求值的分组保存 `IntegralResult`、`AnalyticContext` 及所覆盖的 contribution/task 序号。结果只保存一次，逐图记录用 `IntegralGroupNumbers` 关联；序号是可读表行引用，不是随机内部 ID。
 

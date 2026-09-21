@@ -398,8 +398,7 @@ integralTransformParameterizationEvidence[
 integralTransformRoutingEvidence[
   taskID_,
   cut_Association,
-  transforms_Association,
-  provenance_Association
+  transforms_Association
 ] := Module[{routing, momentumBases, sourceRouting, evidence},
   momentumBases = Lookup[cut, "MomentumBases", <||>];
   sourceRouting = Lookup[
@@ -443,10 +442,7 @@ integralTransformRoutingEvidence[
       |>,
       "BranchConditions" -> {},
       "BoundaryTerms" -> <|"Status" -> "NotApplicable"|>,
-      "Provenance" -> KeyTake[
-        provenance,
-        {"MomentumRoutingID", "CutGraphID", "ForwardGraphID"}
-      ],
+      "Provenance" -> <||>,
       "Diagnostics" -> {}
     |>
   ];
@@ -455,8 +451,7 @@ integralTransformRoutingEvidence[
 
 integralTransformFourierWeightEvidence[
   taskID_,
-  transforms_Association,
-  provenance_Association
+  transforms_Association
 ] := Module[{routing, data, evidence},
   routing = Lookup[
     transforms,
@@ -497,17 +492,14 @@ integralTransformFourierWeightEvidence[
       |>,
       "BranchConditions" -> {},
       "BoundaryTerms" -> <|"Status" -> "NotApplicable"|>,
-      "Provenance" -> Join[
-        KeyTake[provenance, {"MomentumRoutingID"}],
-        <|
-          "FourierPhase" -> Lookup[
-            data,
-            "FourierPhase",
-            Missing["NotSpecified"]
-          ],
-          "ExecutionScope" -> "WeightDeclarationOnly"
-        |>
-      ],
+      "Provenance" -> <|
+        "FourierPhase" -> Lookup[
+          data,
+          "FourierPhase",
+          Missing["NotSpecified"]
+        ],
+        "ExecutionScope" -> "WeightDeclarationOnly"
+      |>,
       "Diagnostics" -> {}
     |>
   ];
@@ -521,7 +513,6 @@ integralTaskTransformEvidence[
     integration,
     cut,
     transforms,
-    provenance,
     reduction,
     parameterizations,
     constraintEvidence,
@@ -534,7 +525,6 @@ integralTaskTransformEvidence[
   integration = data["Integration"];
   cut = data["Cut"];
   transforms = data["Transforms"];
-  provenance = data["Provenance"];
   reduction = cut["ConstraintReduction"];
   parameterizations = Lookup[
     integration,
@@ -562,13 +552,11 @@ integralTaskTransformEvidence[
   routingEvidence = integralTransformRoutingEvidence[
     taskID,
     cut,
-    transforms,
-    provenance
+    transforms
   ];
   fourierEvidence = integralTransformFourierWeightEvidence[
     taskID,
-    transforms,
-    provenance
+    transforms
   ];
   evidence = Join[
     constraintEvidence,

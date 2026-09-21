@@ -2,11 +2,11 @@
    still-to-be-integrated cut kernel, never a final soft function. *)
 
 ClearAll[
-  IntegrateNullEikonalLoop,
+  nullEikonalLoopAdmission, nullEikonalLoopEvaluateAdmitted, IntegrateNullEikonalLoop,
   ValidateLoopIntegratedCutKernelIR
 ];
 
-IntegrateNullEikonalLoop[
+nullEikonalLoopAdmission[
   source:LightConeScalarKernelIR[id_,data_Association]
 ] := Module[
   {
@@ -56,7 +56,7 @@ IntegrateNullEikonalLoop[
     ]
   ];
 
-  eval=nullEulerEvaluate[
+  eval=nullEulerAdmission[
     canonicalKernel,
     coordinates,
     projections,
@@ -64,6 +64,13 @@ IntegrateNullEikonalLoop[
   ];
   If[FailureQ[eval],Return[eval]];
 
+  <|"SourceID"->id,"Data"->data,"Coordinates"->coordinates,"EulerAdmission"->eval|>
+];
+
+nullEikonalLoopEvaluateAdmitted[admission_Association] := Module[
+  {id=admission["SourceID"],data=admission["Data"],coordinates=admission["Coordinates"],
+   eval,expr,remaining,analyticContext},
+  eval=nullEulerEvaluateAdmitted[admission["EulerAdmission"]];If[FailureQ[eval],Return[eval]];
   expr=eval["Expression"];
   If[
     !FreeQ[
@@ -96,6 +103,10 @@ IntegrateNullEikonalLoop[
   ]
 ];
 
+IntegrateNullEikonalLoop[source_LightConeScalarKernelIR] := Module[{admission},
+  admission=nullEikonalLoopAdmission[source];
+  If[FailureQ[admission],admission,nullEikonalLoopEvaluateAdmitted[admission]]
+];
 IntegrateNullEikonalLoop[___] :=
   nullEulerFailure["CurrentLightConeScalarKernelRequired"];
 

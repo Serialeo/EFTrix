@@ -61,11 +61,11 @@ bareContributionTaskRegionData[
 
 bareContributionTaskEntry[
   task_IntegralTaskIR,
-  cutByID_Association
-] := Module[{provenance,diagram,cutID,cutEntry,region,key},
-  provenance=Lookup[task[[2]],"Provenance",<||>];
-  cutID=Lookup[provenance,"CutGraphID",Missing["NotSpecified"]];
-  cutEntry=Lookup[cutByID,bareContributionIndexKey[cutID],Missing["NotFound"]];
+  cutBySignature_Association
+] := Module[{diagram,cutID,cutSignature,cutEntry,region,key},
+  cutSignature=Lookup[task[[2,"ContributionIdentity"]],"CutGraphSignature",Missing["NotSpecified"]];
+  cutEntry=Lookup[cutBySignature,bareContributionIndexKey[cutSignature],Missing["NotFound"]];
+  cutID=If[MissingQ[cutEntry],Missing["NotSpecified"],cutEntry["Cut"][[1]]];
   If[MissingQ[cutEntry],Return[bareContributionRecordFailure["SourceCutGraphRequired"],Module]];
   diagram=cutEntry["DiagramNumber"];
   region=bareContributionTaskRegionData[task];
@@ -73,7 +73,7 @@ bareContributionTaskEntry[
     MissingQ[diagram] || MissingQ[cutID],
     Return[
       bareContributionRecordFailure[
-        "DiagramAndCutProvenanceRequired",
+        "DiagramAndCutReferenceRequired",
         <|"Task"->HoldForm[task]|>
       ],
       Module
@@ -532,7 +532,7 @@ bareContributionLedgerFromValidatedData[
     tasks,evaluations,sourceLists,taskEntries,taskGroups,
     taskLocations,integralGroups,evaluationIndex,
     evaluationFailure,classifications,classificationIDs,classificationByCutID,
-    bornParticles,cutIDs,cutIndexData,cutByID,cutsByDiagram,
+    bornParticles,cutIDs,cutSignatures,cutIndexData,cutByID,cutBySignature,cutsByDiagram,
     diagramCutIndexByCutID,recordForGroup,records,failure
   },
 
@@ -558,6 +558,9 @@ bareContributionLedgerFromValidatedData[
       Module
     ]
   ];
+  cutSignatures=Hash[#,"SHA256"]&/@cutIDs;
+  If[!DuplicateFreeQ[cutSignatures],
+    Return[bareContributionRecordFailure["DistinctCutGraphSignaturesRequired"],Module]];
   cutIndexData=MapIndexed[
     Function[{cut,index},
       Module[{forward,diagram},
@@ -584,6 +587,10 @@ bareContributionLedgerFromValidatedData[
     bareContributionIndexKey/@cutIDs,
     cutIndexData
   ];
+  cutBySignature=AssociationThread[
+    bareContributionIndexKey/@cutSignatures,
+    cutIndexData
+  ];
   cutsByDiagram=GroupBy[
     cutIndexData,
     bareContributionIndexKey[Lookup[#,"DiagramNumber"]]&
@@ -602,7 +609,7 @@ bareContributionLedgerFromValidatedData[
     ]
   ];
 
-  taskEntries=bareContributionTaskEntry[#,cutByID]&/@tasks;
+  taskEntries=bareContributionTaskEntry[#,cutBySignature]&/@tasks;
   failure=SelectFirst[taskEntries,FailureQ,None];
   If[FailureQ[failure],Return[failure,Module]];
   taskGroups=Values@GroupBy[

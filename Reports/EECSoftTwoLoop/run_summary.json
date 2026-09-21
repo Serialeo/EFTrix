@@ -1,138 +1,72 @@
 {
-  "started_utc": "2026-09-21T10:38:57.330059+00:00",
-  "wall_seconds": 80.17989533400396,
-  "exit_code": 2,
-  "controller_pid": 173806,
+  "exit_code": 0,
+  "utc_start": "2026-09-21T12:22:50.549923+00:00",
+  "elapsed_s": 91.45931071502855,
+  "child_user_cpu_s": 387.266543,
+  "child_system_cpu_s": 43.884775,
+  "observed_process_cpu_seconds": 430.38,
+  "observed_average_cpu_percent": 470.5699142441494,
+  "sampling_interval_target_s": 0.25,
+  "max_sampling_gap_s": 0.2537574199959636,
+  "samples": 366,
+  "workers": 4,
   "events": [
     {
-      "phase": "Loaded",
-      "controllerPID": 173806,
-      "kernelVersion": "15.0.0 for Linux x86 (64-bit) (May 26, 2026)",
-      "elapsed_seconds": 6.194
+      "time": 5.7743204639991745,
+      "line": "PROFILE READY 15.0.0 for Linux x86 (64-bit) (May 26, 2026)"
     },
     {
-      "phase": "Configured",
-      "workers": 2,
-      "qgraf": "/opt/eftrix/bin/qgraf",
-      "form": "/opt/eftrix/prefix/form-5.0.1/bin/form",
-      "scratch": "/tmp/m0000011738061",
-      "regulatorLimits": false,
-      "elapsed_seconds": 6.194
+      "time": 5.779747648048215,
+      "line": "PROFILE STAGE SourceConstruction 0.00020800000000000001 MEMORY 127993808"
     },
     {
-      "phase": "SourceOrder2",
-      "event": "start",
-      "elapsed_seconds": 6.194
+      "time": 56.1691656630137,
+      "line": "PROFILE SOURCE_COUNT 154"
     },
     {
-      "phase": "SourceOrder2",
-      "event": "complete",
-      "seconds": 41.951875,
-      "sourceCount": 154,
-      "elapsed_seconds": 47.95
+      "time": 56.16992695600493,
+      "line": "PROFILE SOURCE_DOMAINS <|{0, 2} -> 113, {1, 3} -> 36, {2, 4} -> 5|>"
     },
     {
-      "phase": "IntegrationOrder2",
-      "event": "start",
-      "elapsed_seconds": 47.95
+      "time": 56.169957846053876,
+      "line": "PROFILE STAGE IntegrationAndAssembly 50.390442 MEMORY 797789024"
     },
     {
-      "phase": "IntegrationOrder2",
-      "event": "complete",
-      "seconds": 18.692443,
-      "bareCompleted": true,
-      "regulatorStatus": "Retained",
-      "expressionBytes": 54112,
-      "elapsed_seconds": 67.713
+      "time": 90.73808893200476,
+      "line": "PROFILE STAGE FinalResultFormatting 84.958508 MEMORY 861316688"
     },
     {
-      "phase": "SourceOrder1",
-      "event": "start",
-      "elapsed_seconds": 67.713
+      "time": 90.73909523704788,
+      "line": "PROFILE SUCCESS BareMatrixElementIR Retained; final result written"
     },
     {
-      "phase": "SourceOrder1",
-      "event": "complete",
-      "seconds": 6.173977,
-      "sourceCount": 9,
-      "elapsed_seconds": 72.901
+      "time": 90.73912240704522,
+      "line": "PROFILE STAGE Cleanup 84.959579 MEMORY 861323472"
     },
     {
-      "phase": "IntegrationOrder1",
-      "event": "start",
-      "elapsed_seconds": 72.902
+      "time": 90.73922911204863,
+      "line": "PROFILE KERNELS_REMAINING 0"
     },
     {
-      "phase": "IntegrationOrder1",
-      "event": "complete",
-      "seconds": 5.730822,
-      "bareCompleted": true,
-      "regulatorStatus": "Retained",
-      "expressionBytes": 2672,
-      "elapsed_seconds": 79.178
-    },
-    {
-      "phase": "SourceOrder0",
-      "event": "start",
-      "elapsed_seconds": 79.178
-    },
-    {
-      "phase": "SourceOrder0",
-      "event": "complete",
-      "seconds": 0.043502,
-      "sourceCount": 1,
-      "elapsed_seconds": 79.178
-    },
-    {
-      "phase": "IntegrationOrder0",
-      "event": "start",
-      "elapsed_seconds": 79.178
-    },
-    {
-      "phase": "IntegrationOrder0",
-      "event": "complete",
-      "seconds": 0.002027,
-      "bareCompleted": true,
-      "regulatorStatus": "Retained",
-      "expressionBytes": 64,
-      "elapsed_seconds": 79.178
-    },
-    {
-      "phase": "PhysicalChecks",
-      "event": "start",
-      "elapsed_seconds": 79.178
-    },
-    {
-      "phase": "PhysicalChecks",
-      "event": "complete",
-      "seconds": 0.001569,
-      "bornNormalization": true,
-      "abelianExponentiation": false,
-      "nonzeroColorCoefficients": false,
-      "residualLeafCount": 1,
-      "elapsed_seconds": 79.178
-    },
-    {
-      "phase": "Failed",
-      "seconds": 73.020705,
-      "timings": {
-        "SourceOrder2": 41.951875,
-        "IntegrationOrder2": 18.692443,
-        "SourceOrder1": 6.173977,
-        "IntegrationOrder1": 5.730822,
-        "SourceOrder0": 0.043502,
-        "IntegrationOrder0": 0.002027,
-        "PhysicalChecks": 0.001569
-      },
-      "scratchRemoved": true,
-      "failureTags": [
-        "PhysicalIdentityUnresolved"
-      ],
-      "elapsed_seconds": 79.178
+      "time": 90.73931033699773,
+      "line": "PROFILE STAGE Finished 84.959781 MEMORY 861316696"
     }
   ],
-  "sample_count": 75,
-  "peak_sum_rss_kib": 2247440,
-  "message_lines": 1,
-  "memory_metric": "Sum of sampled process RSS; shared pages may be counted more than once; one-second sampling may miss brief peaks."
+  "tracked_processes": 15,
+  "peak_rss_bytes": 2647601152,
+  "peak_pss_bytes": 2176761856,
+  "peak_cpu_percent": 1591.3698993821718,
+  "source_commit": "8789a0644a7ab9f6826eb83c2e1b5ed353986187",
+  "root_pid": 178259,
+  "clock_ticks_per_second": 100,
+  "measurement_notes": [
+    "100% CPU = one logical core. Process-tree and host per-core metrics are separate.",
+    "RSS includes shared-page duplication; PSS apportions shared pages.",
+    "Samples cover kernel launch through exit. Unsampled short-lived processes and final CPU ticks may be missed.",
+    "No additional memory constraints were set.",
+    "Reports consume final objects without repeating evaluation."
+  ],
+  "completed_source_tasks": 154,
+  "unprocessed_source_tasks": 0,
+  "independent_physics_checks_performed": false
 }

@@ -1,5 +1,5 @@
 (* Single massless-cut Laplace/Fourier evaluation at generic regulator parameters. *)
-ClearAll[singleCutLaplaceCharacter,singleCutLaplacePlusCoordinate,singleCutLaplaceSquareCoordinate,EvaluateSingleCutLaplaceIntegral];
+ClearAll[singleCutLaplaceAdmission,singleCutLaplaceEvaluateAdmitted,singleCutLaplaceCharacter,singleCutLaplacePlusCoordinate,singleCutLaplaceSquareCoordinate,EvaluateSingleCutLaplaceIntegral];
 
 singleCutLaplaceCharacter[context_Association] := Module[
   {q,t,z,arg,fourier,A,B,residual,assumptions=context["Assumptions"]},
@@ -13,7 +13,7 @@ singleCutLaplaceCharacter[context_Association] := Module[
   <|"Rates"->{A,B},"FourierCoefficient"->fourier,"ReconstructionResidual"->residual|>
 ];
 
-EvaluateSingleCutLaplaceIntegral[source_,requirements_Association] := Module[
+singleCutLaplaceAdmission[source_,requirements_Association] := Module[
   {context,data,character,q=singleCutLaplacePlusCoordinate,t=singleCutLaplaceSquareCoordinate,
    kernel,boundary,monomials,evals,finite,moment,coef,assumptions,b2,dimension,
    dimensionSymbol,initialDomains,initialDomain},
@@ -30,6 +30,15 @@ EvaluateSingleCutLaplaceIntegral[source_,requirements_Association] := Module[
   boundary=cutLaplaceBoundaryData[kernel,{q,t},assumptions];If[FailureQ[boundary],Return[boundary]];
   kernel=FullSimplify[FunctionExpand[boundary["Expression"]],Assumptions->assumptions];
   monomials=laplaceFourierMonomialData[kernel,{q,t},assumptions];If[FailureQ[monomials],Return[monomials]];
+  <|"SourceID"->source[[1]],"Context"->context,"Character"->character,
+    "Monomials"->monomials,"TransverseDimension"->dimension,"SquaredDistance"->b2|>
+];
+
+singleCutLaplaceEvaluateAdmitted[prepared_Association] := Module[
+  {context=prepared["Context"],character=prepared["Character"],monomials=prepared["Monomials"],
+   dimension=prepared["TransverseDimension"],b2=prepared["SquaredDistance"],
+   data,dimensionSymbol,evals,coef,moment,finite,initialDomains,initialDomain},
+  data=context["Data"];dimensionSymbol=context["DimensionSymbol"];
   evals=Map[Function[row,Module[{},
     coef=row["Coefficient"];
     moment=laplaceFourierMoment[Sequence@@row["Powers"],dimension,
@@ -46,7 +55,7 @@ EvaluateSingleCutLaplaceIntegral[source_,requirements_Association] := Module[
   If[initialDomain===False||!FreeQ[initialDomain,_Reduce|$Failed|_Failure],
     Return[laplaceFourierFailure["SingleCutInitialConvergenceDomainUnproven",
       <|"Conditions"->initialDomains|>],Module]];
-  BareIntegralEvaluationIR[{source[[1]],"SingleCutLaplaceExact"},<|
+  BareIntegralEvaluationIR[{prepared["SourceID"],"SingleCutLaplaceExact"},<|
     "EvaluationKind"->"SingleCutLaplaceExact",
     "Sources"->{data["SourceBinding"]},
     "Expression"->IRScalar[finite],
@@ -54,6 +63,10 @@ EvaluateSingleCutLaplaceIntegral[source_,requirements_Association] := Module[
     "BareRegulatorStatus"->"Retained",
     "CalculationTarget"->data["CalculationTarget"]
   |>]
+];
+EvaluateSingleCutLaplaceIntegral[source_,requirements_Association] := Module[{prepared},
+  prepared=singleCutLaplaceAdmission[source,requirements];
+  If[FailureQ[prepared],prepared,singleCutLaplaceEvaluateAdmitted[prepared]]
 ];
 EvaluateSingleCutLaplaceIntegral[___] :=
   laplaceFourierFailure["ScalarCutKernelAndSquaredDistanceRequired"];

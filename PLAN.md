@@ -38,6 +38,7 @@ resolver 共享、角像复用、已删除的无消费者矩阵通道、payload 
 
 当前源码包含契约与后端修正，以及 Bare／Integration 内部编排分离、紧凑数学输入，光锥／虚圈、phase-space／Fourier／radial／endpoint 和 coupled-transverse 表示祖先链删除；用户入口只声明物理与几何，不选择内部算法。这些源码修改不是任意真实请求的验收结论。本次源码提交不包含本地 Reports 运行产物的改动；不读取其中输出作为依据。提交后新增的未提交修改须通过 git status 单独确认。以下只列仍未完成的工作：
 
+- 当前未提交的数学准入规划已替换 cut／loop 计数选链，并拆分 scaling、single-cut Laplace、null Euler 与 Fourier 的 admission/evaluation；尚需真实有限支撑输入、RV、共同域双实及串并行来源覆盖验收，不能沿用此次改造前的一圈／二圈运行结论。新规划只做坐标构造与准入，已选积分步骤失败直接传播；单实/虚圈核在准入时分解，双实完整组的 endpoint 条件和 Fourier 后续 radial/endpoint 条件仍在实际输入产生后证明。当前自动 Fourier 链要求已声明正质量 chart 尺度、单径向/单标量坐标、径向无关 support/regulator 和单位置正距离；多位置几何、无可用正质量尺度及未获准入的径向/endpoint 数学族按真实需求扩展。IBP/coupled-transverse 的自动表示→后端→解析 master→Bare 闭合仍未接入。
 - 当前 EEC 完整二圈 Bare 已在 fresh 请求中作串并行精确对照；更广 RV／非零双实输入、region 诊断与高负载工作集仍需验收。用户不传操作计划；Bare 只管理目标、来源完整性与装配，Integration 自行建立数学步骤和必要的完整求和类。更广算法只有实际数学输入需要时才扩展准入，不能引入 measurement 名称路由或失败后试算法。
 - 紧凑 phase-space→Fourier→radial→endpoint 及 coupled-transverse 表示仍需真实有限支撑／多向量源、处方与解析域交接、同次 ledger 和工作集验收。当前端点直接消费参数／域／分支，普通 Bare 验证上下文不保留完整源任务；这些修改不扩大算法范围。固定特殊维数使 Fourier 幂因子消失的径向输入、Bessel argument 在两个端点都为有限正常数的端点核，仍不在当前识别范围内；按实际数学需求补充相应准入与证明。IBP 等其他路径按实际消费者需要接入紧凑数学边界，不能为旧对象增加兼容读取。
 - 把 regulator 声明态与物化态分成明确的构造边界，删除同一个 `BareIntegrandIR` 上靠字段存在性识别阶段的路径；保持当前数学表示中真实 measure、support 和 branch 的唯一所有权。

@@ -2,7 +2,7 @@
 
 ClearAll[
   transverseFourierParameterAssumptions,
-  transverseFourierData,
+  transverseFourierAdmission, transverseFourierData,
   ReduceTransverseFourier,
   ValidateTransverseFourierReductionIR
 ];
@@ -44,7 +44,7 @@ transverseFourierParameterAssumptions[data_Association] := Module[
   ]
 ];
 
-transverseFourierData[
+transverseFourierAdmission[
   source : PhaseSpaceParameterizationIR[sourceID_, sourceData_Association]
 ] := Module[
   {validated, sourceIntegral, records, transverseRecords,
@@ -157,7 +157,7 @@ transverseFourierData[
   ];
   metricFactor = First[metricFactors];
   assumptions = transverseFourierParameterAssumptions[sourceData];
-  termData = transverseFourierTerm[
+  termData = transverseFourierTermAdmission[
       #, transverse, radial, dimension, parentSpace, metricFactor, assumptions
     ] & /@ terms;
   If[AnyTrue[termData, FailureQ], Return[SelectFirst[termData, FailureQ]]];
@@ -174,10 +174,6 @@ transverseFourierData[
     radial,
     transverseFourierSum[{dimension, IRScalar[-1]}]
   ];
-  targetExpression = transverseFourierProduct[{
-    radialJacobian,
-    transverseFourierSum[Lookup[termData, "Expression"]]
-  }];
   sourceMeasure = sourceIntegral[[4, "Measure"]];
   scalarizedMeasure = transverseScalarNormalize[
     sourceMeasure, {transverse}, directions, parentSpace, rules
@@ -206,6 +202,25 @@ transverseFourierData[
     Missing["NotFound"]
   ];
   If[FailureQ[witnessFailure], Return[witnessFailure]];
+  Join[KeyTake[sourceData,{"SourceBinding","CalculationTarget","RegulatorParameters",
+      "ParameterAssumptions","BindingAssumptions","AnalyticContext"}],
+    <|"TermAdmissions"->termData,"Variables"->targetRecords,
+      "TransverseDimension"->dimension,"RadialJacobian"->radialJacobian,
+      "Measure"->targetMeasure,"SupportFactors"->supportFactors,
+      "RegulatorFactors"->regulatorFactors,"Assumptions"->assumptions|>]
+];
+
+transverseFourierData[admission_Association] := Module[
+  {termData=transverseFourierTerm/@admission["TermAdmissions"],
+   targetRecords=admission["Variables"],radialJacobian=admission["RadialJacobian"],
+   targetMeasure=admission["Measure"],dimension=admission["TransverseDimension"],
+   supportFactors=admission["SupportFactors"],regulatorFactors=admission["RegulatorFactors"],
+   assumptions=admission["Assumptions"],sourceData=admission,
+   targetExpression,targetIntegral,targetValidation,context},
+  targetExpression = transverseFourierProduct[{
+    radialJacobian,
+    transverseFourierSum[Lookup[termData, "Expression"]]
+  }];
   targetIntegral = IRDeclaredIntegral[
     Lookup[targetRecords, "Variable"],
     Lookup[targetRecords, "Domain"],
@@ -232,7 +247,9 @@ transverseFourierData[
 ];
 
 ReduceTransverseFourier[source_PhaseSpaceParameterizationIR] := Module[{data},
-  data = transverseFourierData[source];
+  data = transverseFourierAdmission[source];
+  If[FailureQ[data],Return[data]];
+  data = transverseFourierData[data];
   If[
     FailureQ[data],
     data,

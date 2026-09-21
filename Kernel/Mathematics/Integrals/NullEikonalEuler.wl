@@ -4,7 +4,7 @@
    the Lorentzian Gaussian. Polynomial numerators are reduced by an exact
    affine change of scalar coordinates, not by a table of master answers. *)
 ClearAll[nullEulerFailure,nullEulerMaster,nullEulerLinearApart,
-  nullEulerTerm,nullEulerEvaluate,neQuad,nePlus,neMinus,neScalarCoordinate];
+  nullEulerTermAdmission,nullEulerAdmission,nullEulerEvaluateAdmitted,nullEulerEvaluate,neQuad,nePlus,neMinus,neScalarCoordinate];
 nullEulerFailure[tag_,d_:<||>] := Failure[tag,d];
 
 (* Integral measure here is d^D l, without a (2 Pi)^(-D) factor. That factor
@@ -71,7 +71,7 @@ nullEulerLinearApart[expr_,head_,variable_,scale_,loopVariables_List] := Catch[M
   result
 ],nullEulerApartTag];
 
-nullEulerTerm[term_,coordinates_List,projections_List,dim_] := Catch[Module[
+nullEulerTermAdmission[term_,coordinates_List,projections_List,dim_] := Catch[Module[
   {l2,lk,lp,lm,kp,km,fail,normalize,normalized,quad,pl,mi,branch,
    c,root,roots,lo,hi,gap,cp,cm,sp,sm,z0=neScalarCoordinate[1],z1=neScalarCoordinate[2],
    zp=neScalarCoordinate[3],zm=neScalarCoordinate[4],z,transformed,
@@ -135,31 +135,59 @@ nullEulerTerm[term_,coordinates_List,projections_List,dim_] := Catch[Module[
     laurentResidual=Cancel[Together[transformed-Total[
       (Last[#]/coef)(Times@@MapThread[Power,{z,First[#]-degree}])&/@rules]]];
     If[laurentResidual=!=0,fail["NullEulerLaurentReconstructionFailed",<|"Residual"->laurentResidual|>]];
-    value=Total[Map[Function[rule,indices=degree-First[rule];
-      With[{v=nullEulerMaster[Sequence@@indices,cp,cm,sp,sm,branch,gap kp,gap km,dim]},
-        If[FailureQ[v],Throw[v,nullEulerTermTag]];Last[rule]v/coef]],rules]];
-    If[!FreeQ[value,lcDen[0,_,_]]&&value=!=0,fail["NonzeroIntegralWithNullExternalPropagator",<|"Term"->t|>]];
+    value=Map[Function[rule,<|"Coefficient"->Last[rule]/coef,
+      "Arguments"->Join[degree-First[rule],{cp,cm,sp,sm,branch,gap kp,gap km,dim}]|>],rules];
     AppendTo[records,<|"Kind"->"NullEulerGammaSimplex","Term"->t,
       "Endpoints"->roots,"PositiveTransferScale"->gap,"QuadraticSide"->branch,
       "LinearSides"->{sp,sm},"CanonicalEndpointRoots"->{cp,cm},
       "AffineScalarCoordinates"->transformed,"AffineReconstructionResidual"->affineResidual,
       "LaurentReconstructionResidual"->laurentResidual,"LaurentIndices"->(degree-First[#]&/@rules),
-      "Value"->value,"RetainedStaticBoundaries"->static|>];value
+      "MasterTerms"->value,"RetainedStaticBoundaries"->static|>];0
   ]],If[Head[Expand[normalized]]===Plus,List@@Expand[normalized],{Expand[normalized]}]]];
-  <|"Expression"->result,"Terms"->records|>
+  <|"Terms"->records|>
 ],nullEulerTermTag];
 
-nullEulerEvaluate[expression_,coordinates_List,projections_List,dim_] := Module[
+nullEulerAdmission[expression_,coordinates_List,projections_List,dim_] := Module[
   {expanded,terms,results,failure,value},
   If[Length[coordinates]=!=4||!DuplicateFreeQ[coordinates]||Length[projections]=!=2,
     Return[nullEulerFailure["FourLoopScalarCoordinatesAndTwoPositiveProjectionsRequired"]]];
   expanded=Expand[expression];terms=If[Head[expanded]===Plus,List@@expanded,{expanded}];
-  results=nullEulerTerm[#,coordinates,projections,dim]&/@terms;
+  results=nullEulerTermAdmission[#,coordinates,projections,dim]&/@terms;
   failure=SelectFirst[results,FailureQ,None];If[FailureQ[failure],Return[failure]];
-  value=Total[Lookup[results,"Expression"]];
-  <|"Expression"->value,"TermEvaluations"->Flatten[Lookup[results,"Terms"],1],
+  <|"Terms"->Flatten[Lookup[results,"Terms"],1]|>
+];
+
+nullEulerEvaluateAdmitted[admission_Association] /;
+    ListQ[Lookup[admission,"Terms",None]] && AllTrue[admission["Terms"],
+      AssociationQ[#] && KeyExistsQ[#,"Kind"]&] := Module[{results,failure,value},
+  results=Map[Function[record,Module[{terms,v},
+    If[MemberQ[{"NullScalelessTensorIntegral","TranslatedMasslessScalelessIntegral"},record["Kind"]],
+      Return[Join[record,<|"Value"->0|>],Module]];
+    If[record["Kind"]=!="NullEulerGammaSimplex",
+      Return[nullEulerFailure["InvalidNullEulerTermAdmission"],Module]];
+    If[!ListQ[Lookup[record,"MasterTerms",None]] || !KeyExistsQ[record,"Term"] ||
+        !AllTrue[record["MasterTerms"],AssociationQ[#] && ContainsAll[Keys[#],{"Coefficient","Arguments"}] &&
+          ListQ[#["Arguments"]] && Length[#["Arguments"]]===12&],
+      Return[nullEulerFailure["InvalidNullEulerMasterAdmission"],Module]];
+    terms=Map[Function[row,With[{master=Apply[nullEulerMaster,row["Arguments"]]},
+      If[FailureQ[master],master,row["Coefficient"]master]]],record["MasterTerms"]];
+    failure=SelectFirst[terms,FailureQ,None];If[FailureQ[failure],Return[failure,Module]];
+    v=Total[terms];
+    If[!FreeQ[v,lcDen[0,_,_]]&&v=!=0,
+      Return[nullEulerFailure["NonzeroIntegralWithNullExternalPropagator",<|"Term"->record["Term"]|>],Module]];
+    Join[KeyDrop[record,"MasterTerms"],<|"Value"->v|>]
+  ]],admission["Terms"]];
+  failure=SelectFirst[results,FailureQ,None];If[FailureQ[failure],Return[failure]];
+  value=Total[Lookup[results,"Value"]];
+  <|"Expression"->value,"TermEvaluations"->results,
     "Measure"->"d^D l; no additional (2 Pi)^(-D)",
     "Derivation"->"Combine the two translated massless quadratics by the Euler simplex; the null transfer removes its mass polynomial. The Lorentzian Fourier transform of (l^2+i0)^(-lambda), followed by two signed null Schwinger rays, gives Gamma(delta) Gamma(r-delta) Gamma(s-delta) and their explicitly retained phases. The remaining Euler simplex gives Gamma(X) Gamma(Y)/Gamma(X+Y). Integer numerator powers are limits of this meromorphic family after identical endpoint Gamma factors are canceled. The opposite quadratic side is the complex conjugate at real dimension and then meromorphically continued.",
     "InitialDomain"->"Positive Feynman indices and convergent Schwinger/simplex exponents in their initial complex-frequency domains; boundary values and integer numerator indices are taken only by meromorphic continuation. Coincident opposite null poles and mixed quadratic causal sides are excluded.",
     "StaticZeroBoundaryConvention"->"A null external propagator retains a strictly nonzero imaginary width while the full virtual integral is evaluated. Only an identically zero virtual integral at generic dimension permits removal of that width; a nonzero result with a null external propagator is rejected."|>
+];
+nullEulerEvaluateAdmitted[_] := nullEulerFailure["InvalidNullEulerAdmission"];
+
+nullEulerEvaluate[expression_,coordinates_List,projections_List,dim_] := Module[{admission},
+  admission=nullEulerAdmission[expression,coordinates,projections,dim];
+  If[FailureQ[admission],admission,nullEulerEvaluateAdmitted[admission]]
 ];

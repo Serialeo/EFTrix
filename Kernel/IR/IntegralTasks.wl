@@ -127,9 +127,7 @@ integralTaskRequiredKeys = {
   "Transforms",
   "CalculationTarget",
   "ContributionIdentity",
-  "RegionExpansion",
-  "Provenance",
-  "Diagnostics"
+  "RegionExpansion"
 };
 
 integralTaskFailure[tag_, data_Association] := Failure[tag, data];
@@ -411,10 +409,9 @@ integralTaskValidation[data_Association] := Module[
     ! integralTaskNestedKeysQ[
       identity,
       {
-        "OnShellPhaseSpaceID",
-        "ProblemID",
-        "ContributionMetadata",
-        "RealizationKey"
+        "ProblemSignature",
+        "CutGraphSignature",
+        "ContributionMetadata"
       }
     ] || ! integralTaskExplicitQ[identity] ||
       ! contributionMetadataValidQ[identity["ContributionMetadata"]],
@@ -425,16 +422,10 @@ integralTaskValidation[data_Association] := Module[
   ];
 
   If[
-    ! (data["RegionExpansion"] === None || AssociationQ[data["RegionExpansion"]]) ||
-      ! AssociationQ[data["Provenance"]] ||
-      ! ListQ[data["Diagnostics"]],
+    ! (data["RegionExpansion"] === None || AssociationQ[data["RegionExpansion"]]),
     Return[integralTaskFailure[
-      "InvalidIntegralTaskProvenance",
-      <|
-        "RegionExpansion" -> data["RegionExpansion"],
-        "Provenance" -> data["Provenance"],
-        "Diagnostics" -> data["Diagnostics"]
-      |>
+      "InvalidIntegralTaskRegionExpansion",
+      <|"RegionExpansion" -> data["RegionExpansion"]|>
     ]]
   ];
   True

@@ -21,7 +21,6 @@ ClearAll[
 integralTaskCalculationFailure[tag_, data_Association] := Failure[tag, data];
 
 integralTaskSourceRequiredKeys[] := {
-  "Status",
   "Expression",
   "Measure",
   "CutParticles",
@@ -42,8 +41,7 @@ integralTaskSourceRequiredKeys[] := {
   "Dimension",
   "Parameters",
   "ContributionMetadata",
-  "Provenance",
-  "Diagnostics"
+  "Provenance"
 };
 
 integralTaskRequestContract[problemID_, problemData_Association] := Module[
@@ -276,6 +274,9 @@ integralTaskBuildData[
     subintegrals,
     parameterData,
     provenance,
+    cutGraphID,
+    problemSignature,
+    cutGraphSignature,
     poleData,
     constraintReduction,
     missingSourceKeys
@@ -288,13 +289,6 @@ integralTaskBuildData[
     Return[integralTaskCalculationFailure[
       "IncompleteIntegralTaskSource",
       <|"MissingKeys" -> missingSourceKeys|>
-    ]]
-  ];
-  If[
-    data["Status"] =!= "Normalized",
-    Return[integralTaskCalculationFailure[
-      "InvalidIntegralTaskSourceStatus",
-      <|"Status" -> data["Status"]|>
     ]]
   ];
   If[! SameQ[data["ProblemID"], problemID],
@@ -335,12 +329,19 @@ integralTaskBuildData[
   parameterData = integralTaskParameterData[data, requestContract];
   If[FailureQ[parameterData], Return[parameterData]];
   provenance = data["Provenance"];
-  If[! AssociationQ[provenance],
+  cutGraphID = If[
+    AssociationQ[provenance],
+    Lookup[provenance, "CutGraphID", Missing["NotSpecified"]],
+    Missing["NotSpecified"]
+  ];
+  If[MissingQ[cutGraphID],
     Return[integralTaskCalculationFailure[
-      "IntegralTaskProvenanceRequired",
-      <|"Provenance" -> provenance|>
+      "IntegralTaskSourceCutGraphRequired",
+      <|"CutGraphID" -> cutGraphID|>
     ]]
   ];
+  problemSignature = Hash[problemID, "SHA256"];
+  cutGraphSignature = Hash[cutGraphID, "SHA256"];
   poleData = data["PolePrescriptions"];
   If[
     ! AssociationQ[poleData] ||
@@ -395,14 +396,11 @@ integralTaskBuildData[
       "Renormalization" -> requestContract["Renormalization"]
     |>,
     "ContributionIdentity" -> <|
-      "OnShellPhaseSpaceID" -> onShellID,
-      "ProblemID" -> problemID,
-      "ContributionMetadata" -> data["ContributionMetadata"],
-      "RealizationKey" -> provenance["RealizationKey"]
+      "ProblemSignature" -> problemSignature,
+      "CutGraphSignature" -> cutGraphSignature,
+      "ContributionMetadata" -> data["ContributionMetadata"]
     |>,
-    "RegionExpansion" -> Lookup[data, "RegionExpansion", None],
-    "Provenance" -> provenance,
-    "Diagnostics" -> data["Diagnostics"]
+    "RegionExpansion" -> Lookup[data, "RegionExpansion", None]
   |>
 ];
 
@@ -412,7 +410,10 @@ integralTaskFromContract[
 ] := Module[{taskData,task,validation},
   taskData=integralTaskBuildData[onShellID,data,problemID,requestContract];
   If[FailureQ[taskData],Return[taskData,Module]];
-  task=IntegralTaskIR[{problemID,onShellID},taskData];
+  task=IntegralTaskIR[
+    {"IntegralTask", Hash[{problemID,onShellID}, "SHA256"]},
+    taskData
+  ];
   validation=ValidateIntegralTaskIR[task];
   If[FailureQ[validation],
     integralTaskCalculationFailure["IntegralTaskValidationFailed",<|"Source"->source,"Cause"->validation|>],

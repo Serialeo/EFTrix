@@ -12,7 +12,7 @@ lightConeScalarFailure[tag_, data_:<||>] := Failure[tag,data];
 lightConeScalarKernelData[data_Association, frame_Association] := Catch[Module[
   {valid,basis,space,transverseSpace,n,nb,N,integ,pars,plus,transverse,cut,
    loops,positions,variables,dim,assumptions,minus,kind,scalar,dot,pair,terms,
-   encode,fail,poles={},density,sourcePhase,phaseArgument,phaseCore,active,
+   encode,fail,density,sourcePhase,phaseArgument,phaseCore,active,
    reconstruction,chartChecks,record,expected,grammar},
   fail[tag_,details_:<||>] := Throw[lightConeScalarFailure[tag,details],lightConeScalarTag];
   basis=phaseSpaceLightConeBasisData[frame];If[FailureQ[basis],Return[basis,Module]];
@@ -101,18 +101,18 @@ lightConeScalarKernelData[data_Association, frame_Association] := Catch[Module[
   scalar[IRAbs[x_]] := Abs[scalar[x]];
   scalar[IRTheta[x_]] := HeavisideTheta[scalar[x]];
   scalar[IRScalarProduct[s_,a_,b_]] := If[SameQ[s,space],dot[a,b],fail["ScalarizationSpaceMismatch"]];
-  scalar[t:IRTensor["EikonalLinearDenominator",{}, {d_,p_,IRPolePrescription[sign_]},meta_Association]] :=
+  scalar[IRTensor["EikonalLinearDenominator",{}, {d_,p_,IRPolePrescription[sign_]},meta_Association]] :=
     With[{v=Factor[dot[d,p]],w=Lookup[meta,"BoundaryWidthWeight",1]},
-      AppendTo[poles,<|"Source"->t,"Base"->v,"Sign"->sign,"Width"->w,"Kind"->"Linear"|>];lcDen[v,sign,w]];
-  scalar[t:IRTensor["EikonalScalarDenominator",{}, {p_,IRPolePrescription[sign_]},meta_Association]] :=
+      lcDen[v,sign,w]];
+  scalar[IRTensor["EikonalScalarDenominator",{}, {p_,IRPolePrescription[sign_]},meta_Association]] :=
     With[{v=Factor[scalar[p]],w=Lookup[meta,"BoundaryWidthWeight",1]},
-      AppendTo[poles,<|"Source"->t,"Base"->v,"Sign"->sign,"Width"->w,"Kind"->"Linear"|>];lcDen[v,sign,w]];
-  scalar[t:IRPropagatorDenominator[p_,mass_,power_Integer,IRPolePrescription[sign_]]] :=
+      lcDen[v,sign,w]];
+  scalar[IRPropagatorDenominator[p_,mass_,power_Integer,IRPolePrescription[sign_]]] :=
     With[{v=Factor[dot[p,p]-scalar[mass]^2]},
-      AppendTo[poles,<|"Source"->t,"Base"->v,"Sign"->sign,"Width"->1,"Kind"->"Quadratic"|>];lcDen[v,sign,1]^-power];
-  scalar[t:IRScalarPropagatorDenominator[p_,power_Integer,IRPolePrescription[sign_]]] :=
+      lcDen[v,sign,1]^-power];
+  scalar[IRScalarPropagatorDenominator[p_,power_Integer,IRPolePrescription[sign_]]] :=
     With[{v=Factor[scalar[p]]},
-      AppendTo[poles,<|"Source"->t,"Base"->v,"Sign"->sign,"Width"->1,"Kind"->"Quadratic"|>];lcDen[v,sign,1]^-power];
+      lcDen[v,sign,1]^-power];
   scalar[x:(_Integer|_Rational|_Complex)] := x;
   scalar[x_] := fail["UnsupportedCutScalarNode",<|"Node"->HoldForm[x]|>];
   density=scalar[data["Expression"]];
@@ -146,10 +146,10 @@ lightConeScalarKernelData[data_Association, frame_Association] := Catch[Module[
     "SupportFactors"->integ["SupportFactors"],
     "ParameterDomain"->KeyTake[data,{"Parameters","Regulators"}],
     "Frame"->frame,"Dimension"->dim,
-    "PlusCoordinates"->(lcPlus/@Range[Length[cut]]),"TransverseGram"->lcGram,
+    "PlusCoordinates"->(lcPlus/@Range[Length[cut]]),
     "LoopCount"->Length[loops],"CutCount"->Length[cut],"Positions"->positions,
     "Coordinates"->active,"Expression"->density,"Character"->sourcePhase,
-    "CharacterArgument"->phaseArgument,"Kernel"->phaseCore,"Poles"->DeleteDuplicates[poles]|>
+    "CharacterArgument"->phaseArgument,"Kernel"->phaseCore|>
 ],lightConeScalarTag];
 
 BuildLightConeScalarKernel[task_IntegralTaskIR,frame_Association] := Module[{valid,data},
@@ -177,7 +177,6 @@ lightConeScalarStructureQ[data_Association] :=
 
 ValidateLightConeScalarKernelIR[object:LightConeScalarKernelIR[id_,data_Association]] :=
   If[lightConeScalarStructureQ[data] && id===data["SourceBinding"]["ID"] &&
-      ListQ[Lookup[data,"Poles",None]] &&
       ListQ[Lookup[data,"PlusCoordinates",None]] && Length[data["PlusCoordinates"]]===data["CutCount"],
     object,lightConeScalarFailure["InvalidLightConeScalarKernelIRStructure"]];
 ValidateLightConeScalarKernelIR[_] := lightConeScalarFailure["InvalidLightConeScalarKernelIR"];

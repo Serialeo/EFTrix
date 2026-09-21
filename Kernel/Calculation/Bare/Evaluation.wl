@@ -12,7 +12,7 @@ bareIntegralCollectionData[
 ] := Catch[Module[
   {
     check,sourceData,evaluationData,coverageCheck,
-    evaluations,bare,workers,inputs,plan
+    evaluations,bare,workers,inputs,preparation
   },
 
   check[value_,stage_] := If[
@@ -37,10 +37,11 @@ bareIntegralCollectionData[
   ];
 
   inputs=MapThread[integralTaskMathematicalInput,{tasks,sourceData["SourceBindings"]}];
-  plan=check[integralCollectionPlan[inputs,context],"IntegrationPreparation"];
-  evaluations=check[integralExecuteCollection[inputs,plan,sourceData["SourceBindings"],workers],
+  preparation=check[integralCollectionPreparation[tasks,inputs,context],"IntegrationPreparation"];
+  inputs=.;
+  evaluations=check[integralExecuteCollection[preparation["Inputs"],preparation["Plan"],sourceData["SourceBindings"],workers],
     "IntegralPlanExecution"];
-  inputs=.;plan=.;
+  preparation=.;
 
   evaluationData=check[
     bareEvaluationValidationData[evaluations],

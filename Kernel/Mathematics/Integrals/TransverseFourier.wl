@@ -10,7 +10,7 @@ ClearAll[
   transverseFourierCharacterArgument,
   transverseFourierCombineTopLevelPhases,
   transverseFourierPhaseData,
-  transverseFourierTerm
+  transverseFourierTermAdmission, transverseFourierTerm
 ];
 
 transverseFourierFailure[tag_, data_Association : <||>] := Failure[tag, data];
@@ -205,7 +205,7 @@ transverseFourierPhaseData[
   |>
 ];
 
-transverseFourierTerm[
+transverseFourierTermAdmission[
   term_, transverse_, radial_, dimension_, parentSpace_, metricFactor_,
   assumptions_List
 ] := Module[
@@ -262,19 +262,6 @@ transverseFourierTerm[
   halfDimension = transverseFourierProduct[{IRScalar[1/2], dimension}];
   order = transverseFourierSum[{halfDimension, IRScalar[-1]}];
   argument = transverseFourierProduct[{scale, radial}];
-  angularKernel = transverseFourierProduct[{
-    IRPower[IRScalar[2 Pi], halfDimension],
-    IRPower[
-      argument,
-      transverseFourierSum[{IRScalar[1], transverseFourierNegative[halfDimension]}]
-    ],
-    IRBesselJ[order, argument]
-  }];
-  zeroScaleAngularLimit = transverseFourierProduct[{
-    IRScalar[2],
-    IRPower[IRScalar[Pi], halfDimension],
-    IRPower[IRGamma[halfDimension], IRScalar[-1]]
-  }];
   core = normalizedTerm /. First[phases] -> IRScalar[1];
   transformedCore = core /. selfRule;
   If[! FreeQ[transformedCore, transverse],
@@ -329,6 +316,31 @@ transverseFourierTerm[
     IRScalar[1],
     IRExp[radialPhaseRemainder]
   ];
+  <|"PhaseData"->phaseData,"FourierScale"->scale,"BesselOrder"->order,
+    "Argument"->argument,"HalfDimension"->halfDimension,
+    "ConstantFactor"->constantFactor,"RadialCore"->transformedCore,
+    "SelfScalarProductRule"->selfRule|>
+];
+
+transverseFourierTerm[admission_Association] := Module[
+  {phaseData=admission["PhaseData"],scale=admission["FourierScale"],
+   order=admission["BesselOrder"],argument=admission["Argument"],
+   halfDimension=admission["HalfDimension"],constantFactor=admission["ConstantFactor"],
+   transformedCore=admission["RadialCore"],selfRule=admission["SelfScalarProductRule"],
+   angularKernel,zeroScaleAngularLimit},
+  angularKernel = transverseFourierProduct[{
+    IRPower[IRScalar[2 Pi], halfDimension],
+    IRPower[
+      argument,
+      transverseFourierSum[{IRScalar[1], transverseFourierNegative[halfDimension]}]
+    ],
+    IRBesselJ[order, argument]
+  }];
+  zeroScaleAngularLimit = transverseFourierProduct[{
+    IRScalar[2],
+    IRPower[IRScalar[Pi], halfDimension],
+    IRPower[IRGamma[halfDimension], IRScalar[-1]]
+  }];
   <|
     "Expression" -> transverseFourierProduct[{
       constantFactor, angularKernel, transformedCore

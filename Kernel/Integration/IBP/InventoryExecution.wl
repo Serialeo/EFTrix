@@ -18,7 +18,7 @@ ibpExecutionDefinedExternalQ[s_Symbol] :=
     AnyTrue[{OwnValues[s], DownValues[s], SubValues[s], UpValues[s], NValues[s]}, # =!= {} &];
 
 ibpExecutionBudget[data_Association] := Module[{integers, times, keys},
-  integers = {"Workers", "ChunkSize", "CPUThreadBudget"};
+  integers = {"Workers", "ChunkSize"};
   times = {"ChunkTimeSeconds", "RunTimeSeconds"};
   keys = Join[integers, times];
   If[Sort[Keys[data]] =!= Sort[keys] ||
@@ -27,12 +27,9 @@ ibpExecutionBudget[data_Association] := Module[{integers, times, keys},
         TrueQ[0 < data[#] < Infinity] &],
     Return[Failure["InvalidIBPExecutionBudget", <|"RequiredKeys" -> keys|>], Module]
   ];
-  If[data["Workers"] + 1 > data["CPUThreadBudget"] ||
-      data["CPUThreadBudget"] > $ProcessorCount,
-    Return[Failure["IBPExecutionCPUBudgetExceeded", <|
-      "WorkerThreads" -> data["Workers"], "ControllerThreads" -> 1,
-      "CPUThreadBudget" -> data["CPUThreadBudget"], "ProcessorCount" -> $ProcessorCount|>], Module]
-  ];
+  (* Workers bounds independent chunks, not CPU threads. Effective concurrency of
+     one runs on the controller. Thread settings belong to the surrounding
+     WithExecutionSession; otherwise the scheduler keeps runtime defaults. *)
   data
 ];
 

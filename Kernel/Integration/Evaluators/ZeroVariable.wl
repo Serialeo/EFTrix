@@ -2,13 +2,14 @@
    This is a terminal analytic contribution evaluator, not a collection or
    matrix-element assembler. *)
 
-ClearAll[zeroVariableIntegralEvaluation,EvaluateZeroVariableIntegral];
+ClearAll[zeroVariableIntegralExpression,zeroVariableIntegralEvaluation,EvaluateZeroVariableIntegral];
 
-zeroVariableIntegralEvaluation[d_Association] := Module[{expr},
+zeroVariableIntegralExpression[d_Association] := Module[{expr},
 
   If[
     d["Integration"]["Variables"]=!={} ||
       d["Integration"]["DeclaredSubintegrals"]=!={} ||
+      d["ResidualConstraints"]=!={} ||
       d["CutCount"]=!=0 ||
       d["Integration"]["SupportFactors"]=!={},
     Return[
@@ -35,6 +36,11 @@ zeroVariableIntegralEvaluation[d_Association] := Module[{expr},
     ]
   ];
 
+  expr
+];
+
+zeroVariableIntegralEvaluation[d_Association] := Module[{expr},
+  expr=zeroVariableIntegralExpression[d];If[FailureQ[expr],Return[expr]];
   BareIntegralEvaluationIR[
     {d["SourceBinding"]["ID"],"ZeroVariable"},
     <|

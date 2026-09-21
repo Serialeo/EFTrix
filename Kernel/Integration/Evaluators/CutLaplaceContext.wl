@@ -1,5 +1,5 @@
 (* Shared source, frame and boundary-value context for the supported cut Laplace evaluators. *)
-ClearAll[cutLaplaceSourceData,cutLaplaceContext,cutLaplaceBoundaryData];
+ClearAll[cutLaplaceSourceData,positiveSquaredDistanceData,cutLaplaceContext,cutLaplaceBoundaryData];
 
 cutLaplaceSourceData[x_LightConeScalarKernelIR] := Module[{v=ValidateLightConeScalarKernelIR[x]},
   If[FailureQ[v],v,x[[2]]]];
@@ -7,9 +7,8 @@ cutLaplaceSourceData[x_LoopIntegratedCutKernelIR] := Module[{v=ValidateLoopInteg
   If[FailureQ[v],v,x[[2]]]];
 cutLaplaceSourceData[_] := laplaceFourierFailure["ScalarOrLoopIntegratedCutKernelRequired"];
 
-cutLaplaceContext[source_,requirements_Association] := Module[
-  {data,bparameter,b2,assumptions,dimension,frame,analyticContext},
-  data=cutLaplaceSourceData[source];If[FailureQ[data],Return[data]];
+positiveSquaredDistanceData[requirements_Association,sourceAssumptions_] := Module[
+  {bparameter,b2,assumptions},
   If[Sort[Keys[requirements]]=!=Sort[{"SquaredDistance"}],
     Return[laplaceFourierFailure["ExplicitSquaredDistanceRequirementRequired"]]];
   bparameter=ValidateIRScalarParameter[requirements["SquaredDistance"]];
@@ -17,11 +16,20 @@ cutLaplaceContext[source_,requirements_Association] := Module[
   b2=coefficientDomainToOrdinary[bparameter[[2,"Expression"]]];
   If[bparameter[[2,"MassDimension"]]=!=-2 || bparameter[[2,"Domain"]]=!=Reals,
     Return[laplaceFourierFailure["RealLengthSquaredDeclarationRequired"]]];
-  assumptions=And[data["Assumptions"],Element[b2,Reals],
+  assumptions=And[sourceAssumptions,Element[b2,Reals],
     And@@bparameter[[2,"Assumptions"]]];
   If[TrueQ[FullSimplify[assumptions]===False] ||
       !TrueQ[FullSimplify[b2>0,Assumptions->assumptions]],
     Return[laplaceFourierFailure["ConsistentPositiveRegulatorDomainAndDistanceRequired"]]];
+  <|"DistanceParameter"->bparameter,"SquaredDistance"->b2,"Assumptions"->assumptions|>
+];
+
+cutLaplaceContext[source_,requirements_Association] := Module[
+  {data,bparameter,b2,assumptions,dimension,frame,analyticContext,distance},
+  data=cutLaplaceSourceData[source];If[FailureQ[data],Return[data]];
+  distance=positiveSquaredDistanceData[requirements,data["Assumptions"]];
+  If[FailureQ[distance],Return[distance]];
+  {bparameter,b2,assumptions}=Lookup[distance,{"DistanceParameter","SquaredDistance","Assumptions"}];
   dimension=coefficientDomainToOrdinary[data["Dimension"]];
   If[MissingQ[dimension],Return[laplaceFourierFailure["ExplicitGenericDimensionRequired"]]];
   frame=phaseSpaceLightConeBasisData[data["Frame"]];If[FailureQ[frame],Return[frame]];

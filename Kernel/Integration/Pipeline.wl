@@ -2,7 +2,8 @@
    execution. Contracts check the whole declared chain before evaluation;
    each operation owns its mathematical admission and never triggers fallback. *)
 ClearAll[integralPipelineContract,integralPipelineContracts,integralPipelineRun,
-  integralPipelineApply,RunIntegralPipeline];
+  integralPipelineApply,RunIntegralPipeline,evaluateAdmittedSingleCutLaplace,
+  evaluateAdmittedNullEikonalLoop,reduceAdmittedTransverseFourier];
 
 integralPipelineContract[operation_] := Switch[operation,
   BuildPhaseSpaceParameterization,{{IntegralTaskIR},PhaseSpaceParameterizationIR,1},
@@ -21,6 +22,10 @@ integralPipelineContract[operation_] := Switch[operation,
   prepareTwoCutLaplaceSource,{{LightConeScalarKernelIR},TwoCutLaplaceSourceIR,1},
   evaluateTwoCutLaplaceSources,{{List},BareIntegralEvaluationIR,0},
   EvaluateScalarEndpointIntegrals,{{List},BareIntegralEvaluationIR,1},
+  evaluateAdmittedSingleCutLaplace,{{SingleCutLaplaceSourceIR},BareIntegralEvaluationIR,0},
+  evaluateAdmittedNullEikonalLoop,{{NullEikonalLoopSourceIR},LoopIntegratedCutKernelIR,0},
+  domainScalingEvaluateTerms,{{DomainScalingSourceIR},BareIntegralEvaluationIR,0},
+  reduceAdmittedTransverseFourier,{{TransverseFourierSourceIR},TransverseFourierReductionIR,0},
   _,Missing["UnsupportedIntegralOperation"]
 ];
 
@@ -50,6 +55,15 @@ integralPipelineApply[EvaluateZeroVariableIntegral,input_Association,{}] := zero
 integralPipelineApply[EvaluateDomainScalingIntegral,input_Association,{action_Association}] := domainScalingEvaluation[input,action];
 integralPipelineApply[EvaluateDomainScalingIntegral,input_Association,{actions_List}] := domainScalingLinearity[input,actions];
 integralPipelineApply[operation_,input_,arguments_List] := Apply[operation,Prepend[arguments,input]];
+
+evaluateAdmittedSingleCutLaplace[SingleCutLaplaceSourceIR[_,data_Association]] :=
+  singleCutLaplaceEvaluateAdmitted[data];
+evaluateAdmittedNullEikonalLoop[NullEikonalLoopSourceIR[_,data_Association]] :=
+  nullEikonalLoopEvaluateAdmitted[data];
+reduceAdmittedTransverseFourier[TransverseFourierSourceIR[id_,data_Association]] := Module[{result},
+  result=transverseFourierData[data];
+  If[FailureQ[result],result,TransverseFourierReductionIR[{id,"TransverseAngularFourier"},result]]
+];
 
 integralPipelineRun[input_,steps_List,contracts_List] := Module[
   {current=input,result,executed={},operation},

@@ -539,13 +539,6 @@ ExpandPhaseSpaceRegion[
   If[regionData === $Failed,
     Return[Failure["InvalidScalingRegion", <|"Region" -> region|>]]
   ];
-  If[
-    Lookup[data, "Status", Missing["NotSpecified"]] =!= "Normalized",
-    Return[Failure[
-      "InvalidRegionSource",
-      <|"Source" -> source, "Status" -> Lookup[data, "Status", Missing[]]|>
-    ]]
-  ];
   sourceConstraintReduction = Lookup[data, "ConstraintReduction", <||>];
   If[
     ! AssociationQ[sourceConstraintReduction] ||

@@ -62,7 +62,7 @@ bareSourceCollectionCheck[tasks_List] := Module[
     ]
   ];
 
-  problems=#[[2,"ContributionIdentity","ProblemID"]]&/@tasks;
+  problems=#[[2,"ContributionIdentity","ProblemSignature"]]&/@tasks;
   If[
     !SameQ@@problems,
     Return[

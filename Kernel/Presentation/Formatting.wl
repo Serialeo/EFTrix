@@ -144,8 +144,7 @@ eftrixPresentationOnShellStage[data_Association] := If[
 ];
 
 eftrixPresentationOnShellState[data_Association] := Module[
-  {status, constraintData, constraintStatus},
-  status = Lookup[data, "Status", Missing["NotAvailable"]];
+  {constraintData, constraintStatus},
   constraintData = Lookup[data, "ConstraintReduction", <||>];
   constraintStatus = If[
     AssociationQ[constraintData],
@@ -153,8 +152,6 @@ eftrixPresentationOnShellState[data_Association] := Module[
     Missing["NotAvailable"]
   ];
   Which[
-    MemberQ[{"Rejected", "Failed", "Incomplete"}, status],
-      "incomplete: phase-space transformation did not complete",
     constraintStatus === "Unreduced",
       "incomplete: unresolved phase-space constraints",
     True,

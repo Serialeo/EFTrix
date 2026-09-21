@@ -18,7 +18,6 @@ ClearAll[
   calculationPhaseSpaceProvenance,
   calculationPhaseSpaceMeasurementFactors,
   calculationPhaseSpaceRapidityFactors,
-  calculationPhaseSpaceDiagnostics,
   calculationPhaseSpaceSourceData,
   calculationBuildOnShellPhaseSpaceIR,
   ReduceCutPhaseSpace
@@ -235,8 +234,7 @@ calculationPhaseSpacePoleData[data_Association] := Module[
 calculationPhaseSpaceAggregationVariableKeys[] := {
   "Expression",
   "PolePrescriptions",
-  "Provenance",
-  "Diagnostics"
+  "Provenance"
 };
 
 calculationPhaseSpaceAggregateCompatible[
@@ -309,17 +307,14 @@ AggregateOnShellPhaseSpaceContributions[
   {
     ids,
     data,
-    statuses,
     fixed,
     expressions,
     expression,
     provenances,
     commonProvenance,
-    sourceRecords,
     realizationKeys,
     aggregateID,
     aggregateProvenance,
-    diagnostics,
     newData
   },
   ids = sources[[All, 1]];
@@ -330,14 +325,6 @@ AggregateOnShellPhaseSpaceContributions[
     ]]
   ];
   data = sources[[All, 2]];
-  statuses = Lookup[data, "Status", Missing["NotSpecified"]];
-  If[
-    ! AllTrue[statuses, SameQ[#, "Normalized"] &],
-    Return[Failure[
-      "InvalidOnShellAggregationSourceStatus",
-      <|"SourceStatuses" -> statuses|>
-    ]]
-  ];
   fixed = KeyDrop[#, calculationPhaseSpaceAggregationVariableKeys[]] & /@ data;
   If[! SameQ @@ fixed,
     Return[Failure[
@@ -372,44 +359,16 @@ AggregateOnShellPhaseSpaceContributions[
     ],
     {ids, provenances}
   ];
-  sourceRecords = MapThread[
-    Function[{id, provenance},
-      Join[
-        <|
-          "OnShellPhaseSpaceID" -> id,
-          "RealizationKey" -> provenance["RealizationKey"]
-        |>,
-        KeyTake[
-          provenance,
-          {"ActualRuleProvenance", "SelectedSlotData", "ReductionProvenance"}
-        ]
-      ]
-    ],
-    {ids, provenances}
-  ];
   aggregateID = {"OnShellAggregate", ids};
   aggregateProvenance = Join[
     commonProvenance,
-    <|
-      "RealizationKey" -> {"Aggregate", realizationKeys},
-      "Aggregation" -> <|
-        "Kind" -> "ExactOnShellContributionSum",
-        "SourceCount" -> Length[sources],
-        "SourceRecords" -> sourceRecords,
-        "ExpressionSumReducedExactly" -> True
-      |>
-    |>
-  ];
-  diagnostics = DeleteDuplicates@Flatten[
-    Lookup[data, "Diagnostics", {}],
-    1
+    <|"RealizationKey" -> {"Aggregate", realizationKeys}|>
   ];
   newData = Join[
     First[data],
     <|
       "Expression" -> expression,
-      "Provenance" -> aggregateProvenance,
-      "Diagnostics" -> diagnostics
+      "Provenance" -> aggregateProvenance
     |>
   ];
   AssociateTo[
@@ -428,21 +387,10 @@ AggregateOnShellPhaseSpaceContributions[sources_] := Failure[
 calculationPhaseSpaceProvenance[data_Association] := KeyTake[
   data,
   {
-    "ForwardGraphID",
     "CutGraphID",
-    "MeasurementID",
-    "MomentumRoutingID",
-    "QGRAFDiagramID",
-    "QGRAFDiagramNumber",
-    "QGRAFJobID",
-    "CutStateKinematics",
     "RapidityRegulatorBinding",
-    "RapidityRegulatorBindingSource",
     "RapidityRegulatorPrescription",
-    "RealizationKey",
-    "ActualRuleProvenance",
-    "SelectedSlotData",
-    "ReductionProvenance"
+    "RealizationKey"
   }
 ];
 
@@ -454,9 +402,6 @@ calculationPhaseSpaceRapidityFactors[data_Association] := DeleteCases[
   data["RapidityFactors"],
   IRScalar[1]
 ];
-
-calculationPhaseSpaceDiagnostics[data_Association] :=
-  data["OnShellPhaseSpaceReduction"]["Diagnostics"];
 
 calculationBuildOnShellPhaseSpaceIR[
   integrandID_,
@@ -516,9 +461,6 @@ calculationBuildOnShellPhaseSpaceIR[
   OnShellPhaseSpaceIR[
     integrandID,
     Join[<|
-      (* Normalized describes this complete representation; unresolved
-         constraints retain their independent status below. *)
-      "Status" -> "Normalized",
       "Expression" -> data["Expression"],
       "OpenIndices" -> data["OpenIndices"],
       "Measure" -> data["Measure"],
@@ -547,8 +489,7 @@ calculationBuildOnShellPhaseSpaceIR[
       "Parameters" -> data["Parameters"],
       "PerturbativeOrder" -> data["PerturbativeOrder"],
       "ContributionMetadata" -> data["ContributionMetadata"],
-      "Provenance" -> calculationPhaseSpaceProvenance[data],
-      "Diagnostics" -> calculationPhaseSpaceDiagnostics[data]
+      "Provenance" -> calculationPhaseSpaceProvenance[data]
     |>, openDiracData]
   ]
 ];

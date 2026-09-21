@@ -2,7 +2,8 @@
    The mathematical grade is reconstructed from the entire current kernel.
    Only full virtual dilation and common on-shell/full-virtual null boosts are
    currently admitted. No physical process or loop-count dispatch is present. *)
-ClearAll[domainScalingContext,domainScalingEvaluation,domainScalingLinearity, EvaluateDomainScalingIntegral];
+ClearAll[domainScalingContext,domainScalingAdmission,domainScalingEvaluateAdmitted,domainScalingEvaluation,
+  domainScalingLinearityAdmission,domainScalingEvaluateTerms,domainScalingLinearity, EvaluateDomainScalingIntegral];
 
 domainScalingContext[data_Association, action_Association] := Module[
   {integ,variables,virtual,plus,transverse,kind,basis=None,
@@ -82,7 +83,7 @@ domainScalingContext[data_Association, action_Association] := Module[
     "Domain"->variables,"SupportFactors"->integ["SupportFactors"]|>
 ];
 
-domainScalingEvaluation[data_Association,action_Association] := Module[
+domainScalingAdmission[data_Association,action_Association] := Module[
   {context,grade,support,weight,parameters,parameter,parameterExpression,
    scaleCharacter,split,zeroKernel,poleCheck,
    orbitVariable,orbitPower,primitive,primitiveResidual,splitResidual,boundaryLimit},
@@ -107,6 +108,19 @@ domainScalingEvaluation[data_Association,action_Association] := Module[
       !TrueQ[Coefficient[weight,parameterExpression[[1]]]===0]],None];
   If[!zeroKernel && parameter===None,
     Return[homogeneousScalingFailure["NontrivialExistingRegulatorScalingCharacterRequired",<|"Weight"->weight|>]]];
+  <|"Context"->context,"Grade"->grade,"Weight"->weight,
+    "ZeroKernel"->zeroKernel,"Parameter"->parameter|>
+];
+
+domainScalingEvaluation[data_Association,action_Association] := Module[{admission},
+  admission=domainScalingAdmission[data,action];If[FailureQ[admission],Return[admission]];
+  domainScalingEvaluateAdmitted[data,admission]
+];
+
+domainScalingEvaluateAdmitted[data_Association,admission_Association] := Module[
+  {context=admission["Context"],grade=admission["Grade"],weight=admission["Weight"],
+   zeroKernel=admission["ZeroKernel"],parameter=admission["Parameter"],
+   primitive,orbitVariable,orbitPower,primitiveResidual,splitResidual,split,scaleCharacter,boundaryLimit},
   (* A boost orbit is anchored by a positive cut coordinate. In full-virtual
      dilation the identical split is the homogeneous radial distribution in DR.
      The two pieces have separate initial half-planes; none is asserted common.
@@ -149,7 +163,7 @@ EvaluateDomainScalingIntegral[___] := homogeneousScalingFailure["IntegralTaskAnd
    are explicit mathematical inputs. A child expression is a literal additive
    term of the source, and all source support, measures and identities are
    retained. A failure of all candidate actions remains a failure, never zero. *)
-domainScalingLinearity[data_Association,actions:{__Association}] := Module[
+domainScalingLinearityAdmission[data_Association,actions:{__Association}] := Module[
   {source,expanded,terms,evaluations,failures,child,ev,
    result,selected},
   source=data["Expression"];
@@ -160,12 +174,21 @@ domainScalingLinearity[data_Association,actions:{__Association}] := Module[
     child=Join[data,<|"Expression"->term|>];
     failures={};selected=None;
     Do[
-      ev=domainScalingEvaluation[child,action];
+      ev=domainScalingAdmission[child,action];
       If[FailureQ[ev],AppendTo[failures,ev],selected=ev;Break[]],
       {action,actions}];
     If[selected===None,homogeneousScalingFailure["NoAdmissibleDomainScalingForTerm",
-      <|"TermIndex"->First[index],"Causes"->failures|>],selected]
+      <|"TermIndex"->First[index],"Causes"->failures|>],<|"Expression"->term,"Admission"->selected|>]
   ],terms];
+  result=SelectFirst[evaluations,FailureQ,None];If[FailureQ[result],Return[result]];
+  DomainScalingSourceIR[data["SourceBinding"]["ID"],
+    <|"Data"->KeyDrop[data,"Expression"],"Terms"->evaluations|>]
+];
+
+domainScalingEvaluateTerms[DomainScalingSourceIR[_,prepared_Association]] := Module[
+  {data=prepared["Data"],evaluations,result},
+  evaluations=Map[Function[row,domainScalingEvaluateAdmitted[
+    Join[data,<|"Expression"->row["Expression"]|>],row["Admission"]]],prepared["Terms"]];
   result=SelectFirst[evaluations,FailureQ,None];If[FailureQ[result],Return[result]];
   If[!AllTrue[evaluations,Lookup[#[[2]],"BareRegulatorStatus",None]==="Retained"&],
     Return[homogeneousScalingFailure["ScalingLinearityBareRegulatorStatusMismatch"]]];
@@ -178,6 +201,11 @@ domainScalingLinearity[data_Association,actions:{__Association}] := Module[
     "BareRegulatorStatus"->"Retained",
     "CalculationTarget"->data["CalculationTarget"]
   |>]
+];
+
+domainScalingLinearity[data_Association,actions:{__Association}] := Module[{prepared},
+  prepared=domainScalingLinearityAdmission[data,actions];
+  If[FailureQ[prepared],prepared,domainScalingEvaluateTerms[prepared]]
 ];
 
 EvaluateDomainScalingIntegral[task_IntegralTaskIR,action_Association] := Module[{valid},

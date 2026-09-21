@@ -7,8 +7,8 @@ ClearAll[integralCollectionPlanData,integralCollectionWork,integralExecuteCollec
 integralPipelineGroupKey[_,_] := Failure["IntegralSummationContractRequired",<||>];
 integralPipelinePreparedBinding[_] := Failure["PreparedIntegralSourceBindingRequired",<||>];
 
-integralCollectionPlanData[IntegralCollectionPlan[units_List],count_Integer] := Module[
-  {indices={},specs={},unit,contracts,reduction,kind},
+integralCollectionPlanData[IntegralCollectionPlan[units_List],inputs_List] := Module[
+  {indices={},specs={},unit,contracts,reduction,kind,count=Length[inputs],heads,outputHead},
   If[units==={},Return[Failure["NonemptyIntegralCollectionPlanRequired",<||>]]];
   Do[
     unit=units[[i]];kind=Head[unit];
@@ -16,10 +16,14 @@ integralCollectionPlanData[IntegralCollectionPlan[units_List],count_Integer] := 
       Return[Failure["InvalidIntegralCollectionPlanUnit",<|"UnitIndex"->i|>],Module]];
     If[unit[[1]]==={} || !AllTrue[unit[[1]],IntegerQ[#] && 1<=#<=count&],
       Return[Failure["IntegralPlanSourceIndicesRequired",<|"UnitIndex"->i|>],Module]];
-    contracts=integralPipelineContracts[Association,unit[[2]]];
+    heads=DeleteDuplicates[Head/@inputs[[unit[[1]]]]];
+    If[Length[heads]=!=1,Return[Failure["IntegralPlanInputHeadsMismatch",<|"UnitIndex"->i|>],Module]];
+    contracts=If[unit[[2]]==={} && kind===IntegralPipelineGroup,{},
+      integralPipelineContracts[First[heads],unit[[2]]]];
     If[FailureQ[contracts],Return[contracts,Module]];
+    outputHead=If[contracts==={},First[heads],Last[contracts][[2]]];
     If[kind===IntegralPipelineMap,
-      If[Last[contracts][[2]]=!=BareIntegralEvaluationIR,
+      If[outputHead=!=BareIntegralEvaluationIR,
         Return[Failure["IntegralPlanMustFinishIntegration",<|"UnitIndex"->i|>],Module]];
       reduction=None,
       reduction=integralPipelineContracts[List,{unit[[3]]}];
@@ -46,7 +50,7 @@ integralCollectionWork[packet_Association,specs_List] := Module[{spec=specs[[pac
 integralExecuteCollection[tasks_List,plan_IntegralCollectionPlan,bindings_List,workers_Integer] := Module[
   {specs,units=<||>,expected=<||>,prepared,remaining,evaluations=<||>,nextID=0,nextItems={},
    workBindings=<||>,add,prepare,accept,enqueue,worker,run},
-  specs=integralCollectionPlanData[plan,Length[tasks]];If[FailureQ[specs],Return[specs]];
+  specs=integralCollectionPlanData[plan,tasks];If[FailureQ[specs],Return[specs]];
   remaining=Length[#["Indices"]]&/@specs;prepared=Table[<||>,Length[specs]];
   add[packet_Association] := (nextID++;
     AssociateTo[units,nextID->packet];
