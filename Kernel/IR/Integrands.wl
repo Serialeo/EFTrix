@@ -4,7 +4,6 @@
 
 ClearAll[
   bareIntegrandRequiredKeys,
-  bareIntegrandRemovedKeys,
   bareIntegrandFailure,
   bareIntegrandInvalidSentinelQ,
   bareIntegrandUnresolvedAssignmentQ,
@@ -19,7 +18,6 @@ ClearAll[
   bareIntegrandSelectedRecordMatchesProvenanceQ,
   bareIntegrandValidateRealization,
   bareIntegrandCutParticleID,
-  bareIntegrandCutFactorPair,
   bareIntegrandCutMeasure,
   bareIntegrandValidateCutMeasure,
   bareIntegrandValidateAuxiliaryContract,
@@ -30,11 +28,7 @@ Clear[CutMeasurePhaseSpaceFactors];
 
 bareIntegrandRequiredKeys = {
   "Expression",
-  "RawExpression",
-  "AlgebraReducedExpression",
-  "RawMatrixElementExpression",
-  "AlgebraReducedMatrixElementExpression",
-  "MatrixElementExpression",
+  "IntegrationDomainExpression",
   "CutStateMeasurementAppliedQ",
   "ReductionProvenance",
   "IntegrationMomenta",
@@ -65,22 +59,11 @@ bareIntegrandRequiredKeys = {
   "RealizationKey",
   "ActualRuleProvenance",
   "SelectedSlotData",
-  "CutAttachmentRequests",
-  "CutAttachmentFactors",
   "ProblemID",
   "MeasurementID",
   "ForwardGraphID",
   "CutGraphID",
   "MomentumRoutingID"
-};
-
-bareIntegrandRemovedKeys = {
-  "Status",
-  "Measure",
-  "CutPhaseSpaceFactors",
-  "RuleProvenance",
-  "ZeroJustification",
-  "SelectedRealizationFactors"
 };
 
 bareIntegrandFailure[tag_, data_Association] := Failure[tag, data];
@@ -345,15 +328,6 @@ bareIntegrandValidateRealization[data_Association] := Module[
 bareIntegrandCutParticleID[CutParticleIR[id_, _Association]] := id;
 bareIntegrandCutParticleID[_] := Missing["InvalidCutParticle"];
 
-bareIntegrandCutFactorPair[
-  IRCutPhaseSpaceFactor[prescriptionID_, momentum_]
-] := {prescriptionID, momentum};
-
-bareIntegrandCutFactorPair[
-  IRCutAttachmentFactor[prescriptionID_, momentum_]
-] := {prescriptionID, momentum};
-
-bareIntegrandCutFactorPair[_] := Missing["InvalidCutFactor"];
 
 bareIntegrandCutMeasure[records_List] := IRProduct[
   Lookup[records, "Measure", {}]
@@ -387,10 +361,7 @@ bareIntegrandValidateCutMeasure[data_Association] := Module[
     particleIDs,
     measureIDs,
     phaseSpaceFactors,
-    expressionPhaseSpaceFactors,
-    attachmentFactors,
-    phasePairs,
-    attachmentPairs
+    expressionPhaseSpaceFactors
   },
   particles = data["CutParticles"];
   cutMeasureData = data["CutMeasureData"];
@@ -464,39 +435,11 @@ bareIntegrandValidateCutMeasure[data_Association] := Module[
       |>
     ]]
   ];
-  attachmentFactors = data["CutAttachmentFactors"];
-  If[
-    ! ListQ[attachmentFactors] ||
-      ! DuplicateFreeQ[attachmentFactors] ||
-      ! AllTrue[
-        attachmentFactors,
-        MatchQ[#, IRCutAttachmentFactor[_, _?bareIntegrandMomentumQ]] &
-      ],
-    Return[bareIntegrandFailure[
-      "InvalidBareIntegrandCutAttachmentFactors",
-      <|"CutAttachmentFactors" -> attachmentFactors|>
-    ]]
-  ];
-  phasePairs = bareIntegrandCutFactorPair /@ phaseSpaceFactors;
-  attachmentPairs = DeleteCases[
-    bareIntegrandCutFactorPair /@ attachmentFactors,
-    _Missing
-  ];
-  If[Intersection[phasePairs, attachmentPairs] =!= {},
-    Return[bareIntegrandFailure[
-      "DuplicateBareIntegrandCutRegulatorAuthority",
-      <|
-        "CutPhaseSpaceFactors" -> phaseSpaceFactors,
-        "CutAttachmentFactors" -> attachmentFactors
-      |>
-    ]]
-  ];
   True
 ];
 
 bareIntegrandValidateAuxiliaryContract[data_Association] := Module[
   {
-    matrixElementExpression,
     measurementAppliedQ,
     lightConeBasis,
     openDiracProjection,
@@ -504,7 +447,6 @@ bareIntegrandValidateAuxiliaryContract[data_Association] := Module[
     statistics,
     statisticsData
   },
-  matrixElementExpression = data["MatrixElementExpression"];
   measurementAppliedQ = data["CutStateMeasurementAppliedQ"];
   If[
     ! BooleanQ[measurementAppliedQ] ||
@@ -517,22 +459,6 @@ bareIntegrandValidateAuxiliaryContract[data_Association] := Module[
       <|
         "CutStateMeasurementAppliedQ" -> measurementAppliedQ,
         "MeasurementExpression" -> data["MeasurementExpression"]
-      |>
-    ]]
-  ];
-  If[
-    ! (
-      (! MissingQ[matrixElementExpression] &&
-        ! bareIntegrandInvalidSentinelQ[matrixElementExpression] &&
-        ! bareIntegrandUnresolvedAssignmentQ[matrixElementExpression]) ||
-      (measurementAppliedQ &&
-        matrixElementExpression === Missing["NonFactorizingCutStateMeasurement"])
-    ),
-    Return[bareIntegrandFailure[
-      "InvalidBareIntegrandMatrixElementExpression",
-      <|
-        "MatrixElementExpression" -> matrixElementExpression,
-        "CutStateMeasurementAppliedQ" -> measurementAppliedQ
       |>
     ]]
   ];
@@ -617,7 +543,6 @@ bareIntegrandValidateAuxiliaryContract[data_Association] := Module[
 bareIntegrandValidation[data_Association] := Module[
   {
     missing,
-    removed,
     requiredData,
     algebraObjects,
     algebraMomenta,
@@ -641,13 +566,6 @@ bareIntegrandValidation[data_Association] := Module[
       <|"MissingKeys" -> missing|>
     ]]
   ];
-  removed = Intersection[Keys[data], bareIntegrandRemovedKeys];
-  If[removed =!= {},
-    Return[bareIntegrandFailure[
-      "RemovedBareIntegrandFields",
-      <|"Fields" -> removed|>
-    ]]
-  ];
   requiredData = KeyTake[data, bareIntegrandRequiredKeys];
   If[! FreeQ[requiredData, _Failure | $Failed],
     Return[bareIntegrandFailure[
@@ -660,8 +578,7 @@ bareIntegrandValidation[data_Association] := Module[
       KeyDrop[
         requiredData,
         {
-          "MatrixElementExpression",
-          "LightConeBasis",
+                  "LightConeBasis",
           "OpenDiracProjection"
         }
       ],
@@ -674,14 +591,10 @@ bareIntegrandValidation[data_Association] := Module[
   ];
   algebraObjects = {
     data["Expression"],
-    data["RawExpression"],
-    data["AlgebraReducedExpression"],
-    data["RawMatrixElementExpression"],
-    data["AlgebraReducedMatrixElementExpression"],
+    data["IntegrationDomainExpression"],
     bareIntegrandCutMeasure[data["CutMeasureData"]],
-    Lookup[data, "MeasurementExpression", IRScalar[1]],
-    CutMeasurePhaseSpaceFactors[data["CutMeasureData"]],
-    data["CutAttachmentFactors"]
+    data["MeasurementExpression"],
+    CutMeasurePhaseSpaceFactors[data["CutMeasureData"]]
   };
   If[
     AnyTrue[algebraObjects, bareIntegrandUnresolvedAssignmentQ],

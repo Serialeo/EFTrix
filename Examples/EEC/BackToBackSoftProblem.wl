@@ -38,7 +38,7 @@ EECSoftRapidityDisplacement = IRSum[{
   EECSoftImpactParameter,
   SCETIIExponentialRapidityShift[IRScalar[Exp[-EulerGamma]/EECSoftRapidityTime]]
 }];
-EECSoftSource = SCETOperator["EEC.OutgoingDipole", <|
+EECSoftSource = EFTSourceOperator["EEC.OutgoingDipole", <|
   "Expression" -> OrderedProduct[{
     WilsonLine["EEC.Wn", <|"Representation" -> "Fundamental",
       "EmissionRuleIDs" -> {"EEC.Wn.rule"}|>],
@@ -48,7 +48,7 @@ EECSoftSource = SCETOperator["EEC.OutgoingDipole", <|
     "Left" -> OperatorOpenIndex[WilsonEndpoint["EEC.Wn", "Left", "FundamentalColor"], "Down"],
     "Right" -> OperatorOpenIndex[WilsonEndpoint["EEC.WnbarDagger", "Right", "FundamentalColor"], "Down"]|>,
   "QuantumNumbers" -> <||>, "EFTPower" -> 0|>];
-EECSoftContract = SCETSourceContract["EEC.Soft", <|
+EECSoftContract = SourceContract["EEC.Soft", <|
   "TInsertion" -> OperatorInsertion["EEC.T", <|"Branch" -> "T", "Position" -> IRScalar[0], "Operator" -> EECSoftSource|>],
   "AntiTInsertion" -> OperatorInsertion["EEC.AntiT", <|"Branch" -> "AntiT",
     "Position" -> EECSoftRapidityDisplacement,

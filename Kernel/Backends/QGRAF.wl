@@ -1,5 +1,5 @@
 (* Backend-neutral QGRAF 3.6 rendering, execution and parsing.
-   EFT-specific topology compilation belongs in Calculation/QGRAFProjection.wl. *)
+   EFT-specific topology compilation belongs in Calculation/Graphs/QGRAFProjection.wl. *)
 
 ClearAll[
   qgraf36StableKey,

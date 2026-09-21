@@ -1,0 +1,138 @@
+{
+  "started_utc": "2026-09-21T10:38:57.330059+00:00",
+  "wall_seconds": 80.17989533400396,
+  "exit_code": 2,
+  "controller_pid": 173806,
+  "events": [
+    {
+      "phase": "Loaded",
+      "controllerPID": 173806,
+      "kernelVersion": "15.0.0 for Linux x86 (64-bit) (May 26, 2026)",
+      "elapsed_seconds": 6.194
+    },
+    {
+      "phase": "Configured",
+      "workers": 2,
+      "qgraf": "/opt/eftrix/bin/qgraf",
+      "form": "/opt/eftrix/prefix/form-5.0.1/bin/form",
+      "scratch": "/tmp/m0000011738061",
+      "regulatorLimits": false,
+      "elapsed_seconds": 6.194
+    },
+    {
+      "phase": "SourceOrder2",
+      "event": "start",
+      "elapsed_seconds": 6.194
+    },
+    {
+      "phase": "SourceOrder2",
+      "event": "complete",
+      "seconds": 41.951875,
+      "sourceCount": 154,
+      "elapsed_seconds": 47.95
+    },
+    {
+      "phase": "IntegrationOrder2",
+      "event": "start",
+      "elapsed_seconds": 47.95
+    },
+    {
+      "phase": "IntegrationOrder2",
+      "event": "complete",
+      "seconds": 18.692443,
+      "bareCompleted": true,
+      "regulatorStatus": "Retained",
+      "expressionBytes": 54112,
+      "elapsed_seconds": 67.713
+    },
+    {
+      "phase": "SourceOrder1",
+      "event": "start",
+      "elapsed_seconds": 67.713
+    },
+    {
+      "phase": "SourceOrder1",
+      "event": "complete",
+      "seconds": 6.173977,
+      "sourceCount": 9,
+      "elapsed_seconds": 72.901
+    },
+    {
+      "phase": "IntegrationOrder1",
+      "event": "start",
+      "elapsed_seconds": 72.902
+    },
+    {
+      "phase": "IntegrationOrder1",
+      "event": "complete",
+      "seconds": 5.730822,
+      "bareCompleted": true,
+      "regulatorStatus": "Retained",
+      "expressionBytes": 2672,
+      "elapsed_seconds": 79.178
+    },
+    {
+      "phase": "SourceOrder0",
+      "event": "start",
+      "elapsed_seconds": 79.178
+    },
+    {
+      "phase": "SourceOrder0",
+      "event": "complete",
+      "seconds": 0.043502,
+      "sourceCount": 1,
+      "elapsed_seconds": 79.178
+    },
+    {
+      "phase": "IntegrationOrder0",
+      "event": "start",
+      "elapsed_seconds": 79.178
+    },
+    {
+      "phase": "IntegrationOrder0",
+      "event": "complete",
+      "seconds": 0.002027,
+      "bareCompleted": true,
+      "regulatorStatus": "Retained",
+      "expressionBytes": 64,
+      "elapsed_seconds": 79.178
+    },
+    {
+      "phase": "PhysicalChecks",
+      "event": "start",
+      "elapsed_seconds": 79.178
+    },
+    {
+      "phase": "PhysicalChecks",
+      "event": "complete",
+      "seconds": 0.001569,
+      "bornNormalization": true,
+      "abelianExponentiation": false,
+      "nonzeroColorCoefficients": false,
+      "residualLeafCount": 1,
+      "elapsed_seconds": 79.178
+    },
+    {
+      "phase": "Failed",
+      "seconds": 73.020705,
+      "timings": {
+        "SourceOrder2": 41.951875,
+        "IntegrationOrder2": 18.692443,
+        "SourceOrder1": 6.173977,
+        "IntegrationOrder1": 5.730822,
+        "SourceOrder0": 0.043502,
+        "IntegrationOrder0": 0.002027,
+        "PhysicalChecks": 0.001569
+      },
+      "scratchRemoved": true,
+      "failureTags": [
+        "PhysicalIdentityUnresolved"
+      ],
+      "elapsed_seconds": 79.178
+    }
+  ],
+  "sample_count": 75,
+  "peak_sum_rss_kib": 2247440,
+  "message_lines": 1,
+  "memory_metric": "Sum of sampled process RSS; shared pages may be counted more than once; one-second sampling may miss brief peaks."
+}

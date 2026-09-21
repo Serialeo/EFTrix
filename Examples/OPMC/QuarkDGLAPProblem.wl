@@ -37,7 +37,7 @@ OPMCSourceEmissionRules = {
     "SoftGluon", SCETIINVector, "Past", False]
 };
 
-OPMCCurrentSoftSource = SCETOperator["OPMC.O", <|
+OPMCCurrentSoftSource = EFTSourceOperator["OPMC.O", <|
   "Expression" -> OrderedProduct[{
     LocalField["OPMC.barXiNbar", <|
       "Field" -> "NBarCollinearAntiQuark", "Orientation" -> "Incoming"|>],
@@ -56,7 +56,7 @@ OPMCCurrentSoftSource = SCETOperator["OPMC.O", <|
   "EFTPower" -> 0
 |>];
 
-OPMCQuarkDGLAPSourceContract = SCETSourceContract["OPMC.CurrentSoft", <|
+OPMCQuarkDGLAPSourceContract = SourceContract["OPMC.CurrentSoft", <|
   "TInsertion" -> OperatorInsertion["OPMC.T", <|
     "Branch" -> "T", "Position" -> IRScalar[0], "Operator" -> OPMCCurrentSoftSource|>],
   "AntiTInsertion" -> OperatorInsertion["OPMC.AntiT", <|

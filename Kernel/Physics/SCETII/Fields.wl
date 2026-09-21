@@ -246,14 +246,14 @@ $scetIIAntiGhostIndexSignature = {
 };
 ClearAll[scetIIGhostFields];
 scetIIGhostFields[mode_String] := {
-  SCETField[mode <> "Ghost", <|
+  EFTField[mode <> "Ghost", <|
     "Sector" -> mode, "ConjugateField" -> mode <> "AntiGhost",
     "Statistics" -> $scetIIGhostStatistics, "Spin" -> 0,
     "SpinRepresentation" -> <|"LorentzRepresentation" -> "GrassmannScalar"|>,
     "IndexSignature" -> $scetIIGhostIndexSignature,
     "QuantumNumbers" -> Join[$scetIIGluonQuantumNumbers, <|"GhostNumber" -> 1|>],
     "Mass" -> IRScalar[0], "PhysicalState" -> False|>],
-  SCETField[mode <> "AntiGhost", <|
+  EFTField[mode <> "AntiGhost", <|
     "Sector" -> mode, "ConjugateField" -> mode <> "Ghost",
     "Statistics" -> $scetIIGhostStatistics, "Spin" -> 0,
     "SpinRepresentation" -> <|"LorentzRepresentation" -> "ConjugateGrassmannScalar"|>,
@@ -264,7 +264,7 @@ scetIIGhostFields[mode_String] := {
 
 $scetIIFields = Join[{
 
-  SCETField[
+  EFTField[
     "SoftQuark",
     <|
       "Sector" -> "Soft",
@@ -277,7 +277,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "SoftAntiQuark",
     <|
       "Sector" -> "Soft",
@@ -290,7 +290,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "NCollinearQuark",
     <|
       "Sector" -> "NCollinear",
@@ -303,7 +303,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "NCollinearAntiQuark",
     <|
       "Sector" -> "NCollinear",
@@ -316,7 +316,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "NBarCollinearQuark",
     <|
       "Sector" -> "NBarCollinear",
@@ -329,7 +329,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "NBarCollinearAntiQuark",
     <|
       "Sector" -> "NBarCollinear",
@@ -342,7 +342,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "SoftGluon",
     <|
       "Sector" -> "Soft",
@@ -355,7 +355,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "NCollinearGluon",
     <|
       "Sector" -> "NCollinear",
@@ -368,7 +368,7 @@ $scetIIFields = Join[{
       "Mass" -> IRScalar[0]
     |>
   ],
-  SCETField[
+  EFTField[
     "NBarCollinearGluon",
     <|
       "Sector" -> "NBarCollinear",

@@ -1,5 +1,5 @@
 (* Compact contracts for exact IBP reduction-family equivalence and batch
-   inventory. Source projections retain complete reconstruction evidence;
+   inventory. Source records retain only reconstruction coefficients;
    classification still does not assert IntegralTask equivalence or equality
    of physical source contributions. *)
 
@@ -87,7 +87,7 @@ ibpFamilyInventoryValidateAccounting[data_Association] := Module[
       ! DuplicateFreeQ[problemKeys] || ! DuplicateFreeQ[failedInputs],
     Return[ibpFamilyInventoryFailure["IBPFamilyInventoryDuplicateOrInvalidSourceIndex"], Module]];
   (* A proven zero projection has a source record but no reduction problem.
-     Source validation below reconstructs its zero proof, not a trusted flag. *)
+     Source validation below requires the exact zero combination. *)
   successfulInputs = Lookup[#, "InputIndex", None] & /@ data["SourceRecords"];
   If[! AllTrue[successfulInputs, IntegerQ[#] && # > 0 &] ||
       ! DuplicateFreeQ[successfulInputs] ||
@@ -110,53 +110,38 @@ ibpFamilyInventoryValidateAccounting[data_Association] := Module[
   True
 ];
 
-(* Retain a reconstructible source, not a trusted flag or a hash of one.
-   Projection validation rederives coefficients, external factors, measure
-   accounting, prescriptions and transformation evidence from its source. *)
+(* Source records contain only the coefficients needed for reconstruction.
+   Exact projection checks happen at construction, before its source is released.
+   Inventory validation checks its own accounting and target contract. *)
 ibpFamilyInventoryValidateSources[data_Association] := Module[
-  {sources, problemsByInput, sourceIndices, source, projection, validated,
-   problems, records, inputID},
+  {sources, problemsByInput, sourceIndices, records, integrals, targets},
   sources = data["SourceRecords"];
   If[! AllTrue[sources, AssociationQ[#] &&
-      Sort[Keys[#]] === Sort[{"InputIndex", "InputID", "Projection"}] &],
-    Return[ibpFamilyInventoryFailure["InvalidIBPFamilyInventorySourceRecords"], Module]
-  ];
+      Sort[Keys[#]] === Sort[{"InputIndex", "InputID", "IntegralCombination",
+        "ExternalFactor", "FamilyMeasure"}] &&
+      #["FamilyMeasure"] === "MinkowskiDMeasure" &&
+      ibpReductionExplicitQ[{#["InputID"], #["ExternalFactor"], #["IntegralCombination"]}] &],
+    Return[ibpFamilyInventoryFailure["InvalidIBPFamilyInventorySourceRecords"], Module]];
   problemsByInput = GroupBy[
     Join[Flatten[(#["Members"] &) /@ data["Classes"], 1], data["UnclassifiedProblems"]],
-    #["InputIndex"] &
-  ];
+    #["InputIndex"] &];
   sourceIndices = (#["InputIndex"] &) /@ sources;
   If[! DuplicateFreeQ[sourceIndices] || sourceIndices =!= Sort[sourceIndices] ||
       Complement[Keys[problemsByInput], sourceIndices] =!= {},
-    Return[ibpFamilyInventoryFailure["IBPFamilyInventorySourceCoverageMismatch",
-      <|"SourceIndices" -> sourceIndices, "ExpectedIndices" -> Sort[Keys[problemsByInput]]|>
-    ], Module]
-  ];
+    Return[ibpFamilyInventoryFailure["IBPFamilyInventorySourceCoverageMismatch"], Module]];
   Do[
-    projection = source["Projection"];
-    validated = ValidateIBPFamilyProjectionIR[projection];
-    If[FailureQ[validated], Return[validated, Module]];
-    inputID = source["InputID"];
-    If[! AnyTrue[{projection[[1]], projection[[2, "SourceTask"]][[1]]},
-        SameQ[#, inputID] &],
-      Return[ibpFamilyInventoryFailure["IBPFamilyInventorySourceIdentityMismatch",
-        <|"InputIndex" -> source["InputIndex"]|>], Module]
-    ];
-    problems = projection[[2, "Problems"]];
     records = SortBy[Lookup[problemsByInput, source["InputIndex"], {}],
       #["ProjectionProblemIndex"] &];
-    If[Length[records] =!= Length[problems] ||
-        ! And @@ MapThread[Function[{record, problem},
-          SameQ[record["InputID"], inputID] &&
-          SameQ[record["ProblemID"], problem[[1]]] &&
-          (! KeyExistsQ[record, "Core"] ||
-            SameQ[record["Core"], ibpFamilyReductionCoreData[problem[[2]]]])
-        ], {records, problems}],
-      Return[ibpFamilyInventoryFailure["IBPFamilyInventorySourceProblemMismatch",
-        <|"InputIndex" -> source["InputIndex"]|>], Module]
-    ],
-    {source, sources}
-  ];
+    If[! AllTrue[records, SameQ[#["InputID"], source["InputID"]] &],
+      Return[ibpFamilyInventoryFailure["IBPFamilyInventorySourceIdentityMismatch"], Module]];
+    integrals = DeleteDuplicates@Cases[source["IntegralCombination"], _IBPIntegralIR, {0,Infinity}];
+    If[records === {} && source["IntegralCombination"] =!= 0,
+      Return[ibpFamilyInventoryFailure["IBPFamilyInventorySourceProblemMismatch"], Module]];
+    If[AllTrue[records, KeyExistsQ[#, "Core"] &],
+      targets = DeleteDuplicates@Flatten[(#["Core"]["Targets"] &) /@ records, 1];
+      If[Sort[integrals] =!= Sort[targets],
+        Return[ibpFamilyInventoryFailure["IBPFamilyInventorySourceTargetMismatch"], Module]]],
+    {source, sources}];
   True
 ];
 
@@ -166,12 +151,12 @@ ValidateIBPFamilyInventoryIR[
   {
     required, missing, unknown, classes, failures, unclassified,
     accounting, classValidation, sourceValidation, memberCount,
-    expectedFailureClasses, verification
+    expectedFailureClasses
   },
   required = {
     "InputOffset", "InputCount", "ProjectionCount", "ProblemCount", "FailureRecords",
-    "FailureClasses", "UnclassifiedProblems", "Classes", "Verification",
-    "SourceRecords", "Diagnostics"
+    "FailureClasses", "UnclassifiedProblems", "Classes",
+    "SourceRecords"
   };
   missing = Select[required, ! KeyExistsQ[data, #] &];
   unknown = Complement[Keys[data], required];
@@ -188,8 +173,7 @@ ValidateIBPFamilyInventoryIR[
       ! IntegerQ[data["ProblemCount"]] || data["ProblemCount"] < 0 ||
       ! ListQ[data["FailureRecords"]] || ! ListQ[data["FailureClasses"]] ||
       ! ListQ[data["UnclassifiedProblems"]] || ! ListQ[data["Classes"]] ||
-      ! AllTrue[data["Classes"], AssociationQ] || ! ListQ[data["SourceRecords"]] ||
-      ! AssociationQ[data["Verification"]] || ! ListQ[data["Diagnostics"]],
+      ! AllTrue[data["Classes"], AssociationQ] || ! ListQ[data["SourceRecords"]],
     Return[ibpFamilyInventoryFailure[
       "InvalidIBPFamilyInventoryData",
       <|"ID" -> id, "Data" -> HoldForm[data]|>
@@ -226,19 +210,6 @@ ValidateIBPFamilyInventoryIR[
     Return[ibpFamilyInventoryFailure[
       "IBPFamilyInventoryFailureClassMismatch",
       <|"Expected" -> expectedFailureClasses, "Actual" -> data["FailureClasses"]|>
-    ], Module]
-  ];
-  verification = data["Verification"];
-  If[
-    ! And @@ (TrueQ[Lookup[verification, #, False]] & /@ {
-      "AllSuccessfulProblemsAccountedFor",
-      "RecordedFamilyEquivalencesVerified",
-      "UndeterminedNeverMerged",
-      "RepresentativeTargetsUnioned"
-    }),
-    Return[ibpFamilyInventoryFailure[
-      "IBPFamilyInventoryVerificationIncomplete",
-      <|"Verification" -> verification|>
     ], Module]
   ];
   inventory

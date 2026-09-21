@@ -214,9 +214,7 @@ integralTaskValidation[data_Association] := Module[
       {
         "Variables",
         "Measure",
-        "MeasureApplication",
         "SupportFactors",
-        "SupportApplication",
         "DeclaredSubintegrals",
         "Dimension"
       }
@@ -236,25 +234,21 @@ integralTaskValidation[data_Association] := Module[
     ]]
   ];
   If[
-    ! integralTaskExplicitQ[integration["Measure"]] ||
-      ! SameQ[integration["MeasureApplication"], "IncludedInExpression"],
+      ! integralTaskExplicitQ[integration["Measure"]],
     Return[integralTaskFailure[
       "InvalidIntegralTaskMeasureSemantics",
       <|
-        "Measure" -> integration["Measure"],
-        "MeasureApplication" -> integration["MeasureApplication"]
+        "Measure" -> integration["Measure"]
       |>
     ]]
   ];
   If[
-    ! ListQ[integration["SupportFactors"]] ||
-      ! integralTaskExplicitQ[integration["SupportFactors"]] ||
-      ! SameQ[integration["SupportApplication"], "IncludedInExpression"],
+      ! ListQ[integration["SupportFactors"]] ||
+      ! integralTaskExplicitQ[integration["SupportFactors"]],
     Return[integralTaskFailure[
       "InvalidIntegralTaskSupportSemantics",
       <|
-        "SupportFactors" -> integration["SupportFactors"],
-        "SupportApplication" -> integration["SupportApplication"]
+        "SupportFactors" -> integration["SupportFactors"]
       |>
     ]]
   ];
@@ -363,15 +357,13 @@ integralTaskValidation[data_Association] := Module[
       regulators,
       {
         "Factors",
-        "FactorApplication",
         "Binding",
         "Prescription"
       }
     ] ||
       integralTaskUnknownKeys[regulators,
-        {"Factors", "FactorApplication", "Binding", "Prescription"}] =!= {} ||
+        {"Factors", "Binding", "Prescription"}] =!= {} ||
       ! ListQ[regulators["Factors"]] ||
-      ! SameQ[regulators["FactorApplication"], "IncludedInExpression"] ||
       ! integralTaskExplicitQ[regulators],
     Return[integralTaskFailure[
       "InvalidIntegralTaskRegulatorData",
@@ -383,9 +375,8 @@ integralTaskValidation[data_Association] := Module[
   If[
     ! integralTaskNestedKeysQ[
       transforms,
-      {"SourceMomentumRouting", "MeasurementFactors", "WeightApplication"}
+      {"SourceMomentumRouting", "MeasurementFactors"}
     ] || ! ListQ[transforms["MeasurementFactors"]] ||
-      ! SameQ[transforms["WeightApplication"], "IncludedInExpression"] ||
       ! integralTaskExplicitQ[transforms],
     Return[integralTaskFailure[
       "InvalidIntegralTaskTransformData",

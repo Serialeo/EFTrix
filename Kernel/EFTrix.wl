@@ -1,21 +1,292 @@
 BeginPackage["EFTrix`"];
 
-EFTrixVersion::usage = "EFTrixVersion is the version string of the EFTrix framework.";
 EFTrixVersion = "0.2.0";
 
+
+(* Public structural objects and operations.  Implementation helpers are created
+   only after entering EFTrix`Private`. *)
+Scan[Symbol["EFTrix`" <> #] &, {
+  "IRAlgebraSpace", "FeynCalcHead", "FeynCalcIndexMap", "FeynCalcProductMap", "FeynCalcTensorMap",
+  "FeynCalcIndices", "FeynCalcIndexList", "FeynCalcIndexSlot", "FeynCalcArgumentSlot", "IRScalar",
+  "IRSum", "IRProduct", "IRNCProduct", "IRPower", "IRTrace",
+  "IRScalarProduct", "IRTensor", "IRBoundExpression", "IRIndex", "IRMatrixElement",
+  "IRIndexBinding", "IRLocalIndexOwner", "IRFreeIndexOwner", "IRConjugationMap", "IRMomentum",
+  "IRDummyMomentum", "IRExternalMomentum", "IRLightConeDirection", "IRMomentumMap", "IRPolePrescription",
+  "IRPropagatorDenominator", "IRScalarPropagatorDenominator", "IRPhaseSpacePlus", "IROnShellDelta", "IRPositiveEnergyTheta",
+  "IRDelta", "IRTheta", "IRAbs", "IRExp", "IRLog",
+  "IRPositionDifference", "IRMomentumComponent", "IRCutMomentum", "IRCutState", "IRCutIndex",
+  "IRStateSum", "IRRayMomentum", "IRCutStateConstraintDelta", "IRCutPhaseSpaceFactor", "IRField",
+  "IRIntegrationVariable", "IRRadialDenominatorCoefficient", "IRDeclaredIntegral", "IntegralTaskIR", "IntegralEquivalenceResult",
+  "TransformEvidenceIR", "CoefficientDomainIR", "BackendInputQualificationIR", "IBPIntegralIR", "IBPReductionProblemIR",
+  "IBPReductionResultIR", "IBPFamilyProjectionIR", "IBPFamilyEquivalenceResult", "IBPFamilyInventoryBuilder", "IBPFamilyInventoryIR",
+  "BareIntegrandAssemblyContext", "PhaseSpaceParameterizationIR", "TransverseFourierReductionIR", "CoupledTransverseRepresentationIR", "RadialBesselReductionIR",
+  "ScalarEndpointParameterizationIR", "FamilyIntegralEvaluationIR", "BareIntegralEvaluationIR", "IBPSourceEvaluationIR", "IRRepresentation",
+  "IRTransverseDelta", "IRTransverseRadius", "IRRapidityScale", "IRRapidityExponent", "AllParticles",
+  "CandidateParticle", "ParticleAt", "ParticleField", "ParticleIndices", "ParticleMomentum",
+  "ParticleOrdinal", "ParticleProperty", "ParticleQuantumNumber", "ParticleQuantumNumbers", "ParticleSector",
+  "ParticleSpin", "ParticleSpinRepresentation", "ParticleStateDomain", "ParticleStateVariable", "ParticleSubsets",
+  "DistinctTuples", "OrderedPairs", "UnorderedPairs", "TuplesWithReplacement", "MeasurementAnd",
+  "MeasurementEqual", "MeasurementGreater", "MeasurementGreaterEqual", "MeasurementLess", "MeasurementLessEqual",
+  "MeasurementMaximum", "MeasurementMember", "MeasurementMinimum", "MeasurementNot", "MeasurementOr",
+  "MeasurementProduct", "MeasurementSum", "MeasurementTensor", "MeasurementUnequal", "UndefinedMeasurement",
+  "BulkBranchOverride", "FieldIndex", "InverseDerivative", "LabelMomentumOperator", "OperatorOpenIndex",
+  "WilsonEndpoint", "WilsonEmissionLorentzIndex", "WilsonEmissionAdjointIndex", "BuildFundamentalWilsonEmissionKernel", "ColorTensor",
+  "DiracTensor", "LorentzTensor", "ScalarCoefficient", "RapidityRegulatorBinding", "RapidityRegulatorPrescription",
+  "EFTModel", "EFTField", "BulkPropagatorRule", "BulkVertexRule", "BulkVertexFamily",
+  "SourceEmissionRule", "CutRule", "RuleDatabase", "BranchConjugationMap", "EFTSourceOperator",
+  "OperatorInsertion", "SourceContract", "SourceOpenIndex", "LocalField", "WilsonLine",
+  "OrderedProduct", "OperatorTensorProduct", "IndexContraction", "CovariantDerivative", "WilsonEndpointIndex",
+  "OperatorEndpoint", "SourceRaySlot", "EmissionParameter", "EmissionIndex", "EmissionList",
+  "EmissionProduct", "EmissionSum", "EmissionNCProduct", "SourceTopologyKey", "SourceKernelTerm",
+  "SourceVertexIR", "SourceVertexCatalog", "CompiledMatrixElementProblem", "TopologyVertexKey", "TopologyKernelMember",
+  "CompiledTopologyVertex", "CompiledPropagatorTopology", "QGRAFBackend", "QGRAF36Job", "QGRAFExternalRecord",
+  "QGRAFRayRecord", "QGRAFVertexRecord", "QGRAFPropagatorRecord", "QGRAFDiagramRecord", "FORMBackend",
+  "FORMExactAlgebraJob", "FORMExactAlgebraResult", "BladeBackend", "BladeReductionJob", "KiraBackend",
+  "KiraReductionJob", "NeatIBPBackend", "NeatIBPReductionJob", "GraphVertexIR", "GraphEdgeIR",
+  "ForwardGraphIR", "IncidenceGraphCanonicalContent", "CutScheme", "CutOrientation", "ResolvedStateKernel",
+  "SummedStateKernel", "CutStateVariable", "BranchAssignment", "CutEdgeAssignment", "CanonicalGraphLabel",
+  "CutParticleIR", "CutGraphIR", "MarkedCutCanonicalContent", "CutStateKinematics", "CutStateMomentumConstraint",
+  "CutStateAllParticles", "CutStateParticlesWhere", "CutStateLightConeProjection", "CutStateTransverseProjection", "CompiledCutStateKinematicsIR",
+  "SourceMomentumMode", "MomentumBasisElement", "EdgeMomentumAssignment", "CycleEdgeTerm", "FundamentalCycle",
+  "SourceMomentumRouting", "MomentumRoutingIR", "MeasurementOperator", "IdentityMeasurement", "CompiledMeasurementIR",
+  "ParticlesWhere", "ReduceOver", "StatisticsConvention", "StatisticsSignIR", "BareIntegrandIR",
+  "OnShellPhaseSpaceIR", "ScalingRegion", "RegionLeadingTerm", "RegionExpansionIR", "IRDistributionAction",
+  "IRIteratedIntegral", "IRFixedTransverseSupport", "IRBesselJ", "IRBesselK", "IRGamma",
+  "IRAngularVariable", "IRUnitSphere", "IRPlusDistribution", "IREndpointDelta", "IRRadialCoordinate",
+  "IRCutStateOperator", "IRCutStateMatrix", "CutParticleIndex", "CanonicalizeAlgebraIR", "ReduceAlgebraIR",
+  "ReduceDiracAlgebraIR", "ReduceColorAlgebraIR", "ReduceLorentzAlgebraIR", "ConjugateAlgebraIR", "ValidateBareIntegrandIR",
+  "ValidateIRDeclaredIntegral", "ValidateIntegralTaskIR", "BuildIntegralTaskIR", "CompareIntegralTasks", "ValidateTransformEvidenceIR",
+  "BuildIntegralTaskTransformEvidence", "TransformClassQualification", "ValidateCoefficientDomainIR", "ClassifyCoefficientDomain", "ClassifyIntegralTaskCoefficientDomain",
+  "ValidateBackendInputQualificationIR", "QualifyFiniteFieldInput", "QualifyFORMExactAlgebraInput", "QualifyFORMIntegralTaskInput", "CompileFORMExactAlgebraJob",
+  "RunFORMExactAlgebra", "ValidateIBPIntegralIR", "ValidateIBPReductionProblemIR", "ValidateIBPReductionResultIR", "ValidateIBPFamilyProjectionIR",
+  "ValidateIBPFamilyEquivalenceResult", "ValidateIBPFamilyInventoryIR", "BuildIBPFamilyProjection", "IBPFamilyProjectionProblems", "IBPFamilyProjectionProblem",
+  "IBPFamilyInventoryRepresentatives", "IBPFamilyInventoryFailures", "IntegralPipelineStep", "RunIntegralPipeline", "ValidatePhaseSpaceParameterizationIR",
+  "ValidateTransverseFourierReductionIR", "BuildCoupledTransverseRepresentation", "ValidateCoupledTransverseRepresentationIR", "ValidateRadialBesselReductionIR", "ValidateScalarEndpointParameterizationIR",
+  "EvaluateNullPlaneScalingIntegral", "ValidateFamilyIntegralEvaluationIR", "ValidateBareIntegralEvaluationIR", "ValidateIBPSourceEvaluationIR", "QualifyNeatIBPIBPInput",
+  "CompileNeatIBPReductionJob", "RunNeatIBPReduction", "QualifyBladeIBPInput", "CompileBladeReductionJob",
+  "RunBladeReduction", "QualifyKiraIBPInput", "CompileKiraReductionJob", "RunKiraReduction",
+  "CompileRuleDatabase", "BulkKernelForBranch", "CompileMatrixElementProblem", "CompileQGRAF36Job", "RunQGRAF36",
+  "ParseQGRAF36Output", "BuildForwardGraphIRFromQGRAF", "BuildForwardGraphIR", "CanonicalizeForwardGraph", "ForwardGraphCanonicalContent",
+  "EnumeratePhysicalCuts", "CanonicalizeCutGraph", "CutGraphCanonicalContent", "BuildCutGraphRecords", "RouteCutGraphMomenta",
+  "CompileCutStateKinematics", "AssembleCutStateKinematics", "PositiveEnergyOnShellKernel", "LorentzMomentumMeasure", "CompileMeasurement",
+  "ApplyCutStateMeasurement", "ComputeStatisticsSign", "AssembleBareIntegrand", "AnnotateContributionRegion", "SelectContributions",
+  "ClassifyCutContributions", "ReduceCutPhaseSpace", "ExpandRegion", "InstantiateScalingRegion", "ExpandPhaseSpaceRegion",
+  "BuildZeroBinContributions", "AssembleRegionSubtractions", "ResolvePhaseSpaceConstraints", "PhaseSpacePlusProjectionRules", "ReducePhaseSpaceScalar",
+  "PhaseSpaceLinearCoefficient",
+  "EFTrixVersion", "CalculationRequest", "ResolvedPowerCounting", "EvaluateDomainScalingIntegral", "EvaluateZeroVariableIntegral", "ApplyCutPhaseSpaceRegulator", "BuildBareIntegralSources", "EvaluateBareIntegralCollection", "EvaluateBareIntegralCollectionWithContributionRecords", "BuildBareContributionRecords", "SumBareContributionResults", "BareMatrixElementIR", "AssembleBareMatrixElement", "ValidateBareMatrixElementIR", "MathematicalExpressionView", "ToFeynCalcExpression", "FeynCalcExpressionData", "FromFeynCalcExpression", "ValidateFeynCalcRoundTrip", "PrincipalPart", "IRKampeDeFeriet", "KampeDeFerietSeriesTerm", "EvaluateTwoCutUnitEndpointLaplaceIntegral", "EvaluateSingleCutLaplaceIntegral", "IntegrateNullEikonalLoop", "ValidateLoopIntegratedCutKernelIR", "LoopIntegratedCutKernelIR", "BuildLightConeScalarKernel", "ValidateLightConeScalarKernelIR", "LightConeScalarKernelIR", "GraphTopologyData", "ResolvedCalculationSpecification", "CalculationParameter", "PhaseSpaceSupport", "CutStatePhaseSpaceSupport", "ResolveCalculation", "DetectorGeometry", "LightRayDetector", "CurrentPairDetector", "IRScalarParameter", "IRScalarParameterExpression", "ValidateIRScalarParameter", "IRExternalVector", "ValidateIRExternalVector", "CutMeasurePhaseSpaceFactors", "RapidityPrescriptionIDs", "RapidityPrescriptionFor", "BuildPhaseSpaceParameterization", "ReduceTransverseFourier", "ReduceRadialBessel", "BuildScalarEndpointParameterization", "IREndpointMeromorphicContinuation", "EvaluateScalarEndpointIntegrals", "EvaluateOneLoopEulerIntegral", "EvaluateOneLoopNullScaleIntegral", "AssembleIBPSourceEvaluation", "CompareIBPReductionFamilies", "MapIBPIntegralThroughFamilyEquivalence", "BuildIBPFamilyInventory", "BeginIBPFamilyInventory", "AppendIBPFamilyInventory", "FinalizeIBPFamilyInventory", "MergeIBPFamilyInventories", "ReconstructIBPFamilySources", "RunIBPFamilyInventory", "PrepareBareIntegrandAssembly", "BareIntegrandRealizationCount", "AssembleBareIntegrandRealization", "AggregateOnShellPhaseSpaceContributions"
+}];
+
+Begin["`Private`"];
+
+$EFTrixKernelDirectory = DirectoryName[$InputFileName];
+
+$EFTrixImplementationFiles = {
+  {"Execution", "Scheduler.wl"},
+  {"IR", "ExternalData.wl"},
+  {"IR", "Integrands.wl"},
+  {"IR", "IntegralTasks.wl"},
+  {"IR", "TransformEvidence.wl"},
+  {"IR", "IBPReduction.wl"},
+  {"IR", "IntegralEvaluations.wl"},
+  {"IR", "IBPFamilyInventory.wl"},
+  {"Mathematics", "Algebra", "Expressions.wl"},
+  {"Mathematics", "Algebra", "Dimensions.wl"},
+  {"Mathematics", "Algebra", "Conjugation.wl"},
+  {"Mathematics", "Algebra", "Color.wl"},
+  {"Mathematics", "Algebra", "Lorentz.wl"},
+  {"Mathematics", "Algebra", "Dirac.wl"},
+  {"Mathematics", "Algebra", "Equivalence.wl"},
+  {"Physics", "Measurements", "Geometry.wl"},
+  {"Physics", "Measurements", "LightRay.wl"},
+  {"Physics", "Measurements", "CurrentPair.wl"},
+  {"Calculation", "SpecificationResolution.wl"},
+  {"Calculation", "Rules", "SourceOperators.wl"},
+  {"Calculation", "Rules", "BulkRules.wl"},
+  {"Calculation", "MatrixElementCompilation.wl"},
+  {"Calculation", "Rules", "WilsonLines.wl"},
+  {"IR", "Graphs.wl"},
+  {"Mathematics", "Graphs", "Topology.wl"},
+  {"Backends", "QGRAF.wl"},
+  {"Calculation", "Graphs", "QGRAFProjection.wl"},
+  {"Calculation", "Graphs", "ForwardGraphs.wl"},
+  {"Mathematics", "Graphs", "Cuts.wl"},
+  {"Mathematics", "Kinematics", "OnShell.wl"},
+  {"Calculation", "Contributions", "Metadata.wl"},
+  {"Calculation", "Graphs", "Cuts.wl"},
+  {"Calculation", "Contributions", "BornClassification.wl"},
+  {"Mathematics", "Graphs", "MomentumRouting.wl"},
+  {"Mathematics", "Kinematics", "CutStateConstraints.wl"},
+  {"Mathematics", "Kinematics", "CutStateAlgebra.wl"},
+  {"Mathematics", "Graphs", "Statistics.wl"},
+  {"Calculation", "Integrands", "Measurements.wl"},
+  {"Calculation", "Integrands", "BareAssembly.wl"},
+  {"Mathematics", "Kinematics", "PhaseSpace.wl"},
+  {"Calculation", "Integrands", "CutPhaseSpace.wl"},
+  {"Calculation", "Integrands", "CutPhaseSpaceRegulators.wl"},
+  {"Integration", "Tasks", "Construction.wl"},
+  {"Integration", "Representations", "LightConeScalarKernels.wl"},
+  {"Mathematics", "Integrals", "NullEikonalEuler.wl"},
+  {"Integration", "Evaluators", "NullEikonalLoops.wl"},
+  {"Mathematics", "Integrals", "LaplaceFourierMoments.wl"},
+  {"Mathematics", "Integrals", "TwoBodyAngles.wl"},
+  {"Integration", "Evaluators", "CutLaplaceContext.wl"},
+  {"Integration", "Evaluators", "SingleCutLaplace.wl"},
+  {"Integration", "Evaluators", "TwoCutUnitEndpointLaplace.wl"},
+  {"Calculation", "Bare", "Assembly.wl"},
+  {"Integration", "Evaluators", "ZeroVariable.wl"},
+  {"Diagnostics", "BareContributionRecords.wl"},
+  {"Calculation", "Bare", "Sources.wl"},
+  {"Calculation", "Bare", "Evaluation.wl"},
+  {"Mathematics", "Integrals", "TaskEquivalence.wl"},
+  {"Mathematics", "IBP", "FamilyEquivalence.wl"},
+  {"Mathematics", "Algebra", "CoefficientDomains.wl"},
+  {"Integration", "Tasks", "TransformEvidence.wl"},
+  {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
+  {"Mathematics", "Integrals", "CoordinateCharts.wl"},
+  {"Integration", "Representations", "PhaseSpaceParameterizations.wl"},
+  {"Mathematics", "Integrals", "TransverseScalarization.wl"},
+  {"Mathematics", "Integrals", "TransverseFourier.wl"},
+  {"Integration", "Evaluators", "TransverseFourier.wl"},
+  {"Mathematics", "Integrals", "CoupledTransverse.wl"},
+  {"Integration", "Representations", "CoupledTransverse.wl"},
+  {"Mathematics", "Integrals", "RadialRational.wl"},
+  {"Mathematics", "Integrals", "RadialBessel.wl"},
+  {"Integration", "Evaluators", "RadialBessel.wl"},
+  {"Integration", "Representations", "ScalarEndpointParameterizations.wl"},
+  {"Mathematics", "Distributions", "EndpointAsymptotics.wl"},
+  {"Mathematics", "Integrals", "LoopScalarization.wl"},
+  {"Mathematics", "IBP", "FamilyCoordinates.wl"},
+  {"Integration", "IBP", "FamilyProjection.wl"},
+  {"Integration", "IBP", "FamilyInventory.wl"},
+  {"Backends", "IBP", "Qualification.wl"},
+  {"Integration", "Evaluators", "OneLoopNullScale.wl"},
+  {"Integration", "Evaluators", "NullPlaneScaling.wl"},
+  {"Mathematics", "Integrals", "HomogeneousScaling.wl"},
+  {"Integration", "Evaluators", "DomainScaling.wl"},
+  {"Integration", "Evaluators", "OneLoopEuler.wl"},
+  {"Mathematics", "Integrals", "ScalarMoments.wl"},
+  {"Mathematics", "Integrals", "ScalarMomentCharts.wl"},
+  {"Integration", "Evaluators", "ScalarEndpoints.wl"},
+  {"IR", "BareIntegralEvaluations.wl"},
+  {"IR", "BareMatrixElements.wl"},
+  {"IR", "IBPSourceEvaluations.wl"},
+  {"Integration", "IBP", "SourceEvaluation.wl"},
+  {"Integration", "IBP", "SourceReconstruction.wl"},
+  {"Integration", "IBP", "InventoryExecution.wl"},
+  {"Integration", "Pipeline.wl"},
+  {"Presentation", "MathematicalExpressions.wl"},
+  {"Backends", "FeynCalc.wl"},
+  {"Mathematics", "Asymptotics", "PrincipalPart.wl"},
+  {"Execution", "ExternalProcesses.wl"},
+  {"Backends", "FORM", "Configuration.wl"},
+  {"Backends", "FORM", "Qualification.wl"},
+  {"Backends", "FORM", "Execution.wl"},
+  {"Backends", "FORM", "ArithmeticParser.wl"},
+  {"Backends", "FORM", "ExactAlgebra.wl"},
+  {"Backends", "FORM", "Clifford.wl"},
+  {"Backends", "IBP", "Blade.wl"},
+  {"Backends", "IBP", "Kira.wl"},
+  {"Backends", "IBP", "NeatIBP.wl"},
+  {"Mathematics", "Asymptotics", "RegionExpansion.wl"},
+  {"Calculation", "Contributions", "RegionExpansion.wl"},
+  {"Calculation", "Contributions", "RegionSubtractions.wl"},
+  {"Presentation", "Formatting.wl"}
+};
+
+(* In-memory source identity, not a scientific cache. Include the loader and
+   every implementation it actually loads, including uncommitted files.
+
+   SHA-256 is the load/initialization-boundary identity. A lightweight
+   byte-count + modification-time stamp also detects changes during loading.
+   Task dispatch does not scan source files; each invocation owns freshly
+   initialized workers holding the same loaded definitions. *)
+ClearAll[
+  eftSourceFiles,
+  eftSourceFilePaths,
+  eftCurrentSourceIdentity,
+  eftCurrentSourceStamp
+];
+
+eftSourceFiles[] :=
+  Prepend[$EFTrixImplementationFiles, {"EFTrix.wl"}];
+
+eftSourceFilePaths[files_List] :=
+  FileNameJoin[Prepend[#, $EFTrixKernelDirectory]] & /@ files;
+
+eftCurrentSourceIdentity[] := Module[{files, paths, hashes},
+  files = eftSourceFiles[];
+  paths = eftSourceFilePaths[files];
+  hashes = Check[
+    FileHash[#, "SHA256"] & /@ paths,
+    $Failed
+  ];
+  If[hashes === $Failed || ! VectorQ[hashes, IntegerQ],
+    Failure["EFTrixSourceIdentityUnavailable", <||>],
+    AssociationThread[StringRiffle[#, "/"] & /@ files, hashes]
+  ]
+];
+
+eftCurrentSourceStamp[] := Module[{files, paths, stamps},
+  files = eftSourceFiles[];
+  paths = eftSourceFilePaths[files];
+  stamps = Quiet@Check[
+    {
+      FileByteCount[#],
+      AbsoluteTime[FileDate[#, "Modification"]]
+    } & /@ paths,
+    $Failed
+  ];
+  If[
+    stamps === $Failed ||
+      ! MatchQ[stamps, {{_Integer, _?NumberQ} ...}],
+    Failure["EFTrixSourceStampUnavailable", <||>],
+    AssociationThread[StringRiffle[#, "/"] & /@ files, stamps]
+  ]
+];
+
+$EFTrixLoadedSourceIdentity = eftCurrentSourceIdentity[];
+$EFTrixLoadedSourceStamp = eftCurrentSourceStamp[];
+If[! TrueQ[Check[
+    Scan[Get[FileNameJoin[Prepend[#, $EFTrixKernelDirectory]]] &,
+      $EFTrixImplementationFiles]; True, False]] ||
+    ! AssociationQ[$EFTrixLoadedSourceIdentity] ||
+    ! AssociationQ[$EFTrixLoadedSourceStamp] ||
+    $EFTrixLoadedSourceIdentity =!= eftCurrentSourceIdentity[] ||
+    $EFTrixLoadedSourceStamp =!= eftCurrentSourceStamp[],
+  $EFTrixLoadedSourceIdentity =
+    Failure["EFTrixSourceLoadNotVerified", <||>];
+  $EFTrixLoadedSourceStamp =
+    Failure["EFTrixSourceLoadNotVerified", <||>]
+];
+
+End[];
+
+(* Publish usage after implementation ClearAll so help text survives loading.
+   All public symbols were declared before entering the private context. *)
+EFTrixVersion::usage = "EFTrixVersion is the version string of the EFTrix framework.";
+EFTModel::usage = "EFTModel[id,data] declares the fields, rules, power counting and prescriptions of an explicit EFT model; this inert head does not select a model.";
+EFTField::usage = "EFTField[id,data] declares a model field and its explicit representation, conjugation, statistics and scaling data.";
+EFTSourceOperator::usage = "EFTSourceOperator[id,data] declares a source operator to be materialized from the model's rules.";
+SourceContract::usage = "SourceContract[id,data] declares the source insertions and momentum-routing convention of the current matrix-element request; current compilation requires one T and one AntiT insertion.";
+CompiledMatrixElementProblem::usage = "CompiledMatrixElementProblem[id,data] contains the currently resolved model, source and request data for matrix-element construction.";
+CompileMatrixElementProblem::usage = "CompileMatrixElementProblem[model,sourceContract,request] validates and materializes the current matrix-element declarations. Current compilation supports Leading Power and the explicitly supported source/cut conventions; it does not run graph generation or integration.";
+IntegralPipelineStep::usage = "IntegralPipelineStep[operation,arguments] declares one supported transformation or evaluation step; arguments omit the input produced by the preceding step.";
+RunIntegralPipeline::usage = "RunIntegralPipeline[task,steps] checks the declared type/arity chain and executes its supported operations in order, returning the final object or the first failure with the last valid result. It does not select a physical route.";
+IBPSourceEvaluationIR::usage = "IBPSourceEvaluationIR[id,data] holds SourceIntegratedExpression and AnalyticDomain assembled from exact IBP reductions and already evaluated family integrals; it is not a complete Bare collection result.";
 CalculationRequest::usage = "CalculationRequest[id, data] specifies a complete analytic calculation request. data contains exactly LoopOrder, TargetStage, Parameters, Regulators, Renormalization, and AnalyticTarget. Regulators are declared scalar parameters only; regulator limits and user-side expression expansions are outside the Bare request contract. Internal PerturbativeOrder is derived from the model, and EFTrix currently computes Leading Power EFT contributions only.";
 ResolvedPowerCounting::usage = "ResolvedPowerCounting[modelID, data] is the validated EFT Power-counting definition used by Calculation.";
 EvaluateDomainScalingIntegral::usage = "EvaluateDomainScalingIntegral[task, action] proves exact homogeneity of the complete scalar kernel and invariant support under a declared Dilation, NullPlaneBoost (with Basis), or pure-virtual NullAnisotropicScaling (with Basis and FixedDirection). A list of explicit candidate actions evaluates reconstructed additive terms by linearity. It evaluates a nontrivial existing-regulator scaling character by endpoint-local meromorphic continuation, retaining original causal cut-distribution semantics. Unsupported domains, active structures or nonhomogeneous weights fail.";
 EvaluateZeroVariableIntegral::usage = "EvaluateZeroVariableIntegral[task] returns a fully explicit scalar bare contribution with no integration variables or unresolved support, retaining all regulator dependence exactly.";
 ApplyCutPhaseSpaceRegulator::usage = "ApplyCutPhaseSpaceRegulator[bare,problem] materializes only cut-authorized placeholders from the explicitly compiled prescription and binding; no model-specific rule is inferred.";
-BuildBareIntegralTasks::usage = "BuildBareIntegralTasks[declaration,qgraf] freshly enumerates and assembles the complete Bare request into unevaluated integral tasks. The optional CliffordBackend is explicitly selected by the caller. This operation chooses no integration algorithm.";
-EvaluateLaplaceIntegralCollection::usage = "EvaluateLaplaceIntegralCollection[tasks,frame,requirements] integrates the currently supported Bare source collection at generic regulator parameters and returns BareMatrixElementIR only when every supplied source is fully integrated. The current Laplace scope includes homogeneous/scaleless virtual terms, one-real-emission terms with at most one supported null-transfer virtual loop, and the exact two-real unit-transverse-endpoint family. Regulator limits and expansions are not performed.";
-AnalyticEvaluationSources::usage = "AnalyticEvaluationSources[evaluation] reconstructs its source tasks in their recorded order from the retained evaluation chains. This accessor is not independent validation of the analytic value.";
-BareMatrixElementIR::usage = "BareMatrixElementIR[id,data] is the integrated Bare matrix-element boundary: every supplied bare source is covered exactly once, all integrations are complete, regulator dependence and meromorphic poles are retained exactly, and no regulator limit, expansion, subtraction or renormalization has been applied.";
-AssembleBareMatrixElement::usage = "AssembleBareMatrixElement[tasks,evaluations] validates exact one-to-one source coverage and fully integrated regulator-retaining contributions, then sums them into BareMatrixElementIR. It does not infer missing diagrams or perform regulator operations.";
-ValidateBareMatrixElementIR::usage = "ValidateBareMatrixElementIR[object] reconstructs an integrated Bare matrix element from its retained source-evaluation chains and requires exact equality.";
-BareMatrixElementSources::usage = "BareMatrixElementSources[object] returns the source IntegralTaskIR list in its original order after validating the BareMatrixElementIR.";
-MathematicalExpressionView::usage = "MathematicalExpressionView[object] returns the authoritative mathematical expression payload of a validated current EFTrix integral/reduction/evaluation object, without moving domain, support or provenance metadata into the expression.";
+BuildBareIntegralSources::usage = "BuildBareIntegralSources[declaration,qgraf] freshly enumerates and assembles the complete Bare request source collection. The ordinary return retains only <|\"IntegralTasks\"->tasks|>; compiled problems, QGRAF records, forward graphs, assembly stage objects and coverage bookkeeping remain transient. Set \"RetainCutGraphs\"->True only for contribution records. \"ParallelWorkers\" is a positive upper bound on independent in-flight cut/realization work; nested stages stay sequential on subkernels. FORM Clifford calls use owned per-call communication subdirectories and may run concurrently with the selected backend. No integration algorithm is chosen.";
+EvaluateBareIntegralCollection::usage = "EvaluateBareIntegralCollection[tasks,context] integrates the currently supported Bare source collection and returns BareMatrixElementIR only when every supplied source is fully integrated. context supplies explicit mathematical inputs as needed: LightConeFrame for scalar coordinates, SquaredDistance for the selected Fourier integrals; zero-variable tasks accept <||>, and pure virtual dilation needs neither. \"ParallelWorkers\" bounds independent task evaluations and, when present, independent mathematical two-real summation groups; each task's mathematical transform/integration chain remains sequential. Laplace/Fourier is only a lower-level integration method. Regulator limits and expansions are not performed.";
+EvaluateBareIntegralCollectionWithContributionRecords::usage = "EvaluateBareIntegralCollectionWithContributionRecords[tasks,cuts,bornCuts,context] performs the same Bare integration once and returns <|\"BareMatrixElement\"->bare,\"ContributionRecords\"->records|>. It accepts the same \"ParallelWorkers\" bound as EvaluateBareIntegralCollection. Callers using BuildBareIntegralSources must explicitly request \"RetainCutGraphs\"->True to retain cuts for this diagnostic path; ordinary source construction does not keep them. records is a Dataset-friendly List of Associations containing per diagram/cut topology, Born-relative R/V class when explicit bornCuts are supplied, subtraction tags, real-emission modes/sectors, uncut topology, independent T/AntiT virtual loop-basis fields/sectors, full task integrands and integrated contribution results. If per-contribution results are unavailable, records is a Failure while the completed BareMatrixElement is still returned. Reporting does not change mathematical grouping. No evaluator is rerun for reporting. A three-argument form omits Born-relative classification.";
+BuildBareContributionRecords::usage = "BuildBareContributionRecords[tasks,evaluations,cuts,bornCuts] builds human-readable per diagram/cut contribution records only from already-produced tasks, analytic evaluations and cut graphs. bornCuts may be omitted, in which case Born-relative R/V class and additional-Born-emission fields are Missing. Real cut-particle modes/sectors, all uncut propagator topology, and independent virtual loop-basis fields/sectors are recorded as separate concepts. The records are ordinary Associations suitable for Dataset, Select, Cases and GroupBy.";
+SumBareContributionResults::usage = "SumBareContributionResults[records] returns the exact sum of the IntegralResult fields of the selected Bare contribution records without rerunning any evaluator.";
+BareMatrixElementIR::usage = "BareMatrixElementIR[\"IntegratedBareMatrixElement\",data] is the compact integrated Bare matrix-element result. Source/evaluation proof chains are used transiently while assembling the result and are not retained in the final object. data contains the exact completed Expression, BareRegulatorStatus, and CalculationTarget; no regulator limit, expansion, subtraction or renormalization has been applied.";
+AssembleBareMatrixElement::usage = "AssembleBareMatrixElement[tasks,evaluations] validates exact one-to-one source coverage, source-content matching, completed analytic evaluations and retained regulators, then sums the expressions into a compact BareMatrixElementIR. The source/evaluation chains are discarded after successful assembly.";
+ValidateBareMatrixElementIR::usage = "ValidateBareMatrixElementIR[object] performs structural validation of an already-completed compact BareMatrixElementIR. It checks the retained exact expression, Bare target and regulator status only; it does not reconstruct sources, rerun evaluators or recompute the calculation.";
+MathematicalExpressionView::usage = "MathematicalExpressionView[object] returns the authoritative mathematical expression payload of a current EFTrix integral/reduction/evaluation object using non-recomputing structural checks appropriate to that object. It does not rerun an evaluator or mathematical transformation, and does not move domain, support or provenance metadata into the expression.";
 ToFeynCalcExpression::usage = "ToFeynCalcExpression[objectOrExpression] converts the mathematical payload to a FeynCalc-internal-compatible expression. Lorentz, color and Dirac algebra are reconstructed from declared EFTrix algebra roles, spaces, dimensions and index semantics; unsupported algebra fails instead of becoming an opaque scalar.";
 FeynCalcExpressionData::usage = "FeynCalcExpressionData[objectOrExpression] returns a native FeynCalc Expression and its atomic Bindings, algebra Spaces and package version. Parameter dependence remains explicit; no saved source expression is used by the inverse.";
 FromFeynCalcExpression::usage = "FromFeynCalcExpression[expression,data] parses native FeynCalc operations using the atomic environment from FeynCalcExpressionData. It reconstructs mathematics from the supplied expression and does not return a saved source copy. Unsupported native nodes fail.";
@@ -23,13 +294,13 @@ ValidateFeynCalcRoundTrip::usage = "ValidateFeynCalcRoundTrip[objectOrExpression
 PrincipalPart::usage = "PrincipalPart[expression,variable] projects an already-computed finite Laurent expression onto the terms with negative integer powers of the scalar symbol variable. A complete integer-power SeriesData about zero is also accepted when its explicit range reaches O(1) or higher; converting it with Normal does not compute a new expansion. Subexpressions free of variable, including standard FeynCalc Lorentz/color/Dirac/vector structures, are preserved as coefficients. It performs no Series expansion, limit, subtraction, counterterm inference or renormalization, and returns Failure when the supplied representation does not contain a complete finite integer-power Laurent principal part.";
 IRKampeDeFeriet::usage = "IRKampeDeFeriet[combinedNumerator,firstNumerator,secondNumerator,combinedDenominator,firstDenominator,secondDenominator,x,y] denotes the Kampé de Fériet double hypergeometric function Sum_{m,n>=0} [(combinedNumerator)_(m+n) (firstNumerator)_m (secondNumerator)_n]/[(combinedDenominator)_(m+n) (firstDenominator)_m (secondDenominator)_n] x^m y^n/(m! n!), with the exact meromorphic continuation from its convergent double-series domain.";
 KampeDeFerietSeriesTerm::usage = "KampeDeFerietSeriesTerm[function,m,n] returns the exact (m,n) double-series term of an IRKampeDeFeriet function for nonnegative integers m,n.";
-ReduceTwoCutUnitEndpointLaplaceIntegral::usage = "ReduceTwoCutUnitEndpointLaplaceIntegral[scalarKernels,requirements] exactly integrates the currently supported two-massless-cut unit-transverse-endpoint family at generic regulator parameters. The finite-regulator answer uses ordinary generalized hypergeometric functions and Kampé de Fériet functions; no regulator limit or Laurent expansion is performed.";
+EvaluateTwoCutUnitEndpointLaplaceIntegral::usage = "EvaluateTwoCutUnitEndpointLaplaceIntegral[scalarKernels,requirements] returns a BareIntegralEvaluationIR after exactly integrating the currently supported two-massless-cut unit-transverse-endpoint family at generic regulator parameters. The finite-regulator answer uses ordinary generalized hypergeometric functions and Kampé de Fériet functions; no regulator limit or Laurent expansion is performed.";
 EvaluateSingleCutLaplaceIntegral::usage = "EvaluateSingleCutLaplaceIntegral[scalarKernel, requirements] exactly integrates a single massless cut with a positive reciprocal-ray exponential and real transverse Fourier character at generic regulator parameters. requirements declares SquaredDistance. No regulator limit, asymptotic expansion or Laurent expansion is performed.";
-ReduceNullEikonalLoop::usage = "ReduceNullEikonalLoop[scalarKernel] integrates one full virtual loop with a massless null transfer by an exact Euler/Schwinger Gamma representation; the real-emission phase-space integrations remain explicit and regulator dependence is retained.";
-ValidateLoopIntegratedCutKernelIR::usage = "ValidateLoopIntegratedCutKernelIR[kernel] reconstructs the current virtual integration from its source scalar kernel.";
+IntegrateNullEikonalLoop::usage = "IntegrateNullEikonalLoop[scalarKernel] exactly integrates one full virtual loop with a massless null transfer by an Euler/Schwinger Gamma representation and returns a LoopIntegratedCutKernelIR; the real-emission phase-space integrations remain explicit and regulator dependence is retained.";
+ValidateLoopIntegratedCutKernelIR::usage = "ValidateLoopIntegratedCutKernelIR[kernel] structurally validates an already-integrated LoopIntegratedCutKernelIR and its retained source/loop-evaluation metadata without rerunning the virtual-loop integration.";
 LoopIntegratedCutKernelIR::usage = "LoopIntegratedCutKernelIR[id,data] retains the still-unevaluated real-cut kernel after the declared virtual loop is integrated.";
 BuildLightConeScalarKernel::usage = "BuildLightConeScalarKernel[task, frame] reconstructs full massless cut charts in a declared null frame and converts the complete density to scalar coordinates with every boundary prescription retained. It factors only the authoritative source character and does not integrate or remove regulators.";
-ValidateLightConeScalarKernelIR::usage = "ValidateLightConeScalarKernelIR[representation] reconstructs its complete scalar representation from the source task and frame.";
+ValidateLightConeScalarKernelIR::usage = "ValidateLightConeScalarKernelIR[representation] structurally validates an already-built LightConeScalarKernelIR, including source-task identity, cut/loop counts and retained reconstruction witnesses, without rebuilding the scalar representation.";
 LightConeScalarKernelIR::usage = "LightConeScalarKernelIR[id,data] stores a full scalar integral representation; its algebra generators are not additional integrations.";
 GraphTopologyData::usage = "GraphTopologyData[vertices, endpointPairs] validates an explicit multigraph and returns its connected components and cycle rank E-V+C, including isolated vertices, self loops and parallel edges.";
 ResolvedCalculationSpecification::usage = "ResolvedCalculationSpecification[id, data] contains the validated request contract together with Leading Power EFT data and model-derived internal PerturbativeOrder bookkeeping.";
@@ -54,316 +325,21 @@ ReduceRadialBessel::usage = "ReduceRadialBessel[fourierReduction] maps the remai
 BuildScalarEndpointParameterization::usage = "BuildScalarEndpointParameterization[radialReduction, parameter] proves the residual scalar theta support is one finite open interval and maps that interval affinely to 0<parameter<1. The support theta is consumed by the target domain, while regulator factors and both physical endpoints are retained; no endpoint distribution or regulator limit is evaluated.";
 IREndpointMeromorphicContinuation::usage = "IREndpointMeromorphicContinuation[variable, endpoints, expression, continuationData] represents the exact distributional meromorphic continuation of expression at the listed physical endpoints from the endpoint-local initial convergence data. It retains the complete kernel and does not assert ordinary convergence for all external-parameter values.";
 EvaluateScalarEndpointIntegrals::usage = "EvaluateScalarEndpointIntegrals[sources, requirements] analytically integrates a complete supplied list of scalar endpoint contributions at generic regulator parameters by proven endpoint convergence domains and exact scalar moments. requirements contains KinematicAssumptions, including an explicit positive transverse-radius branch when the analytic representation excludes the b=0 contact point. Source weights, regulator dependence and pole evidence are retained; no regulator limit or Laurent expansion is performed.";
-EvaluateOneLoopEulerIntegral::usage = "EvaluateOneLoopEulerIntegral[problem, integral, requirements] evaluates an uncut one-loop positive-index quadratic integral when its Feynman polynomial is a positive-scale endpoint monomial. requirements explicitly declares Normalization and KinematicAssumptions. This does not select a master basis or match a source task measure.";
+EvaluateOneLoopEulerIntegral::usage = "EvaluateOneLoopEulerIntegral[problem, integral, requirements] evaluates an uncut one-loop positive-index quadratic integral when its Feynman polynomial is a positive-scale endpoint monomial. It returns a FamilyIntegralEvaluationIR with an explicit Normalization and KinematicAssumptions supplied through requirements. This does not select a master basis or match a source task measure.";
 EvaluateOneLoopNullScaleIntegral::usage = "EvaluateOneLoopNullScaleIntegral[task] proves a full-dimensional one-loop source task is zero for either a loop-independent scaleless volume kernel or one unit-power massless quadratic propagator times a rational function of a single null external scalar product. The proof uses loop dilation, plus Lorentz null-direction rescaling when required, and dimensional meromorphic continuation; it does not manufacture an IBP family.";
-BuildIBPMasterEvaluation::usage = "BuildIBPMasterEvaluation[projection, reductionResults, evaluations] substitutes exact analytic evaluations for the actual declared masters after matching exactly one reduction result to every IBP subfamily problem in the projection, checking complete target reduction and all master identities. The source task measure is not reapplied because the exact projection already accounts for it.";
+AssembleIBPSourceEvaluation::usage = "AssembleIBPSourceEvaluation[projection, reductionResults, evaluations] substitutes FamilyIntegralEvaluationIR results for the actual declared masters after matching exactly one reduction result to every IBP subfamily problem in the projection, checking complete target reduction and all master identities. The source task measure is not reapplied because the exact projection already accounts for it.";
 CompareIBPReductionFamilies::usage = "CompareIBPReductionFamilies[left, right] compares two validated IBPReductionProblemIR families under exact loop-dummy permutation, external-dummy permutation, and propagator reordering. ProvenEquivalent is a reduction-family statement only; failure to match is Undetermined and does not imply physical inequivalence.";
 MapIBPIntegralThroughFamilyEquivalence::usage = "MapIBPIntegralThroughFamilyEquivalence[equivalence, integral, direction] maps an IBPIntegralIR through a ProvenEquivalent reduction-family permutation proof without asserting equality of the source contributions.";
-BuildIBPFamilyInventory::usage = "BuildIBPFamilyInventory[items, inputOffset] projects current inputs, retains complete source projections, and classifies exact reduction families with unioned targets. inputOffset defaults to zero; a chunk must supply its zero-based absolute offset in the original request.";
+BuildIBPFamilyInventory::usage = "BuildIBPFamilyInventory[items, inputOffset] projects current inputs, retains compact source reconstruction coefficients, and classifies exact reduction families with unioned targets. inputOffset defaults to zero; a chunk must supply its zero-based absolute offset in the original request.";
 BeginIBPFamilyInventory::usage = "BeginIBPFamilyInventory[inputOffset] creates an in-memory inventory builder with a nonnegative absolute input offset (default zero). Appends preserve absolute source indices; only FinalizeIBPFamilyInventory establishes final validity.";
 AppendIBPFamilyInventory::usage = "AppendIBPFamilyInventory[builder, items] consumes another in-memory batch of IntegralTaskIR or IBPFamilyProjectionIR inputs, updating compact exact family classes without revalidating all previous members.";
 FinalizeIBPFamilyInventory::usage = "FinalizeIBPFamilyInventory[builder] seals a streaming builder into a fully validated IBPFamilyInventoryIR, reconstructing class proofs and representative target unions.";
 MergeIBPFamilyInventories::usage = "MergeIBPFamilyInventories[inventories, expectedInputCount] validates and orders chunks by absolute input offset, rejects overlapping, missing or empty chunks, requires complete coverage of 1 through expectedInputCount, proves exact cross-chunk family matches, and rebuilds representative target unions. Worker completion order never renumbers sources; an empty request uses an empty chunk list.";
-ReconstructIBPFamilySources::usage = "ReconstructIBPFamilySources[inventory, reductionResults] checks exactly one eligible, target-complete reduction per representative problem and maps its rules and masters back to every source family. Returns source-ordered records retaining each source's coefficients, external factor, normalization and full projection evidence. Failures or unclassified inputs prevent completion; remaining masters stay explicit. This is not master evaluation or physical completion.";
-RunIBPFamilyInventory::usage = "RunIBPFamilyInventory[items, budget] builds a current-source IBP inventory in bounded waves on explicitly owned local kernels. budget specifies Workers, ChunkSize, CPUThreadBudget, WorkerMemoryBytes, ControllerMemoryBytes, TotalMemoryBytes, MaxPayloadBytes, ChunkTimeSeconds and RunTimeSeconds. Returns an in-memory inventory plus execution accounting, or Failure with confirmed and unconfirmed ranges. Requires an unused parallel pool; does not execute external reductions, stream realization generation, save data or assert physical completion.";
+ReconstructIBPFamilySources::usage = "ReconstructIBPFamilySources[inventory, reductionResults] checks exactly one eligible, target-complete reduction per representative problem and maps its rules and masters back to every source family. Returns source-ordered compact records with the reduced source expression, measure convention and remaining masters; no source projection, mapping history or backend object is retained. Failures or unclassified inputs prevent completion; remaining masters stay explicit. This is not master evaluation or physical completion.";
+RunIBPFamilyInventory::usage = "RunIBPFamilyInventory[items,budget] builds an IBP inventory with at most budget[\"Workers\"] chunks in flight, using the shared scheduler and freshly initialized owned kernels. Completed chunks are validated and replaced by the next unsent chunk. Existing user kernels and their work are untouched. budget specifies Workers, ChunkSize, CPUThreadBudget, ChunkTimeSeconds and RunTimeSeconds. Shared context and chunk-local packets reduce memory; no memory quotas or payload-size limits are imposed. The function does not execute external reductions, save data or assert physical completion.";
 PrepareBareIntegrandAssembly::usage = "PrepareBareIntegrandAssembly[problem, cutGraph, routing, measurement, compiledKinematics] prepares the in-memory cut-level data and validated local choice groups once, without materializing their Cartesian product. The returned context is a transient work object, not a saved scientific result.";
 BareIntegrandRealizationCount::usage = "BareIntegrandRealizationCount[context] returns the exact mixed-radix choice-product size of a prepared bare-integrand assembly context without constructing all realization records. A later indexed realization can still fail if its mathematical consistency checks fail.";
 AssembleBareIntegrandRealization::usage = "AssembleBareIntegrandRealization[id, context, index] decodes exactly one mixed-radix choice combination from a prepared cut-level context and assembles that BareIntegrandIR without rebuilding the other realizations.";
 AggregateOnShellPhaseSpaceContributions::usage = "AggregateOnShellPhaseSpaceContributions[sources] exactly sums a nonempty list of OnShellPhaseSpaceIR realizations only when all integration-domain, measure, cut, regulator, measurement, parameter and region semantics agree. It preserves the source identities in provenance, recomputes pole data from the summed expression, and does not perform integration, subtraction, or regulator limits.";
 
-(* Public structural objects and operations.  Implementation helpers are created
-   only after entering EFTrix`Private`. *)
-Scan[
-  Symbol["EFTrix`" <> #] &,
-  {
-    "IRAlgebraSpace", "FeynCalcHead", "FeynCalcIndexMap",
-    "FeynCalcProductMap", "FeynCalcTensorMap", "FeynCalcIndices",
-    "FeynCalcIndexList", "FeynCalcIndexSlot", "FeynCalcArgumentSlot",
-    "IRScalar", "IRSum", "IRProduct", "IRNCProduct", "IRPower", "IRTrace",
-    "IRScalarProduct", "IRTensor", "IRBoundExpression", "IRIndex", "IRMatrixElement",
-    "IRIndexBinding", "IRLocalIndexOwner", "IRFreeIndexOwner",
-    "IRConjugationMap", "IRMomentum", "IRDummyMomentum",
-    "IRExternalMomentum", "IRLightConeDirection", "IRMomentumMap",
-    "IRPolePrescription", "IRPropagatorDenominator",
-    "IRScalarPropagatorDenominator", "IRPhaseSpacePlus",
-    "IROnShellDelta", "IRPositiveEnergyTheta", "IRDelta", "IRTheta",
-    "IRAbs", "IRExp", "IRLog", "IRPositionDifference",
-    "IRMomentumComponent", "IRCutMomentum", "IRCutState", "IRCutIndex",
-    "IRStateSum", "IRCutAttachmentFactor", "IRRayMomentum",
-    "IRCutStateConstraintDelta", "IRCutPhaseSpaceFactor", "IRField", "IRIntegrationVariable",
-    "IRRadialDenominatorCoefficient", "IRDeclaredIntegral", "IntegralTaskIR",
-    "IntegralEquivalenceResult", "TransformEvidenceIR", "CoefficientDomainIR",
-    "BackendInputQualificationIR", "IBPIntegralIR", "IBPReductionProblemIR",
-    "IBPReductionResultIR", "IBPFamilyProjectionIR", "IBPFamilyEquivalenceResult",
-    "IBPFamilyInventoryBuilder", "IBPFamilyInventoryIR",
-    "BareIntegrandAssemblyContext",
-    "PhaseSpaceParameterizationIR", "TransverseFourierReductionIR",
-    "CoupledTransverseRepresentationIR",
-    "RadialBesselReductionIR",
-    "ScalarEndpointParameterizationIR",
-    "AnalyticIntegralEvaluationIR", "BareMatrixElementIR", "IBPMasterEvaluationIR",
-    "IRRepresentation", "IRTransverseDelta", "IRTransverseRadius",
-    "IRRapidityScale", "IRRapidityExponent",
-
-    "AllParticles", "CandidateParticle", "ParticleAt", "ParticleField",
-    "ParticleIndices", "ParticleMomentum", "ParticleOrdinal", "ParticleProperty",
-    "ParticleQuantumNumber", "ParticleQuantumNumbers", "ParticleSector",
-    "ParticleSpin", "ParticleSpinRepresentation", "ParticleStateDomain",
-    "ParticleStateVariable", "ParticleSubsets", "DistinctTuples",
-    "OrderedPairs", "UnorderedPairs", "TuplesWithReplacement",
-
-    "MeasurementAnd", "MeasurementEqual", "MeasurementGreater",
-    "MeasurementGreaterEqual", "MeasurementLess", "MeasurementLessEqual",
-    "MeasurementMaximum", "MeasurementMember", "MeasurementMinimum",
-    "MeasurementNot", "MeasurementOr", "MeasurementProduct", "MeasurementSum",
-    "MeasurementTensor", "MeasurementUnequal", "UndefinedMeasurement",
-
-    "BulkBranchOverride", "FieldIndex", "InverseDerivative",
-    "LabelMomentumOperator", "OperatorOpenIndex", "WilsonEndpoint",
-    "WilsonEmissionLorentzIndex", "WilsonEmissionAdjointIndex",
-    "BuildFundamentalWilsonEmissionKernel",
-    "ColorTensor", "DiracTensor", "LorentzTensor", "ScalarCoefficient",
-    "RapidityRegulatorBinding", "RapidityRegulatorPrescription",
-
-    "SCETModel", "SCETField", "BulkPropagatorRule", "BulkVertexRule", "BulkVertexFamily",
-    "SourceEmissionRule", "CutRule", "RuleDatabase", "BranchConjugationMap",
-    "CalculationRequest", "ResolvedPowerCounting",
-    "ResolvedCalculationSpecification", "SCETOperator", "OperatorInsertion",
-    "SCETSourceContract", "SourceOpenIndex",
-    "LocalField", "WilsonLine", "OrderedProduct", "OperatorTensorProduct",
-    "IndexContraction", "CovariantDerivative", "WilsonEndpointIndex",
-    "OperatorEndpoint", "SourceRaySlot", "EmissionParameter", "EmissionIndex",
-    "EmissionList", "EmissionProduct", "EmissionSum", "EmissionNCProduct",
-    "WilsonEmissionAssignment", "SourceTopologyKey", "SourceKernelTerm",
-    "SourceVertexIR", "SourceVertexCatalog", "CompiledSCETProblem",
-    "TopologyVertexKey", "TopologyKernelMember", "CompiledTopologyVertex",
-    "CompiledPropagatorTopology",
-
-    "QGRAFBackend", "QGRAF36Job", "QGRAFExternalRecord", "QGRAFRayRecord",
-    "QGRAFVertexRecord", "QGRAFPropagatorRecord", "QGRAFDiagramRecord",
-    "FORMBackend", "FORMExactAlgebraJob", "FORMExactAlgebraResult",
-    "BladeBackend", "BladeReductionJob",
-    "KiraBackend", "KiraReductionJob",
-    "NeatIBPBackend", "NeatIBPReductionJob",
-    "GraphVertexIR", "GraphEdgeIR", "ForwardGraphIR",
-    "IncidenceGraphCanonicalContent",
-
-    "CutScheme", "CutOrientation", "ResolvedStateKernel", "SummedStateKernel",
-    "CutStateVariable", "BranchAssignment", "CutEdgeAssignment",
-    "CanonicalGraphLabel", "CutParticleIR", "CutGraphIR",
-    "MarkedCutCanonicalContent", "CutStateKinematics",
-    "CutStateMomentumConstraint", "CutStatePhaseSpaceSupport", "PhaseSpaceSupport",
-    "CutStateAllParticles",
-    "CutStateParticlesWhere", "CutStateLightConeProjection",
-    "CutStateTransverseProjection", "CompiledCutStateKinematicsIR",
-
-    "SourceMomentumMode", "MomentumBasisElement", "EdgeMomentumAssignment",
-    "CycleEdgeTerm", "FundamentalCycle", "SourceMomentumRouting",
-    "MomentumRoutingIR", "MeasurementOperator", "IdentityMeasurement",
-    "CompiledMeasurementIR", "ParticlesWhere", "ReduceOver",
-    "StatisticsConvention", "StatisticsSignIR", "BareIntegrandIR",
-    "OnShellPhaseSpaceIR",
-
-    "ScalingRegion", "RegionLeadingTerm", "RegionExpansionIR",
-    "IRDistributionAction",
-    "IRIteratedIntegral", "IRFixedTransverseSupport", "IRBesselJ", "IRBesselK", "IRGamma",
-    "IRKampeDeFeriet",
-    "IRAngularVariable", "IRUnitSphere",
-    "IRPlusDistribution", "IREndpointDelta",
-    "IREndpointMeromorphicContinuation",
-    "IRRadialCoordinate", "IRCutStateOperator", "IRCutStateMatrix",
-    "CutParticleIndex",
-
-    "CanonicalizeAlgebraIR", "ReduceAlgebraIR", "ReduceDiracAlgebraIR",
-    "ReduceColorAlgebraIR", "ReduceLorentzAlgebraIR",
-    "ConjugateAlgebraIR",
-    "ValidateBareIntegrandIR", "ValidateIRDeclaredIntegral",
-    "ValidateIntegralTaskIR", "BuildIntegralTaskIR", "CompareIntegralTasks",
-    "ValidateTransformEvidenceIR", "BuildIntegralTaskTransformEvidence",
-    "TransformClassQualification", "ValidateCoefficientDomainIR",
-    "ClassifyCoefficientDomain", "ClassifyIntegralTaskCoefficientDomain",
-    "ValidateBackendInputQualificationIR", "QualifyFiniteFieldInput",
-    "QualifyFORMExactAlgebraInput", "QualifyFORMIntegralTaskInput",
-    "CompileFORMExactAlgebraJob", "RunFORMExactAlgebra",
-    "ValidateIBPIntegralIR", "ValidateIBPReductionProblemIR",
-    "ValidateIBPReductionResultIR", "ValidateIBPFamilyProjectionIR",
-    "ValidateIBPFamilyEquivalenceResult", "ValidateIBPFamilyInventoryIR",
-    "CompareIBPReductionFamilies", "MapIBPIntegralThroughFamilyEquivalence",
-    "BuildIBPFamilyProjection", "IBPFamilyProjectionProblems",
-    "IBPFamilyProjectionProblem", "BuildIBPFamilyInventory",
-    "BeginIBPFamilyInventory", "AppendIBPFamilyInventory",
-    "FinalizeIBPFamilyInventory", "MergeIBPFamilyInventories",
-    "ReconstructIBPFamilySources",
-    "RunIBPFamilyInventory",
-    "IBPFamilyInventoryRepresentatives",
-    "IBPFamilyInventoryFailures",
-    "IntegralReductionStep", "RunIntegralReduction",
-    "PrincipalPart",
-    "BuildPhaseSpaceParameterization", "ValidatePhaseSpaceParameterizationIR",
-    "ReduceTransverseFourier", "ValidateTransverseFourierReductionIR",
-    "BuildCoupledTransverseRepresentation", "ValidateCoupledTransverseRepresentationIR",
-    "ReduceRadialBessel", "ValidateRadialBesselReductionIR",
-    "BuildScalarEndpointParameterization", "ValidateScalarEndpointParameterizationIR",
-    "EvaluateOneLoopEulerIntegral", "EvaluateOneLoopNullScaleIntegral", "EvaluateNullPlaneScalingIntegral",
-    "KampeDeFerietSeriesTerm",
-    "ValidateAnalyticIntegralEvaluationIR",
-    "BuildIBPMasterEvaluation", "ValidateIBPMasterEvaluationIR",
-    "QualifyNeatIBPIBPInput", "CompileNeatIBPReductionJob",
-    "RunNeatIBPReduction",
-    "QualifyBladeIBPInput",
-    "QualifyBladeIntegralTaskInput", "CompileBladeReductionJob",
-    "RunBladeReduction",
-    "QualifyKiraIBPInput", "QualifyKiraIntegralTaskInput",
-    "CompileKiraReductionJob", "RunKiraReduction",
-    "ResolveCalculation", "CompileRuleDatabase",
-    "BulkKernelForBranch",
-    "CompileSCETProblem", "CompileQGRAF36Job",
-    "RunQGRAF36", "ParseQGRAF36Output", "BuildForwardGraphIRFromQGRAF",
-    "BuildForwardGraphIR",
-    "CanonicalizeForwardGraph", "ForwardGraphCanonicalContent",
-    "EnumeratePhysicalCuts", "CanonicalizeCutGraph", "CutGraphCanonicalContent",
-    "BuildCutGraphRecords", "RouteCutGraphMomenta", "CompileCutStateKinematics",
-    "AssembleCutStateKinematics", "PositiveEnergyOnShellKernel",
-    "LorentzMomentumMeasure", "CompileMeasurement", "ApplyCutStateMeasurement",
-    "ComputeStatisticsSign", "PrepareBareIntegrandAssembly", "BareIntegrandRealizationCount",
-    "AssembleBareIntegrandRealization", "AssembleBareIntegrand", "AnnotateContributionRegion",
-    "SelectContributions", "ClassifyCutContributions", "ReduceCutPhaseSpace", "NormalizeOnShellPhaseSpace",
-    "AggregateOnShellPhaseSpaceContributions",
-    "ExpandRegion", "InstantiateScalingRegion", "ExpandPhaseSpaceRegion",
-    "BuildZeroBinContributions", "AssembleRegionSubtractions",
-    "ResolvePhaseSpaceConstraints",
-    "PhaseSpacePlusProjectionRules", "ReducePhaseSpaceScalar",
-    "PhaseSpaceLinearCoefficient"
-  }
-];
-
-Begin["`Private`"];
-
-$EFTrixKernelDirectory = DirectoryName[$InputFileName];
-
-$EFTrixImplementationFiles = {
-  {"IR", "Core.wl"},
-  {"IR", "Integrands.wl"},
-  {"IR", "IntegralTasks.wl"},
-  {"IR", "TransformEvidence.wl"},
-  {"IR", "IBPReduction.wl"},
-  {"IR", "IBPFamilyInventory.wl"},
-  {"Mathematics", "Algebra.wl"},
-  {"Mathematics", "Dimensions.wl"},
-  {"Mathematics", "Conjugation.wl"},
-  {"Mathematics", "Color.wl"},
-  {"Mathematics", "Lorentz.wl"},
-  {"Mathematics", "Dirac.wl"},
-  {"Mathematics", "Equivalence.wl"},
-  {"Physics", "Measurements", "Geometry.wl"},
-  {"Physics", "Measurements", "LightRay.wl"},
-  {"Physics", "Measurements", "CurrentPair.wl"},
-  {"Calculation", "Resolve.wl"},
-  {"Calculation", "SourceOperators.wl"},
-  {"Calculation", "BulkRules.wl"},
-  {"Calculation", "Compile.wl"},
-  {"Calculation", "WilsonLines.wl"},
-  {"IR", "Graphs.wl"},
-  {"Mathematics", "GraphTopology.wl"},
-  {"Backends", "QGRAF.wl"},
-  {"Calculation", "QGRAFProjection.wl"},
-  {"Calculation", "ForwardGraphs.wl"},
-  {"Mathematics", "CutGraphs.wl"},
-  {"Mathematics", "OnShell.wl"},
-  {"Calculation", "Contributions.wl"},
-  {"Calculation", "Cuts.wl"},
-  {"Calculation", "ContributionClassification.wl"},
-  {"Mathematics", "Momentum.wl"},
-  {"Mathematics", "Kinematics.wl"},
-  {"Mathematics", "CutStateAlgebra.wl"},
-  {"Mathematics", "Statistics.wl"},
-  {"Calculation", "Measurements.wl"},
-  {"Calculation", "Assemble.wl"},
-  {"Mathematics", "PhaseSpace.wl"},
-  {"Calculation", "PhaseSpace.wl"},
-  {"Calculation", "CutPhaseSpaceRegulators.wl"},
-  {"Reduction", "IntegralTasks.wl"},
-  {"Reduction", "LightConeScalarKernels.wl"},
-  {"Mathematics", "Integrals", "NullEikonalEuler.wl"},
-  {"Reduction", "NullEikonalLoops.wl"},
-  {"Mathematics", "Integrals", "LaplaceFourier.wl"},
-  {"Mathematics", "Integrals", "TwoBodyAngles.wl"},
-  {"Reduction", "LaplaceCutIntegrals.wl"},
-  {"Reduction", "TwoCutLaplace.wl"},
-  {"Reduction", "IntegralEvaluationCollections.wl"},
-  {"Calculation", "BareIntegralSources.wl"},
-  {"Reduction", "LaplaceIntegralCollections.wl"},
-  {"Mathematics", "IntegralEquivalence.wl"},
-  {"Mathematics", "IBPFamilyEquivalence.wl"},
-  {"Mathematics", "CoefficientDomains.wl"},
-  {"Reduction", "TransformEvidence.wl"},
-  {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
-  {"Mathematics", "Integrals", "CoordinateCharts.wl"},
-  {"Reduction", "PhaseSpaceParameters.wl"},
-  {"Mathematics", "Integrals", "TransverseScalarization.wl"},
-  {"Mathematics", "Integrals", "TransverseFourier.wl"},
-  {"Reduction", "TransverseFourier.wl"},
-  {"Mathematics", "Integrals", "CoupledTransverse.wl"},
-  {"Reduction", "CoupledTransverse.wl"},
-  {"Mathematics", "Integrals", "RadialRational.wl"},
-  {"Mathematics", "Integrals", "RadialBessel.wl"},
-  {"Reduction", "RadialBessel.wl"},
-  {"Reduction", "ScalarEndpoints.wl"},
-  {"Mathematics", "Distributions", "EndpointAsymptotics.wl"},
-  {"Mathematics", "Integrals", "LoopScalarization.wl"},
-  {"Mathematics", "Integrals", "FamilyCoordinates.wl"},
-  {"Reduction", "IBPProjection.wl"},
-  {"Reduction", "IBPFamilyInventory.wl"},
-  {"Mathematics", "IBPQualification.wl"},
-  {"Mathematics", "Integrals", "OneLoopNullScale.wl"},
-  {"Mathematics", "Integrals", "IntegralScaling.wl"},
-  {"Mathematics", "Integrals", "HomogeneousScaling.wl"},
-  {"Reduction", "DomainScaling.wl"},
-  {"Mathematics", "Integrals", "OneLoopEuler.wl"},
-  {"Mathematics", "Integrals", "ScalarMoments.wl"},
-  {"Mathematics", "Integrals", "ScalarMomentCharts.wl"},
-  {"Reduction", "ScalarIntegrals.wl"},
-  {"Reduction", "AnalyticEvaluations.wl"},
-  {"Reduction", "MasterIntegrals.wl"},
-  {"Reduction", "IBPFamilySources.wl"},
-  {"Reduction", "IBPFamilyExecution.wl"},
-  {"Reduction", "Pipeline.wl"},
-  {"Reduction", "ExpressionViews.wl"},
-  {"Backends", "FeynCalc.wl"},
-  {"Mathematics", "PrincipalPart.wl"},
-  {"Backends", "FORM.wl"},
-  {"Backends", "FORMClifford.wl"},
-  {"Backends", "Blade.wl"},
-  {"Backends", "Kira.wl"},
-  {"Backends", "NeatIBP.wl"},
-  {"Mathematics", "Expansions.wl"},
-  {"Calculation", "Regions.wl"},
-  {"Calculation", "RegionSubtractions.wl"},
-  {"Presentation.wl"}
-};
-
-(* In-memory source identity, not a scientific cache. Include the loader and
-   every implementation it actually loads, including uncommitted files. *)
-ClearAll[eftCurrentSourceIdentity];
-eftCurrentSourceIdentity[] := Module[{files, hashes},
-  files = Prepend[$EFTrixImplementationFiles, {"EFTrix.wl"}];
-  hashes = Check[
-    FileHash[FileNameJoin[Prepend[#, $EFTrixKernelDirectory]], "SHA256"] & /@ files,
-    $Failed
-  ];
-  If[hashes === $Failed || ! VectorQ[hashes, IntegerQ],
-    Failure["EFTrixSourceIdentityUnavailable", <||>],
-    AssociationThread[StringRiffle[#, "/"] & /@ files, hashes]
-  ]
-];
-$EFTrixLoadedSourceIdentity = eftCurrentSourceIdentity[];
-If[! TrueQ[Check[
-    Scan[Get[FileNameJoin[Prepend[#, $EFTrixKernelDirectory]]] &,
-      $EFTrixImplementationFiles]; True, False]] ||
-    ! AssociationQ[$EFTrixLoadedSourceIdentity] ||
-    $EFTrixLoadedSourceIdentity =!= eftCurrentSourceIdentity[],
-  $EFTrixLoadedSourceIdentity = Failure["EFTrixSourceLoadNotVerified", <||>]
-];
-
-End[];
 EndPackage[];

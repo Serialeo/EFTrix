@@ -11,7 +11,6 @@ ClearAll[
   loopScalarScalarCoordinateCount,
   loopScalarExternalBackendMomenta,
   loopScalarProblemBasis,
-  loopScalarCoordinateBindings,
   loopScalarFullVirtualFamilyContext,
   loopScalarFullVirtualContext,
   loopScalarProduct,
@@ -112,59 +111,7 @@ loopScalarProblemBasis[loopSymbols_List, externalRecords_List] := Module[
   Join[loopLoop, loopExternal]
 ];
 
-loopScalarCoordinateBindings[
-  loopSpec_, loopSymbolSpec_, externalRecords_List, uVariables_List
-] := Module[
-  {loops, loopSymbols, loopCount, externalCount, pairs},
-  loops = loopScalarLoopList[loopSpec];
-  loopSymbols = loopScalarLoopList[loopSymbolSpec];
-  loopCount = Length[loops];
-  externalCount = Length[externalRecords];
-  If[
-    loopCount < 1 || loopCount =!= Length[loopSymbols] ||
-      Length[uVariables] =!= loopScalarScalarCoordinateCount[loops, externalRecords],
-    Return[loopScalarFailure[
-      "IBPProjectionScalarCoordinateBindingMismatch",
-      <|"SourceLoopCount" -> loopCount,
-        "BackendLoopCount" -> Length[loopSymbols],
-        "CoordinateCount" -> Length[uVariables]|>
-    ]]
-  ];
-  pairs = loopScalarLoopLoopPairs[loopCount];
-  <|
-    "LoopLoop" -> Map[
-      Function[pair,
-        With[{index = loopScalarLoopLoopCoordinateIndex[
-            pair[[1]], pair[[2]], loopCount]},
-          <|
-            "Coordinate" -> uVariables[[index]],
-            "SourceMomenta" -> loops[[pair]],
-            "BackendMonomial" -> If[
-              pair[[1]] === pair[[2]],
-              loopSymbols[[pair[[1]]]]^2,
-              loopSymbols[[pair[[1]]]] loopSymbols[[pair[[2]]]]
-            ]
-          |>
-        ]
-      ],
-      pairs
-    ],
-    "LoopExternal" -> Flatten@Table[
-      With[{index = loopScalarLoopExternalCoordinateIndex[
-          i, j, loopCount, externalCount]},
-        <|
-          "Coordinate" -> uVariables[[index]],
-          "SourceLoop" -> loops[[i]],
-          "SourceExternalPrimitive" -> externalRecords[[j, "Primitive"]],
-          "ExternalScale" -> externalRecords[[j, "Scale"]],
-          "BackendMonomial" ->
-            loopSymbols[[i]] externalRecords[[j, "BackendMomentum"]]
-        |>
-      ],
-      {i, loopCount}, {j, externalCount}
-    ]
-  |>
-];
+
 
 loopScalarProduct[factors_List] := Module[{flat},
   flat = DeleteCases[Flatten[Replace[factors, IRProduct[x_List] :> x, {1}], 1], IRScalar[1]];
@@ -1314,15 +1261,7 @@ loopScalarFullVirtualFamilyContext[task_IntegralTaskIR] := Module[
   Join[
     <|
       "Loops" -> loops,
-      "VariableRecords" -> variables,
-      "SubintegralEvidence" -> <|
-        "Status" -> "Absent",
-        "DeclaredSubintegrals" -> {}
-      |>,
-      "SpectatorEvidence" -> <|
-        "Status" -> "Absent",
-        "UndeclaredVirtualMomenta" -> {}
-      |>
+      "VariableRecords" -> variables
     |>,
     factors
   ]
@@ -1340,7 +1279,7 @@ loopScalarFullVirtualContext[task_IntegralTaskIR] := Module[{context},
     ]]
   ];
   Join[
-    KeyDrop[context, {"Loops", "VariableRecords", "SubintegralEvidence", "SpectatorEvidence"}],
+    KeyDrop[context, {"Loops", "VariableRecords"}],
     <|"Loop" -> First[context["Loops"]]|>
   ]
 ];

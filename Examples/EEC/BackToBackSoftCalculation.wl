@@ -10,22 +10,29 @@ Get[FileNameJoin[{DirectoryName[$InputFileName],"BackToBackSoftProblem.wl"}]];
 ClearAll[EECBackToBackSoftCalculation];
 
 EECBackToBackSoftCalculation[request_CalculationRequest,execution_Association] := Module[
-  {required,declaration,sources,evaluation},
+  {required,allowed,sourceExecution,integralExecution,declaration,sources},
   required={"QGRAFBackend","SquaredDistance"};
-  If[Sort[Keys[execution]]=!=Sort[required],
-    Return[Failure["ExplicitEECExecutionRequirements",<|"RequiredKeys"->required|>],Module]];
+  allowed=Join[required,{"SourceExecution","IntegralExecution"}];
+  If[!ContainsAll[Keys[execution],required] || Complement[Keys[execution],allowed]=!={},
+    Return[Failure["ExplicitEECExecutionRequirements",<|"RequiredKeys"->required,
+      "AllowedKeys"->allowed|>],Module]];
+  sourceExecution=Lookup[execution,"SourceExecution",<||>];
+  integralExecution=Lookup[execution,"IntegralExecution",<||>];
+  If[!AssociationQ[sourceExecution] || !AssociationQ[integralExecution] ||
+      Complement[Keys[sourceExecution],{"CliffordBackend","ParallelWorkers"}]=!={} ||
+      Complement[Keys[integralExecution],{"ParallelWorkers"}]=!={},
+    Return[Failure["InvalidEECStageExecutionOptions",<|
+      "SourceExecutionKeys"->{"CliffordBackend","ParallelWorkers"},
+      "IntegralExecutionKeys"->{"ParallelWorkers"}|>],Module]];
   declaration=EECBackToBackSoftProblem[request];
-  sources=BuildBareIntegralTasks[declaration,execution["QGRAFBackend"]];
+  sources=BuildBareIntegralSources[declaration,execution["QGRAFBackend"],
+    "CliffordBackend"->Lookup[sourceExecution,"CliffordBackend",None],
+    "ParallelWorkers"->Lookup[sourceExecution,"ParallelWorkers",1]];
   If[FailureQ[sources],Return[sources,Module]];
-  evaluation=EvaluateLaplaceIntegralCollection[sources["IntegralTasks"],
-    SCETIIPowerCounting["LightConeBasis"],
-    <|"SquaredDistance"->execution["SquaredDistance"]|>];
-  If[FailureQ[evaluation],Return[evaluation,Module]];
-  <|"Evaluation"->evaluation,"CompiledProblem"->sources["CompiledProblem"],
-    "ForwardGraphs"->sources["ForwardGraphs"],"CutGraphs"->sources["CutGraphs"],
-    "AssemblyCoverage"->sources["AssemblyCoverage"],
-    "Regulator"->"ExponentialPositionDisplacement",
-    "FlavorScope"->"One massless reference-quark flavor with TF=1/2."|>
+  EvaluateBareIntegralCollection[sources["IntegralTasks"],<|
+    "LightConeFrame"->SCETIIPowerCounting["LightConeBasis"],
+    "SquaredDistance"->execution["SquaredDistance"]|>,
+    "ParallelWorkers"->Lookup[integralExecution,"ParallelWorkers",1]]
 ];
 EECBackToBackSoftCalculation[___] := Failure["EECRequestAndExplicitExecutionRequired",<||>];
 
@@ -36,12 +43,15 @@ EECBackToBackSoftCalculation[___] := Failure["EECRequestAndExplicitExecutionRequ
      result=EECBackToBackSoftCalculation[EECSoftRequest[2],<|
        "QGRAFBackend"->QGRAFBackend["3.6",<|"Executable"->qgrafExecutable,
          "JobDirectory"->scratch|>],
+       "SourceExecution"-><|"CliffordBackend"->formBackend,"ParallelWorkers"->workers|>,
+       "IntegralExecution"-><|"ParallelWorkers"->workers|>,
        "SquaredDistance"->IRScalarParameter["EEC.bSquared",<|
          "Expression"->IRScalar[bSquared],"Domain"->Reals,
          "Assumptions"->{bSquared>0},"MassDimension"->-2|>]|>],
      If[DirectoryQ[scratch]&&FileNames["*",scratch]==={},DeleteDirectory[scratch]]
    ];
 
-   result["Evaluation"] is BareMatrixElementIR only when every supplied source
-   contribution is fully integrated at generic regulator parameters. A Failure
-   remains a Failure; it is not a zero coefficient. *)
+   result is BareMatrixElementIR only when every supplied source contribution
+   is fully integrated at generic regulator parameters. The graph/cut/source
+   construction objects are transient and are not retained in the final Bare
+   result. A Failure remains a Failure; it is not a zero coefficient. *)

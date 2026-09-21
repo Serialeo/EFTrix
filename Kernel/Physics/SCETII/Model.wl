@@ -105,7 +105,7 @@ $scetIIBranchConjugation = BranchConjugationMap[
   |>
 ];
 
-SCETIIReferenceModel = SCETModel[
+SCETIIReferenceModel = EFTModel[
   "SCETIIReference",
   <|
     "Fields" -> $scetIIFields,

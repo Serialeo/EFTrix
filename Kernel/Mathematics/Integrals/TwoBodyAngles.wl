@@ -73,8 +73,9 @@ twoBodySinglePoleMoment[j_Integer?NonNegative,r_Integer?Positive,endpoint_,y_,di
   Sum[coefficients[[k+1]]Beta[H+k-r,H]/Beta[H,H],{k,0,Length[coefficients]-1}]
 ];
 
+(* In the pair rest frame, u=(1-a.h)/2 and v=(1-b.h)/2 with a^2=b^2=h^2=1 and a.b=1-2 y. Polynomial moments are the isotropic Wick-pair contractions divided by d(d+2)..., d=D-1. Conditional transverse-sphere moments and a marginal Beta(H,H) density give single-pole polynomial moments. Combining two null inverse powers by a Feynman parameter and the same angular Beta integral gives Beta(H-r,H-s)/Beta(H,H) times 2F1(r,s;H;1-y); reversing one direction changes 1-y to y. These identities are continued only after their initial endpoint convergence domains are specified. *)
 twoBodyAngularAverage[expression_,{u_,v_},y_,dim_] := Catch[Module[
-  {H=(dim-2)/2,apart,terms,fail,termRecords={},evaluate,answer,plainResidual,
+  {H=(dim-2)/2,apart,terms,fail,evaluate,answer,plainResidual,
    initialPowers={}},
   fail[tag_,data_:<||>] := Throw[twoBodyAngleFailure[tag,data],twoBodyAngleTag];
   apart=Expand[Apart[Together[expression],u]];
@@ -119,13 +120,12 @@ twoBodyAngularAverage[expression_,{u_,v_},y_,dim_] := Catch[Module[
         True,fail["ReducedAngularPoleNumeratorRequired",<|"Term"->term,"Powers"->First[c]|>]];
       If[FailureQ[contribution],Throw[contribution,twoBodyAngleTag]];
       Last[c]contribution/constant],coeffs]];
-    AppendTo[termRecords,<|"SourceTerm"->term,"EndpointPowers"->p,"Value"->val|>];val
+    val
   ];
   answer=Total[evaluate/@terms];
-  <|"Expression"->answer,"SourceExpression"->expression,"Terms"->termRecords,
+  <|"Expression"->answer,"SourceExpression"->expression,
     "ReconstructionResidual"->plainResidual,
-    "InitialAngularDomain"->(0<y<1&&Re[H]>Max[0,Sequence@@Flatten[initialPowers]]),
-    "Derivation"->"In the pair rest frame, u=(1-a.h)/2 and v=(1-b.h)/2 with a^2=b^2=h^2=1 and a.b=1-2 y. Polynomial moments are the isotropic Wick-pair contractions divided by d(d+2)..., d=D-1. Conditional transverse-sphere moments and a marginal Beta(H,H) density give single-pole polynomial moments. Combining two null inverse powers by a Feynman parameter and the same angular Beta integral gives Beta(H-r,H-s)/Beta(H,H) times 2F1(r,s;H;1-y); reversing one direction changes 1-y to y. These identities are continued only after their initial endpoint convergence domains are specified."|>
+    "InitialAngularDomain"->(0<y<1&&Re[H]>Max[0,Sequence@@Flatten[initialPowers]])|>
 ],twoBodyAngleTag];
 
 twoBodyPhaseSpaceVolume[dim_] := Module[{omega},
@@ -164,7 +164,10 @@ twoBodyEndpointMonomials[expression_,y_] := Module[
 ClearAll[twoBodyUnitEndpointSplit];
 twoBodyUnitEndpointSplit[input_, angular_Association, variables : {u_,v_}, y_, dim_, power_] := Module[
   {template, image, basis, candidate, numerator, denominator, coefficient,
-   connected, reconstructed, residual},
+   connected, remainder, residual, commonDomain},
+  If[!SameQ[angular["SourceExpression"],input] ||
+      angular["ReconstructionResidual"]=!=0,
+    Return[twoBodyAngleFailure["UnitEndpointAngularSourceMismatch"]]];
   template=1/(u(1-u)v(1-v));
   image=twoBodyAngularAverage[template,variables,y,dim];
   If[FailureQ[image],Return[image]];
@@ -179,12 +182,17 @@ twoBodyUnitEndpointSplit[input_, angular_Association, variables : {u_,v_}, y_, d
   If[coefficient=!=0 && power=!=-2,
     Return[twoBodyAngleFailure["OutsideUnitTransverseEndpointScope",<|"InvariantPower"->power|>]]];
   connected=Expand[angular["Expression"]-coefficient image["Expression"]];
-  reconstructed=twoBodyAngularAverage[Together[input-coefficient template],variables,y,dim];
-  If[FailureQ[reconstructed],Return[reconstructed]];
-  residual=FullSimplify[FunctionExpand[reconstructed["Expression"]-connected]];
-  If[residual=!=0,Return[twoBodyAngleFailure["UnitEndpointAngularReconstructionFailed",<|"Residual"->residual|>]]];
+  (* The same sphere measure acts linearly on the common initial domain.
+     Subtract its already computed template image; do not integrate the
+     remainder a second time. Check both algebraic decompositions exactly. *)
+  remainder=Together[input-coefficient template];
+  residual=Cancel[Together[input-remainder-coefficient template]];
+  If[residual=!=0 ||
+      Expand[angular["Expression"]-connected-coefficient image["Expression"]]=!=0,
+    Return[twoBodyAngleFailure["UnitEndpointAngularReconstructionFailed"]]];
+  commonDomain=angular["InitialAngularDomain"] && image["InitialAngularDomain"];
   <|"Coefficient"->coefficient,"RationalTemplate"->template,
     "TemplateAngularImage"->image["Expression"],"ConnectedAngularDensity"->connected,
-    "ReconstructionResidual"->residual,
+    "ReconstructionResidual"->residual,"InitialAngularDomain"->commonDomain,
     "Scope"->"Only the nonuniform family W^(-2)/(u(1-u)v(1-v))=1/(k1perp^2 k2perp^2) is subtracted. Other unsuppressed endpoint families must fail the caller's uniformity check."|>
 ];

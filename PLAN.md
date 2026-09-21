@@ -2,15 +2,19 @@
 
 ## 0. 当前实施起点
 
-开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
+开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树，当前已提交恢复入口为本分支 Git `HEAD`（用 `git log -1` 确认具体提交）；提交身份不代表完整物理验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
 
-当前未提交工作树使用 `BuildBareIntegralTasks` 构造未积分源，`EvaluateLaplaceIntegralCollection` 在 Reduction 中消费明确的任务集合；Calculation 不依赖积分方法或 HypExp。完整 integrated Bare 的数据边界是 `BareMatrixElementIR`：只有全部 supplied sources 一一覆盖、所有积分完成且 regulator 依赖原样保留时，`AssembleBareMatrixElement` 才能构造该对象。`CalculationRequest` 现在只以 `Regulators` 声明 bare regulator 参数；`IntegralTaskIR` 和各 bare transform 不再携带 `RegulatorLimits`、`RequestedLimits`、`ExpansionTargets` 或 `ExpansionOrder`。零变量、纯虚无尺度、一实发射、受支持的一实发射伴随虚圈，以及当前 two-massless-cut/unit-transverse-endpoint 双实 family 均直接在一般 regulator 下完成，不执行 regulator limit/asymptotic/Laurent expansion。双实相关部分的最后 Euler 积分使用普通 `3F2` 和标准 Kampé de Fériet 双超几何函数作为 exact analytic result。解析证据沿唯一源链保留，通过 `AnalyticEvaluationSources` 或 `BareMatrixElementSources` 恢复源列表，不将旧输出或 hash 当作物理证明。
+当前待验收候选包括 Bare／Integration 接口重组、紧凑最终对象与逐图 ledger，以及第二份 review 对应的执行和数据流整改：共享 backend 生命周期与 FORM 分块解析、realization 连续消费和动态队列、并发坐标准入、紧凑 evaluation 内容关联、IBP 内部增量累积，以及恒定字段和错误接口删除。当前接口采用 EFT 模型声明、矩阵元编译和显式 IntegralPipeline 命名；Calculation/Bare、Integration、Execution、IR、Diagnostics、Presentation 与各 backend 按实际职责分离。当前职责与接口见 ARCHITECTURE；这些改动尚未经过真实多图请求及改造后原生后端验收，不能称为稳定能力。
+
+**真实物理计算、重算和性能试跑继续暂停。** 当前执行、数据流和命名／模块边界整改已经实施，下一恢复入口是 0.1 的未验收范围；恢复真实计算服从用户后续安排。有限包加载、合成数据流和执行协议检查不构成物理验收，也不能证明任意高圈输入的性能。此前局部数学证明仅在明确适用条件内有效；没有实测证据的方向不记作已排除路线。旧输出不作为当前正确性依据。
+
+完整 integrated Bare 的数据边界仍是 `BareMatrixElementIR`：全部 supplied sources 一一覆盖、所有积分完成且 regulator 依赖原样保留。保留当前紧凑最终对象及同次结果供 ledger 消费的方向；来源对应关系只在本次构造中用于 coverage/content matching，不进入最终结果，读取不得重新执行 evaluator。`CalculationRequest` 的 Bare regulator 声明与禁止 regulator limit/asymptotic/Laurent expansion 的约束继续有效。现有零变量、纯虚、一实及受限双实解析算法不重复建设。Euler family/master 的测度匹配不替代完整源贡献与请求覆盖；双实的 `3F2`／Kampé de Fériet 解析表示和精确零分支也都只在各自数学范围内使用，真实双实贡献及完整请求的剩余验收见下文。
 
 EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复位移实现的指数快度正则化且没有物理纵向截断。OPMC 仍保持有限 soft-plus 支撑和原有 Becher–Bell 处方；DIS 源的 Wilson 线须从完整入射/出射路径与伴随声明生成，不再通过独立 pole/coupling 符号和默认 generator ordering 定义多发射算符。当前 OPMC soft 组合是 `W_nbar,Future W_n,Past`，有限插入点的规范变换相消；collinear `bar[xi]` 右侧的线为 `W_n,Future^dagger`。历史手写符号结果不能成为当前基准。
 
 有限支撑 OPMC 的完整二圈符号矩阵收缩、积分和 region-subtracted 终端闭合仍未完成。已有 source/Wick/branch-adjoint 与低阶精确点规范检查不能代替全请求符号收缩和积分验收；后续仍须按真实张量网络结构控制中间表达式增长，并完成 mixed virtual/real、有限支撑、减除和请求级物理闭合。任何达到执行预算的部分贡献或前缀结果都不能当作全覆盖。
 
-当前最高优先级是：
+当前契约、调度与表示候选的真实输入验收按 0.1 及后文安排。整改以当前物理定义和通用数学职责为依据，不保留旧对象兼容分支、别名或旧输出基准，不以增加 worker 或扩大逐图试跑代替根因修正。以下物理目标继续保留：
 
 1. 有限支撑 OPMC 中剩余 RV／RR 的合法数学表示与真实解析求值；
 2. 所选第三方后端需要的保真 adapter、资格证明和结果回装；
@@ -19,6 +23,16 @@ EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复
 5. 其他请求阶段要求时再处理 integrated overlap/zero-bin、反项、归一化与重整化，以及相应独立物理检验。
 
 现有 exact 一圈解析算法、full-virtual IBP family 构造和积分端点收敛分析不重复建设。后续必须使用当前 `PhaseSpaceSupport`、完整 source 集合和显式 region-subtraction 语义推进二圈；不能恢复其他 checkout、保存答案或先前积分域来替代 fresh 数学构造。
+
+### 0.1 已实施候选的剩余验收（真实计算当前不运行）
+
+- 真实输入的串并行在同一明确 IR 假设下的数学一致性；EEC 顶层配置实际传至消费者；FORM/TFORM 外层并发与原生线程配置的组合；FORM 当前输出协议、Blade 最小通信表示、Kira 结构化结果接受及三个实际后端的创建、写入、执行、失败、中止和清理失败路径。不得使用内存门槛。
+- fresh 多图请求的 realization 完整覆盖、分组完整性、独立任务并发及工作集；多域双实的共同角积分定义域、endpoint 相减、保留 pole 的精确零分支、完整 source coverage 和同次 ledger。`ExactSourceSumZero` 仅在共同数学准入后使用；仅移除处方才发生的抵消仍需独立分布/边界证明，非零 endpoint 数学族的 `power == -2` 限制保留。
+- 实际需要的 native IBP 后端、family 分块/合并、跨代表元精确映射、reduction 与 master 解析结果回装。问题内容签名仅防止同 ID 不同输入混用，不能替代处方、target coverage、master closure、精确系数与解析域检查。
+- 数据瘦身后真实 source/坐标/角积分/报表对象的存活期与 WSTP 载荷；不增加 payload 字节上限、持久缓存或内存溢写。局部调用计数/schema 缩减不能证明任意高圈输入的峰值内存已受控。
+- 动态队列的真实多 worker context 安装／释放、失败时 cut／realization／source group 的可解释覆盖诊断，以及高负载 WSTP 中断、不可响应原生调用、worker 丢失与外部清理回包缺失的明确诊断。cooperative 取消不等于 OS 硬截止，不关闭用户既有 kernels、不终止非本次进程。
+
+resolver 共享、角像复用、已删除的无消费者矩阵通道、payload getter、紧凑最终 Bare 及 ledger 只消费同次结果的方向保留。原 task 的 measure/support/regulator/measurement 已包含在表达式中，不因删除恒定标记重复施加。物理检验与程序检查分开；不得为了显示或补验收重新积分已完成对象。
 
 ## 1. RV／RR 表示与后端交接
 
@@ -36,7 +50,7 @@ EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复
 - 多个来源/测量 Fourier phase 可能相加或嵌套，只有在共同定义域和完整重构成立时才能合并；
 - mixed virtual／phase-space 任务只有在 virtual kernel 与全部 spectator coordinates 精确分离时才能使用现有 scaling/IBP 结论；
 - 多 transverse vector、耦合二次型、张量角结构或多径向变量若超出当前接口准入，需要为实际后端新增最小保真表示，不按图号增加 route；
-- literal-zero 或 null-scaling 证书必须从完整 source task 重建，不能由类别标签、空 residual 或上游 status 推断。
+- literal-zero 或 null-scaling 证明必须在求值构造时依据完整 source task 建立，不能由类别标签、空 residual 或上游 status 推断；完成后的读取和结构检查不重建该科学计算。
 
 `CoupledTransverseRepresentationIR` 只作为当前受检 scalar/quadratic 表示；除非所选后端明确需要，不继续在 EFTrix 内重建通用 Gaussian/Schwinger/Feynman-parameter 积分器。
 
@@ -78,9 +92,11 @@ EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复
 
 ## 3. 请求级终端闭合
 
-后续 Bare 请求级接续统一使用 `AssembleBareMatrixElement` 的 source 内容重构与逐一覆盖语义。Bare 完成条件不是“表达式看起来为零”、不是“后端无 master”，也不是 regulator limit 已经执行；而是当前完整 source 集合的每一项都已经得到无残留积分的 exact regulator-dependent 解析结果，并能够共同构成 `BareMatrixElementIR`。有限支撑 OPMC 与新 master 家族都必须接入这一边界。
+后续 Bare 请求级接续统一使用 `AssembleBareMatrixElement` 的逐一覆盖与 source-content matching 语义；一次终端 Bare 调用只建立一份 source validation data 和一份 evaluation/source-chain data，随后执行一次 exact coverage/content-matching 检查。检查成功只推进当前控制流，不生成可供后续消费的 verification token；最终 matrix assembly 与可选 ledger 复用实际 source/evaluation 数据，成功后不把完整 source/evaluation 链带入 `BareMatrixElementIR`。Bare 完成条件不是“表达式看起来为零”、不是“后端无 master”，也不是 regulator limit 已经执行；而是当前完整 source 集合的每一项都已经得到无残留积分的 exact regulator-dependent 解析结果，并能够共同构成紧凑的 `BareMatrixElementIR`。有限支撑 OPMC 与新 master 家族都必须接入这一边界。
 
 对 `Bare` 请求，不执行 regulator expansion，不擅自增加反项或重整化；一般 `D`、rapidity regulator 及其亚纯 poles 原样保留。严格 scaleless virtual integral 在纯 DR 中仍允许按其亚纯恒等式为零。`Subtracted`／`Renormalized` 等物理阶段按用户请求另行定义；完整 Bare 之后的 regulator／Laurent expression expansion 由调用者自行处理，EFTrix 不再提供自动展开模块。
+
+当前工作树包含逐图／逐 cut 诊断 ledger 接口 `EvaluateBareIntegralCollectionWithContributionRecords` 与 `BuildBareContributionRecords`，**尚未用真实多图请求验收**。不得为了验收重跑已经完成的旧计算；在下一次用户本来就需要 ledger 的 fresh 计算中，必须核对：QGRAF diagram/cut 分组、显式 Born-relative `R/V/RR/RV/VV`、Born 多重集差得到的额外 real modes/sectors、全部 uncut lines 与 T/AntiT branch 的可读拓扑、从 task momentum basis 映回 QGRAF edge 的独立虚圈代表 field/sector、虚圈阶数与 loop-basis edge count 的一致性、ZeroBin/Overlap 的 region 分离、每条 record 的 task integrand 与实际 evaluation 对应，以及记录求和与同次 compact Bare exact expression 一致。基础记录和按需派生视图的具体字段随职责调整，不以当前镜像字段布局为兼容目标。只有组求和可以解析求值时，单图结果必须明确未完成；不得拆掉必要抵消、把 aggregate result 复制到各图或为了 ledger 再次调用 evaluator。ledger 失败不得被包装成完整诊断成功；collection 同时返回已完成 compact Bare 与失败的 `ContributionRecords` 字段。
 
 ## 4. 多图性能与资源
 
@@ -89,16 +105,18 @@ EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复
 当前仍需完成：
 
 - 一般 contracted-index/repeated-slash、循环迹、跨块共享指标、向量和等超出已验收网络的集中数学核验；
-- inventory/representation 到后续 reduction 的更紧凑证据与流式接续，只有证明可无损重建后才允许释放大型原对象；
-- `RunIBPFamilyInventory` 的超时、内存耗尽、worker 丢失、外部中止与用户已有 parallel pool 隔离/回收验收；
-- 当前真实二圈积分阶段的请求级工作集、峰值内存、完成/未完成单元和原生后端线程预算核验；
-- 必要时再根据真实负载不均衡证据调整并行调度，不先为更多 worker 重写编排。
+- inventory/representation 到后续 reduction 的紧凑表示和流式接续按 0.1 验收；后续消费确需的数学数据保真传递，仅为历史链重建服务的对象不继续常驻；
+- 统一 scheduler 的高负载资源边界与真实 IBP family 接续按 0.1 验收；
+- 当前真实二圈积分阶段的请求级工作集缩减、完成/未完成单元和原生后端线程组合核验；
+- 当前独立 cut／realization／Bare source-task／two-real group 与 IBP chunk 的进一步负载平衡须依据实际负载与峰值内存；共同参数的必要求和不能为增加并发而拆开。
 
 未经用户授权不得用持久科研缓存、checkpoint 或落盘中间对象解决内存问题。
 
 ## 5. 独立物理验收
 
 程序 validator、exact reconstruction、IBP reduction 和解析积分公式都不能替代物理验收。随着二圈请求闭合，需要分别执行并记录适用范围内的：
+
+- EEC 指数正则化 Bare 的 Abelian 指数化尚未完成有效检验。模型独立保留 `SCETIICF`，不能直接以 `SCETIINc` 的负幂系数代替 Casimir 分解。在下一次明确请求的 fresh 计算中，保留同次零、一、二圈最终对象至检查结束，直接核对 `Coefficient[S2,SCETIICF,2] == Coefficient[S1,SCETIICF,1]^2/2`，并检查颜色分解完整性及系数非零；一般维数、有限正快度时间及非零横向距离保持不展开。当前已返回 Bare 对象不代表该物理关系已通过；不得为补做检查而隐式重建已经释放的计算。
 
 - gauge/Ward 或相关规范恒等式；
 - RG/极点结构一致性；
@@ -119,8 +137,10 @@ EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复
 - 当前 proof scope 外的 integral equivalence、momentum rerouting 或 reverse unitarity；
 - 新的外部解析后端。
 
-扩展仍遵守同一原则：模型负责物理声明，Mathematics 负责通用数学，Reduction 负责证据化转换/回装，Backends 负责协议；不得按过程名、图号或已知答案增加特判。
+扩展仍遵守同一原则：模型负责物理声明，Mathematics 负责通用数学，Integration 负责受检转换、求值与回装，Backends 负责协议；不得按过程名、图号或已知答案增加特判。
 
 ## 7. 完成标准
 
-一个计划项只有在目标代码实际实现、当前输入重建通过、相应数学/程序检查真实执行、临时产物清理，并且所需物理验收按适用范围完成后才能从本文件删除。未执行的检查不能写成通过；仅有设计、文件存在或状态标签不能折算为实现进度。
+按条目职责分别验收：删除项要求错误实现及其专属依赖离开当前代码面，公开入口、默认加载和 Example 不再引用，不要求恢复旧端到端能力；新增／修改项要求目标代码真实变更、相应当前输入与数学／程序检查实际执行，所需物理验收按明确适用范围完成。仅实现而未验收的条目保留剩余条件，完成且验收的条目直接删除，不另存完成档案。
+
+程序检查优先使用内存或一次性命令；必要临时文件遵守授权边界并在完成后清理，不建立永久回归套件、旧状态测试矩阵或科研中间态基准。review 与计划修订只作为整改依据，不替代源码实现、运行检查或物理计算。后续交付分别说明实际改动、程序检查及清理、物理检验范围和仍未完成的计算；未执行的检查不能写成通过，仅有设计、文件存在或状态标签不能折算为实现进度。

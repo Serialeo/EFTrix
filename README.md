@@ -12,37 +12,40 @@ EFTrix 节点上的 **`/workspace/EFTrix` 是当前唯一权威源码 checkout**
 
 ```text
 /workspace/EFTrix/
-├── Examples/
-│   ├── OPMC/
-│   └── EEC/
+├── Examples/{EEC,OPMC}/
 ├── Kernel/
-│   ├── Backends/
-│   ├── Calculation/
-│   ├── EFTrix/
-│   ├── IR/
-│   ├── Mathematics/
-│   ├── Physics/
-│   ├── Reduction/
 │   ├── EFTrix.wl
-│   └── Presentation.wl
-├── AGENT.md
+│   ├── EFTrix/Physics/SCETII.wl
+│   ├── IR/
+│   ├── Execution/
+│   ├── Calculation/{Rules,Graphs,Integrands,Contributions,Bare}/
+│   ├── Integration/{Tasks,Representations,Evaluators,IBP}/
+│   ├── Mathematics/{Algebra,Graphs,Kinematics,Integrals,IBP,Distributions,Asymptotics}/
+│   ├── Backends/{FORM,IBP}/
+│   ├── Physics/{SCETII,Measurements}/
+│   ├── Diagnostics/
+│   └── Presentation/
+├── Runtime/
+├── AGENTS.md
 ├── ARCHITECTURE.md
 ├── PLAN.md
 ├── PacletInfo.wl
 └── README.md
 ```
 
-源码仓库只包含上面的当前目录。第三方软件、任务 scratch 和用户数据均位于源码仓库之外；具体可执行文件必须由当前运行环境或后端对象显式提供，算法不推断机器路径。
+上图列出当前源码的主要模块；完整文件归属见 ARCHITECTURE。第三方软件、任务 scratch 和用户数据均位于源码仓库之外；具体可执行文件必须由当前运行环境或后端对象显式提供，算法不推断机器路径。
 
-## 约化程序的分层
+## 计算与积分的分层
 
-`Kernel/Calculation` 负责模型／请求到待积分贡献；`Kernel/Reduction` 负责完整积分任务、变换编排、证据与 master 回装；`Kernel/Mathematics/Integrals` 和 `Kernel/Mathematics/Distributions` 分别拥有积分与端点数学内核；`Kernel/Backends` 只负责明确第三方工具的协议适配。
+`Calculation` 连接模型、请求、图和贡献，`Calculation/Bare` 编排完整 Bare source 集合并装配终态。`Integration` 负责积分任务、表示、具体求值器及 IBP 族处理；`Mathematics` 提供共用数学内核；`Execution` 只管理通用任务和资源；`Backends` 适配第三方协议；`Diagnostics` 与 `Presentation` 消费已生成的数据。
+
+通用物理声明使用 `EFTModel`、`EFTField`、`EFTSourceOperator` 和 `SourceContract`；`CompileMatrixElementProblem` 产生 `CompiledMatrixElementProblem`。SCET-II 的物理定义仍在独立模型包。当前仍只有该模型和明确受限的 source/cut、Leading Power 与坐标能力；目录和命名整理是待验收候选，未扩大数学适用范围。
 
 对已经构造的 `IntegralTaskIR`，约化步骤显式组合，例如：
 
 ```wl
-projection = RunIntegralReduction[task, {
-  IntegralReductionStep[BuildIBPFamilyProjection, {}]
+projection = RunIntegralPipeline[task, {
+  IntegralPipelineStep[BuildIBPFamilyProjection, {}]
 }];
 ```
 
@@ -50,17 +53,89 @@ projection = RunIntegralReduction[task, {
 
 ## 当前能做到哪里
 
+当前工作树的表示瘦身仍为待验收候选：请求与快度上下文共享准备，getter 只读 payload，IBP 只保留后续所需的 family/重构数据，ledger 从基础记录按需派生查询；不以配额限制内存。局部检查不代表完整多图请求或物理验收，剩余条件见 [PLAN.md](PLAN.md)。
+
 当前生产链可以解析请求、编译模型与源、通过 QGRAF 生成图、构造物理 cut、路由动量、编译测量、等式运动学约束与显式 phase-space support，并逐个 realization 组装 `BareIntegrandIR`。`CutStatePhaseSpaceSupport` 将选定 cut 粒子的 light-cone 投影按 `"Sum"` 或 `"Each"` 聚合后施加显式上界，并物化成 `IRTheta`；它只改变积分域，不选择或修改 rapidity regulator。随后可按唯一活跃的模型处方物化 rapidity 因子，生成 `OnShellPhaseSpaceIR`，并在算法适用时构造 overlap/zero-bin 项及 inclusion-exclusion 系数。
 
-对 full-virtual 任务，当前可以在明确条件下把一个或多个 full-dimensional virtual loops 的 `IntegralTaskIR` 精确投影成一个或多个 IBP subfamilies；当前已接入 FORM、Blade、Kira 与 NeatIBP→Kira 等受限后端接口。IBP family、后端 reduction、master identity、normalization 和解析 master 求值是不同阶段，任一阶段成功都不自动表示原物理贡献已经积分完成。
+对 full-virtual 任务，当前可以在明确条件下把一个或多个 full-dimensional virtual loops 的 `IntegralTaskIR` 精确投影成一个或多个 IBP subfamilies；当前已接入 FORM、Blade、Kira 与 NeatIBP→Kira 等受限后端接口。IBP family、后端 reduction、master identity、normalization 和解析 master 求值是不同阶段，任一阶段成功都不自动表示原物理贡献已经积分完成。 当前 Euler 返回 `FamilyIntegralEvaluationIR`，由 master 回装匹配族身份和测度；完整 Bare contribution 使用 `BareIntegralEvaluationIR`，两者不互相冒充。
 
 对当前支持的 real-emission 路径，已实现正光锥紧致化、单 transverse vector 的 Fourier/Bessel 角积分、`t=r^2` 径向有理/Hankel 求值、单 scalar support 标准化以及受限 scalar analytic moments。Bare 计算的终点是所有积分完成后的 exact regulator-dependent **闭式解析表达式**；Gamma／Beta／超几何函数、调节参数相关幂以及它们的亚纯奇点都原样保留。regulator limit、Laurent 展开、principal-part 提取、counterterm 和 renormalization 都不属于 Bare 边界。
 
-EFTrix 的用户可见解析终点是完整 `BareMatrixElementIR`。框架不再提供对该对象自动做 regulator／Laurent／渐近展开的模块；调用者可通过 `MathematicalExpressionView` 取得验证后的完整数学表达式，并在 EFTrix 之外按自己的变量、中心、阶数与分支约定做展开。展开结果不属于 Bare 完整性证明，也不会回写成 `BareMatrixElementIR`。
+EFTrix 的用户可见解析终点是紧凑的完整 `BareMatrixElementIR`。控制端输入与紧凑 evaluation 内容关联只在 `AssembleBareMatrixElement` 构造时临时用于覆盖和一致性检查，成功后不再保存在最终对象中；最终 Bare 只保留 exact `Expression`、regulator-retained 状态与 `CalculationTarget`。`ValidateBareMatrixElementIR` 和 `MathematicalExpressionView` 只检查／读取这个终态对象，不重新构造 sources、不调用 evaluator、不重新计算。框架不再提供对该对象自动做 regulator／Laurent／渐近展开的模块；调用者可通过 `MathematicalExpressionView` 取得完整数学表达式，并在 EFTrix 之外按自己的变量、中心、阶数与分支约定做展开。展开结果不属于 Bare 完整性证明，也不会回写成 `BareMatrixElementIR`。
+
+`ParallelWorkers` 为独立 cut、realization 和积分工作单元设置并发上限；IBP inventory 共用同一个 scheduler。并行调用新建本次独占 kernels，初始化时分发源码与共享上下文，逐任务只发送必要输入。失败后停止提交、取消本次在途工作并报告清理问题；用户已有 kernels 不参与本次调度。FORM Clifford 的调用各有独占通信子目录，允许与外层并行一起使用，TFORM 原生线程仍由 backend 单独声明。当前动态队列使独立 realization 连续完成组装与相空间约化，双实重型准入与其他积分共享调度；完整数学组仍在成员全部准入后才求和。EEC 的 `SourceExecution` 与 `IntegralExecution` 分别接收各阶段选项。以上是待验收候选，高负载与真实多图验收范围见 [PLAN.md](PLAN.md)。
+
+为排查逐图错误，EFTrix 另提供与最终 Bare 分离的逐图／逐 cut 诊断 ledger。`EvaluateBareIntegralCollectionWithContributionRecords[tasks,cuts,bornCuts,context]` 在同一次计算中返回 `<|"BareMatrixElement"->bare,"ContributionRecords"->records|>`；`context` 当前显式包含 `"LightConeFrame"` 与 `"SquaredDistance"`，collection 内部再构造具体 evaluator requirements，ledger 不重新调用 evaluator。每条 record 是普通 Association，记录 QGRAF `DiagramNumber`、cut 序号、loop/correction order、Born-relative `R/V/RR/RV/VV`（只在显式 `bornCuts` 存在时给出）、zero-bin／overlap、Born 之外额外真实粒子的 `Mode`/`Sector`、全部未切 propagator 的 `Uncut...` 拓扑、每个独立 T/AntiT virtual loop-basis edge 的 `Field`/`Sector`、可读 Feynman 顶点/边拓扑、完整 task integrand 与积分域摘要，以及该 diagram/cut contribution 已经得到的 exact `IntegralResult`。`VirtualCorrectionLoopOrder` 表示 Born-relative 虚圈阶数；`VirtualLoopBasisLines` 从当前 momentum routing 的 T/AntiT 独立 loop basis 取得每个虚圈的代表 edge，并记录其 field/sector；`UncutLines` 另存全部未切 propagator 拓扑。loop basis 与 uncut topology 明确分开。两个入口采用相同的数学分组；ledger 开关不改变求和或积分粒度。若只有跨图之和已求值，`ContributionRecords` 明确为 Failure，`BareMatrixElement` 仍返回本次已完成的结果，不为诊断重跑积分。
+
+ledger 可直接使用原生 Wolfram 筛选。例如：
+
+```wl
+records = result["ContributionRecords"];
+
+doubleSoftRR = Select[
+  records,
+  #["LoopOrder"] === 2 &&
+    #["ContributionClass"] === "RR" &&
+    Lookup[#["AdditionalRealEmissions"], "Mode"] === {"Soft", "Soft"} &
+];
+
+Dataset[doubleSoftRR][
+  All,
+  {"DiagramNumber", "DiagramCutIndex", "IntegralResult"}
+]
+
+SumBareContributionResults[doubleSoftRR]
+```
+
+整图类别本身可以直接筛选：
+
+```wl
+realOnly = Select[
+  records,
+  #["ContributionClass"] === "R" &
+];
+
+virtualOnly = Select[
+  records,
+  #["ContributionClass"] === "V" &
+];
+```
+
+pure soft virtual 可以同时要求整图是虚修正、且所有独立 virtual loop-basis edge 都属于 Soft sector：
+
+```wl
+pureSoftVirtual = Select[
+  records,
+  #["ContributionClass"] === "V" &&
+    Union[Lookup[#["VirtualLoopBasisLines"], "Sector"]] === {"Soft"} &
+];
+```
+
+如果只要求“至少有一个独立 virtual loop-basis edge 属于 Soft sector”，而允许同一 contribution 还有其他 virtual sector，可筛：
+
+```wl
+withSoftVirtual = Select[
+  records,
+  MemberQ[Lookup[#["VirtualLoopBasisLines"], "Sector"], "Soft"] &
+];
+```
+
+RV 也可以同时约束 real 与 virtual 内容：
+
+```wl
+softRealSoftVirtualRV = Select[
+  records,
+  #["ContributionClass"] === "RV" &&
+    Count[Lookup[#["AdditionalRealEmissions"], "Sector"], "Soft"] === 1 &&
+    Union[Lookup[#["VirtualLoopBasisLines"], "Sector"]] === {"Soft"} &
+];
+```
+
+双 `NCollinear` 实发射只需将 real-mode 条件改成 `{"NCollinear","NCollinear"}`；zero-bin 可用 `<|"SubtractionRegion"->"ZeroBin"|>` 筛选。实粒子的 `Mode`/`Sector`、全部未切线的 `UncutLines` 拓扑、以及独立虚圈的 `VirtualLoopBasisLines` field/sector 是三套独立字段，不把虚 sector 冒充 cut-particle mode，也不把 Born/tree uncut line 冒充虚圈。没有显式 Born cut 时，ledger 仍保留图号、拓扑、integrand、uncut topology、virtual loop-basis field/sector、region tag 和积分结果，但 `ContributionClass` 与 Born-relative real 字段保持 `Missing`，不会猜测。当前 ledger 只在内存／返回结果中产生，磁盘显式保存接口另行定义。**该 ledger 是当前工作树中的候选接口：包加载和合成记录查询已检查，但尚未在真实多图请求上验收；不会为此重跑已经完成的计算，剩余验收见 PLAN。**
 
 EFTrix 仅保留独立数学操作 `PrincipalPart[expression,variable]`：它只从**已经存在的有限 Laurent 表达式**提取负整数幂，不调用 `Series`、不取极限、不执行 subtraction，不推断 counterterm、operator basis 或 mixing。标准 FeynCalc 的向量、Dirac 链和颜色张量只要不依赖当前标量变量，就作为系数保留。用户决定如何得到 Laurent 表达式以及如何解释和使用所得 principal part。
 
-当前还提供独立的 EFTrix↔FeynCalc 数学表达式互操作层。`MathematicalExpressionView` 从经验证的 task/reduction/evaluation 对象读取当前权威数学 payload；`FeynCalcExpressionData`／`ToFeynCalcExpression` 将 Lorentz、color、Dirac、ordered products、causal denominators、IBP GLI 和 scalar special functions转换为 当前运行环境中的 FeynCalc 可接收的 internal form，`FromFeynCalcExpression` 独立解析 native tree，`ValidateFeynCalcRoundTrip` 验证数学内容往返一致。FeynCalc 按需加载，不参与图生成、积分选择，也不执行 regulator／Laurent expression expansion；它不是第二份权威表达式。当前 fresh 验收覆盖 OPMC 一圈全部 35 个 bare tasks、5 条有限支撑实发射的 phase-space→Fourier→radial→scalar-endpoint 链、真实 IBP projection，以及 EEC 当前二圈的全部解析贡献和完整 bare matrix element；这只证明表示互操作一致性，不改变各物理计算本身的完成状态。
+当前还提供独立的 EFTrix↔FeynCalc 数学表达式互操作层。`MathematicalExpressionView` 只从 task/reduction/evaluation 对象读取当前 payload，不隐式递归验证来源；`FeynCalcExpressionData`／`ToFeynCalcExpression` 将 Lorentz、color、Dirac、ordered products、causal denominators、IBP GLI 和 scalar special functions转换为 当前运行环境中的 FeynCalc 可接收的 internal form，`FromFeynCalcExpression` 独立解析 native tree，`ValidateFeynCalcRoundTrip` 验证数学内容往返一致。FeynCalc 按需加载，不参与图生成、积分选择，也不执行 regulator／Laurent expression expansion；它不是第二份权威表达式。当前 fresh 验收覆盖 OPMC 一圈全部 35 个 bare tasks、5 条有限支撑实发射的 phase-space→Fourier→radial→scalar-endpoint 链、真实 IBP projection，以及 EEC 当前二圈的全部解析贡献和完整 bare matrix element；这只证明表示互操作一致性，不改变各物理计算本身的完成状态。
 
 当前 OPMC 的 `PhaseSpaceSupport` 默认声明为所有 Soft cut 粒子的总 `n·p` 满足 `Σ_s n·p_s<Q`；一圈为 `0<k_s^+<Q`。该有限域在 zero-bin 中继承，不能被 homogeneous expansion 消掉。现有一圈算法包含同域 realization 的积分前精确聚合、带减除符号的坐标身份保持、仿射 soft 坐标作用、Fourier 对偶缩放和有限 Bessel 端点处理。共享 Wick/AntiT、Wilson 路径与 QGRAF 投影变化之后，当前源码已 fresh 验收 OPMC 的 0/1/2 圈完整 cut/source-choice 结构：所有 realization 的有序 Wick 奇偶性通过独立 permutation 检查，全部 bulk rules 的 branch-adjoint 往返闭合；0/1 圈 tree-cut 完整密度在两个全局 gluon polarization reference 的同一精确 on-shell 点逐通道相等。该范围不等于完整一圈积分已重新验收，也不等于二圈符号收缩或积分完成；这些请求级工作仍按 PLAN 推进。纯 `Bare` 与含 zero-bin 的 region-subtracted 集合仍由显式接口区分，不自动混用。
 
@@ -72,11 +147,11 @@ EFTrix 仅保留独立数学操作 `PrincipalPart[expression,variable]`：它只
 
 EEC 问题通过 Physics 层的 `SCETIIWithExponentialRapidity[SCETIIReferenceModel]` 明确移除 reference model 的 Becher–Bell cut-local rapidity prescription，并由源几何 `y=b_perp+i tau (n+nbar)`、`tau=Exp[-EulerGamma]/nu>0` 产生 `Exp[-tau Sum[kplus+kminus]]`。随后 `SCETIIWithCutPolarizationReference` 只重建同一模型的物理 gluon cut projector；reference/OPMC 的默认模型本身不被改写。没有物理纵向 cutoff。当前 EEC 默认极化参考为 `n`，对全部图固定，内部传播子保持 Feynman gauge。Bare 积分始终保留有限正 `tau` 与一般 `D`；小 `tau` 或 `D->4` 的展开不属于 Bare 计算。
 
-数学路径由完整被积核决定：纯虚或已证明代数为零的完整任务可使用 `EvaluateDomainScalingIntegral`；非零指数权重破坏共同 boost 齐次性，真实贡献不因此置零。`BuildLightConeScalarKernel` 保留原域和处方；`ReduceNullEikonalLoop` 对明确的单虚 loop/null-transfer 子积分使用 Euler–Schwinger 定理；`EvaluateSingleCutLaplaceIntegral` 在有限 regulator 下完成带正指数权重的单 cut Fourier/Laplace 积分。`ReduceTwoCutUnitEndpointLaplaceIntegral` 对当前受限的两个 massless cuts/unit-transverse-endpoint family 同样在一般 regulator 下完成全部积分：可分离端点部分给出两个一体精确矩的乘积，相关部分在两体角积分后给出普通 `HypergeometricPFQ` 与标准 Kampé de Fériet 双超几何函数。整个路径不取 regulator 极限或 Laurent 展开。
+数学路径由完整被积核决定：纯虚或已证明代数为零的完整任务可使用 `EvaluateDomainScalingIntegral`；非零指数权重破坏共同 boost 齐次性，真实贡献不因此置零。`BuildLightConeScalarKernel` 保留原域和处方；`IntegrateNullEikonalLoop` 对明确的单虚 loop/null-transfer 子积分使用 Euler–Schwinger 定理；`EvaluateSingleCutLaplaceIntegral` 在有限 regulator 下完成带正指数权重的单 cut Fourier/Laplace 积分。`EvaluateTwoCutUnitEndpointLaplaceIntegral` 对当前受限的两个 massless cuts/unit-transverse-endpoint family 同样在一般 regulator 下完成全部积分：可分离端点部分给出两个一体精确矩的乘积，相关部分在两体角积分后给出普通 `HypergeometricPFQ` 与标准 Kampé de Fériet 双超几何函数。整个路径不取 regulator 极限或 Laurent 展开。
 
 当前指数正则化 EEC 在 `b_perp^2>0`、leading power、一个无质量 reference quark flavor 的声明范围内，零/一/二圈当前 source 集合已经闭合到一般 regulator 下的完整 `BareMatrixElementIR`：纯虚 scaleless 项按纯 DR 亚纯恒等式为零；一实发射、实-虚和当前双实 family 的积分全部完成；Gamma、普通超几何和 Kampé de Fériet 中的维数/快度 regulator 依赖及亚纯 poles 原样保留。可执行入口仍是 `Examples/EEC/BackToBackSoftCalculation.wl` 中的 `EECBackToBackSoftCalculation`。调用者只提供 `QGRAFBackend` 和 `SquaredDistance`；Bare 路径不依赖 HypExp 或 dimensional-expansion convention，也不做 regulator limit、Laurent expansion、counterterm 或 renormalization。
 
-当前 reference 模型只有一个无质量 quark flavor（`T_F=1/2`），不冒充任意 `n_f` 的运行时求和。旧单侧解析处方下的无尺度零不是当前指数正则化 EEC 的答案。新增路径不表示一般多圈积分完备，也不完成有限支撑 OPMC 的 RV/RR；OPMC 受共享语义变化影响的 source/Wick/adjoint 与低阶精确点规范参考检查已经 fresh 执行，完整积分和请求级物理闭合仍按 PLAN 推进。光锥基的正归一化来自输入；null-Euler 方法显式变换到标准化坐标并检查逆变换，不拒绝其他合法归一化。单项解析结果通过 `AnalyticEvaluationSources` 恢复源任务；完整 bare matrix element 通过 `BareMatrixElementSources` 恢复原 source 顺序。
+当前 reference 模型只有一个无质量 quark flavor（`T_F=1/2`），不冒充任意 `n_f` 的运行时求和。旧单侧解析处方下的无尺度零不是当前指数正则化 EEC 的答案。新增路径不表示一般多圈积分完备，也不完成有限支撑 OPMC 的 RV/RR；OPMC 受共享语义变化影响的 source/Wick/adjoint 与低阶精确点规范参考检查已经 fresh 执行，完整积分和请求级物理闭合仍按 PLAN 推进。光锥基的正归一化来自输入；null-Euler 方法显式变换到标准化坐标并检查逆变换，不拒绝其他合法归一化。EEC 计算入口成功时直接返回最终 `BareMatrixElementIR`；graph/cut/source/evaluation 内部对象不随最终结果返回。
 
 ## 请求与模型范围
 
@@ -112,7 +187,7 @@ Notebook/终端摘要只用于显示现有对象，不触发隐式求值、后�
 
 | 文档 | 唯一职责 |
 | --- | --- |
-| [AGENT.md](AGENT.md) | 项目原则、执行边界、资源与数据生命周期。 |
+| [AGENTS.md](AGENTS.md) | 项目原则、执行边界、资源与数据生命周期。 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 当前代码结构、接口、数据契约、算法能力与验证边界。 |
 | [PLAN.md](PLAN.md) | 只记录当前仍未完成的实现、物理验收和资源工作。 |
 

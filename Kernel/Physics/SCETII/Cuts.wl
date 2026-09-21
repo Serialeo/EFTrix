@@ -223,7 +223,7 @@ SCETIIReferenceCutScheme = CutScheme[
    The reference must define a valid polarization basis on the requested cut
    domain; downstream mathematical operations retain that domain obligation. *)
 ClearAll[SCETIIWithCutPolarizationReference];
-SCETIIWithCutPolarizationReference[SCETModel[id_, data_Association], reference_] := Module[
+SCETIIWithCutPolarizationReference[EFTModel[id_, data_Association], reference_] := Module[
   {cuts, rebuilt},
   cuts = Lookup[data, "CutRules", None];
   If[! MatchQ[cuts, {CutRule[_, _Association] ...}] ||
@@ -237,7 +237,7 @@ SCETIIWithCutPolarizationReference[SCETModel[id_, data_Association], reference_]
         d["OverlapRegions"], d["PhaseSpaceFactors"], reference]
     ]]], cuts];
   If[! FreeQ[rebuilt, _Failure], Return[FirstCase[rebuilt, f_Failure :> f, None, Infinity]]];
-  SCETModel[{id, "PhysicalCutReference", reference}, Join[data, <|"CutRules" -> rebuilt|>]]
+  EFTModel[{id, "PhysicalCutReference", reference}, Join[data, <|"CutRules" -> rebuilt|>]]
 ];
 SCETIIWithCutPolarizationReference[___] := Failure["SCETIICutReferenceModelRequired", <||>];
 
@@ -245,7 +245,7 @@ SCETIIWithCutPolarizationReference[___] := Failure["SCETIICutReferenceModelRequi
    model operation removes only the reference analytic prescription, never
    arbitrary measurement/support factors or an unknown active prescription. *)
 ClearAll[SCETIIWithExponentialRapidity];
-SCETIIWithExponentialRapidity[SCETModel[id_,data_Association]] := Module[
+SCETIIWithExponentialRapidity[EFTModel[id_,data_Association]] := Module[
   {cuts,binding,prescription,remaining},
   cuts=Lookup[data,"CutRules",None];
   binding=Lookup[data,"DefaultRapidityRegulatorBinding",None];
@@ -259,7 +259,7 @@ SCETIIWithExponentialRapidity[SCETModel[id_,data_Association]] := Module[
       IRCutPhaseSpaceFactor[prescription,_]]|>]]],cuts];
   remaining=Cases[cuts,_IRCutPhaseSpaceFactor,Infinity];
   If[remaining=!={},Return[Failure["UnknownCutRapidityFactorsRemain",<|"Factors"->remaining|>]]];
-  SCETModel[{id,"ExponentialSourceGeometry"},Join[data,
+  EFTModel[{id,"ExponentialSourceGeometry"},Join[data,
     <|"CutRules"->cuts,"DefaultRapidityRegulatorBinding"->None|>]]
 ];
 SCETIIWithExponentialRapidity[___] := Failure["ExplicitReferenceRapidityModelRequired",<||>];

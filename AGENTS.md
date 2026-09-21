@@ -44,6 +44,12 @@ EFTrix 的框架边界是 **effective field theory matrix-element calculation**�
 
 保存许可不等于复用许可，更不等于允许把文件当作物理基准。用户授权必须针对具体用途、范围和位置；AI 不得自行设置一个同意开关来代替用户同意。即便经授权读取某个当前任务的中间数据，它也只是待计算数据，不是正确答案、验收基准或跨版本兼容承诺。输入或代码改变后，不得自动沿用旧产物。
 
+一旦某个 contribution、analytic evaluation 或最终 `BareMatrixElementIR` 已经由生产路径实际完成，后续读取、显示、结构校验或显式保存不得为了“验证”而再次调用 evaluator、重新执行积分或重建整个科学计算。source coverage、source-content matching 与完成状态检查应在最终对象构造当场使用当前内存对象完成；构造成功后，流水线内部 source tree、随机／结构 ID、permutation、evaluation chain 和仅为重建服务的 witness 不进入最终结果。若需要重新计算，必须来自新的明确计算请求，而不能由 accessor、validator 或保存操作隐式触发。
+
+用户明确授权保留一种独立于最终 Bare 的逐图诊断 ledger：它可以记录每个 QGRAF diagram／cut contribution 的可读 Feynman 拓扑、Born-relative R/V 标签（必须来自显式 Born 参照）、zero-bin／overlap 标签、Born 之外额外真实粒子的 mode/sector、全部未切 propagator 的可读拓扑，以及从当前 T/AntiT loop momentum basis 得到的独立虚圈代表 edge 的 field/sector、完整被积分函数、积分域摘要和已经实际得到的积分结果，以便用 Mathematica `Dataset`／`Select`／`GroupBy` 排错。ledger 不得保存无用户意义的随机内部 ID 或整条流水线对象树，也不得为了生成记录重新执行 evaluator；它只能消费本次计算已经产生的对象。当前只授权在内存／返回结果中构造这类结构化记录；是否将 ledger 或最终 Bare 显式落盘由后续单独接口和用户明确请求决定。该 ledger 是诊断记录，不是物理正确性基准，也不得被下一次计算自动读取当作答案。
+
+通用 collection／orchestration 接口不得用当前某一种积分算法命名。`Bare` source 集合的顶层入口使用 Bare 语义；Laplace/Fourier、Euler、IBP 等名称只保留在实际执行该数学算法的低层 Mathematics／Integration evaluator 中，不能让当前 EEC 的算法名称污染框架级 API。 函数名须与实际动作、输入输出和数学范围一致；编译、表示构造、求值、已得结果装配和只读视图不能混称。目录按职责归属：Calculation/Bare 管完整请求编排，Integration 管任务、表示及具体积分能力，Execution 管通用调度与资源，IR 管结构契约，Diagnostics／Presentation 消费同次已有对象。改名或搬移须同步公开符号、加载表、当前调用者、Example 和文档，不保留旧入口或兼容文件。
+
 外部程序确需文件通信时，只在已获授权的工具执行范围内使用隔离的一次性工作区。临时通信与长期保留必须分开；工具结束、失败或中止后清理本次创建的文件，并如实报告无法清理的残留。不得借“临时目录”之名存放跨运行科研缓存，不得擅自删除用户的既有目录或终止不属于本任务的作业。额外的内存溢写、checkpoint、远端留存或诊断保留需要用户明确同意。
 
 Example 的运行输出不得默认保存进源码 Notebook。当前会话可以显示结果，但未经授权不把 Output cells、运行统计、测试日志或历史结果重新写回项目。`.gitignore` 只影响 Git 跟踪，不构成保存、读取或使用结果的授权。
@@ -95,6 +101,8 @@ QGRAF、FORM、Blade、Kira、NeatIBP 及其他第三方工具都位于源码仓
 外部程序的通信目录必须是本次任务独占的一次性目录。成功、失败和中止路径按 backend 契约清理本次文件；不得读取先前 job 的输出替代当前执行，也不得因某工具安装在另一个软件包目录中就启用未声明的计算后端。
 
 ## 性能整改的执行规则
+
+内存优化必须通过减少重复计算与表示、共享只读上下文、按需传输和及时释放对象实现，不设置 controller／worker 内存额度、载荷字节上限或 `MemoryConstrained` 来按内存用量拒绝执行，不把“超限失败”记作节约内存。独立任务的有界并发及实际错误、取消和清理传播仍保留；内存统计只用于诊断，不决定是否允许计算。
 
 性能问题已经定位到算法或中间表示时，应先解决该根因，不继续把逐图试跑、扩大样本、反复重启会话或增加并发当成主要进度。改造前明确数学适用条件、增长来源、被消除的重复工作和独立验证方法；改造后执行集中、有限的数学校验与瓶颈复核。只有局部结构性瓶颈受控，才恢复完整请求级验收。该执行顺序不允许省略最终的全部贡献覆盖。
 
