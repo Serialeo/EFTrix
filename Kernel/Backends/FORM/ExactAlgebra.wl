@@ -101,7 +101,8 @@ formExactAlgebraRender[expression_Times, aliases_Association] := Module[{rendere
 formExactAlgebraRender[
   expression_Power,
   aliases_Association
-] /; MatchQ[Unevaluated[expression], Power[_Symbol, _Integer]] := Module[
+] /; IntegerQ[expression[[2]]] &&
+    (expression[[2]]>=0 || Head[expression[[1]]]===Symbol) := Module[
   {base, exponent, renderedBase},
   base = expression[[1]];
   exponent = expression[[2]];
@@ -109,7 +110,7 @@ formExactAlgebraRender[
   If[
     FailureQ[renderedBase],
     renderedBase,
-    renderedBase <> "^" <> ToString[exponent, InputForm]
+    "(" <> renderedBase <> ")^" <> ToString[exponent, InputForm]
   ]
 ];
 formExactAlgebraRender[expression_, _Association] := formBackendFailure[
@@ -122,16 +123,7 @@ formExactAlgebraScript[
   aliasData_Association
 ] := Module[{domain, ordinary, rendered, symbolLine},
   domain = qualification[[2]]["CoefficientDomain"];
-  ordinary = Quiet@Check[
-    Expand[domain[[2]]["OrdinaryExpression"]],
-    $Failed
-  ];
-  If[ordinary === $Failed,
-    Return[formBackendFailure[
-      "FORMExactAlgebraOrdinaryExpressionUnavailable",
-      <||>
-    ]]
-  ];
+  ordinary = domain[[2]]["OrdinaryExpression"];
   rendered = formExactAlgebraRender[ordinary, aliasData["Forward"]];
   If[FailureQ[rendered], Return[rendered]];
   symbolLine = If[

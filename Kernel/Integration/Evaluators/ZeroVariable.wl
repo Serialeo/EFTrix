@@ -2,18 +2,14 @@
    This is a terminal analytic contribution evaluator, not a collection or
    matrix-element assembler. *)
 
-ClearAll[EvaluateZeroVariableIntegral];
+ClearAll[zeroVariableIntegralEvaluation,EvaluateZeroVariableIntegral];
 
-EvaluateZeroVariableIntegral[
-  task:IntegralTaskIR[id_,d_Association]
-] := Module[{validation,expr},
-  validation=ValidateIntegralTaskIR[task];
-  If[FailureQ[validation],Return[validation,Module]];
+zeroVariableIntegralEvaluation[d_Association] := Module[{expr},
 
   If[
     d["Integration"]["Variables"]=!={} ||
       d["Integration"]["DeclaredSubintegrals"]=!={} ||
-      d["Cut"]["Particles"]=!={} ||
+      d["CutCount"]=!=0 ||
       d["Integration"]["SupportFactors"]=!={},
     Return[
       bareEvaluationFailure[
@@ -40,11 +36,12 @@ EvaluateZeroVariableIntegral[
   ];
 
   BareIntegralEvaluationIR[
-    {id,"ZeroVariable"},
+    {d["SourceBinding"]["ID"],"ZeroVariable"},
     <|
       "EvaluationKind"->"ZeroVariableIntegral",
-      "Sources"->{bareEvaluationSourceBinding[task]},
+      "Sources"->{d["SourceBinding"]},
       "Expression"->IRScalar[expr],
+      "AnalyticContext"->d["AnalyticContext"],
       "BareRegulatorStatus"->"Retained",
         "CalculationTarget"->d["CalculationTarget"]
     |>
@@ -53,3 +50,8 @@ EvaluateZeroVariableIntegral[
 
 EvaluateZeroVariableIntegral[___] :=
   bareEvaluationFailure["ExplicitIntegralTaskRequired"];
+
+EvaluateZeroVariableIntegral[task_IntegralTaskIR] := Module[{valid},
+  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid]];
+  zeroVariableIntegralEvaluation[integralTaskMathematicalInput[task,bareEvaluationSourceBinding[task]]]
+];

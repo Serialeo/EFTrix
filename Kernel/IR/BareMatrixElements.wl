@@ -12,10 +12,11 @@ ValidateBareMatrixElementIR[
       Sort[
         {
           "Expression",
+          "AnalyticContext",
           "BareRegulatorStatus",
           "CalculationTarget"
         }
-      ],
+      ] || !bareAnalyticContextQ[data["AnalyticContext"]],
     Return[
       bareEvaluationFailure[
         "IncompleteBareMatrixElementIR"

@@ -1,4 +1,5 @@
-(* Positive light-cone task parameterization; all current witnesses are mapped with the same chart and Jacobian. *)
+(* Positive light-cone coordinates; the density and current domain factors
+   are mapped once with the same chart and Jacobian. *)
 
 ClearAll[
   phaseSpaceParameterFailure,
@@ -25,7 +26,7 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
   {validation, data, integration, records, plusRecords, sourceVariables,
    targets, scales, declarations, groups, evidence, functions, rules,
    jacobian, mappedRecords, mappedMeasure, mappedExpression, integral,
-   witnesses, transform, chart, unbound},
+   context, chart, unbound},
   validation = ValidateIntegralTaskIR[task];
   If[FailureQ[validation], Return[validation]];
   data = task[[2]];
@@ -80,11 +81,12 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
   groups = GatherBy[declarations, First];
   If[AnyTrue[groups, Length[DeleteDuplicates[#]] > 1 &],
     Return[phaseSpaceParameterFailure["ConflictingCoordinateScaleDeclarations"]]];
-  evidence = BuildIntegralTaskTransformEvidence[task];
+  evidence = integralTaskTransformEvidence[task];
   If[FailureQ[evidence], Return[evidence]];
   If[AnyTrue[evidence, FailureQ[#] || #[[2, "Status"]] =!= "Qualified" &],
     Return[phaseSpaceParameterFailure["UnqualifiedSourcePhaseSpaceEvidence",
       <|"Evidence" -> evidence|>]]];
+  evidence=.;
   functions = positiveScalarMobiusChartData[#, sourceVariables, targets] & /@ charts;
   If[AnyTrue[functions, FailureQ], Return[SelectFirst[functions, FailureQ]]];
   rules = (#["Variable"] -> IRScalar[#["ForwardScalar"]] &) /@ functions;
@@ -97,42 +99,17 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
         "MassDimension" -> 0|>, record]], records];
   mappedExpression = IRProduct[{jacobian, data["Expression"] /. rules}];
   mappedMeasure = IRProduct[{jacobian, integration["Measure"] /. rules}];
-  witnesses = <|
-    "Measure" -> mappedMeasure, "MeasureApplication" -> "IncludedInExpression",
-    "SupportFactors" -> (integration["SupportFactors"] /. rules),
-    "SupportApplication" -> "IncludedInExpression",
-    "RegulatorFactors" -> (data["Regulators"]["Factors"] /. rules),
-    "RegulatorApplication" -> "IncludedInExpression",
-    "MeasurementFactors" -> (data["Transforms"]["MeasurementFactors"] /. rules),
-    "WeightApplication" -> "IncludedInExpression",
-    "SourceMomentumRouting" -> (data["Transforms"]["SourceMomentumRouting"] /. rules),
-    "Poles" -> data["Poles"]|>;
   integral = IRDeclaredIntegral[Lookup[mappedRecords, "Variable"],
     Lookup[mappedRecords, "Domain"], mappedExpression,
     <|"VariableDimensions" -> Lookup[mappedRecords, "Dimension"],
       "Measure" -> mappedMeasure, "MeasureApplication" -> "IncludedInExpression"|>];
   validation = ValidateIRDeclaredIntegral[integral];
   If[FailureQ[validation], Return[validation]];
-  transform = TransformEvidenceIR[{task[[1]], "PositivePhaseSpaceCompactification"},
-    <|"Kind" -> "PositivePhaseSpaceCompactification", "Status" -> "Qualified",
-      "SourceRepresentation" -> task, "TargetRepresentation" -> integral,
-      "Substitution" -> rules, "Jacobian" -> jacobian,
-      "Domain" -> <|"Status" -> "MappedWithSupport", "Source" -> records,
-        "Target" -> mappedRecords, "SupportFactors" -> witnesses["SupportFactors"]|>,
-      "Orientation" -> <|"Status" -> "Preserved", "Factor" -> IRScalar[1]|>,
-      "BranchConditions" -> Flatten[Lookup[functions, "DomainConditions"], 1],
-      "BoundaryTerms" -> <|"Status" -> "NotApplicable",
-        "Reason" -> "Change of variables on matched truncated open domains; no IBP, endpoint evaluation, limit exchange or convergence claim."|>,
-      "Provenance" -> <|"SourceTaskID" -> task[[1]],
-        "Construction" -> "PositiveScalarMobiusCharts", "InverseCharts" -> functions|>,
-      "Diagnostics" -> {}|>];
-  validation = ValidateTransformEvidenceIR[transform];
-  If[FailureQ[validation], Return[validation]];
-  <|"SourceTask" -> task, "Charts" -> charts, "Integral" -> integral,
-    "Variables" -> mappedRecords, "TargetWitnesses" -> witnesses,
-    "CoordinateScales" -> DeleteDuplicates[scales], "TransformEvidence" -> transform,
-    "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"]|>
+  context=integralParameterContext[task,DeleteDuplicates[scales]];
+  Join[context,<|"Integral"->integral,"Variables"->mappedRecords,
+    "OnShellParameterization"->(integration["OnShellParameterization"]/.rules),
+    "SupportFactors"->(integration["SupportFactors"]/.rules),
+    "RegulatorFactors"->(data["Regulators"]["Factors"]/.rules)|>]
 ];
 
 BuildPhaseSpaceParameterization[task_IntegralTaskIR, charts_List] := Module[{data},
@@ -143,81 +120,18 @@ BuildPhaseSpaceParameterization[task_IntegralTaskIR, charts_List] := Module[{dat
 BuildPhaseSpaceParameterization[task_, charts_] :=
   phaseSpaceParameterFailure["InvalidPhaseSpaceParameterizationInput"];
 
-(* Structural validation of an already-built parameterization. The source,
-   target integral and retained transform evidence must agree, but validation
-   never rebuilds the parameterization. *)
-ValidatePhaseSpaceParameterizationIR[
-  object:PhaseSpaceParameterizationIR[id_,data_Association]
-] := Module[
-  {required,source,integral,evidence,validated,scales},
-  required={
-    "SourceTask","Charts","Integral","Variables","TargetWitnesses",
-    "CoordinateScales","TransformEvidence","ContributionIdentity",
-    "CalculationTarget"
-  };
-  If[
-    Sort[Keys[data]]=!=Sort[required],
-    Return[
-      phaseSpaceParameterFailure[
-        "InvalidPhaseSpaceParameterizationIRData",
-        <|
-          "MissingKeys"->Complement[required,Keys[data]],
-          "UnknownKeys"->Complement[Keys[data],required]
-        |>
-      ],
-      Module
-    ]
-  ];
-
-  source=data["SourceTask"];
-  If[!MatchQ[source,_IntegralTaskIR],
-    Return[phaseSpaceParameterFailure["PhaseSpaceSourceTaskRequired"],Module]
-  ];
-  validated=ValidateIntegralTaskIR[source];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  integral=data["Integral"];
-  validated=ValidateIRDeclaredIntegral[integral];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  evidence=data["TransformEvidence"];
-  validated=ValidateTransformEvidenceIR[evidence];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  scales=data["CoordinateScales"];
-  If[
-    !ListQ[data["Charts"]] ||
-      !AllTrue[data["Charts"],AssociationQ] ||
-      !ListQ[data["Variables"]] ||
-      !AllTrue[data["Variables"],AssociationQ] ||
-      !AssociationQ[data["TargetWitnesses"]] ||
-      !ListQ[scales] ||
-      !AllTrue[
-        scales,
-        MatchQ[#,_IRScalarParameter] &&
-          !FailureQ[ValidateIRScalarParameter[#]]&
-      ] ||
-      !SameQ[id,{source[[1]],"PositivePhaseSpaceCompactification"}] ||
-      !SameQ[evidence[[2,"SourceRepresentation"]],source] ||
-      !SameQ[evidence[[2,"TargetRepresentation"]],integral] ||
-      !SameQ[
-        data["ContributionIdentity"],
-        source[[2,"ContributionIdentity"]]
-      ] ||
-      !SameQ[
-        data["CalculationTarget"],
-        source[[2,"CalculationTarget"]]
-      ] ||
-      !FreeQ[data,_Failure|$Failed|$Aborted],
-    Return[
-      phaseSpaceParameterFailure[
-        "InconsistentPhaseSpaceParameterizationIR"
-      ],
-      Module
-    ]
-  ];
-
+(* Validate the current representation only; chart identities were proved
+   when the constructor consumed the task. *)
+ValidatePhaseSpaceParameterizationIR[object:PhaseSpaceParameterizationIR[_,data_Association]] := Module[{valid},
+  If[!integralParameterContextQ[data] ||
+      !ContainsAll[Keys[data],{"Integral","Variables","OnShellParameterization","SupportFactors","RegulatorFactors"}] ||
+      !AllTrue[Lookup[data,{"Variables","OnShellParameterization","SupportFactors","RegulatorFactors"}],ListQ] ||
+      !AllTrue[data["Variables"],AssociationQ] || !FreeQ[data,_Failure|_Missing|$Failed|$Aborted],
+    Return[phaseSpaceParameterFailure["InvalidPhaseSpaceParameterizationIRData"]]];
+  valid=ValidateIRDeclaredIntegral[data["Integral"]];If[FailureQ[valid],Return[valid]];
+  If[data["Integral"][[1]]=!=Lookup[data["Variables"],"Variable"] ||
+      data["Integral"][[2]]=!=Lookup[data["Variables"],"Domain"],
+    Return[phaseSpaceParameterFailure["PhaseSpaceCoordinateDomainMismatch"]]];
   object
 ];
-ValidatePhaseSpaceParameterizationIR[_] :=
-  phaseSpaceParameterFailure["InvalidPhaseSpaceParameterizationIR"];
+ValidatePhaseSpaceParameterizationIR[_] := phaseSpaceParameterFailure["InvalidPhaseSpaceParameterizationIR"];

@@ -264,7 +264,9 @@ EvaluateOneLoopNullScaleIntegral[task_IntegralTaskIR] := Module[{data},
     data,
     BareIntegralEvaluationIR[
       {task[[1]], "OneLoopNullScaleZero"},
-      Join[<|"Sources"->{bareEvaluationSourceBinding[task]}|>,KeyTake[
+      Join[<|"Sources"->{bareEvaluationSourceBinding[task]},
+        "AnalyticContext"->bareAnalyticContext[{task},{},{},
+          {data["AnalyticContinuation"]},{}]|>,KeyTake[
         data,
         {
           "EvaluationKind","Expression",

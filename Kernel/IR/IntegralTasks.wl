@@ -312,7 +312,9 @@ integralTaskValidation[data_Association] := Module[
     ! integralTaskNestedKeysQ[
       cut,
       {"Particles", "MeasureData", "ConstraintReduction", "MomentumBases"}
-    ] || ! ListQ[cut["Particles"]] || ! ListQ[cut["MeasureData"]],
+    ] || ! ListQ[cut["Particles"]] || ! ListQ[cut["MeasureData"]] ||
+      ! AssociationQ[cut["ConstraintReduction"]] ||
+      ! ListQ[cut["ConstraintReduction"]["ResidualConstraints"]],
     Return[integralTaskFailure[
       "InvalidIntegralTaskCutData",
       <|"Cut" -> cut|>

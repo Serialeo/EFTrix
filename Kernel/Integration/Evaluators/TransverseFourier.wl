@@ -1,4 +1,4 @@
-(* Current parameterization to transverse Fourier reduction. Reconstructs source data, conditions, witnesses and transform evidence. *)
+(* Exact angular Fourier integration; retain the current integral and its domain. *)
 
 ClearAll[
   transverseFourierParameterAssumptions,
@@ -8,26 +8,7 @@ ClearAll[
 ];
 
 transverseFourierParameterAssumptions[data_Association] := Module[
-  {parameters, records, parameterAssumptions, variableAssumptions,
-   supportFactors, supportAssumptions},
-  parameters = DeleteDuplicates@Cases[
-    {data["SourceTask"][[2, "Parameters"]], data["CoordinateScales"]},
-    p_IRScalarParameter :> p,
-    Infinity
-  ];
-  parameterAssumptions = Flatten@Map[
-    Function[p,
-      Module[{pd = p[[2]], ordinary},
-        ordinary = coefficientDomainToOrdinary[pd["Expression"]];
-        If[
-          MissingQ[ordinary],
-          {},
-          Join[{Element[ordinary, pd["Domain"]]}, pd["Assumptions"]]
-        ]
-      ]
-    ],
-    parameters
-  ];
+  {records, variableAssumptions, supportFactors, supportAssumptions},
   records = data["Variables"];
   variableAssumptions = Flatten@Map[
     Function[record,
@@ -39,15 +20,11 @@ transverseFourierParameterAssumptions[data_Association] := Module[
     ],
     records
   ];
-  supportFactors = Lookup[
-    Lookup[data, "TargetWitnesses", <||>],
-    "SupportFactors",
-    {}
-  ];
+  supportFactors = data["SupportFactors"];
   (* A theta support is used here only on the interior of its support to prove
      the local Fourier scale is real.  The endpoint itself is not removed; it
      remains an endpoint of the target radial/scalar integral and is carried in
-     the transform evidence for later distribution/regulator treatment. *)
+     current support for later distribution/regulator treatment. *)
   supportAssumptions = DeleteMissing@Map[
     Function[factor,
       Replace[
@@ -61,7 +38,7 @@ transverseFourierParameterAssumptions[data_Association] := Module[
     supportFactors
   ];
   DeleteDuplicates@Join[
-    parameterAssumptions,
+    data["ParameterAssumptions"],
     variableAssumptions,
     supportAssumptions
   ]
@@ -70,17 +47,16 @@ transverseFourierParameterAssumptions[data_Association] := Module[
 transverseFourierData[
   source : PhaseSpaceParameterizationIR[sourceID_, sourceData_Association]
 ] := Module[
-  {validated, sourceTask, sourceIntegral, records, transverseRecords,
+  {validated, sourceIntegral, records, transverseRecords,
    transverseRecord, transverse, dimension, parentSpace, parameterizations,
    parameterization, momentumRule, directions, rules, stabilized, terms, radial,
    positionSpaces, metricFactors, metricFactor, assumptions, termData,
    targetRecords, radialRecord, radialJacobian, targetExpression, sourceMeasure,
    scalarizedMeasure, targetMeasure, targetIntegral, targetValidation, sourceWitnesses,
-   supportFactors, regulatorFactors, witnessFailure, targetWitnesses,
-   evidence, evidenceValidation},
+   supportFactors, regulatorFactors, witnessFailure,
+   context},
   validated = ValidatePhaseSpaceParameterizationIR[source];
   If[FailureQ[validated], Return[validated]];
-  sourceTask = sourceData["SourceTask"];
   sourceIntegral = sourceData["Integral"];
   records = sourceData["Variables"];
   transverseRecords = Select[records, #["Role"] === "Transverse" &];
@@ -101,7 +77,7 @@ transverseFourierData[
     ]]
   ];
   parentSpace = transverse[[2]];
-  parameterizations = sourceTask[[2, "Integration", "OnShellParameterization"]];
+  parameterizations = sourceData["OnShellParameterization"];
   parameterization = SelectFirst[
     parameterizations,
     Lookup[#, "TransverseVariable", Missing["NotSpecified"]] === transverse &,
@@ -215,39 +191,21 @@ transverseFourierData[
     ]]
   ];
   targetMeasure = transverseFourierProduct[{radialJacobian, scalarizedMeasure}];
-  sourceWitnesses = sourceData["TargetWitnesses"];
+  sourceWitnesses = sourceData;
   supportFactors = transverseFourierReduceWitness[
       #, transverse, directions, parentSpace, rules,
       First[termData]["SelfScalarProductRule"]
-    ] & /@ Lookup[sourceWitnesses, "SupportFactors", {}];
+    ] & /@ sourceWitnesses["SupportFactors"];
   regulatorFactors = transverseFourierReduceWitness[
       #, transverse, directions, parentSpace, rules,
       First[termData]["SelfScalarProductRule"]
-    ] & /@ Lookup[sourceWitnesses, "RegulatorFactors", {}];
+    ] & /@ sourceWitnesses["RegulatorFactors"];
   witnessFailure = SelectFirst[
     Join[supportFactors, regulatorFactors],
     FailureQ,
     Missing["NotFound"]
   ];
   If[FailureQ[witnessFailure], Return[witnessFailure]];
-  targetWitnesses = <|
-    "Measure" -> targetMeasure,
-    "MeasureApplication" -> "IncludedInExpression",
-    "SupportFactors" -> supportFactors,
-    "SupportApplication" -> "IncludedInExpression",
-    "RegulatorFactors" -> regulatorFactors,
-    "RegulatorApplication" -> "IncludedInExpression",
-    "MeasurementFactors" -> <|
-      "Status" -> "ConsumedByFourierBesselTransform",
-      "SourceFactors" -> Lookup[sourceWitnesses, "MeasurementFactors", {}]
-    |>,
-    "WeightApplication" -> "ConsumedIntoExpression",
-    "SourceMomentumRouting" -> Lookup[
-      sourceWitnesses,
-      "SourceMomentumRouting",
-      Missing["NotSpecified"]
-    ]
-  |>;
   targetIntegral = IRDeclaredIntegral[
     Lookup[targetRecords, "Variable"],
     Lookup[targetRecords, "Domain"],
@@ -260,75 +218,17 @@ transverseFourierData[
   ];
   targetValidation = ValidateIRDeclaredIntegral[targetIntegral];
   If[FailureQ[targetValidation], Return[targetValidation]];
-  evidence = TransformEvidenceIR[
-    {sourceID, "FourierBesselTransform"},
-    <|
-      "Kind" -> "FourierBesselTransform",
-      "Status" -> "Qualified",
-      "SourceRepresentation" -> source,
-      "TargetRepresentation" -> targetIntegral,
-      "Substitution" -> <|
-        "OrthogonalityRules" -> rules,
-        "RadialCoordinate" -> radial,
-        "EuclideanNormFactor" -> metricFactor,
-        "TermTransforms" -> KeyTake[
-          #,
-          {
-            "PhaseData", "FourierScale", "BesselOrder",
-            "ZeroScaleAngularLimit", "SelfScalarProductRule"
-          }
-        ] & /@ termData
-      |>,
-      "Jacobian" -> radialJacobian,
-      "Domain" -> <|
-        "Status" -> "MappedWithSupport",
-        "Source" -> <|"Variable" -> transverse, "Domain" -> "Full",
-          "Dimension" -> dimension|>,
-        "Target" -> <|"Variable" -> radial, "Domain" -> "NonNegative",
-          "AngularIntegration" -> "ExactFourierBessel"|>
-      |>,
-      "Orientation" -> <|"Status" -> "Preserved", "Factor" -> IRScalar[1]|>,
-      "BranchConditions" -> {
-        <|"EuclideanNormFactor" -> metricFactor|>,
-        <|"FourierScale" -> "Real", "AbsoluteValueUsed" -> True|>,
-        <|
-          "ZeroFourierScale" -> "ContinuousExtension",
-          "AngularKernelLimits" -> Lookup[termData, "ZeroScaleAngularLimit"]
-        |>,
-        <|
-          "FourierScaleRealityProofAssumptions" -> assumptions,
-          "SupportBoundaryTreatment" ->
-            "Support interior is used only for the reality proof; support endpoints remain in the target integral for later endpoint/distribution analysis."
-        |>
-      },
-      "BoundaryTerms" -> <|
-        "Status" -> "NotApplicable",
-        "Reason" -> "Exact radial coordinates and exact angular Fourier integration; no integration by parts, endpoint discard or regulator limit is taken."
-      |>,
-      "Provenance" -> <|
-        "SourceTaskID" -> sourceTask[[1]],
-        "SourceParameterizationID" -> sourceID,
-        "Construction" -> "ExactScalarTransverseFourierBesselReduction"
-      |>,
-      "Diagnostics" -> {}
-    |>
-  ];
-  evidenceValidation = ValidateTransformEvidenceIR[evidence];
-  If[FailureQ[evidenceValidation], Return[evidenceValidation]];
-  <|
-    "SourceParameterization" -> source,
-    "Integral" -> targetIntegral,
-    "Variables" -> targetRecords,
-    "TransverseVariable" -> transverse,
-    "RadialVariable" -> radial,
-    "TransverseDimension" -> dimension,
-    "EuclideanNormFactor" -> metricFactor,
-    "TermData" -> termData,
-    "TargetWitnesses" -> targetWitnesses,
-    "TransformEvidence" -> evidence,
-    "ContributionIdentity" -> sourceData["ContributionIdentity"],
-    "CalculationTarget" -> sourceData["CalculationTarget"]
-  |>
+  context=bareMergeAnalyticContexts[{sourceData["AnalyticContext"],
+    bareAnalyticContext[{},{},{},
+      {"The transverse angular Fourier integral uses the real Fourier scale and its absolute value; the angular kernel includes its continuous zero-scale extension."},{}]}];
+  If[FailureQ[context],Return[context]];
+  Join[KeyTake[sourceData,{"SourceBinding","CalculationTarget","RegulatorParameters",
+      "ParameterAssumptions","BindingAssumptions"}],
+    <|"Integral"->targetIntegral,"Variables"->targetRecords,
+      "TransverseDimension"->dimension,"SupportFactors"->supportFactors,
+      "RegulatorFactors"->regulatorFactors,"Assumptions"->assumptions,
+      "AnalyticContext"->context|>]
+
 ];
 
 ReduceTransverseFourier[source_PhaseSpaceParameterizationIR] := Module[{data},
@@ -348,80 +248,16 @@ ReduceTransverseFourier[source_] := transverseFourierFailure[
   <|"Source" -> HoldForm[source]|>
 ];
 
-ValidateTransverseFourierReductionIR[
-  object:TransverseFourierReductionIR[id_,data_Association]
-] := Module[
-  {required,source,sourceData,integral,evidence,validated},
-  required={
-    "SourceParameterization","Integral","Variables","TransverseVariable",
-    "RadialVariable","TransverseDimension","EuclideanNormFactor","TermData",
-    "TargetWitnesses","TransformEvidence","ContributionIdentity",
-    "CalculationTarget"
-  };
-  If[
-    Sort[Keys[data]]=!=Sort[required],
-    Return[
-      transverseFourierFailure[
-        "InvalidTransverseFourierReductionIRData",
-        <|
-          "MissingKeys"->Complement[required,Keys[data]],
-          "UnknownKeys"->Complement[Keys[data],required]
-        |>
-      ],
-      Module
-    ]
-  ];
-
-  source=data["SourceParameterization"];
-  If[!MatchQ[source,_PhaseSpaceParameterizationIR],
-    Return[
-      transverseFourierFailure[
-        "SourcePhaseSpaceParameterizationRequired"
-      ],
-      Module
-    ]
-  ];
-  validated=ValidatePhaseSpaceParameterizationIR[source];
-  If[FailureQ[validated],Return[validated,Module]];
-  sourceData=source[[2]];
-
-  integral=data["Integral"];
-  validated=ValidateIRDeclaredIntegral[integral];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  evidence=data["TransformEvidence"];
-  validated=ValidateTransformEvidenceIR[evidence];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  If[
-    !SameQ[id,{source[[1]],"FourierBesselTransform"}] ||
-      !ListQ[data["Variables"]] ||
-      !AllTrue[data["Variables"],AssociationQ] ||
-      !ListQ[data["TermData"]] ||
-      !AssociationQ[data["TargetWitnesses"]] ||
-      !SameQ[evidence[[2,"SourceRepresentation"]],source] ||
-      !SameQ[evidence[[2,"TargetRepresentation"]],integral] ||
-      !SameQ[
-        data["ContributionIdentity"],
-        sourceData["ContributionIdentity"]
-      ] ||
-      !SameQ[
-        data["CalculationTarget"],
-        sourceData["CalculationTarget"]
-      ] ||
-      !FreeQ[data,_Failure|$Failed|$Aborted],
-    Return[
-      transverseFourierFailure[
-        "InconsistentTransverseFourierReductionIR"
-      ],
-      Module
-    ]
-  ];
-
+ValidateTransverseFourierReductionIR[object:TransverseFourierReductionIR[_,data_Association]] := Module[{valid},
+  If[!integralParameterContextQ[data] ||
+      !ContainsAll[Keys[data],{"Integral","Variables","TransverseDimension","SupportFactors","RegulatorFactors","Assumptions"}] ||
+      !AllTrue[Lookup[data,{"Variables","SupportFactors","RegulatorFactors","Assumptions"}],ListQ] ||
+      !AllTrue[data["Variables"],AssociationQ] || !FreeQ[data,_Failure|_Missing|$Failed|$Aborted],
+    Return[transverseFourierFailure["InvalidTransverseFourierReductionIRData"]]];
+  valid=ValidateIRDeclaredIntegral[data["Integral"]];If[FailureQ[valid],Return[valid]];
+  If[data["Integral"][[1]]=!=Lookup[data["Variables"],"Variable"] ||
+      data["Integral"][[2]]=!=Lookup[data["Variables"],"Domain"],
+    Return[transverseFourierFailure["FourierCoordinateDomainMismatch"]]];
   object
 ];
-
-ValidateTransverseFourierReductionIR[_] :=
-  transverseFourierFailure[
-    "InvalidTransverseFourierReductionIR"
-  ];
+ValidateTransverseFourierReductionIR[_] := transverseFourierFailure["InvalidTransverseFourierReductionIR"];

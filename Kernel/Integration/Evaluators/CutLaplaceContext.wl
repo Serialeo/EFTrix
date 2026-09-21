@@ -1,20 +1,14 @@
 (* Shared source, frame and boundary-value context for the supported cut Laplace evaluators. *)
-ClearAll[cutLaplaceSourceTask,cutLaplaceSourceData,cutLaplaceContext,cutLaplaceBoundaryData];
-
-(* The original task has one owner on a transformation chain. *)
-cutLaplaceSourceTask[LightConeScalarKernelIR[_,d_Association]] := d["SourceTask"];
-cutLaplaceSourceTask[LoopIntegratedCutKernelIR[_,d_Association]] :=
-  cutLaplaceSourceTask[d["SourceScalarKernel"]];
-cutLaplaceSourceTask[_] := laplaceFourierFailure["ExplicitCutSourceChainRequired"];
+ClearAll[cutLaplaceSourceData,cutLaplaceContext,cutLaplaceBoundaryData];
 
 cutLaplaceSourceData[x_LightConeScalarKernelIR] := Module[{v=ValidateLightConeScalarKernelIR[x]},
   If[FailureQ[v],v,x[[2]]]];
 cutLaplaceSourceData[x_LoopIntegratedCutKernelIR] := Module[{v=ValidateLoopIntegratedCutKernelIR[x]},
-  If[FailureQ[v],v,Join[x[[2]],KeyTake[x[[2,"SourceScalarKernel",2]],{"SourceTask","Frame"}]]]];
+  If[FailureQ[v],v,x[[2]]]];
 cutLaplaceSourceData[_] := laplaceFourierFailure["ScalarOrLoopIntegratedCutKernelRequired"];
 
 cutLaplaceContext[source_,requirements_Association] := Module[
-  {data,task,bparameter,b2,assumptions,dimension,frame},
+  {data,bparameter,b2,assumptions,dimension,frame,analyticContext},
   data=cutLaplaceSourceData[source];If[FailureQ[data],Return[data]];
   If[Sort[Keys[requirements]]=!=Sort[{"SquaredDistance"}],
     Return[laplaceFourierFailure["ExplicitSquaredDistanceRequirementRequired"]]];
@@ -23,8 +17,7 @@ cutLaplaceContext[source_,requirements_Association] := Module[
   b2=coefficientDomainToOrdinary[bparameter[[2,"Expression"]]];
   If[bparameter[[2,"MassDimension"]]=!=-2 || bparameter[[2,"Domain"]]=!=Reals,
     Return[laplaceFourierFailure["RealLengthSquaredDeclarationRequired"]]];
-  task=data["SourceTask"];
-  assumptions=And[loopScalarParameterAssumptions[task],Element[b2,Reals],
+  assumptions=And[data["Assumptions"],Element[b2,Reals],
     And@@bparameter[[2,"Assumptions"]]];
   If[TrueQ[FullSimplify[assumptions]===False] ||
       !TrueQ[FullSimplify[b2>0,Assumptions->assumptions]],
@@ -33,11 +26,16 @@ cutLaplaceContext[source_,requirements_Association] := Module[
   If[MissingQ[dimension],Return[laplaceFourierFailure["ExplicitGenericDimensionRequired"]]];
   frame=phaseSpaceLightConeBasisData[data["Frame"]];If[FailureQ[frame],Return[frame]];
   If[Length[data["Positions"]]=!=1 ||
-      task[[2,"Integration","SupportFactors"]]=!={},
+      data["SupportFactors"]=!={},
     Return[laplaceFourierFailure["OneTransversePositionAndUnboundedPositiveCutDomainRequired"]]];
-  <|"Source"->source,"Data"->data,"Task"->task,
-    "DistanceParameter"->bparameter,"SquaredDistance"->b2,
-    "DistanceDefinition"->IRScalarProduct[frame["MomentumSpace"],First[data["Positions"]],First[data["Positions"]]]==-IRScalar[b2],
+  analyticContext=bareMergeAnalyticContexts[{data["AnalyticContext"],bareAnalyticContext[{},
+      {IRScalarProduct[frame["MomentumSpace"],First[data["Positions"]],First[data["Positions"]]]==-IRScalar[b2]},
+      {assumptions,b2>0},
+      {"Positive real squared distance; powers use the real logarithm on positive bases. Hypergeometric functions continue from their defining series to the negative real argument axis without crossing the positive-real branch cut. Regulator dependence is meromorphic, with poles retained."},
+      {bparameter}]}];
+  If[FailureQ[analyticContext],Return[analyticContext]];
+  <|"Data"->data,"DistanceParameter"->bparameter,"SquaredDistance"->b2,
+    "AnalyticContext"->analyticContext,
     "Assumptions"->assumptions,"Dimension"->data["Dimension"],
     "DimensionSymbol"->dimension,"Frame"->frame|>
 ];

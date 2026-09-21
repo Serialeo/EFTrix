@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bin/eftrix-kernel and bin/eftrix-exec source this file automatically.
+# Runtime/eftrix-kernel and Runtime/eftrix-exec source this file automatically.
 # Paths follow this checkout; optional local configuration stays in Config/.
 _eftrix_project_root="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"
 _eftrix_load_local_configuration() {
@@ -96,7 +96,7 @@ for _eftrix_prefix in \
     _eftrix_prepend_directory PKG_CONFIG_PATH "$_eftrix_prefix/lib/pkgconfig"
 done
 _eftrix_prepend_directory PATH "$EFTRIX_SOFTWARE_ROOT/bin"
-_eftrix_prepend_directory PATH "$EFTRIX_SOURCE_ROOT/bin"
+_eftrix_prepend_directory PATH "$EFTRIX_SOURCE_ROOT/Runtime"
 _eftrix_prepend_directory LD_LIBRARY_PATH "$EFTRIX_FINITEFLOW_WOLFRAM_ROOT"
 if [[ -n "$EFTRIX_WOLFRAM_ROOT" ]]; then
     _eftrix_prepend_directory LD_LIBRARY_PATH "$EFTRIX_WOLFRAM_ROOT/SystemFiles/Links/MathLink/DeveloperKit/$EFTRIX_WOLFRAM_SYSTEM_ID/CompilerAdditions"

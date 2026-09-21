@@ -1,7 +1,7 @@
 (* NeatIBP 1.1 -> Kira user-defined-system backend for already-qualified
    polynomial IBP families.  This backend does not construct a family from an
    IntegralTaskIR and does not reinterpret NeatIBP spanning cuts as physical
-   cuts.  All communication lives in the caller-authorized one-shot job root. *)
+   cuts.  All communication lives in an execution-owned child of the declared job directory. *)
 
 ClearAll[
   neatIBPBackendFailure,
@@ -16,11 +16,6 @@ ClearAll[
   neatIBPReductionContext,
   neatIBPReductionJobContext,
   neatIBPJobPaths,
-  neatIBPCleanupPath,
-  neatIBPCleanupJobPaths,
-  neatIBPFailureWithCleanup,
-  neatIBPAbortWithCleanup,
-  neatIBPWriteFile,
   neatIBPPreloadedCommand,
   neatIBPParseExpression,
   neatIBPParseReduction,
@@ -256,11 +251,9 @@ neatIBPReductionJobContext[data_Association] := Module[
   data
 ];
 
-neatIBPJobPaths[backend : NeatIBPBackend[_, data_Association]] := Module[{root, output},
-  root = data["JobDirectory"];
+neatIBPJobPaths[root_String] := Module[{output},
   output = FileNameJoin[{root, "outputs", "eftrix"}];
   <|
-    "Root" -> root,
     "Kinematics" -> FileNameJoin[{root, "kinematics.txt"}],
     "Targets" -> FileNameJoin[{root, "targetIntegrals.txt"}],
     "Config" -> FileNameJoin[{root, "config.txt"}],
@@ -270,68 +263,6 @@ neatIBPJobPaths[backend : NeatIBPBackend[_, data_Association]] := Module[{root, 
     ],
     "Masters" -> FileNameJoin[{output, "results", "MI_all.txt"}]
   |>
-];
-
-neatIBPCleanupPath[path_String] := Quiet@Check[
-  Which[
-    DirectoryQ[path], DeleteDirectory[path, DeleteContents -> True]; True,
-    FileExistsQ[path], DeleteFile[path]; True,
-    True, True
-  ],
-  neatIBPBackendFailure["NeatIBPCleanupFailed", <|"Path" -> path|>]
-];
-
-neatIBPCleanupJobPaths[paths_Association] := Module[{cleanup, remaining},
-  cleanup = neatIBPCleanupPath[paths["Root"]];
-  remaining = Select[Values[paths], FileExistsQ[#] || DirectoryQ[#] &];
-  If[
-    FailureQ[cleanup] || remaining =!= {},
-    neatIBPBackendFailure[
-      "NeatIBPCleanupFailed",
-      <|
-        "Cause" -> If[FailureQ[cleanup], cleanup, None],
-        "UncleanedPaths" -> remaining
-      |>
-    ],
-    True
-  ]
-];
-
-neatIBPFailureWithCleanup[failure_Failure, cleanup_] := If[
-  FailureQ[cleanup],
-  neatIBPBackendFailure[
-    "NeatIBPFailureAndCleanupFailed",
-    <|"PrimaryFailure" -> failure, "CleanupFailure" -> cleanup|>
-  ],
-  failure
-];
-
-neatIBPAbortWithCleanup[workID_, paths_Association] := Module[{cleanup},
-  cleanup = neatIBPCleanupJobPaths[paths];
-  If[
-    FailureQ[cleanup],
-    neatIBPBackendFailure[
-      "NeatIBPAbortAndCleanupFailed",
-      <|
-        "AbortFailure" -> neatIBPBackendFailure[
-          "NeatIBPReductionAborted",
-          <|"WorkID" -> workID|>
-        ],
-        "CleanupFailure" -> cleanup
-      |>
-    ],
-    Abort[]
-  ]
-];
-
-neatIBPWriteFile[path_String, text_String] := Module[{stream},
-  stream = Quiet@Check[OpenWrite[path, CharacterEncoding -> "UTF-8"], $Failed];
-  If[stream === $Failed,
-    Return[neatIBPBackendFailure["NeatIBPInputWriteFailed", <|"Path" -> path|>]]
-  ];
-  WriteString[stream, text];
-  Close[stream];
-  True
 ];
 
 (* The NeatIBP SparseRREF LibraryLink object in the locked upstream layout
@@ -457,9 +388,7 @@ RunNeatIBPReduction[
   job : NeatIBPReductionJob[workID_, data_Association]
 ] := Module[
   {
-    context, backend, backendData, qualification, problem, aliases, files, paths, root,
-    writeResults, writeFailure, runResult, checkResult, reductionText, mastersText,
-    reduction, masters, payload, cleanup, result, outputPath, packageRoot,
+    context, backend, backendData, qualification, problem, aliases, files, packageRoot,
     dependencyPaths, missingDependencies
   },
   context = neatIBPReductionJobContext[data];
@@ -470,8 +399,6 @@ RunNeatIBPReduction[
   problem = qualification[[2, "Requirements", "Problem"]];
   aliases = context["AliasData"];
   files = context["Files"];
-  paths = neatIBPJobPaths[backend];
-  root = paths["Root"];
   packageRoot = backendData["PackageRoot"];
   If[
     ! DirectoryQ[packageRoot] ||
@@ -499,149 +426,48 @@ RunNeatIBPReduction[
       <|"MissingDependencies" -> Association[missingDependencies]|>
     ]]
   ];
-  If[DirectoryQ[root] && FileNames[All, root] =!= {},
-    Return[neatIBPBackendFailure[
-      "NeatIBPJobDirectoryNotEmpty",
-      <|"JobDirectory" -> root|>
+  executionWithOwnedWorkspace[backendData["JobDirectory"],"neatibp",
+    Function[{directory,write,run},Module[
+      {paths,runResult,checkResult,reductionText,mastersText,reduction,masters,payload,result},
+      paths=neatIBPJobPaths[directory];
+      write["kinematics.txt",files["kinematics.txt"]];
+      write["targetIntegrals.txt",files["targetIntegrals.txt"]];
+      write["config.txt",files["config.txt"]];
+      runResult=executionCaptureProcess[run,neatIBPPreloadedCommand[backendData,
+        {"/bin/bash",FileNameJoin[{packageRoot,"run.sh"}],paths["Config"]}]];
+      If[FailureQ[runResult],Return[runResult,Module]];
+      If[runResult["ExitCode"]=!=0,
+        Return[neatIBPBackendFailure["NeatIBPExternalExecutionFailed",
+          <|"ProcessResult"->runResult|>],Module]];
+      If[!FileExistsQ[paths["Reduction"]] || !FileExistsQ[paths["Masters"]],
+        Return[neatIBPBackendFailure["NeatIBPOutputMissing",<|
+          "ReductionPath"->paths["Reduction"],"MastersPath"->paths["Masters"],
+          "ProcessResult"->runResult|>],Module]];
+      checkResult=executionCaptureProcess[run,neatIBPPreloadedCommand[backendData,
+        {backendData["WolframKernel"],"-script",
+          FileNameJoin[{packageRoot,"CheckIBP.wl"}],paths["Output"]}]];
+      If[FailureQ[checkResult],Return[checkResult,Module]];
+      If[checkResult["ExitCode"]=!=0 || !neatIBPCheckPassedQ[checkResult["StandardOutput"]],
+        Return[neatIBPBackendFailure["NeatIBPIndependentCheckFailed",
+          <|"ProcessResult"->checkResult|>],Module]];
+      reductionText=Quiet@Check[Import[paths["Reduction"],"Text"],$Failed];
+      mastersText=Quiet@Check[Import[paths["Masters"],"Text"],$Failed];
+      If[!StringQ[reductionText] || !StringQ[mastersText],
+        Return[neatIBPBackendFailure["NeatIBPOutputReadFailed"],Module]];
+      reduction=neatIBPParseReduction[reductionText,aliases,problem];
+      If[FailureQ[reduction],Return[reduction,Module]];
+      masters=neatIBPParseMasters[mastersText,aliases,problem];
+      If[FailureQ[masters],Return[masters,Module]];
+      payload=kiraValidateReductionPayload[reduction,masters,problem];
+      If[FailureQ[payload],Return[payload,Module]];
+      result=IBPReductionResultIR[workID,<|
+        "ProblemID"->problem[[1]],"Results"->payload["Results"],"Masters"->payload["Masters"],
+        "Backend"-><|"Name"->"NeatIBPToKira","NeatIBPRevision"->backend[[1]],
+          "KiraVersion"->backendData["KiraVersion"],"FireFlyRevision"->backendData["FireFlyRevision"],
+          "SingularVersion"->backendData["SingularVersion"],"SpaSMRevision"->backendData["SpaSMRevision"]|>,
+        "ProblemSignature"->Hash[problem,"SHA256"]|>];
+      ValidateIBPReductionResultIR[result]
     ]]
-  ];
-  If[! DirectoryQ[root],
-    If[
-      Quiet@Check[CreateDirectory[root, CreateIntermediateDirectories -> True], $Failed] === $Failed,
-      Return[neatIBPBackendFailure[
-        "NeatIBPJobDirectoryCreateFailed",
-        <|"JobDirectory" -> root|>
-      ]]
-    ]
-  ];
-  CheckAbort[
-    writeResults = {
-      neatIBPWriteFile[paths["Kinematics"], files["kinematics.txt"]],
-      neatIBPWriteFile[paths["Targets"], files["targetIntegrals.txt"]],
-      neatIBPWriteFile[paths["Config"], files["config.txt"]]
-    };
-    writeFailure = SelectFirst[writeResults, FailureQ, None];
-    If[FailureQ[writeFailure],
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[writeFailure, cleanup]]
-    ];
-    runResult = Quiet@Check[
-      RunProcess[
-        neatIBPPreloadedCommand[
-          backendData,
-          {"/bin/bash", FileNameJoin[{packageRoot, "run.sh"}], paths["Config"]}
-        ],
-        All,
-        ProcessDirectory -> root
-      ],
-      $Failed
-    ];
-    If[
-      runResult === $Failed || ! AssociationQ[runResult] || runResult["ExitCode"] =!= 0,
-      result = neatIBPBackendFailure[
-        "NeatIBPExternalExecutionFailed",
-        <|
-          "ExitCode" -> If[AssociationQ[runResult], Lookup[runResult, "ExitCode", Missing[]], Missing[]],
-          "StandardOutput" -> If[AssociationQ[runResult], Lookup[runResult, "StandardOutput", ""], ""],
-          "StandardError" -> If[AssociationQ[runResult], Lookup[runResult, "StandardError", ""], ""]
-        |>
-      ];
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[result, cleanup]]
-    ];
-    outputPath = paths["Output"];
-    If[! FileExistsQ[paths["Reduction"]] || ! FileExistsQ[paths["Masters"]],
-      result = neatIBPBackendFailure[
-        "NeatIBPOutputMissing",
-        <|
-          "OutputPath" -> outputPath,
-          "ReductionPath" -> paths["Reduction"],
-          "ReductionExists" -> FileExistsQ[paths["Reduction"]],
-          "MastersPath" -> paths["Masters"],
-          "MastersExists" -> FileExistsQ[paths["Masters"]],
-          "StandardOutput" -> Lookup[runResult, "StandardOutput", ""],
-          "StandardError" -> Lookup[runResult, "StandardError", ""]
-        |>
-      ];
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[result, cleanup]]
-    ];
-    checkResult = Quiet@Check[
-      RunProcess[
-        neatIBPPreloadedCommand[
-          backendData,
-          {
-            backendData["WolframKernel"], "-script",
-            FileNameJoin[{packageRoot, "CheckIBP.wl"}], outputPath
-          }
-        ],
-        All,
-        ProcessDirectory -> root
-      ],
-      $Failed
-    ];
-    If[
-      checkResult === $Failed || ! AssociationQ[checkResult] ||
-        checkResult["ExitCode"] =!= 0 ||
-        ! neatIBPCheckPassedQ[Lookup[checkResult, "StandardOutput", ""]],
-      result = neatIBPBackendFailure[
-        "NeatIBPIndependentCheckFailed",
-        <|
-          "ExitCode" -> If[AssociationQ[checkResult], Lookup[checkResult, "ExitCode", Missing[]], Missing[]],
-          "StandardOutput" -> If[AssociationQ[checkResult], Lookup[checkResult, "StandardOutput", ""], ""],
-          "StandardError" -> If[AssociationQ[checkResult], Lookup[checkResult, "StandardError", ""], ""]
-        |>
-      ];
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[result, cleanup]]
-    ];
-    reductionText = Quiet@Check[Import[paths["Reduction"], "Text"], $Failed];
-    mastersText = Quiet@Check[Import[paths["Masters"], "Text"], $Failed];
-    If[MemberQ[{reductionText, mastersText}, $Failed],
-      result = neatIBPBackendFailure["NeatIBPOutputReadFailed"];
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[result, cleanup]]
-    ];
-    reduction = neatIBPParseReduction[reductionText, aliases, problem];
-    If[FailureQ[reduction],
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[reduction, cleanup]]
-    ];
-    masters = neatIBPParseMasters[mastersText, aliases, problem];
-    If[FailureQ[masters],
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[masters, cleanup]]
-    ];
-    payload = kiraValidateReductionPayload[reduction, masters, problem];
-    If[FailureQ[payload],
-      cleanup = neatIBPCleanupJobPaths[paths];
-      Return[neatIBPFailureWithCleanup[payload, cleanup]]
-    ];
-    result = IBPReductionResultIR[
-      workID,
-      <|
-        "ProblemID" -> problem[[1]],
-        "Results" -> payload["Results"],
-        "Masters" -> payload["Masters"],
-        "Backend" -> <|
-          "Name" -> "NeatIBPToKira",
-          "NeatIBPRevision" -> backend[[1]],
-          "KiraVersion" -> backendData["KiraVersion"],
-          "FireFlyRevision" -> backendData["FireFlyRevision"],
-          "SingularVersion" -> backendData["SingularVersion"],
-          "SpaSMRevision" -> backendData["SpaSMRevision"]
-        |>,
-        "ProblemSignature" -> Hash[problem, "SHA256"]
-      |>
-    ];
-    result = ValidateIBPReductionResultIR[result];
-    cleanup = neatIBPCleanupJobPaths[paths];
-    If[FailureQ[result],
-      Return[neatIBPFailureWithCleanup[result, cleanup]]
-    ];
-    If[FailureQ[cleanup], Return[cleanup]];
-    result,
-    neatIBPAbortWithCleanup[workID, paths]
   ]
 ];
 

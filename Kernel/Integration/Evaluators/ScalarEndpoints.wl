@@ -37,37 +37,21 @@ scalarEndpointOrdinaryPoleLimit[expression_] := expression /. HoldPattern[
 scalarEndpointBareRegulatorData[
   source_ScalarEndpointParameterizationIR
 ] := Module[
-  {radial,fourier,parameterization,task,regulators,validated,expressions,
-   symbols,failure,binding,bindingData,bindingAssumptions={},
-   declarations,declarationExpressions,parameterSymbols},
-  radial=source[[2,"SourceRadialReduction"]];
-  fourier=radial[[2,"SourceFourierReduction"]];
-  parameterization=fourier[[2,"SourceParameterization"]];
-  task=parameterization[[2,"SourceTask"]];
-  regulators=Lookup[
-    task[[2,"Parameters","Declarations"]],
-    "Regulators",
-    {}
-  ];
-  If[!ListQ[regulators],
-    Return[scalarMomentFailure["ScalarEndpointRegulatorDeclarationsRequired"]]
-  ];
-  validated=ValidateIRScalarParameter/@regulators;
-  failure=SelectFirst[validated,FailureQ,Missing["NotFound"]];
-  If[FailureQ[failure],Return[failure]];
-  expressions=IRScalarParameterExpression/@validated;
+  {regulators,expressions,symbols,declarations,declarationExpressions,parameterSymbols},
+  regulators=source[[2,"RegulatorParameters"]];
+  expressions=IRScalarParameterExpression/@regulators;
   If[
     !AllTrue[expressions,MatchQ[#,IRScalar[_Symbol]]&],
     Return[
       scalarMomentFailure[
         "ScalarEndpointSymbolicRegulatorParametersRequired",
-        <|"Regulators"->validated,"Expressions"->expressions|>
+        <|"Regulators"->regulators,"Expressions"->expressions|>
       ]
     ]
   ];
   symbols=DeleteDuplicates[(#[[1]]&)/@expressions];
   declarations=DeleteDuplicates@Cases[
-    task[[2,"Parameters"]],
+    source[[2,"AnalyticContext","Parameters"]],
     parameter_IRScalarParameter:>parameter,
     Infinity
   ];
@@ -77,49 +61,30 @@ scalarEndpointBareRegulatorData[
     IRScalar[s_Symbol]:>s,
     {1}
   ];
-  binding=task[[2,"Regulators","Binding"]];
-  If[MatchQ[binding,RapidityRegulatorBinding[_,_Association]],
-    bindingData=binding[[2]];
-    bindingAssumptions=Join[
-      {
-        Element[bindingData["Scale"],bindingData["ScaleDomain"]]
-      },
-      bindingData["ScaleAssumptions"]
-    ]
-  ];
-  <|
-    "SourceTask"->task,
-    "Regulators"->validated,
-    "Symbols"->symbols,
-    "ParameterSymbols"->parameterSymbols,
-    "BindingAssumptions"->bindingAssumptions
-  |>
+  <|"Symbols"->symbols,"ParameterSymbols"->parameterSymbols|>
+
 ];
 
 scalarEndpointLocalConvergenceCertificate[
   ordinaryTerm_, variable_Symbol,
-  source_ScalarEndpointParameterizationIR,
+  source_ScalarEndpointParameterizationIR, regulatorData_Association,
   extraAssumptions_List
 ] := Module[
-  {regulatorData,regulatorSymbols,radial,sourceAssumptions,assumptions,
+  {regulatorSymbols,sourceAssumptions,assumptions,
    branches,failure,endpointRecords,backgroundAssumptions,local,suppressed,
    conditions,branchDomainConditions,domain,domainConditions,
    parameterSymbols,activeSymbols,continuationAssumptions,activePhysicalAssumptions},
-  regulatorData=scalarEndpointBareRegulatorData[source];
-  If[FailureQ[regulatorData],Return[regulatorData]];
   regulatorSymbols=regulatorData["Symbols"];
   parameterSymbols=regulatorData["ParameterSymbols"];
-  radial=source[[2,"SourceRadialReduction"]];
-  sourceAssumptions=Lookup[radial[[2]],"Assumptions",{}];
+  sourceAssumptions=source[[2,"Assumptions"]];
   If[!ListQ[sourceAssumptions],
     Return[scalarMomentFailure["ScalarEndpointInitialAssumptionsRequired"]]
   ];
   sourceAssumptions=Select[
     Join[
       sourceAssumptions,
-      regulatorData["BindingAssumptions"]
-    ] /.
-      source[[2,"SourceVariable"]] -> source[[2,"ForwardScalar"]],
+      source[[2,"BindingAssumptions"]]
+    ],
     FreeQ[#,variable]&
   ];
   assumptions=And@@Join[sourceAssumptions,extraAssumptions];
@@ -256,7 +221,7 @@ scalarEndpointLocalConvergenceCertificate[
 
 scalarEndpointPoleBoundaryCertificate[
   expression_, variable_Symbol,
-  source_ScalarEndpointParameterizationIR,
+  source_ScalarEndpointParameterizationIR, regulatorData_Association,
   assumptions_, extraAssumptions_List
 ] := Module[
   {reduced, terms, termData, failure, prescribedCount, ordinaryTerms,
@@ -277,7 +242,7 @@ scalarEndpointPoleBoundaryCertificate[
       Catch[
       term = current;
       poles = Cases[term, item_ /; scalarEndpointPrescribedFactorQ[item] :> item,
-        Infinity];
+        {0, Infinity}];
       unsupportedPoles = Cases[
         term,
         item : IRPower[
@@ -286,7 +251,7 @@ scalarEndpointPoleBoundaryCertificate[
             {IRScalar[_], _IRPolePrescription}, _Association
           ], _
         ] /; ! scalarEndpointPrescribedFactorQ[item] :> item,
-        Infinity
+        {0, Infinity}
       ];
       If[unsupportedPoles =!= {},
         Throw[
@@ -372,7 +337,7 @@ scalarEndpointPoleBoundaryCertificate[
       If[FailureQ[failure], Throw[failure, scalarEndpointTermRecordTag]];
       ordinaryTerm = scalarEndpointOrdinaryPoleLimit[term];
       convergence = scalarEndpointLocalConvergenceCertificate[
-        ordinaryTerm, variable, source, extraAssumptions
+        ordinaryTerm, variable, source, regulatorData, extraAssumptions
       ];
       If[FailureQ[convergence], Throw[convergence, scalarEndpointTermRecordTag]];
       <|"TermIndex" -> First[index],
@@ -409,8 +374,8 @@ scalarEndpointPoleBoundaryCertificate[
 
 scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
   {variables, declarations, assumptions, extra, frozen = {}, freeze,
-   convert, expressions = {}, certificates = {}, certificate, expression,
-   currentVariable, ks, values, normalized, bindings, radialObjects, poleData},
+   convert, expressions = {}, certificate, expression, regulatorData,
+   currentVariable, values, normalized, bindings, radialObjects},
   variables = Lookup[sources[[All,2]], "Parameter"];
   If[Keys[requirements] =!= {"KinematicAssumptions"} ||
       ! ListQ[requirements["KinematicAssumptions"]],
@@ -418,12 +383,8 @@ scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
   extra = requirements["KinematicAssumptions"];
   If[! AllTrue[variables, FreeQ[extra, #] &],
     Return[scalarMomentFailure["ScalarEndpointAssumptionsCannotRestrictIntegrationVariable"]]];
-  declarations = DeleteDuplicates[Flatten[Map[Function[s,
-    With[{task = s[[2,"SourceRadialReduction",2,"SourceFourierReduction",2,
-        "SourceParameterization",2,"SourceTask"]]},
-      {loopScalarParameterAssumptions[task],
-       With[{b = task[[2,"Regulators","Binding",2]]},
-         And[Element[b["Scale"],b["ScaleDomain"]], And @@ b["ScaleAssumptions"]]]}]], sources],1]];
+  declarations=DeleteDuplicates@Flatten[
+    Join[#[[2,"ParameterAssumptions"]],#[[2,"BindingAssumptions"]]]&/@sources,1];
   assumptions = And @@ Join[declarations, extra];
   freeze[v_] := Module[{pos},
     pos = FirstPosition[frozen, v, Missing["NotFound"], {1}];
@@ -456,21 +417,22 @@ scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
   ];
   values = Catch[Do[
     currentVariable = variables[[i]];
-    expression = ReduceAlgebraIR[sources[[i,2,"Integral",3]]];
-    If[FailureQ[expression],Throw[expression]];
+    expression = sources[[i,2,"Integral",3]];
+    regulatorData=scalarEndpointBareRegulatorData[sources[[i]]];
+    If[FailureQ[regulatorData],Throw[regulatorData]];
     certificate = scalarEndpointPoleBoundaryCertificate[
       expression,
       currentVariable,
       sources[[i]],
+      regulatorData,
       assumptions,
       extra
     ];
     If[FailureQ[certificate], Throw[certificate]];
-    AppendTo[certificates, certificate];
-    AppendTo[expressions, convert[certificate["OrdinaryExpression"]]],
+    AppendTo[expressions, convert[certificate["OrdinaryExpression"]]];
+    certificate=.;expression=.;regulatorData=.,
     {i,Length[sources]}]; expressions];
   If[FailureQ[values],Return[values]];
-  poleData = Flatten[Lookup[certificates, "PoleData", {}], 1];
   bindings = MapIndexed[scalarEndpointFrozen[First[#2]] -> #1 &,frozen];
   assumptions = assumptions /. Reverse /@ bindings;
   radialObjects = Cases[bindings,Rule[s_,_IRTransverseRadius]:>s];
@@ -478,38 +440,27 @@ scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
     Return[scalarMomentFailure["ScalarEndpointPositiveRadiusBranchRequired",
       <|"ScalarBindings"->bindings|>]]];
   normalized = MapThread[Function[{e,x},
-    Module[{r,k,c},
+    Module[{r,k,c,expanded},
       r = e /. (BesselK[n_,z_]) :> BesselK[n,scalarMomentSimplify[z,assumptions && 0<x<1]];
       k = DeleteDuplicates[Cases[r,_BesselK,{0,Infinity}]];
-      c = (scalarMomentSimplify[Cancel[Together[Coefficient[Expand[r],#]]],
+      expanded=If[k==={},r,Expand[r]];
+      c = (scalarMomentSimplify[Cancel[Together[Coefficient[expanded,#]]],
         assumptions && 0<x<1]&) /@ k;
       Total[MapThread[Times,{c,k}]] + scalarMomentSimplify[
         Cancel[Together[r/.Thread[k->ConstantArray[0,Length[k]]]]],assumptions && 0<x<1]]],
     {values,variables}];
   <|"Expressions"->normalized,"Variables"->variables,"Assumptions"->assumptions,
-    "ScalarBindings"->bindings,"PoleData"->poleData,
-    "PoleBoundaryCertificates"->certificates|>
+    "ScalarBindings"->bindings|>
 ];
 
 scalarEndpointIntegralData[sources_List,requirements_Association] := Module[
-  {validated, sourceTasks, identities, targets, converted, evaluated, bindings, value},
+  {validated, sourceBindings, identities, targets, converted, evaluated, bindings, value, context},
   If[sources === {} || ! AllTrue[sources,MatchQ[#,_ScalarEndpointParameterizationIR]&],
     Return[scalarMomentFailure["ScalarEndpointSourceListRequired"]]];
   validated = ValidateScalarEndpointParameterizationIR /@ sources;
   If[AnyTrue[validated,FailureQ],Return[SelectFirst[validated,FailureQ]]];
-  sourceTasks = Quiet@Check[
-    (#[[
-      2,"SourceRadialReduction",2,"SourceFourierReduction",2,
-      "SourceParameterization",2,"SourceTask"
-    ]]&) /@ sources,
-    $Failed
-  ];
-  If[
-    sourceTasks===$Failed ||
-      !AllTrue[sourceTasks,MatchQ[#,_IntegralTaskIR]&],
-    Return[scalarMomentFailure["ScalarEndpointSourceTaskReconstructionFailed"]]
-  ];
-  identities = Lookup[sources[[All,2]],"ContributionIdentity"];
+  sourceBindings=Lookup[sources[[All,2]],"SourceBinding"];
+  identities=Lookup[sourceBindings,"ID"];
   targets = Lookup[sources[[All,2]],"CalculationTarget"];
   If[! DuplicateFreeQ[identities] || Length[DeleteDuplicates[targets]]=!=1,
     Return[scalarMomentFailure["ScalarEndpointContributionOrRequestMismatch"]]];
@@ -523,9 +474,14 @@ scalarEndpointIntegralData[sources_List,requirements_Association] := Module[
   If[! FreeQ[value,Alternatives @@ Join[converted["Variables"],
         {_Integrate,_Inactive,_Failure,scalarMomentIntegrationCoordinate}]],
     Return[scalarMomentFailure["ScalarEndpointUnevaluatedIntegralRemaining"]]];
+  context=bareMergeAnalyticContexts[Append[Lookup[sources[[All,2]],"AnalyticContext"],
+    bareAnalyticContext[{},{},{converted["Assumptions"]/.bindings},
+      {"Positive real transverse radius; powers use the real logarithm on positive bases. Endpoint moments are continued meromorphically to the declared parameter domain, retaining regulator poles."},{}]]];
+  If[FailureQ[context],Return[context]];
   <|"EvaluationKind"->"ScalarEndpointMeromorphicSum",
-    "Sources"->(bareEvaluationSourceBinding/@sourceTasks),
+    "Sources"->sourceBindings,
     "Expression"->value,
+    "AnalyticContext"->context,
     "BareRegulatorStatus"->"Retained",
     "CalculationTarget"->First[targets]|>
 ];

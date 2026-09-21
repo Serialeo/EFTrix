@@ -48,10 +48,11 @@ EvaluateSingleCutLaplaceIntegral[source_,requirements_Association] := Module[
       <|"Conditions"->initialDomains|>],Module]];
   BareIntegralEvaluationIR[{source[[1]],"SingleCutLaplaceExact"},<|
     "EvaluationKind"->"SingleCutLaplaceExact",
-    "Sources"->{bareEvaluationSourceBinding[context["Task"]]},
+    "Sources"->{data["SourceBinding"]},
     "Expression"->IRScalar[finite],
+    "AnalyticContext"->context["AnalyticContext"],
     "BareRegulatorStatus"->"Retained",
-    "CalculationTarget"->context["Task"][[2,"CalculationTarget"]]
+    "CalculationTarget"->data["CalculationTarget"]
   |>]
 ];
 EvaluateSingleCutLaplaceIntegral[___] :=

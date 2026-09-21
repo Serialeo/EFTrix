@@ -67,7 +67,7 @@ integralTaskRequestContract[problemID_, problemData_Association] := Module[
 ];
 
 integralTaskParameterizedCoordinates[data_Association] := DeleteDuplicates@Cases[
-  Lookup[data, "OnShellParameterization", {}],
+  data["OnShellParameterization"],
   parameterization_Association :> DeleteMissing[{
     Lookup[parameterization, "PlusVariable", Missing["NotSpecified"]],
     Lookup[parameterization, "TransverseVariable", Missing["NotSpecified"]]
@@ -144,11 +144,7 @@ integralTaskVariableRecords[data_Association] := Module[
     integrationVariables,
     ! MemberQ[parameterizedCoordinates, #[[1]]] &
   ];
-  phaseRecords = integralTaskPhaseVariableRecord /@ Lookup[
-    data,
-    "PhaseSpaceVariables",
-    {}
-  ];
+  phaseRecords = integralTaskPhaseVariableRecord /@ data["PhaseSpaceVariables"];
   failure = SelectFirst[
     Join[baseRecords, phaseRecords],
     FailureQ,
@@ -244,7 +240,7 @@ integralTaskParameterData[
       renormalization["Scale"],
       None
     ],
-    "Source" -> Lookup[data, "Parameters", <||>]
+    "Source" -> data["Parameters"]
   |>;
   records = integralTaskParameterRecords[declarations];
   If[FailureQ[records], Return[records]];
@@ -326,7 +322,7 @@ integralTaskBuildData[
   constraintReduction = data["ConstraintReduction"];
   If[
     ! AssociationQ[constraintReduction] ||
-      MissingQ[Lookup[constraintReduction, "Status", Missing["NotSpecified"]]],
+      ! ListQ[constraintReduction["ResidualConstraints"]],
     Return[integralTaskCalculationFailure[
       "IntegralTaskConstraintSemanticsRequired",
       <|"ConstraintReduction" -> constraintReduction|>

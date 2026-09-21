@@ -14,26 +14,24 @@ scalarEndpointData[
   parameter_Symbol
 ] := Module[
   {
-    validated, target, records, record, variable, assumptions, supportFactors,
+    validated, records, record, variable, assumptions, supportFactors,
     interval, lower, upper, width, forward, inverse, expression,
     expressionWithoutSupport, remainingTheta, targetExpression,
     regulatorFactors, targetRegulators, targetRecord, targetIntegral,
-    targetValidation, sourceWitnesses, targetWitnesses, evidence,
-    evidenceValidation
+    targetValidation, context
   },
   validated = ValidateRadialBesselReductionIR[source];
   If[FailureQ[validated], Return[validated]];
-  target = data["TargetRepresentation"];
   records = data["Variables"];
   If[
-    ! MatchQ[target, _IRDeclaredIntegral] || Length[records] =!= 1 ||
+    Length[records] =!= 1 ||
       records[[1, "Role"]] =!= "ScalarParameter" ||
       records[[1, "Domain"]] =!= "OpenUnitInterval" ||
       records[[1, "Dimension"]] =!= IRScalar[1] ||
       records[[1, "MassDimension"]] =!= 0,
     Return[scalarEndpointFailure[
       "SingleOpenUnitScalarParameterRequired",
-      <|"TargetRepresentation" -> HoldForm[target], "Variables" -> records|>
+      <|"Variables" -> records|>
     ]]
   ];
   record = First[records];
@@ -47,7 +45,7 @@ scalarEndpointData[
       <|"SourceVariable" -> variable, "Parameter" -> parameter|>
     ]]
   ];
-  assumptions = Lookup[data, "Assumptions", {}];
+  assumptions = data["Assumptions"];
   supportFactors = data["SupportFactors"];
   (* An empty additional-support list means the entire already declared
      open unit interval, not missing domain information. The same interval
@@ -98,13 +96,7 @@ scalarEndpointData[
     IRScalar[width],
     expressionWithoutSupport /. variable -> forward
   }]];
-  sourceWitnesses = Lookup[data, "TargetWitnesses", Missing["NotAvailable"]];
-  If[! AssociationQ[sourceWitnesses],
-    Return[scalarEndpointFailure[
-      "CurrentRadialWitnessesRequired"
-    ]]
-  ];
-  regulatorFactors = Lookup[sourceWitnesses, "RegulatorFactors", {}];
+  regulatorFactors = data["RegulatorFactors"];
   targetRegulators = regulatorFactors /. variable -> forward;
   If[! FreeQ[targetRegulators, variable],
     Return[scalarEndpointFailure[
@@ -131,107 +123,12 @@ scalarEndpointData[
   ];
   targetValidation = ValidateIRDeclaredIntegral[targetIntegral];
   If[FailureQ[targetValidation], Return[targetValidation]];
-  targetWitnesses = <|
-    "Measure" -> IRScalar[1],
-    "MeasureApplication" -> "IncludedInExpression",
-    "SupportFactors" -> {},
-    "SupportApplication" -> "EncodedByOpenUnitIntervalDomain",
-    "RegulatorFactors" -> targetRegulators,
-    "RegulatorApplication" -> "IncludedInExpression",
-    "MeasurementFactors" -> Lookup[
-      sourceWitnesses,
-      "MeasurementFactors",
-      Missing["NotSpecified"]
-    ],
-    "WeightApplication" -> Lookup[
-      sourceWitnesses,
-      "WeightApplication",
-      Missing["NotSpecified"]
-    ],
-    "SourceMomentumRouting" -> Lookup[
-      sourceWitnesses,
-      "SourceMomentumRouting",
-      Missing["NotSpecified"]
-    ],
-    "EndpointMap" -> <|
-      "SourceLower" -> lower,
-      "SourceUpper" -> upper,
-      "TargetLower" -> 0,
-      "TargetUpper" -> 1
-    |>
-  |>;
-  evidence = TransformEvidenceIR[
-    {sourceID, "ScalarEndpointSupportParameterization"},
-    <|
-      "Kind" -> "ScalarEndpointSupportParameterization",
-      "Status" -> "Qualified",
-      "SourceRepresentation" -> source,
-      "TargetRepresentation" -> targetIntegral,
-      "Substitution" -> <|
-        "Variable" -> variable,
-        "Parameter" -> parameter,
-        "Forward" -> forward,
-        "Inverse" -> inverse,
-        "ConsumedSupportFactors" -> supportFactors,
-        "MappedRegulatorFactors" -> targetRegulators
-      |>,
-      "Jacobian" -> IRScalar[width],
-      "Domain" -> <|
-        "Status" -> "MappedWithSupport",
-        "Source" -> <|
-          "DeclaredDomain" -> "OpenUnitInterval",
-          "SupportCondition" -> interval["Condition"],
-          "ReducedSupport" -> interval["ReducedSupport"]
-        |>,
-        "Target" -> <|
-          "Variable" -> parameter,
-          "Domain" -> "OpenUnitInterval"
-        |>
-      |>,
-      "Orientation" -> <|
-        "Status" -> "Preserved",
-        "Factor" -> IRScalar[1]
-      |>,
-      "BranchConditions" -> {
-        <|
-          "SupportProofAssumptions" -> interval["ExternalAssumptions"],
-          "SourceInterval" -> {lower, upper},
-          "PositiveWidth" -> width > 0
-        |>,
-        <|
-          "EndpointSemantics" ->
-            "The two physical support boundaries are retained as the target open-interval endpoints x=0 and x=1."
-        |>
-      },
-      "BoundaryTerms" -> <|
-        "Status" -> "NotApplicable",
-        "Reason" ->
-          "Exact affine reparameterization of the proven support interval; no endpoint value, distribution expansion, integration by parts or regulator limit is taken."
-      |>,
-      "Provenance" -> <|
-        "SourceRadialReductionID" -> sourceID,
-        "Construction" -> "ExactScalarSupportIntervalNormalization"
-      |>,
-      "Diagnostics" -> {}
-    |>
-  ];
-  evidenceValidation = ValidateTransformEvidenceIR[evidence];
-  If[FailureQ[evidenceValidation], Return[evidenceValidation]];
-  <|
-    "SourceRadialReduction" -> source,
-    "Integral" -> targetIntegral,
-    "Variables" -> {targetRecord},
-    "SourceVariable" -> variable,
-    "Parameter" -> parameter,
-    "SourceInterval" -> {lower, upper},
-    "ForwardScalar" -> forward,
-    "InverseScalar" -> inverse,
-    "JacobianScalar" -> width,
-    "TargetWitnesses" -> targetWitnesses,
-    "TransformEvidence" -> evidence,
-    "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"]
-  |>
+  context=data["AnalyticContext"];
+  Join[KeyTake[data,{"SourceBinding","CalculationTarget","RegulatorParameters",
+      "ParameterAssumptions","BindingAssumptions"}],
+    <|"Integral"->targetIntegral,"Variables"->{targetRecord},"Parameter"->parameter,
+      "Assumptions"->(assumptions/.variable->forward),"AnalyticContext"->context|>]
+
 ];
 
 BuildScalarEndpointParameterization[
@@ -255,88 +152,17 @@ BuildScalarEndpointParameterization[source_, parameter_] :=
     <|"Source" -> HoldForm[source], "Parameter" -> HoldForm[parameter]|>
   ];
 
-ValidateScalarEndpointParameterizationIR[
-  object:ScalarEndpointParameterizationIR[id_,data_Association]
-] := Module[
-  {required,source,sourceData,integral,evidence,validated,parameter},
-  required={
-    "SourceRadialReduction","Integral","Variables","SourceVariable",
-    "Parameter","SourceInterval","ForwardScalar","InverseScalar",
-    "JacobianScalar","TargetWitnesses","TransformEvidence",
-    "ContributionIdentity","CalculationTarget"
-  };
-  If[
-    Sort[Keys[data]]=!=Sort[required],
-    Return[
-      scalarEndpointFailure[
-        "InvalidScalarEndpointParameterizationIRData",
-        <|
-          "MissingKeys"->Complement[required,Keys[data]],
-          "UnknownKeys"->Complement[Keys[data],required]
-        |>
-      ],
-      Module
-    ]
-  ];
-
-  source=data["SourceRadialReduction"];
-  If[!MatchQ[source,_RadialBesselReductionIR],
-    Return[
-      scalarEndpointFailure[
-        "SourceRadialBesselReductionRequired"
-      ],
-      Module
-    ]
-  ];
-  validated=ValidateRadialBesselReductionIR[source];
-  If[FailureQ[validated],Return[validated,Module]];
-  sourceData=source[[2]];
-
-  integral=data["Integral"];
-  validated=ValidateIRDeclaredIntegral[integral];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  evidence=data["TransformEvidence"];
-  validated=ValidateTransformEvidenceIR[evidence];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  parameter=data["Parameter"];
-  If[
-    !SameQ[id,{source[[1]],"ScalarEndpointSupportParameterization"}] ||
-      !MatchQ[parameter,_Symbol] ||
-      !ListQ[data["Variables"]] ||
-      Length[data["Variables"]]=!=1 ||
-      !AllTrue[data["Variables"],AssociationQ] ||
-      !SameQ[
-        Lookup[First[data["Variables"]],"Variable",Missing["NotSpecified"]],
-        parameter
-      ] ||
-      !ListQ[data["SourceInterval"]] ||
-      Length[data["SourceInterval"]]=!=2 ||
-      !AssociationQ[data["TargetWitnesses"]] ||
-      !SameQ[evidence[[2,"SourceRepresentation"]],source] ||
-      !SameQ[evidence[[2,"TargetRepresentation"]],integral] ||
-      !SameQ[
-        data["ContributionIdentity"],
-        sourceData["ContributionIdentity"]
-      ] ||
-      !SameQ[
-        data["CalculationTarget"],
-        sourceData["CalculationTarget"]
-      ] ||
-      !FreeQ[data,_Failure|$Failed|$Aborted],
-    Return[
-      scalarEndpointFailure[
-        "InconsistentScalarEndpointParameterizationIR"
-      ],
-      Module
-    ]
-  ];
-
+ValidateScalarEndpointParameterizationIR[object:ScalarEndpointParameterizationIR[_,data_Association]] := Module[{valid},
+  If[!integralParameterContextQ[data] ||
+      !ContainsAll[Keys[data],{"Integral","Variables","Parameter","Assumptions"}] ||
+      !MatchQ[data["Parameter"],_Symbol] || !ListQ[data["Assumptions"]] ||
+      !MatchQ[data["Variables"],{_Association}] || !FreeQ[data,_Failure|_Missing|$Failed|$Aborted],
+    Return[scalarEndpointFailure["InvalidScalarEndpointParameterizationIRData"]]];
+  valid=ValidateIRDeclaredIntegral[data["Integral"]];If[FailureQ[valid],Return[valid]];
+  If[data["Integral"][[1]]=!= {data["Parameter"]} ||
+      data["Integral"][[2]]=!= {"OpenUnitInterval"} ||
+      Lookup[data["Variables"],"Variable"]=!= {data["Parameter"]},
+    Return[scalarEndpointFailure["ScalarEndpointCoordinateDomainMismatch"]]];
   object
 ];
-
-ValidateScalarEndpointParameterizationIR[_] :=
-  scalarEndpointFailure[
-    "InvalidScalarEndpointParameterizationIR"
-  ];
+ValidateScalarEndpointParameterizationIR[_] := scalarEndpointFailure["InvalidScalarEndpointParameterizationIR"];

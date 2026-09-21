@@ -1,15 +1,9 @@
-(* Current Fourier reduction to radial reduction. Owns source validation, remaining variables, witnesses and evidence. *)
+(* Exact radial integration. Proof records live only while their transform is constructed. *)
 
 ClearAll[
-  radialBesselAssumptions,
   radialBesselData,
   ReduceRadialBessel,
   ValidateRadialBesselReductionIR
-];
-
-radialBesselAssumptions[data_Association] := Module[{source},
-  source = data["SourceParameterization"];
-  transverseFourierParameterAssumptions[source[[2]]]
 ];
 
 radialBesselData[
@@ -17,11 +11,9 @@ radialBesselData[
 ] := Module[
   {
     validated, integral, records, radialRecords, radialRecord, radial,
-    dimension, assumptions, expanded, monomials, termData, remainingRecords,
-    targetExpression, targetRepresentation, targetIntegral, validation,
-    parameterization, parameterizationData, sourceWitnesses, evidence,
-    evidenceValidation, supportFactors, regulatorFactors,
-    targetWitnesses
+    assumptions, expanded, monomials, termData, remainingRecords,
+    targetExpression,
+    supportFactors, regulatorFactors, branches, branchDomain, context
   },
   validated = ValidateTransverseFourierReductionIR[source];
   If[FailureQ[validated], Return[validated, Module]];
@@ -39,8 +31,7 @@ radialBesselData[
   ];
   radialRecord = First[radialRecords];
   radial = radialRecord["Variable"];
-  dimension = data["TransverseDimension"];
-  assumptions = radialBesselAssumptions[data];
+  assumptions = data["Assumptions"];
   (* Radial qualification is termwise.  Exact algebraic sums may remain
      nested inside products after an upstream gauge-complete aggregation; put
      the current scalar kernel into distributive additive normal form before
@@ -61,37 +52,8 @@ radialBesselData[
     IRScalar[0],
     radialBesselSum[Lookup[termData, "Expression"]]
   ];
-  targetRepresentation = If[
-    remainingRecords === {},
-    targetExpression,
-    targetIntegral = IRDeclaredIntegral[
-      Lookup[remainingRecords, "Variable"],
-      Lookup[remainingRecords, "Domain"],
-      targetExpression,
-      <|
-        "VariableDimensions" -> Lookup[remainingRecords, "Dimension"],
-        "Measure" -> IRScalar[1],
-        "MeasureApplication" -> "IncludedInExpression"
-      |>
-    ];
-    validation = ValidateIRDeclaredIntegral[targetIntegral];
-    If[FailureQ[validation], Return[validation, Module]];
-    targetIntegral
-  ];
-  parameterization = data["SourceParameterization"];
-  parameterizationData = parameterization[[2]];
-  sourceWitnesses = Lookup[
-    data,
-    "TargetWitnesses",
-    Missing["NotAvailable"]
-  ];
-  If[! AssociationQ[sourceWitnesses],
-    Return[radialBesselFailure[
-      "CurrentFourierWitnessesRequired"
-    ], Module]
-  ];
-  supportFactors = Lookup[sourceWitnesses, "SupportFactors", {}];
-  regulatorFactors = Lookup[sourceWitnesses, "RegulatorFactors", {}];
+  supportFactors = data["SupportFactors"];
+  regulatorFactors = data["RegulatorFactors"];
   If[
     ! FreeQ[supportFactors, radial] ||
       ! FreeQ[regulatorFactors, radial],
@@ -103,145 +65,26 @@ radialBesselData[
       |>
     ], Module]
   ];
-  targetWitnesses = <|
-    "Measure" -> IRScalar[1],
-    "MeasureApplication" -> "IncludedInExpression",
-    "SupportFactors" -> supportFactors,
-    "SupportApplication" -> Lookup[
-      sourceWitnesses,
-      "SupportApplication",
-      "IncludedInExpression"
-    ],
-    "RegulatorFactors" -> regulatorFactors,
-    "RegulatorApplication" -> Lookup[
-      sourceWitnesses,
-      "RegulatorApplication",
-      "IncludedInExpression"
-    ],
-    "MeasurementFactors" -> Lookup[
-      sourceWitnesses,
-      "MeasurementFactors",
-      Missing["NotSpecified"]
-    ],
-    "WeightApplication" -> Lookup[
-      sourceWitnesses,
-      "WeightApplication",
-      Missing["NotSpecified"]
-    ],
-    "SourceMomentumRouting" -> Lookup[
-      sourceWitnesses,
-      "SourceMomentumRouting",
-      Missing["NotSpecified"]
-    ]
-  |>;
-  evidence = TransformEvidenceIR[
-    {sourceID, "RadialBesselTransform"},
-    <|
-      "Kind" -> "RadialBesselTransform",
-      "Status" -> "Qualified",
-      "SourceRepresentation" -> source,
-      "TargetRepresentation" -> targetRepresentation,
-      "Substitution" -> <|
-        "RadialVariable" -> radial,
-        "TermIntegrals" -> KeyTake[
-          #,
-          {
-            "KernelClass", "BesselOrder", "FourierScale",
-            "RadialPowerOffset", "RationalNormalForm", "PieceIntegrals",
-            "PoleResolution", "ContactTermResolutions"
-          }
-        ] & /@ termData,
-        "ExactZeroAfterRadialNormalization" -> TrueQ[termData === {}],
-        "ResidualMeasure" -> IRScalar[1],
-        "MeasureAccounting" ->
-          "The source declared-integral measure is already IncludedInExpression; the radial definite integral consumes its radial dependence and the remaining target measure is unity."
-      |>,
-      "Jacobian" -> IRScalar[1],
-      "Domain" -> <|
-        "Status" -> "MappedWithSupport",
-        "Source" -> <|
-          "Variable" -> radial,
-          "Domain" -> "NonNegative",
-          "RemainingVariables" -> remainingRecords
-        |>,
-        "Target" -> <|
-          "RemainingVariables" -> remainingRecords,
-          "SupportFactors" -> supportFactors
-        |>
-      |>,
-      "Orientation" -> <|
-        "Status" -> "NotApplicable",
-        "Factor" -> IRScalar[1]
-      |>,
-      "BranchConditions" -> If[
-        termData === {},
-        {},
-        Join[
-          Lookup[termData, "FourierScaleBranch"],
-          DeleteDuplicates@Flatten[
-            Lookup[
-              Lookup[termData, "RationalNormalForm"],
-              "BranchConditions",
-              {}
-            ],
-            1
-          ],
-          DeleteDuplicates@Flatten[
-            Lookup[
-              Flatten[Lookup[termData, "PieceIntegrals"], 1],
-              "KinematicConditions",
-              {}
-            ],
-            1
-          ],
-          Map[
-            <|
-              "Condition" -> "InitialRadialConvergenceStrip",
-              "Inequalities" -> #,
-              "Continuation" ->
-                "The recorded exact rational-normal-form Hankel/Bessel representation defines the meromorphic continuation in the dimensional parameters away from its poles, after any recorded prescription/contact proof is established in a common initial strip."
-            |> &,
-            DeleteCases[Lookup[termData, "ConvergenceStrip"], None]
-          ]
-        ]
-      ],
-      "BoundaryTerms" -> <|
-        "Status" -> "NotApplicable",
-        "Reason" ->
-          "Exact t=r^2 rational normalization is performed before Hankel/Bessel evaluation. Polynomial normal-form pieces are removed only as zero-Fourier-scale contact distributions on the explicit positive-scale branch; homogeneous +/-i0 factors are removed only by the recorded numerator-zero or initial-strip proof. No integration by parts, unproved endpoint discard, scalar endpoint distribution expansion or regulator limit is taken."
-      |>,
-      "Provenance" -> <|
-        "SourceFourierReductionID" -> sourceID,
-        "SourceTaskID" -> parameterizationData["SourceTask"][[1]],
-        "Construction" -> If[
-          termData === {},
-          "ExactZeroRadialReduction",
-          "ExactRadialRationalHankelReduction"
-        ]
-      |>,
-      "Diagnostics" -> {}
-    |>
-  ];
-  evidenceValidation = ValidateTransformEvidenceIR[evidence];
-  If[FailureQ[evidenceValidation], Return[evidenceValidation, Module]];
-  <|
-    "SourceFourierReduction" -> source,
-    "TargetRepresentation" -> targetRepresentation,
-    "Variables" -> remainingRecords,
-    "Expression" -> targetExpression,
-    "RadialVariable" -> radial,
-    "TermData" -> termData,
-    "SourceMeasureWitness" -> integral[[4, "Measure"]],
-    "SourceMeasureApplication" -> integral[[4, "MeasureApplication"]],
-    "ResidualMeasure" -> IRScalar[1],
-    "SupportFactors" -> supportFactors,
-    "RegulatorFactors" -> regulatorFactors,
-    "Assumptions" -> assumptions,
-    "TargetWitnesses" -> targetWitnesses,
-    "TransformEvidence" -> evidence,
-    "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"]
-  |>
+  branches=If[termData==={}, {}, Join[
+    Lookup[termData,"FourierScaleBranch"],
+    DeleteDuplicates@Flatten[Lookup[Lookup[termData,"RationalNormalForm"],"BranchConditions"],1],
+    DeleteDuplicates@Flatten[Lookup[Flatten[Lookup[termData,"PieceIntegrals"],1],"KinematicConditions"],1]]];
+  branches=KeyTake[#,{"Condition","Expression"}]&/@branches;
+  (* These are conditions over the remaining integration domain, not free
+     assumptions on an unbound chart coordinate in the eventual result. *)
+  branchDomain=With[{variables=Lookup[remainingRecords,"Variable"],
+      domains=Lookup[remainingRecords,"Domain"],support=supportFactors,conditions=branches},
+    Inactive[Function][variables,<|"Scope"->"RadialIntegrationDomain","Domains"->domains,"SupportFactors"->support,
+      "BranchConditions"->conditions|>]];
+  context=bareMergeAnalyticContexts[{data["AnalyticContext"],bareAnalyticContext[{},{},{},
+    {branchDomain,"The exact Hankel/Bessel result is continued meromorphically in dimensional parameters after the common initial convergence domain and causal/contact-term identities have been proved; poles are retained."},{}]}];
+  If[FailureQ[context],Return[context]];
+  Join[KeyTake[data,{"SourceBinding","CalculationTarget","RegulatorParameters",
+      "ParameterAssumptions","BindingAssumptions"}],
+    <|"Expression"->targetExpression,"Variables"->remainingRecords,
+      "SupportFactors"->supportFactors,"RegulatorFactors"->regulatorFactors,
+      "Assumptions"->assumptions,"AnalyticContext"->context|>]
+
 ];
 
 ReduceRadialBessel[source_TransverseFourierReductionIR] := Module[{data},
@@ -261,106 +104,10 @@ ReduceRadialBessel[source_] := radialBesselFailure[
   <|"Source" -> HoldForm[source]|>
 ];
 
-ValidateRadialBesselReductionIR[
-  object:RadialBesselReductionIR[id_,data_Association]
-] := Module[
-  {required,source,sourceData,target,evidence,validated},
-  required={
-    "SourceFourierReduction","TargetRepresentation","Variables",
-    "Expression","RadialVariable","TermData","SourceMeasureWitness",
-    "SourceMeasureApplication","ResidualMeasure","SupportFactors",
-    "RegulatorFactors","Assumptions","TargetWitnesses",
-    "TransformEvidence","ContributionIdentity","CalculationTarget"
-  };
-  If[
-    Sort[Keys[data]]=!=Sort[required],
-    Return[
-      radialBesselFailure[
-        "InvalidRadialBesselReductionIRData",
-        <|
-          "MissingKeys"->Complement[required,Keys[data]],
-          "UnknownKeys"->Complement[Keys[data],required]
-        |>
-      ],
-      Module
-    ]
-  ];
-
-  source=data["SourceFourierReduction"];
-  If[!MatchQ[source,_TransverseFourierReductionIR],
-    Return[
-      radialBesselFailure[
-        "SourceTransverseFourierReductionRequired"
-      ],
-      Module
-    ]
-  ];
-  validated=ValidateTransverseFourierReductionIR[source];
-  If[FailureQ[validated],Return[validated,Module]];
-  sourceData=source[[2]];
-
-  target=data["TargetRepresentation"];
-  If[
-    MatchQ[target,_IRDeclaredIntegral],
-    validated=ValidateIRDeclaredIntegral[target];
-    If[FailureQ[validated],Return[validated,Module]];
-    If[
-      !SameQ[target[[3]],data["Expression"]],
-      Return[
-        radialBesselFailure[
-          "RadialTargetIntegralExpressionMismatch"
-        ],
-        Module
-      ]
-    ],
-    If[
-      !SameQ[target,data["Expression"]],
-      Return[
-        radialBesselFailure[
-          "RadialTargetRepresentationMismatch"
-        ],
-        Module
-      ]
-    ]
-  ];
-
-  evidence=data["TransformEvidence"];
-  validated=ValidateTransformEvidenceIR[evidence];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  If[
-    !SameQ[id,{source[[1]],"RadialBesselTransform"}] ||
-      !ListQ[data["Variables"]] ||
-      !AllTrue[data["Variables"],AssociationQ] ||
-      !ListQ[data["TermData"]] ||
-      data["SourceMeasureApplication"]=!="IncludedInExpression" ||
-      data["ResidualMeasure"]=!=IRScalar[1] ||
-      !ListQ[data["SupportFactors"]] ||
-      !ListQ[data["RegulatorFactors"]] ||
-      !AssociationQ[data["TargetWitnesses"]] ||
-      !SameQ[evidence[[2,"SourceRepresentation"]],source] ||
-      !SameQ[evidence[[2,"TargetRepresentation"]],target] ||
-      !SameQ[
-        data["ContributionIdentity"],
-        sourceData["ContributionIdentity"]
-      ] ||
-      !SameQ[
-        data["CalculationTarget"],
-        sourceData["CalculationTarget"]
-      ] ||
-      !FreeQ[data,_Failure|$Failed|$Aborted],
-    Return[
-      radialBesselFailure[
-        "InconsistentRadialBesselReductionIR"
-      ],
-      Module
-    ]
-  ];
-
-  object
-];
-
-ValidateRadialBesselReductionIR[_] :=
-  radialBesselFailure[
-    "InvalidRadialBesselReductionIR"
-  ];
+ValidateRadialBesselReductionIR[object:RadialBesselReductionIR[_,data_Association]] :=
+  If[integralParameterContextQ[data] &&
+      ContainsAll[Keys[data],{"Expression","Variables","SupportFactors","RegulatorFactors","Assumptions"}] &&
+      AllTrue[Lookup[data,{"Variables","SupportFactors","RegulatorFactors","Assumptions"}],ListQ] &&
+      AllTrue[data["Variables"],AssociationQ] && FreeQ[data,_Failure|_Missing|$Failed|$Aborted],
+    object,radialBesselFailure["InvalidRadialBesselReductionIRData"]];
+ValidateRadialBesselReductionIR[_] := radialBesselFailure["InvalidRadialBesselReductionIR"];

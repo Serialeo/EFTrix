@@ -41,19 +41,13 @@ EFTrix 节点上的 **`/workspace/EFTrix` 是当前唯一权威源码 checkout**
 
 通用物理声明使用 `EFTModel`、`EFTField`、`EFTSourceOperator` 和 `SourceContract`；`CompileMatrixElementProblem` 产生 `CompiledMatrixElementProblem`。SCET-II 的物理定义仍在独立模型包。当前仍只有该模型和明确受限的 source/cut、Leading Power 与坐标能力；目录和命名整理是待验收候选，未扩大数学适用范围。
 
-对已经构造的 `IntegralTaskIR`，约化步骤显式组合，例如：
+用户声明物理问题、measurement、regulator、几何参数和计算目标后调用计算入口，不需要选择积分算法或编写操作计划。Integration 从当前被积函数、积分域和处方建立内部步骤；方法不适用时返回具体的未完成原因。`RunIntegralPipeline` 是供数学开发使用的显式组合接口，生产链复用其操作契约。
 
-```wl
-projection = RunIntegralPipeline[task, {
-  IntegralPipelineStep[BuildIBPFamilyProjection, {}]
-}];
-```
-
-纯相空间任务可以在各自准入条件成立时依次进入正光锥参数化、Fourier/Bessel、径向求值、scalar-support、endpoint 收敛分析和 exact scalar analytic integration。流水线首次失败即停止，并保留原始原因与最后合法 IR；不按图号或过程名自动换路线。Bare 主线不生成 regulator-expanded endpoint distributions。
+当前工作树的最终 Bare 契约包含 `AnalyticContext`，保留参数定义、有效条件与分支约定；不保存来源树，也不因读取结果重新积分。该契约及执行层候选的剩余验收见 [PLAN.md](PLAN.md)。
 
 ## 当前能做到哪里
 
-当前工作树的表示瘦身仍为待验收候选：请求与快度上下文共享准备，getter 只读 payload，IBP 只保留后续所需的 family/重构数据，ledger 从基础记录按需派生查询；不以配额限制内存。局部检查不代表完整多图请求或物理验收，剩余条件见 [PLAN.md](PLAN.md)。
+当前工作树的表示瘦身仍为待验收候选：积分表示直接交付当前核、域和参数语义，不保留祖先对象与重复推导树；普通 Bare 装配只保留覆盖所需的轻量来源绑定，完整源数据供显式 ledger 消费。请求与快度上下文共享准备，getter 只读 payload，IBP 只保留后续所需的 family/重构数据；不以配额限制内存。局部检查不代表完整多图请求或物理验收，剩余条件见 [PLAN.md](PLAN.md)。
 
 当前生产链可以解析请求、编译模型与源、通过 QGRAF 生成图、构造物理 cut、路由动量、编译测量、等式运动学约束与显式 phase-space support，并逐个 realization 组装 `BareIntegrandIR`。`CutStatePhaseSpaceSupport` 将选定 cut 粒子的 light-cone 投影按 `"Sum"` 或 `"Each"` 聚合后施加显式上界，并物化成 `IRTheta`；它只改变积分域，不选择或修改 rapidity regulator。随后可按唯一活跃的模型处方物化 rapidity 因子，生成 `OnShellPhaseSpaceIR`，并在算法适用时构造 overlap/zero-bin 项及 inclusion-exclusion 系数。
 
@@ -61,16 +55,19 @@ projection = RunIntegralPipeline[task, {
 
 对当前支持的 real-emission 路径，已实现正光锥紧致化、单 transverse vector 的 Fourier/Bessel 角积分、`t=r^2` 径向有理/Hankel 求值、单 scalar support 标准化以及受限 scalar analytic moments。Bare 计算的终点是所有积分完成后的 exact regulator-dependent **闭式解析表达式**；Gamma／Beta／超几何函数、调节参数相关幂以及它们的亚纯奇点都原样保留。regulator limit、Laurent 展开、principal-part 提取、counterterm 和 renormalization 都不属于 Bare 边界。
 
-EFTrix 的用户可见解析终点是紧凑的完整 `BareMatrixElementIR`。控制端输入与紧凑 evaluation 内容关联只在 `AssembleBareMatrixElement` 构造时临时用于覆盖和一致性检查，成功后不再保存在最终对象中；最终 Bare 只保留 exact `Expression`、regulator-retained 状态与 `CalculationTarget`。`ValidateBareMatrixElementIR` 和 `MathematicalExpressionView` 只检查／读取这个终态对象，不重新构造 sources、不调用 evaluator、不重新计算。框架不再提供对该对象自动做 regulator／Laurent／渐近展开的模块；调用者可通过 `MathematicalExpressionView` 取得完整数学表达式，并在 EFTrix 之外按自己的变量、中心、阶数与分支约定做展开。展开结果不属于 Bare 完整性证明，也不会回写成 `BareMatrixElementIR`。
+EFTrix 的用户可见解析终点是紧凑的完整 `BareMatrixElementIR`。控制端输入与紧凑 evaluation 内容关联只在 `AssembleBareMatrixElement` 构造时临时用于覆盖和一致性检查，成功后不再保存在最终对象中；最终 Bare 只保留 exact `Expression`、`AnalyticContext`、regulator-retained 状态与 `CalculationTarget`。`ValidateBareMatrixElementIR` 和 `MathematicalExpressionView` 只检查／读取这个终态对象，不重新构造 sources、不调用 evaluator、不重新计算。框架不再提供对该对象自动做 regulator／Laurent／渐近展开的模块；调用者可通过 `MathematicalExpressionView` 取得完整数学表达式，并在 EFTrix 之外按自己的变量、中心、阶数与分支约定做展开。展开结果不属于 Bare 完整性证明，也不会回写成 `BareMatrixElementIR`。
 
-`ParallelWorkers` 为独立 cut、realization 和积分工作单元设置并发上限；IBP inventory 共用同一个 scheduler。并行调用新建本次独占 kernels，初始化时分发源码与共享上下文，逐任务只发送必要输入。失败后停止提交、取消本次在途工作并报告清理问题；用户已有 kernels 不参与本次调度。FORM Clifford 的调用各有独占通信子目录，允许与外层并行一起使用，TFORM 原生线程仍由 backend 单独声明。当前动态队列使独立 realization 连续完成组装与相空间约化，双实重型准入与其他积分共享调度；完整数学组仍在成员全部准入后才求和。EEC 的 `SourceExecution` 与 `IntegralExecution` 分别接收各阶段选项。以上是待验收候选，高负载与真实多图验收范围见 [PLAN.md](PLAN.md)。
+`ParallelWorkers` 为独立 cut、realization 和积分工作单元设置并发上限；IBP inventory 共用同一个 scheduler。`WithExecutionSession[settings, expression]` 创建本次请求独占 kernels，源构造和积分复用它们；源码启动时加载一次，各阶段共享上下文在阶段结束释放，逐任务只发送必要输入。`ControllerThreads`／`WorkerThreads` 可显式配置，默认保留运行时设置。失败后停止提交、取消本次在途工作并报告清理问题；用户已有 kernels 不参与本次调度。FORM Clifford 的调用各有独占通信子目录，允许与外层并行一起使用，TFORM 原生线程仍由 backend 单独声明。当前动态队列使独立 realization 连续完成组装与相空间约化，双实重型准入与其他积分共享调度；完整数学组仍在成员全部准入后才求和。EEC 的 `SourceExecution` 与 `IntegralExecution` 分别接收各阶段选项，可选 `ThreadPolicy` 提供上述线程配置。以上是待验收候选，高负载与真实多图验收范围见 [PLAN.md](PLAN.md)。
 
-为排查逐图错误，EFTrix 另提供与最终 Bare 分离的逐图／逐 cut 诊断 ledger。`EvaluateBareIntegralCollectionWithContributionRecords[tasks,cuts,bornCuts,context]` 在同一次计算中返回 `<|"BareMatrixElement"->bare,"ContributionRecords"->records|>`；`context` 当前显式包含 `"LightConeFrame"` 与 `"SquaredDistance"`，collection 内部再构造具体 evaluator requirements，ledger 不重新调用 evaluator。每条 record 是普通 Association，记录 QGRAF `DiagramNumber`、cut 序号、loop/correction order、Born-relative `R/V/RR/RV/VV`（只在显式 `bornCuts` 存在时给出）、zero-bin／overlap、Born 之外额外真实粒子的 `Mode`/`Sector`、全部未切 propagator 的 `Uncut...` 拓扑、每个独立 T/AntiT virtual loop-basis edge 的 `Field`/`Sector`、可读 Feynman 顶点/边拓扑、完整 task integrand 与积分域摘要，以及该 diagram/cut contribution 已经得到的 exact `IntegralResult`。`VirtualCorrectionLoopOrder` 表示 Born-relative 虚圈阶数；`VirtualLoopBasisLines` 从当前 momentum routing 的 T/AntiT 独立 loop basis 取得每个虚圈的代表 edge，并记录其 field/sector；`UncutLines` 另存全部未切 propagator 拓扑。loop basis 与 uncut topology 明确分开。两个入口采用相同的数学分组；ledger 开关不改变求和或积分粒度。若只有跨图之和已求值，`ContributionRecords` 明确为 Failure，`BareMatrixElement` 仍返回本次已完成的结果，不为诊断重跑积分。
+为排查逐图错误，`EvaluateBareIntegralCollectionWithLedger[tasks,cuts,bornCuts,context]` 在同次计算中返回 `<|"BareMatrixElement"->bare,"ContributionLedger"->ledger|>`。`ledger["Contributions"]` 保存逐图／逐 cut 的拓扑、Born-relative R/V 分类、real mode/sector、uncut propagator、独立虚圈代表线，以及完整被积函数与积分域；图号从本次 cut/forward graph 取得，不进入数学 worker 输入。`ledger["IntegralGroups"]` 按本次实际求值的分组保存 `IntegralResult`、`AnalyticContext` 及所覆盖的 contribution/task 序号。结果只保存一次，逐图记录用 `IntegralGroupNumbers` 关联；序号是可读表行引用，不是随机内部 ID。
+
+ledger 不改变数学分组、不重新积分。一个积分组可覆盖多张图；选定 contribution 求和时，`SumBareContributionResults[ledger, numbers]` 要求包含所触及积分组的全部成员，每组只累加一次。单图尚无独立结果时，查询拓扑和被积函数仍然有效，但不能把整组结果分给单图。
 
 ledger 可直接使用原生 Wolfram 筛选。例如：
 
 ```wl
-records = result["ContributionRecords"];
+ledger = result["ContributionLedger"];
+records = ledger["Contributions"];
 
 doubleSoftRR = Select[
   records,
@@ -81,10 +78,10 @@ doubleSoftRR = Select[
 
 Dataset[doubleSoftRR][
   All,
-  {"DiagramNumber", "DiagramCutIndex", "IntegralResult"}
+  {"ContributionNumber", "DiagramNumber", "DiagramCutIndex", "IntegralGroupNumbers"}
 ]
 
-SumBareContributionResults[doubleSoftRR]
+SumBareContributionResults[ledger, Lookup[doubleSoftRR, "ContributionNumber"]]
 ```
 
 整图类别本身可以直接筛选：
@@ -135,7 +132,7 @@ softRealSoftVirtualRV = Select[
 
 EFTrix 仅保留独立数学操作 `PrincipalPart[expression,variable]`：它只从**已经存在的有限 Laurent 表达式**提取负整数幂，不调用 `Series`、不取极限、不执行 subtraction，不推断 counterterm、operator basis 或 mixing。标准 FeynCalc 的向量、Dirac 链和颜色张量只要不依赖当前标量变量，就作为系数保留。用户决定如何得到 Laurent 表达式以及如何解释和使用所得 principal part。
 
-当前还提供独立的 EFTrix↔FeynCalc 数学表达式互操作层。`MathematicalExpressionView` 只从 task/reduction/evaluation 对象读取当前 payload，不隐式递归验证来源；`FeynCalcExpressionData`／`ToFeynCalcExpression` 将 Lorentz、color、Dirac、ordered products、causal denominators、IBP GLI 和 scalar special functions转换为 当前运行环境中的 FeynCalc 可接收的 internal form，`FromFeynCalcExpression` 独立解析 native tree，`ValidateFeynCalcRoundTrip` 验证数学内容往返一致。FeynCalc 按需加载，不参与图生成、积分选择，也不执行 regulator／Laurent expression expansion；它不是第二份权威表达式。当前 fresh 验收覆盖 OPMC 一圈全部 35 个 bare tasks、5 条有限支撑实发射的 phase-space→Fourier→radial→scalar-endpoint 链、真实 IBP projection，以及 EEC 当前二圈的全部解析贡献和完整 bare matrix element；这只证明表示互操作一致性，不改变各物理计算本身的完成状态。
+当前还提供独立的 EFTrix↔FeynCalc 数学表达式互操作层。`MathematicalExpressionView` 只从 task/reduction/evaluation 对象读取当前 payload，不隐式递归验证来源；`FeynCalcExpressionData`／`ToFeynCalcExpression` 将 Lorentz、color、Dirac、ordered products、causal denominators、IBP GLI 和 scalar special functions转换为 当前运行环境中的 FeynCalc 可接收的 internal form，`FromFeynCalcExpression` 独立解析 native tree，`ValidateFeynCalcRoundTrip` 验证数学内容往返一致。FeynCalc 按需加载，不参与图生成、积分选择，也不执行 regulator／Laurent expression expansion；它不是第二份权威表达式。表示互操作的既有数学范围不因本轮对象精简扩大；改造后的有限支撑积分链、多向量表示和完整请求的剩余验收见 PLAN。
 
 当前 OPMC 的 `PhaseSpaceSupport` 默认声明为所有 Soft cut 粒子的总 `n·p` 满足 `Σ_s n·p_s<Q`；一圈为 `0<k_s^+<Q`。该有限域在 zero-bin 中继承，不能被 homogeneous expansion 消掉。现有一圈算法包含同域 realization 的积分前精确聚合、带减除符号的坐标身份保持、仿射 soft 坐标作用、Fourier 对偶缩放和有限 Bessel 端点处理。共享 Wick/AntiT、Wilson 路径与 QGRAF 投影变化之后，当前源码已 fresh 验收 OPMC 的 0/1/2 圈完整 cut/source-choice 结构：所有 realization 的有序 Wick 奇偶性通过独立 permutation 检查，全部 bulk rules 的 branch-adjoint 往返闭合；0/1 圈 tree-cut 完整密度在两个全局 gluon polarization reference 的同一精确 on-shell 点逐通道相等。该范围不等于完整一圈积分已重新验收，也不等于二圈符号收缩或积分完成；这些请求级工作仍按 PLAN 推进。纯 `Bare` 与含 zero-bin 的 region-subtracted 集合仍由显式接口区分，不自动混用。
 

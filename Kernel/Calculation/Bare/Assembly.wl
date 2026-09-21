@@ -10,7 +10,6 @@ ClearAll[
   bareSourceCollectionData,
   bareEvaluationValidationData,
   bareCheckEvaluationSourceCoverage,
-  bareIntegralEvaluationQ,
   bareMatrixElementData,
   bareMatrixElementFromValidatedData,
   AssembleBareMatrixElement
@@ -81,7 +80,7 @@ bareSourceCollectionCheck[tasks_List] := Module[
    may need to report explicitly tagged subtraction regions.  A caller that
    already holds this transient validation data must not validate the same
    task collection again. *)
-bareTaskCollectionValidationData[tasks_List] := Module[
+bareTaskCollectionValidationData[tasks_List,retainTasks_:True] := Module[
   {validated,failure,inputIDs},
   If[
     tasks==={} || !AllTrue[tasks,MatchQ[#,_IntegralTaskIR]&],
@@ -108,11 +107,10 @@ bareTaskCollectionValidationData[tasks_List] := Module[
     ]
   ];
 
-  <|
-    "Tasks"->tasks,
-    "InputIDs"->inputIDs,
-    "SourceBindings"->(bareEvaluationSourceBinding/@tasks)
-  |>
+  Join[<|"InputIDs"->inputIDs,
+    "SourceTargets"->(#[[2,"CalculationTarget"]]&/@tasks),
+    "SourceBindings"->(bareEvaluationSourceBinding/@tasks)|>,
+    If[TrueQ[retainTasks],<|"Tasks"->tasks|>,<||>]]
 ];
 
 bareTaskCollectionValidationData[_] :=
@@ -120,9 +118,9 @@ bareTaskCollectionValidationData[_] :=
     "NonemptyExplicitIntegralTaskCollectionRequired"
   ];
 
-bareSourceCollectionData[tasks_List] := Module[
+bareSourceCollectionData[tasks_List,retainTasks_:False] := Module[
   {validated,boundary,targets},
-  validated=bareTaskCollectionValidationData[tasks];
+  validated=bareTaskCollectionValidationData[tasks,retainTasks];
   If[FailureQ[validated],Return[validated,Module]];
 
   boundary=bareSourceCollectionCheck[tasks];
@@ -140,9 +138,8 @@ bareSourceCollectionData[_] :=
     "NonemptyExplicitIntegralTaskCollectionRequired"
   ];
 
-(* Evaluation validation and source-chain reconstruction are likewise done
-   once.  The final Bare assembler and optional contribution ledger reuse the
-   returned content bindings rather than transporting/rebuilding source trees. *)
+(* Validate each completed evaluation once. The final Bare assembler and
+   optional contribution ledger reuse its current content bindings. *)
 bareEvaluationValidationData[evaluations_List] := Module[
   {validated,failure,sourceLists},
   If[
@@ -161,17 +158,6 @@ bareEvaluationValidationData[evaluations_List] := Module[
   If[FailureQ[failure],Return[failure,Module]];
 
   sourceLists=#[[2,"Sources"]]&/@evaluations;
-  If[
-    !FreeQ[sourceLists,_Failure] || !AllTrue[sourceLists,ListQ],
-    Return[
-      bareEvaluationFailure[
-        "IntegralEvaluationSourcesUnresolved",
-        <|"Sources"->sourceLists|>
-      ],
-      Module
-    ]
-  ];
-
   <|
     "Evaluations"->evaluations,
     "SourceBindings"->sourceLists
@@ -188,18 +174,19 @@ bareCheckEvaluationSourceCoverage[
   evaluationData_Association
 ] := Module[
   {
-    tasks,inputIDs,sourceLists,sources,resultIDs,inputOrdering,resultOrdering,targets,targetByID
+    inputIDs,sourceLists,sources,resultIDs,inputOrdering,resultOrdering,targets,targetByID
   },
-  tasks=sourceData["Tasks"];
   inputIDs=sourceData["InputIDs"];
   sourceLists=evaluationData["SourceBindings"];
 
   sources=Flatten[sourceLists,1];
   resultIDs=Lookup[sources,"ID"];
+  inputOrdering=Ordering[inputIDs];
+  resultOrdering=Ordering[resultIDs];
   If[
     !DuplicateFreeQ[resultIDs] ||
       Length[resultIDs]=!=Length[inputIDs] ||
-      Sort[resultIDs]=!=Sort[inputIDs],
+      resultIDs[[resultOrdering]]=!=inputIDs[[inputOrdering]],
     Return[
       bareEvaluationFailure[
         "IntegralCollectionCoverageMismatch",
@@ -212,7 +199,7 @@ bareCheckEvaluationSourceCoverage[
     ]
   ];
 
-  targetByID=AssociationThread[inputIDs,(#[[2,"CalculationTarget"]]&/@tasks)];
+  targetByID=AssociationThread[inputIDs,sourceData["SourceTargets"]];
   targets=Map[Function[bindings,
     (targetByID[[Key[#["ID"]]]]&)/@bindings],sourceLists];
   If[!And@@MapThread[SameQ[##]&,
@@ -220,8 +207,6 @@ bareCheckEvaluationSourceCoverage[
       !AllTrue[targets,SameQ@@#&],
     Return[bareEvaluationFailure["IntegralCollectionTargetMismatch"],Module]];
 
-  inputOrdering=Ordering[inputIDs];
-  resultOrdering=Ordering[resultIDs];
   If[
     sources[[resultOrdering]]=!=sourceData["SourceBindings"][[inputOrdering]],
     Return[
@@ -235,48 +220,14 @@ bareCheckEvaluationSourceCoverage[
   True
 ];
 
-bareIntegralEvaluationQ[
-  BareIntegralEvaluationIR[_,d_Association]
-] :=
-  Lookup[d,"BareRegulatorStatus",None]==="Retained" &&
-  MatchQ[Lookup[d,"CalculationTarget",None],_Association] &&
-  Lookup[d["CalculationTarget"],"Stage",None]==="Bare" &&
-  Lookup[
-    d["CalculationTarget"],
-    "Renormalization",
-    Missing["NotSpecified"]
-  ]===None &&
-  KeyExistsQ[d,"Expression"] &&
-  completedAnalyticExpressionQ[d["Expression"]];
-
-bareIntegralEvaluationQ[_] := False;
-
 bareMatrixElementData[
   sourceData_Association,
   evaluationData_Association
 ] := Module[
-  {evaluations,result,target},
+  {evaluations,result,target,analyticContext},
 
   target=sourceData["CalculationTarget"];
   evaluations=evaluationData["Evaluations"];
-
-  If[
-    !AllTrue[evaluations,bareIntegralEvaluationQ],
-    Return[
-      bareEvaluationFailure[
-        "IntegratedBareContributionRequired",
-        <|
-          "EvaluationKinds"->
-            (Lookup[
-              #[[2]],
-              "EvaluationKind",
-              None
-            ]&/@evaluations)
-        |>
-      ],
-      Module
-    ]
-  ];
 
   result=canonicalizeIR[
     IRSum[
@@ -294,8 +245,11 @@ bareMatrixElementData[
     ]
   ];
 
+  analyticContext=bareMergeAnalyticContexts[#[[2,"AnalyticContext"]]&/@evaluations];
+  If[FailureQ[analyticContext],Return[analyticContext]];
   <|
     "Expression"->result,
+    "AnalyticContext"->analyticContext,
     "BareRegulatorStatus"->"Retained",
     "CalculationTarget"->target
   |>

@@ -4,38 +4,36 @@
    does not integrate, remove a regulator, infer a color channel, or use a
    process/graph identity to select a formula. *)
 ClearAll[lightConeScalarFailure, lightConeScalarKernelData,
-  BuildLightConeScalarKernel, ValidateLightConeScalarKernelIR,
+  BuildLightConeScalarKernel, ValidateLightConeScalarKernelIR, lightConeScalarStructureQ,
   lcPlus, lcGram, lcLoopSquare, lcLoopPair, lcLoopPlus, lcLoopMinus,
   lcLoopCut, lcFourier, lcLoopPosition, lcPositionGram, lcDen];
 lightConeScalarFailure[tag_, data_:<||>] := Failure[tag,data];
 
-lightConeScalarKernelData[task:IntegralTaskIR[id_,data_Association], frame_Association] := Catch[Module[
+lightConeScalarKernelData[data_Association, frame_Association] := Catch[Module[
   {valid,basis,space,transverseSpace,n,nb,N,integ,pars,plus,transverse,cut,
    loops,positions,variables,dim,assumptions,minus,kind,scalar,dot,pair,terms,
    encode,fail,poles={},density,sourcePhase,phaseArgument,phaseCore,active,
    reconstruction,chartChecks,record,expected,grammar},
   fail[tag_,details_:<||>] := Throw[lightConeScalarFailure[tag,details],lightConeScalarTag];
-  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid,Module]];
   basis=phaseSpaceLightConeBasisData[frame];If[FailureQ[basis],Return[basis,Module]];
   {space,transverseSpace,n,nb,N}=Lookup[basis,
     {"MomentumSpace","TransverseSpace","ProjectionDirection","ConjugateDirection","Normalization"}];
   N=coefficientDomainToOrdinary[N];
   grammar=Table[coefficientDomainToOrdinary[ReduceAlgebraIR[IRScalarProduct[space,a,b]]],{a,{n,nb}},{b,{n,nb}}];
-  assumptions=loopScalarParameterAssumptions[task];
+  assumptions=data["Assumptions"];
   If[grammar=!={{0,N},{N,0}} ||
       !TrueQ[FullSimplify[Element[N,Reals]&&N>0,Assumptions->assumptions]],
     fail["PositiveNormalizedNullFrameRequired",<|"GramMatrix"->grammar,"Normalization"->N|>]];
   integ=data["Integration"];variables=integ["Variables"];
   If[integ["DeclaredSubintegrals"]=!={} || data["RegionExpansion"]=!=None,
     fail["UnsubtractedExplicitCutIntegralRequired"]];
-  If[!MemberQ[{"Reduced","NotRequired"},data["Cut"]["ConstraintReduction"]["Status"]] ||
-      Lookup[data["Cut"]["ConstraintReduction"],"ResidualConstraints",{}]=!={},
+  If[data["ResidualConstraints"]=!={},
     fail["ResolvedCutCoordinateDomainRequired"]];
   pars=Lookup[integ,"OnShellParameterization",{}];
   plus=Lookup[pars,"PlusVariable",{}];transverse=Lookup[pars,"TransverseVariable",{}];
   cut=Lookup[pars,"OriginalMomentum",{}];
   loops=Lookup[Select[variables,#["Role"]==="Integration"&],"Variable",{}];
-  If[Length[pars]=!=Length[data["Cut"]["Particles"]] ||
+  If[Length[pars]=!=data["CutCount"] ||
       Length[variables]=!=2Length[pars]+Length[loops] ||
       !AllTrue[variables,MemberQ[{"Plus","Transverse","Integration"},#["Role"]]&],
     fail["CompleteUnconstrainedCutChartsRequired"]];
@@ -52,7 +50,7 @@ lightConeScalarKernelData[task:IntegralTaskIR[id_,data_Association], frame_Assoc
     expected=phaseSpaceParameterizationData[record,basis,{},{}];
     If[p["Mass"]=!=IRScalar[0] || !SameQ[expected,p],fail["MasslessFullCutChartReconstructionFailed"]];
     True,{p,pars}];
-  positions=DeleteDuplicates@Cases[{data["Expression"],data["Transforms"]},p_IRExternalVector:>p,Infinity];
+  positions=DeleteDuplicates@Cases[{data["Expression"],data["SourceMomentumRouting"]},p_IRExternalVector:>p,Infinity];
   If[!AllTrue[positions,SameQ[#[[2]],transverseSpace] &&
       Lookup[#[[3]],"GeometricRole",None]==="Position" &&
       Lookup[#[[3]],"Domain",None]===Reals && Lookup[#[[3]],"MassDimension",None]===-1&],
@@ -118,7 +116,7 @@ lightConeScalarKernelData[task:IntegralTaskIR[id_,data_Association], frame_Assoc
   scalar[x:(_Integer|_Rational|_Complex)] := x;
   scalar[x_] := fail["UnsupportedCutScalarNode",<|"Node"->HoldForm[x]|>];
   density=scalar[data["Expression"]];
-  sourcePhase=data["Transforms"]["SourceMomentumRouting"];
+  sourcePhase=data["SourceMomentumRouting"];
   If[!MatchQ[sourcePhase,SourceMomentumRouting["PositionSpace",_Association]],
     fail["ExplicitPositionSpaceSourceCharacterRequired"]];
   sourcePhase=scalar[sourcePhase[[2,"FourierPhase"]]];
@@ -143,74 +141,43 @@ lightConeScalarKernelData[task:IntegralTaskIR[id_,data_Association], frame_Assoc
   reconstruction=FullSimplify[reconstruction,Assumptions->assumptions];
   If[reconstruction=!=0,fail["CutScalarCharacterReconstructionFailed",<|"Residual"->reconstruction|>]];
   dim=coefficientDomainToOrdinary[integ["Dimension"]];
-  <|"SourceTask"->task,"Frame"->frame,"Dimension"->dim,
+  <|"SourceBinding"->data["SourceBinding"],"CalculationTarget"->data["CalculationTarget"],
+    "Assumptions"->assumptions,"AnalyticContext"->data["AnalyticContext"],
+    "SupportFactors"->integ["SupportFactors"],
+    "ParameterDomain"->KeyTake[data,{"Parameters","Regulators"}],
+    "Frame"->frame,"Dimension"->dim,
     "PlusCoordinates"->(lcPlus/@Range[Length[cut]]),"TransverseGram"->lcGram,
     "LoopCount"->Length[loops],"CutCount"->Length[cut],"Positions"->positions,
     "Coordinates"->active,"Expression"->density,"Character"->sourcePhase,
     "CharacterArgument"->phaseArgument,"Kernel"->phaseCore,"Poles"->DeleteDuplicates[poles]|>
 ],lightConeScalarTag];
 
-BuildLightConeScalarKernel[task_IntegralTaskIR,frame_Association] := Module[{d=lightConeScalarKernelData[task,frame]},
-  If[FailureQ[d],d,LightConeScalarKernelIR[task[[1]],d]]];
+BuildLightConeScalarKernel[task_IntegralTaskIR,frame_Association] := Module[{valid,data},
+  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid]];
+  data=lightConeScalarKernelData[integralTaskMathematicalInput[task,bareEvaluationSourceBinding[task]],frame];
+  If[FailureQ[data],data,LightConeScalarKernelIR[task[[1]],data]]];
 BuildLightConeScalarKernel[___] := lightConeScalarFailure["IntegralTaskAndDeclaredNullFrameRequired"];
-ValidateLightConeScalarKernelIR[
-  object:LightConeScalarKernelIR[id_,d_Association]
-] := Module[
-  {required,source,validated,variables,cutCount,loopCount},
-  required={
-    "SourceTask","Frame","Dimension","PlusCoordinates","TransverseGram",
-    "LoopCount","CutCount","Positions","Coordinates","Expression","Character",
-    "CharacterArgument","Kernel","Poles"
-  };
-  If[
-    !ContainsAll[Keys[d],required],
-    Return[
-      lightConeScalarFailure[
-        "IncompleteLightConeScalarKernelIR",
-        <|"MissingKeys"->Complement[required,Keys[d]]|>
-      ],
-      Module
-    ]
-  ];
 
-  source=d["SourceTask"];
-  If[!MatchQ[source,_IntegralTaskIR],
-    Return[lightConeScalarFailure["LightConeScalarSourceTaskRequired"],Module]
-  ];
-  validated=ValidateIntegralTaskIR[source];
-  If[FailureQ[validated],Return[validated,Module]];
+(* A current coordinate representation has a local contract, not an ancestor
+   task to recursively validate. The constructor already proved the chart. *)
+lightConeScalarStructureQ[data_Association] :=
+  ContainsAll[Keys[data],{"SourceBinding","CalculationTarget","Assumptions","AnalyticContext",
+    "SupportFactors","ParameterDomain","Frame","Dimension","LoopCount","CutCount","Positions",
+    "Coordinates","Expression","Character","CharacterArgument","Kernel"}] &&
+  AssociationQ[data["SourceBinding"]] &&
+  Sort[Keys[data["SourceBinding"]]]==={"ID","Signature"} && IntegerQ[data["SourceBinding"]["Signature"]] &&
+  AssociationQ[data["Frame"]] && AssociationQ[data["ParameterDomain"]] &&
+  ContainsAll[Keys[data["ParameterDomain"]],{"Parameters","Regulators"}] &&
+  AllTrue[Lookup[data["ParameterDomain"],{"Parameters","Regulators"}],AssociationQ] &&
+  AssociationQ[data["CalculationTarget"]] && bareAnalyticContextQ[data["AnalyticContext"]] &&
+  IntegerQ[data["CutCount"]] && data["CutCount"]>=0 &&
+  IntegerQ[data["LoopCount"]] && data["LoopCount"]>=0 &&
+  AllTrue[Lookup[data,{"Positions","Coordinates","SupportFactors"}],ListQ] &&
+  FreeQ[data,_Failure|_Missing|$Failed|$Aborted];
 
-  variables=source[[2,"Integration","Variables"]];
-  cutCount=Length[source[[2,"Cut","Particles"]]];
-  loopCount=Count[
-    variables,
-    record_Association /; Lookup[record,"Role",None]==="Integration"
-  ];
-
-  If[
-    !SameQ[id,source[[1]]] ||
-      !AssociationQ[d["Frame"]] ||
-      d["CutCount"]=!=cutCount ||
-      d["LoopCount"]=!=loopCount ||
-      !ListQ[d["Positions"]] ||
-      !ListQ[d["Coordinates"]] ||
-      !ListQ[d["Poles"]] ||
-      !FreeQ[
-        {
-          d["Expression"],d["Character"],d["CharacterArgument"],
-          d["Kernel"],d["Poles"]
-        },
-        _Failure|$Failed|$Aborted
-      ],
-    Return[
-      lightConeScalarFailure[
-        "InvalidLightConeScalarKernelIRStructure"
-      ],
-      Module
-    ]
-  ];
-
-  object
-];
-ValidateLightConeScalarKernelIR[_] :=
-  lightConeScalarFailure["InvalidLightConeScalarKernelIR"];
+ValidateLightConeScalarKernelIR[object:LightConeScalarKernelIR[id_,data_Association]] :=
+  If[lightConeScalarStructureQ[data] && id===data["SourceBinding"]["ID"] &&
+      ListQ[Lookup[data,"Poles",None]] &&
+      ListQ[Lookup[data,"PlusCoordinates",None]] && Length[data["PlusCoordinates"]]===data["CutCount"],
+    object,lightConeScalarFailure["InvalidLightConeScalarKernelIRStructure"]];
+ValidateLightConeScalarKernelIR[_] := lightConeScalarFailure["InvalidLightConeScalarKernelIR"];

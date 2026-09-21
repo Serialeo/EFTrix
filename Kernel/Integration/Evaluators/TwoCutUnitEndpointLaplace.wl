@@ -9,11 +9,11 @@
 
 ClearAll[
   EvaluateTwoCutUnitEndpointLaplaceIntegral,
-  twoCutLaplaceData,
   twoCutLaplaceSourceContext,
   twoCutLaplacePreparedGroup,
   twoCutLaplacePreparedData,
-  twoCutLaplaceEvaluationFromPrepared,
+  prepareTwoCutLaplaceSource,
+  evaluateTwoCutLaplaceSources,
   twoCutLaplaceCharacter,
   twoCutLaplaceEulerMoment,
   twoCutLaplaceTotalPlus,
@@ -225,15 +225,14 @@ twoCutLaplaceEulerMoment[
    density itself cannot split this class. Exact equality is conservative;
    no unproved regulator or parameter equivalence is inferred. *)
 twoCutLaplaceSourceContext[source_, requirements_Association] := Module[
-  {context, data, task, target, character, compactData, compactContext},
+  {context, data, target, character, compactData, compactContext},
   context = cutLaplaceContext[source, requirements];
   If[FailureQ[context], Return[context, Module]];
   data = context["Data"];
-  task = data["SourceTask"];
   If[data["CutCount"] =!= 2 || data["LoopCount"] =!= 0,
     Return[twoBodyAngleFailure[
       "ExactlyTwoMasslessCutsWithoutVirtualLoopsRequired"], Module]];
-  target = task[[2, "CalculationTarget"]];
+  target = data["CalculationTarget"];
   If[Lookup[target, "Stage", None] =!= "Bare" ||
       Lookup[target, "Renormalization", Missing["NotSpecified"]] =!= None,
     Return[twoBodyAngleFailure["CommonBareTwoCutTargetRequired"], Module]];
@@ -244,7 +243,7 @@ twoCutLaplaceSourceContext[source_, requirements_Association] := Module[
      and common analytic context.  Do not keep the full coordinate/witness
      object alive while the work unit waits in the scheduler. *)
   compactData = <|
-    "SourceBinding" -> bareEvaluationSourceBinding[task],
+    "SourceBinding" -> data["SourceBinding"],
     "CalculationTarget" -> target,
     "Dimension" -> data["Dimension"],
     "Positions" -> data["Positions"],
@@ -255,7 +254,7 @@ twoCutLaplaceSourceContext[source_, requirements_Association] := Module[
     KeyTake[
       context,
       {
-        "DistanceParameter","SquaredDistance","Assumptions",
+        "DistanceParameter","SquaredDistance","Assumptions","AnalyticContext",
         "Dimension","DimensionSymbol","Frame"
       }
     ],
@@ -267,7 +266,7 @@ twoCutLaplaceSourceContext[source_, requirements_Association] := Module[
     "Character" -> character,
     "SummationKey" -> {
       data["Dimension"], data["Positions"], data["Frame"],
-      task[[2, "Parameters"]], task[[2, "Regulators"]], target,
+      data["ParameterDomain"], target,
       context["DistanceParameter"], context["Assumptions"], character
     }
   |>
@@ -275,14 +274,17 @@ twoCutLaplaceSourceContext[source_, requirements_Association] := Module[
 
 (* Once a mathematical class is complete, retain its common context once.
    Each entry carries only its actual density and source needed for coverage. *)
-twoCutLaplacePreparedGroup[prepared_List] := Module[{context},
+twoCutLaplacePreparedGroup[prepared_List] := Module[{context,analyticContext},
   If[prepared==={} || !AllTrue[prepared,AssociationQ[#] &&
       ContainsAll[Keys[#],{"SourceID","Context","Character","SummationKey"}] &],
     Return[twoBodyAngleFailure["NonemptyPreparedTwoCutSourceListRequired"],Module]];
   If[!SameQ@@Lookup[prepared,"SummationKey"],
     Return[twoBodyAngleFailure["TwoCutSourceParameterDomainOrCharacterMismatch"],Module]];
   context=First[prepared]["Context"];
-  <|"Context"->KeyTake[context,{"Assumptions","Dimension","DimensionSymbol","SquaredDistance"}],
+  analyticContext=bareMergeAnalyticContexts[#["Context"]["AnalyticContext"]&/@prepared];
+  If[FailureQ[analyticContext],Return[analyticContext]];
+  <|"Context"->Join[KeyTake[context,{"Assumptions","Dimension","DimensionSymbol","SquaredDistance"}],
+      <|"AnalyticContext"->analyticContext|>],
     "Character"->First[prepared]["Character"],
     "CalculationTarget"->First[prepared]["Context"]["Data"]["CalculationTarget"],
     "Sources"->Map[Function[entry,
@@ -345,6 +347,7 @@ twoCutLaplacePreparedData[group_Association] := Catch[Module[
       "EvaluationKind"->"ExactSourceSumZero",
       "Sources"->sourceBindings,
       "Expression"->IRScalar[0],
+      "AnalyticContext"->context["AnalyticContext"],
       "BareRegulatorStatus"->"Retained",
       "CalculationTarget"->target
     |>,Module]
@@ -589,61 +592,33 @@ twoCutLaplacePreparedData[group_Association] := Catch[Module[
     "EvaluationKind"->"TwoRealLaplaceExact",
     "Sources"->sourceBindings,
     "Expression"->IRScalar[total],
+    "AnalyticContext"->context["AnalyticContext"],
     "BareRegulatorStatus"->"Retained",
     "CalculationTarget"->target
   |>],twoCutLaplaceTag];
 
-twoCutLaplaceData[
-  sources_List,
-  requirements_Association
-] := Module[{prepared,group,failure},
-  If[
-    sources==={} ||
-      !AllTrue[sources,MatchQ[#,_LightConeScalarKernelIR]&],
-    Return[
-      twoBodyAngleFailure[
-        "NonemptyCurrentScalarCutSourceListRequired"
-      ],
-      Module
-    ]
-  ];
-  prepared=twoCutLaplaceSourceContext[#,requirements]&/@sources;
-  failure=SelectFirst[prepared,FailureQ,None];
-  If[FailureQ[failure],Return[failure,Module]];
-  group=twoCutLaplacePreparedGroup[prepared];
-  If[FailureQ[group],Return[group,Module]];
-  prepared=.;
-  twoCutLaplacePreparedData[group]
+(* Preparation is an internal pipeline operation. Its output contains the
+   admitted current density and mathematical grouping key, never its ancestors. *)
+prepareTwoCutLaplaceSource[source_LightConeScalarKernelIR,requirements_Association] := Module[{data},
+  data=twoCutLaplaceSourceContext[source,requirements];
+  If[FailureQ[data],data,TwoCutLaplaceSourceIR[source[[1]],data]]
 ];
 
-twoCutLaplaceEvaluationFromPrepared[
-  group_Association
-] := Module[{data,ids},
+integralPipelineGroupKey[evaluateTwoCutLaplaceSources,TwoCutLaplaceSourceIR[_,data_Association]] := data["SummationKey"];
+integralPipelinePreparedBinding[TwoCutLaplaceSourceIR[_,data_Association]] := data["Context"]["Data"]["SourceBinding"];
+
+evaluateTwoCutLaplaceSources[sources:{__TwoCutLaplaceSourceIR}] := Module[{group,data},
+  group=twoCutLaplacePreparedGroup[#[[2]]&/@sources];If[FailureQ[group],Return[group]];
   data=twoCutLaplacePreparedData[group];
-  If[FailureQ[data],Return[data,Module]];
-  ids=Lookup[group["Sources"],"SourceID"];
-  BareIntegralEvaluationIR[
-    {ids,data["EvaluationKind"]},
-    data
-  ]
+  If[FailureQ[data],data,BareIntegralEvaluationIR[{First/@sources,data["EvaluationKind"]},data]]
 ];
+evaluateTwoCutLaplaceSources[___] := twoBodyAngleFailure["PreparedTwoCutSourcesRequired"];
 
-EvaluateTwoCutUnitEndpointLaplaceIntegral[
-  sources_List,
-  requirements_Association
-] := Module[{data},
-  data=twoCutLaplaceData[sources,requirements];
-  If[
-    FailureQ[data],
-    data,
-    BareIntegralEvaluationIR[
-      {First/@sources,data["EvaluationKind"]},
-      data
-    ]
-  ]
+EvaluateTwoCutUnitEndpointLaplaceIntegral[sources_List,requirements_Association] := Module[{prepared,failure},
+  If[sources==={} || !AllTrue[sources,MatchQ[#,_LightConeScalarKernelIR]&],
+    Return[twoBodyAngleFailure["NonemptyCurrentScalarCutSourceListRequired"]]];
+  prepared=RunIntegralPipeline[#,{IntegralPipelineStep[prepareTwoCutLaplaceSource,{requirements}]}]&/@sources;
+  failure=SelectFirst[prepared,FailureQ,None];If[FailureQ[failure],Return[failure]];
+  RunIntegralPipeline[prepared,{IntegralPipelineStep[evaluateTwoCutLaplaceSources,{}]}]
 ];
-
-EvaluateTwoCutUnitEndpointLaplaceIntegral[___] :=
-  twoBodyAngleFailure[
-    "ScalarSourceListAndSquaredDistanceRequired"
-  ];
+EvaluateTwoCutUnitEndpointLaplaceIntegral[___] := twoBodyAngleFailure["ScalarSourceListAndSquaredDistanceRequired"];

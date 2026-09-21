@@ -8,10 +8,10 @@ formExactAlgebraOrdinaryQ[expression_, declarations_List] := Which[
     MemberQ[declarations, expression],
   Head[expression] === Plus || Head[expression] === Times,
     AllTrue[List @@ expression, formExactAlgebraOrdinaryQ[#, declarations] &],
-  Head[expression] === Power && Length[expression] === 2 &&
-      Head[expression[[1]]] === Symbol &&
-      IntegerQ[expression[[2]]],
-    MemberQ[declarations, expression[[1]]],
+  Head[expression] === Power && IntegerQ[expression[[2]]],
+    If[expression[[2]]>=0,
+      formExactAlgebraOrdinaryQ[expression[[1]],declarations],
+      Head[expression[[1]]]===Symbol && MemberQ[declarations,expression[[1]]]],
   True,
     False
 ];
@@ -20,7 +20,7 @@ formExactAlgebraQualificationReasons[
   domain_CoefficientDomainIR,
   declarations_List,
   denominator_
-] := Module[{reasons, category, data, expanded},
+] := Module[{reasons, category, data, ordinary},
   reasons = {};
   category = domain[[1]];
   data = domain[[2]];
@@ -45,14 +45,10 @@ formExactAlgebraQualificationReasons[
       TrueQ[denominator === 0],
     AppendTo[reasons, <|"Code" -> "ZeroDenominator"|>]
   ];
-  expanded = If[
-    MissingQ[data["OrdinaryExpression"]],
-    Missing["Unavailable"],
-    Quiet@Check[Expand[data["OrdinaryExpression"]], Missing["Unavailable"]]
-  ];
+  ordinary = data["OrdinaryExpression"];
   If[
     category === "RationalFunction" &&
-      (MissingQ[expanded] || ! formExactAlgebraOrdinaryQ[expanded, declarations]),
+      (MissingQ[ordinary] || ! formExactAlgebraOrdinaryQ[ordinary, declarations]),
     AppendTo[reasons, <|
       "Code" -> "FORMExactAlgebraRepresentationUnsupported",
       "RequiredRepresentation" ->

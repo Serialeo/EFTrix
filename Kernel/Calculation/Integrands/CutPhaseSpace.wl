@@ -73,17 +73,9 @@ ReduceCutPhaseSpace[
   If[
     MissingQ[basis],
     records = phaseSpaceCutRecords[data["Expression"], sourceData];
-    reducedData = If[
-      records === {},
-      phaseSpaceUnparameterizedData[sourceData, {}],
-      phaseSpaceUnparameterizedData[
-        sourceData,
-        {phaseSpaceConstraintDiagnostic[
-          "LightConeBasisUnavailable",
-          "Positive-energy on-shell cut momenta are present, but no explicit LightConeBasis was materialized by Calculation."
-        ]}
-      ]
-    ];
+    If[records =!= {},Return[Failure["CutPhaseSpaceLightConeBasisRequired",<||>]]];
+    (* A cut-free full-momentum integral needs no on-shell coordinate chart. *)
+    reducedData = phaseSpaceUnparameterizedData[sourceData, {}];
     Return[calculationBuildOnShellPhaseSpaceIR[integrandID, reducedData]]
   ];
   If[
@@ -97,8 +89,6 @@ ReduceCutPhaseSpace[
   If[FailureQ[reducedData], Return[reducedData]];
   calculationBuildOnShellPhaseSpaceIR[integrandID, reducedData]
 ];
-
-ReduceCutPhaseSpace[reduced_OnShellPhaseSpaceIR] := reduced;
 
 calculationPhaseSpaceBasisMomenta[data_Association] := DeleteDuplicates@Cases[
   Join[

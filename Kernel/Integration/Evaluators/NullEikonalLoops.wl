@@ -11,7 +11,7 @@ IntegrateNullEikonalLoop[
 ] := Module[
   {
     valid,frame,normalization,coordinates,projections,eval,expr,remaining,
-    canonicalKernel,forwardRule,inverseRule,residual
+    canonicalKernel,forwardRule,inverseRule,residual,analyticContext
   },
   valid=ValidateLightConeScalarKernelIR[source];
   If[FailureQ[valid],Return[valid]];
@@ -48,7 +48,7 @@ IntegrateNullEikonalLoop[
   If[
     !FreeQ[data["Character"],Alternatives@@coordinates] ||
       !FreeQ[data["Expression"],_lcLoopPosition|_lcLoopPair] ||
-      data["SourceTask"][[2,"Integration","SupportFactors"]]=!={},
+      data["SupportFactors"]=!={},
     Return[
       nullEulerFailure[
         "UnconstrainedVirtualKernelAndIndependentCutCharacterRequired"
@@ -81,119 +81,27 @@ IntegrateNullEikonalLoop[
     Alternatives@@coordinates
   ];
 
+  analyticContext=bareMergeAnalyticContexts[{data["AnalyticContext"],
+    bareAnalyticContext[{},{},{},{eval["StaticZeroBoundaryConvention"],
+      "Null-transfer virtual integral uses signed Schwinger boundary values with the causal phases retained explicitly, then meromorphic continuation in the dimension."},{}]}];
+  If[FailureQ[analyticContext],Return[analyticContext]];
+
   LoopIntegratedCutKernelIR[
     id,
-    <|
-      "SourceScalarKernel"->source,
-      "Expression"->expr data["Character"],
-      "Kernel"->expr,
-      "Character"->data["Character"],
-      "CharacterArgument"->data["CharacterArgument"],
-      "CutCount"->1,
-      "LoopCount"->0,
-      "Dimension"->data["Dimension"],
-      "Positions"->data["Positions"],
-      "Coordinates"->remaining,
-      "VirtualEvaluation"->eval,
-      "NullFrameConversion"-><|
-        "SourceNormalization"->normalization,
-        "DirectionMap"->
-          "n unchanged; nbarCanonical=2 nbar/SourceNormalization",
-        "KernelMap"->forwardRule,
-        "InverseKernelMap"->inverseRule,
-        "ReconstructionResidual"->residual,
-        "LorentzMeasureJacobian"->1
-      |>,
-      "Normalization"->
-        "The complete source density includes (2 Pi)^(-D) for the virtual loop; the Euler theorem integrates d^D l, so that normalization is neither dropped nor duplicated."
-    |>
+    Join[KeyTake[data,{"SourceBinding","CalculationTarget","Assumptions","AnalyticContext",
+      "SupportFactors","ParameterDomain","Frame","Dimension","Positions","Character","CharacterArgument"}],
+      <|"AnalyticContext"->analyticContext,"Expression"->expr data["Character"],"Kernel"->expr,
+        "CutCount"->1,"LoopCount"->0,"Coordinates"->remaining|>]
+
   ]
 ];
 
 IntegrateNullEikonalLoop[___] :=
   nullEulerFailure["CurrentLightConeScalarKernelRequired"];
 
-ValidateLoopIntegratedCutKernelIR[
-  object:LoopIntegratedCutKernelIR[id_,data_Association]
-] := Module[
-  {required,source,validated,conversion,evaluation},
-  required={
-    "SourceScalarKernel","Expression","Kernel","Character",
-    "CharacterArgument","CutCount","LoopCount","Dimension","Positions",
-    "Coordinates","VirtualEvaluation","NullFrameConversion",
-    "Normalization"
-  };
-
-  If[
-    !ContainsAll[Keys[data],required],
-    Return[
-      nullEulerFailure[
-        "IncompleteLoopIntegratedCutKernelIR",
-        <|"MissingKeys"->Complement[required,Keys[data]]|>
-      ],
-      Module
-    ]
-  ];
-
-  source=data["SourceScalarKernel"];
-  If[!MatchQ[source,_LightConeScalarKernelIR],
-    Return[nullEulerFailure["SourceScalarKernelRequired"],Module]
-  ];
-  validated=ValidateLightConeScalarKernelIR[source];
-  If[FailureQ[validated],Return[validated,Module]];
-
-  conversion=data["NullFrameConversion"];
-  evaluation=data["VirtualEvaluation"];
-
-  If[
-    !SameQ[id,source[[1]]] ||
-      source[[2,"CutCount"]]=!=1 ||
-      source[[2,"LoopCount"]]=!=1 ||
-      data["CutCount"]=!=1 ||
-      data["LoopCount"]=!=0 ||
-      !SameQ[data["Character"],source[[2,"Character"]]] ||
-      !SameQ[
-        data["CharacterArgument"],
-        source[[2,"CharacterArgument"]]
-      ] ||
-      !SameQ[data["Dimension"],source[[2,"Dimension"]]] ||
-      !SameQ[data["Positions"],source[[2,"Positions"]]] ||
-      !ListQ[data["Coordinates"]] ||
-      !AssociationQ[conversion] ||
-      Lookup[
-        conversion,
-        "ReconstructionResidual",
-        Missing["NotSpecified"]
-      ]=!=0 ||
-      Lookup[
-        conversion,
-        "LorentzMeasureJacobian",
-        Missing["NotSpecified"]
-      ]=!=1 ||
-      !AssociationQ[evaluation] ||
-      !KeyExistsQ[evaluation,"Expression"] ||
-      !SameQ[data["Kernel"],evaluation["Expression"]] ||
-      !SameQ[
-        data["Expression"],
-        data["Kernel"] data["Character"]
-      ] ||
-      !FreeQ[
-        {
-          data["Expression"],data["Kernel"],evaluation,
-          conversion
-        },
-        _Failure|$Failed|$Aborted
-      ],
-    Return[
-      nullEulerFailure[
-        "InvalidLoopIntegratedCutKernelIRStructure"
-      ],
-      Module
-    ]
-  ];
-
-  object
-];
-
-ValidateLoopIntegratedCutKernelIR[_] :=
-  nullEulerFailure["InvalidLoopIntegratedCutKernelIR"];
+ValidateLoopIntegratedCutKernelIR[object:LoopIntegratedCutKernelIR[id_,data_Association]] :=
+  If[lightConeScalarStructureQ[data] && id===data["SourceBinding"]["ID"] &&
+      data["CutCount"]===1 && data["LoopCount"]===0 &&
+      data["Expression"]===data["Kernel"] data["Character"],
+    object,nullEulerFailure["InvalidLoopIntegratedCutKernelIRStructure"]];
+ValidateLoopIntegratedCutKernelIR[_] := nullEulerFailure["InvalidLoopIntegratedCutKernelIR"];

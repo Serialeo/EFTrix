@@ -1,7 +1,7 @@
 (* Execution owns its temporary directory, streams and child process from
    allocation through cleanup. Callbacks consume current output; this layer
    neither interprets mathematics nor imposes memory/output-size quotas. *)
-ClearAll[executionWithOwnedWorkspace, executionCaptureProcess];
+ClearAll[executionWithOwnedWorkspace, executionCaptureProcess, executionProcessReader];
 
 executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := Module[
   {directory=None, stream=None, process=None, write, run, read, check, fail,
@@ -42,26 +42,42 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
     If[chunk==="",Return[False]];
     check[consume[chunk]];True
   ];
-  run[arguments_List,limit_,consumeOutput_Function,consumeError_Function] := Module[{started,status,code},
+  run[arguments_List,limit_,output_,consumeError_Function] := Module[
+    {started,status,code,value=Null,pull,chunk,done=False},
     If[!(limit===Infinity || (NumberQ[limit] && TrueQ[limit>0])),
       fail["InvalidBackendTimeConstraint",<|"TimeConstraint"->limit|>]];
+    If[!MatchQ[output,_Function|executionProcessReader[_Function]],
+      fail["BackendOutputConsumerRequired"]];
     started=AbsoluteTime[];
     AbortProtect[process=Quiet@Check[StartProcess[arguments,ProcessDirectory->directory],$Failed]];
     If[!MatchQ[process,_ProcessObject],fail["BackendProcessStartFailed"]];
-    While[True,
-      status=Quiet@Check[ProcessStatus[process],$Failed];
-      If[!StringQ[status],fail["BackendProcessStatusUnavailable"]];
-      If[status=!= "Running",Break[]];
-      read[process,consumeOutput];read[ProcessConnection[process,"StandardError"],consumeError];
-      If[AbsoluteTime[]-started>limit,
-        fail["BackendTimeLimit",<|"TimeConstraint"->limit|>]];
-      Pause[0.01]
+    pull[] := Module[{},
+      If[done,Return[EndOfFile,Module]];
+      While[True,
+        If[AbsoluteTime[]-started>limit,fail["BackendTimeLimit",<|"TimeConstraint"->limit|>]];
+        read[ProcessConnection[process,"StandardError"],consumeError];
+        chunk=Quiet@Check[ReadString[process,EndOfBuffer],$Failed];
+        If[!StringQ[chunk] && chunk=!=EndOfFile,fail["BackendProcessReadFailed"]];
+        read[ProcessConnection[process,"StandardError"],consumeError];
+        If[StringQ[chunk] && chunk=!="",Return[chunk,Module]];
+        status=Quiet@Check[ProcessStatus[process],$Failed];
+        If[!StringQ[status],fail["BackendProcessStatusUnavailable"]];
+        If[status=!= "Running" && chunk===EndOfFile,
+          While[read[ProcessConnection[process,"StandardError"],consumeError]];
+          done=True;Return[EndOfFile,Module]];
+        Pause[0.01]]
     ];
-    While[read[process,consumeOutput]];
-    While[read[ProcessConnection[process,"StandardError"],consumeError]];
+    TimeConstrained[
+      If[Head[output]===executionProcessReader,
+        value=output[[1]][Function[Null,pull[]]],
+        While[(chunk=pull[])=!=EndOfFile,check[output[chunk]]]];
+      (* A consumer may reject syntax before EOF. Still obtain the real exit
+         status and consume diagnostics, within this same execution deadline. *)
+      While[pull[]=!=EndOfFile],limit,
+      fail["BackendTimeLimit",<|"TimeConstraint"->limit|>]];
     code=Quiet@Check[ProcessInformation[process,"ExitCode"],$Failed];
     If[!IntegerQ[code],fail["BackendExitStatusUnavailable"]];
-    <|"ExitCode"->code|>
+    <|"ExitCode"->code,"Value"->value|>
   ];
   outcome=CheckAbort[Catch[Catch[
     AbortProtect[directory=Quiet@Check[CreateDirectory[

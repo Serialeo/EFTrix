@@ -4,9 +4,9 @@
 
 开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树，当前已提交恢复入口为本分支 Git `HEAD`（用 `git log -1` 确认具体提交）；提交身份不代表完整物理验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
 
-当前待验收候选包括 Bare／Integration 接口重组、紧凑最终对象与逐图 ledger，以及第二份 review 对应的执行和数据流整改：共享 backend 生命周期与 FORM 分块解析、realization 连续消费和动态队列、并发坐标准入、紧凑 evaluation 内容关联、IBP 内部增量累积，以及恒定字段和错误接口删除。当前接口采用 EFT 模型声明、矩阵元编译和显式 IntegralPipeline 命名；Calculation/Bare、Integration、Execution、IR、Diagnostics、Presentation 与各 backend 按实际职责分离。当前职责与接口见 ARCHITECTURE；这些改动尚未经过真实多图请求及改造后原生后端验收，不能称为稳定能力。
+当前待验收候选包括 Bare／Integration 接口重组、紧凑最终对象与逐图 ledger，以及第二份 review 对应的执行和数据流整改：共享 backend 生命周期与 FORM 分块解析、realization 连续消费和动态队列、并发坐标准入、紧凑 evaluation 内容关联、IBP 内部增量累积，以及恒定字段和错误接口删除。当前接口采用 EFT 模型声明、矩阵元编译和显式 IntegralPipeline 命名；Calculation/Bare、Integration、Execution、IR、Diagnostics、Presentation 与各 backend 按实际职责分离。当前职责与接口见 ARCHITECTURE；当前调度与紧凑表示已用于 fresh EEC 一圈及完整二圈请求，FORM／TFORM 已做有限原生检查；其余真实模型、多域及 IBP 原生后端仍待验收，不能称为普遍稳定能力。
 
-**真实物理计算、重算和性能试跑继续暂停。** 当前执行、数据流和命名／模块边界整改已经实施，下一恢复入口是 0.1 的未验收范围；恢复真实计算服从用户后续安排。有限包加载、合成数据流和执行协议检查不构成物理验收，也不能证明任意高圈输入的性能。此前局部数学证明仅在明确适用条件内有效；没有实测证据的方向不记作已排除路线。旧输出不作为当前正确性依据。
+**用户已恢复 EEC soft function 一圈及完整二圈实测；其他真实请求仍待安排。** 已有执行、数据流和命名／模块边界改动仍包含本轮 review 指出的结构问题，不能统称整改完成；此前 EEC 一圈及完整二圈的 Bare 路径与 CPU／内存采样已运行，当前 EEC 二圈串并行 Bare 已精确一致，ledger 已支持同次逐图记录与实际积分分组；独立物理检验和更高阶验收仍未完成。下一恢复入口是 0.2 的剩余结构整改与性能瓶颈分析，再按 0.1 扩展验收范围。有限包加载、合成数据流和执行协议检查不构成物理验收，也不能证明任意高圈输入的性能。此前局部数学证明仅在明确适用条件内有效；没有实测证据的方向不记作已排除路线。旧输出不作为当前正确性依据。
 
 完整 integrated Bare 的数据边界仍是 `BareMatrixElementIR`：全部 supplied sources 一一覆盖、所有积分完成且 regulator 依赖原样保留。保留当前紧凑最终对象及同次结果供 ledger 消费的方向；来源对应关系只在本次构造中用于 coverage/content matching，不进入最终结果，读取不得重新执行 evaluator。`CalculationRequest` 的 Bare regulator 声明与禁止 regulator limit/asymptotic/Laurent expansion 的约束继续有效。现有零变量、纯虚、一实及受限双实解析算法不重复建设。Euler family/master 的测度匹配不替代完整源贡献与请求覆盖；双实的 `3F2`／Kampé de Fériet 解析表示和精确零分支也都只在各自数学范围内使用，真实双实贡献及完整请求的剩余验收见下文。
 
@@ -24,15 +24,29 @@ EEC 的物理定义位于 `Examples/EEC/BackToBackSoftProblem.wl`，使用源复
 
 现有 exact 一圈解析算法、full-virtual IBP family 构造和积分端点收敛分析不重复建设。后续必须使用当前 `PhaseSpaceSupport`、完整 source 集合和显式 region-subtraction 语义推进二圈；不能恢复其他 checkout、保存答案或先前积分域来替代 fresh 数学构造。
 
-### 0.1 已实施候选的剩余验收（真实计算当前不运行）
+### 0.1 已实施候选的剩余验收（EEC 一圈及完整二圈已实测）
 
-- 真实输入的串并行在同一明确 IR 假设下的数学一致性；EEC 顶层配置实际传至消费者；FORM/TFORM 外层并发与原生线程配置的组合；FORM 当前输出协议、Blade 最小通信表示、Kira 结构化结果接受及三个实际后端的创建、写入、执行、失败、中止和清理失败路径。不得使用内存门槛。
+- EEC 以外真实输入的串并行在同一明确 IR 假设下的数学一致性；FORM/TFORM 更广外层并发与原生线程配置的组合；FORM 当前输出协议、Blade 最小通信表示、Kira 结构化结果接受及三个实际后端的创建、写入、执行、失败、中止和清理失败路径。不得使用内存门槛。
 - fresh 多图请求的 realization 完整覆盖、分组完整性、独立任务并发及工作集；多域双实的共同角积分定义域、endpoint 相减、保留 pole 的精确零分支、完整 source coverage 和同次 ledger。`ExactSourceSumZero` 仅在共同数学准入后使用；仅移除处方才发生的抵消仍需独立分布/边界证明，非零 endpoint 数学族的 `power == -2` 限制保留。
 - 实际需要的 native IBP 后端、family 分块/合并、跨代表元精确映射、reduction 与 master 解析结果回装。问题内容签名仅防止同 ID 不同输入混用，不能替代处方、target coverage、master closure、精确系数与解析域检查。
 - 数据瘦身后真实 source/坐标/角积分/报表对象的存活期与 WSTP 载荷；不增加 payload 字节上限、持久缓存或内存溢写。局部调用计数/schema 缩减不能证明任意高圈输入的峰值内存已受控。
 - 动态队列的真实多 worker context 安装／释放、失败时 cut／realization／source group 的可解释覆盖诊断，以及高负载 WSTP 中断、不可响应原生调用、worker 丢失与外部清理回包缺失的明确诊断。cooperative 取消不等于 OS 硬截止，不关闭用户既有 kernels、不终止非本次进程。
 
 resolver 共享、角像复用、已删除的无消费者矩阵通道、payload getter、紧凑最终 Bare 及 ledger 只消费同次结果的方向保留。原 task 的 measure/support/regulator/measurement 已包含在表达式中，不因删除恒定标记重复施加。物理检验与程序检查分开；不得为了显示或补验收重新积分已完成对象。
+
+### 0.2 当前 review 后的实施起点
+
+当前源码包含契约与后端修正，以及 Bare／Integration 内部编排分离、紧凑数学输入，光锥／虚圈、phase-space／Fourier／radial／endpoint 和 coupled-transverse 表示祖先链删除；用户入口只声明物理与几何，不选择内部算法。这些源码修改不是任意真实请求的验收结论。本次源码提交不包含本地 Reports 运行产物的改动；不读取其中输出作为依据。提交后新增的未提交修改须通过 git status 单独确认。以下只列仍未完成的工作：
+
+- 当前 EEC 完整二圈 Bare 已在 fresh 请求中作串并行精确对照；更广 RV／非零双实输入、region 诊断与高负载工作集仍需验收。用户不传操作计划；Bare 只管理目标、来源完整性与装配，Integration 自行建立数学步骤和必要的完整求和类。更广算法只有实际数学输入需要时才扩展准入，不能引入 measurement 名称路由或失败后试算法。
+- 紧凑 phase-space→Fourier→radial→endpoint 及 coupled-transverse 表示仍需真实有限支撑／多向量源、处方与解析域交接、同次 ledger 和工作集验收。当前端点直接消费参数／域／分支，普通 Bare 验证上下文不保留完整源任务；这些修改不扩大算法范围。固定特殊维数使 Fourier 幂因子消失的径向输入、Bessel argument 在两个端点都为有限正常数的端点核，仍不在当前识别范围内；按实际数学需求补充相应准入与证明。IBP 等其他路径按实际消费者需要接入紧凑数学边界，不能为旧对象增加兼容读取。
+- 把 regulator 声明态与物化态分成明确的构造边界，删除同一个 `BareIntegrandIR` 上靠字段存在性识别阶段的路径；保持当前数学表示中真实 measure、support 和 branch 的唯一所有权。
+- 当前调度已按游标生成 realization、优先消费后继并复用请求范围 worker；阶段上下文及时清空，线程策略显式且默认保留 runtime 设置。有限 EEC 实测的并行收益仍小，worker 总 PSS 随并发明显增加。下一步分析 source 组装、必要聚合与传输的实际耗时组成；不继续以扩大并发代替算法改造，不设置内存配额。双实成员只有共同数学准入后才能分组；若实际输入允许更早确定成员，须先证明完整分组再闭合，不能拆开必要相消。
+- FORM live reader 已随 stdout 推进解析，不积累完整 payload；较大有限精确多项式和真实源组装已调用当前原生 FORM。其余高增长代数族的解析树／表达式工作集与 FORM/TFORM 线程组合仍需按实际输入验收；不从有限检查推广到任意大输出。
+- Bare `AnalyticContext` 在双实、RV、scalar endpoint 与零积分路径的真实输入交接、冲突参数处理和通用条件合并仍需集中验收；保持最终对象精简，不能把初始收敛带变成延拓后的限制，不能重新引入 source/witness 树。
+- NeatIBP 新独占目录路径仍需实际最小 family reduction、同父目录并发与中止/后代进程清理验收；统一 Execution 的协议检查不等于原生 NeatIBP 验收。
+- 按实际职责整理 `RunIBPFamilyInventory` 的投影／inventory 构造命名，同步公开符号、加载表、调用者、Example 和文档；不建立兼容别名。
+
 
 ## 1. RV／RR 表示与后端交接
 
@@ -96,7 +110,7 @@ resolver 共享、角像复用、已删除的无消费者矩阵通道、payload 
 
 对 `Bare` 请求，不执行 regulator expansion，不擅自增加反项或重整化；一般 `D`、rapidity regulator 及其亚纯 poles 原样保留。严格 scaleless virtual integral 在纯 DR 中仍允许按其亚纯恒等式为零。`Subtracted`／`Renormalized` 等物理阶段按用户请求另行定义；完整 Bare 之后的 regulator／Laurent expression expansion 由调用者自行处理，EFTrix 不再提供自动展开模块。
 
-当前工作树包含逐图／逐 cut 诊断 ledger 接口 `EvaluateBareIntegralCollectionWithContributionRecords` 与 `BuildBareContributionRecords`，**尚未用真实多图请求验收**。不得为了验收重跑已经完成的旧计算；在下一次用户本来就需要 ledger 的 fresh 计算中，必须核对：QGRAF diagram/cut 分组、显式 Born-relative `R/V/RR/RV/VV`、Born 多重集差得到的额外 real modes/sectors、全部 uncut lines 与 T/AntiT branch 的可读拓扑、从 task momentum basis 映回 QGRAF edge 的独立虚圈代表 field/sector、虚圈阶数与 loop-basis edge count 的一致性、ZeroBin/Overlap 的 region 分离、每条 record 的 task integrand 与实际 evaluation 对应，以及记录求和与同次 compact Bare exact expression 一致。基础记录和按需派生视图的具体字段随职责调整，不以当前镜像字段布局为兼容目标。只有组求和可以解析求值时，单图结果必须明确未完成；不得拆掉必要抵消、把 aggregate result 复制到各图或为了 ledger 再次调用 evaluator。ledger 失败不得被包装成完整诊断成功；collection 同时返回已完成 compact Bare 与失败的 `ContributionRecords` 字段。
+ledger 的当前接口与两张表契约见 ARCHITECTURE。EEC 一圈及完整二圈已在同次内存对象上核对来源覆盖与 ledger/Bare 精确求和；更广输入仍需验收 Born 多粒子通道、ZeroBin/Overlap 的 region 分离、不同虚圈基代表边及任务到分组的多对多关联。应在新的实际请求中检查这些边界，不能为读取或显示重新积分已完成对象。只得到组结果时，逐图记录保留其积分组关联，不宣称已经得到独立单图值；单图求值若成为明确新需求，须独立建立合法数学算法，不能分摊组结果或拆掉必要相消。
 
 ## 4. 多图性能与资源
 

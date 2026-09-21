@@ -51,7 +51,7 @@ bareSourceWork[packet_Association,shared_Association] := Module[
 ];
 
 bareSourceConstructTasks[cuts_List,shared_Association,workers_Integer] := Module[
-  {units,expected=<||>,contexts=<||>,counts=<||>,finished=<||>,shells=<||>,
+  {units,expected=<||>,contexts=<||>,counts=<||>,finished=<||>,shells=<||>,nextRealization=<||>,
    known=<||>,workerKeys=<||>,nextID=Length[cuts],nextItems={},cutTasks=<||>,
    enqueue,prepare,bind,accept,worker,run,add,allTasks,workBindings},
   units=AssociationThread[Range[Length[cuts]],MapIndexed[
@@ -60,7 +60,7 @@ bareSourceConstructTasks[cuts_List,shared_Association,workers_Integer] := Module
   add[records_List] := Module[{ids=Range[nextID+1,nextID+Length[records]]},
     AssociateTo[workBindings,AssociationThread[ids,
       KeyTake[#,{"Stage","CutIndex","RealizationIndex"}]&/@records]];
-    AssociateTo[units,AssociationThread[ids,records]];nextID+=Length[records];nextItems=ids];
+    AssociateTo[units,AssociationThread[ids,records]];nextID+=Length[records];nextItems=Join[nextItems,ids]];
   prepare=Function[{index,id},Module[{packet=units[id]},
     KeyDropFrom[units,id];AssociateTo[expected,index->KeyTake[packet,{"Stage","CutIndex","RealizationIndex"}]];
     packet]];
@@ -85,19 +85,22 @@ bareSourceConstructTasks[cuts_List,shared_Association,workers_Integer] := Module
         n=Lookup[value["Shared"],"RealizationCount",None];
         If[!IntegerQ[n] || n<1,Return[Failure["BareSourceRealizationCountRequired",<||>],Module]];
         AssociateTo[contexts,c->value];AssociateTo[counts,c->n];AssociateTo[finished,c->0];
-        AssociateTo[shells,c->ConstantArray[None,n]];
+        AssociateTo[shells,c-><||>];AssociateTo[nextRealization,c->(Min[workers,n]+1)];
         key=workerKeys[index];AssociateTo[known,key->Union[Lookup[known,key,{}],{c}]];
-        add[Table[<|"Stage"->"Realization","CutIndex"->c,"RealizationIndex"->i|>,{i,n}]],
+        add[Table[<|"Stage"->"Realization","CutIndex"->c,"RealizationIndex"->i|>,{i,Min[workers,n]}]],
       "Realization",
         i=binding["RealizationIndex"];
         actualKey=assemblyRealizationKey[cuts[[c,1]],
           assemblyChoiceCombinationAt[contexts[c]["Shared"]["RealizationGroups"],i]];
         If[!MatchQ[value,_OnShellPhaseSpaceIR] ||
-            value[[1]]=!=assemblyBareIntegrandID[cuts[[c,1]],actualKey] || shells[c][[i]]=!=None,
+            value[[1]]=!=assemblyBareIntegrandID[cuts[[c,1]],actualKey] || KeyExistsQ[shells[c],i],
           Return[Failure["BareSourceRealizationCoverageMismatch",<||>],Module]];
-        shells[[Key[c],i]]=value;finished[[Key[c]]]++;
+        shells[[Key[c]]]=Append[shells[c],i->value];finished[[Key[c]]]++;
+        If[nextRealization[c]<=counts[c],
+          add[{<|"Stage"->"Realization","CutIndex"->c,
+            "RealizationIndex"->nextRealization[c]|>}];nextRealization[[Key[c]]]++];
         If[finished[c]===counts[c],
-          add[{<|"Stage"->"Aggregate","CutIndex"->c,"Sources"->shells[c]|>}];
+          add[{<|"Stage"->"Aggregate","CutIndex"->c,"Sources"->Values[KeySort[shells[c]]]|>}];
           KeyDropFrom[shells,c];KeyDropFrom[contexts,c]],
       "Aggregate",
         If[!ListQ[value] || !AllTrue[value,MatchQ[#,_IntegralTaskIR]&],
@@ -108,10 +111,11 @@ bareSourceConstructTasks[cuts_List,shared_Association,workers_Integer] := Module
   enqueue=Function[{index,value},With[{ready=nextItems},nextItems={};ready]];
   worker=With[{sharedData=shared},Function[packet,bareSourceWork[packet,sharedData]]];
   run=Block[{$bareSourceContexts=<||>},executionRunBoundedQueue[Range[Length[cuts]],worker,workers,
-    prepare,accept,<|"UseWorkers"->(workers>1),"BindPacket"->bind,"Enqueue"->enqueue|>]];
+    prepare,accept,<|"UseWorkers"->(workers>1),"BindPacket"->bind,"Enqueue"->enqueue,"EnqueuePosition"->"Front",
+      "WorkerCleanup"->Function[Null,$bareSourceContexts=<||>;Null]|>]];
   If[FailureQ[run],Return[Failure["BareSourceSchedulingIncomplete",<|
     "Cause"->run,"WorkBindings"->workBindings,"CutIDs"->(First/@cuts),
-    "EnumeratedRealizationCounts"->counts,"CompletedRealizationCounts"->finished,
+    "EnumeratedRealizationCounts"->counts,"ScheduledRealizationCounts"->Map[#-1&,nextRealization],"CompletedRealizationCounts"->finished,
     "CompletedCutIndices"->Keys[cutTasks],
     "UnpreparedCutIndices"->Complement[Range[Length[cuts]],Keys[counts]]|>]]];
   If[Sort[Keys[cutTasks]]=!=Range[Length[cuts]] || contexts=!=<||> || shells=!=<||>,

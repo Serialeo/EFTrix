@@ -4,8 +4,8 @@
    BareMatrixElementIR. They are built only from objects already produced by the
    current calculation and never rerun an evaluator.
 
-   The public representation is intentionally a List of Associations so native
-   Wolfram Dataset, Select, Cases, GroupBy and KeyTake work directly. *)
+   The ledger contains two lists of Associations: per-cut contributions and
+   once-owned integrated groups. Both support Dataset/Select/GroupBy directly. *)
 
 ClearAll[
   bareContributionRecordFailure,
@@ -21,9 +21,9 @@ ClearAll[
   bareContributionCutTopology,
   bareContributionLoopBasisLineDescriptors,
   bareContributionTaskIntegralView,
-  bareContributionEvaluationEntry,
-  bareContributionRecordsFromValidatedData,
-  BuildBareContributionRecords,
+  bareContributionIntegralGroup,
+  bareContributionLedgerFromValidatedData,
+  BuildBareContributionLedger,
   SumBareContributionResults
 ];
 
@@ -60,11 +60,14 @@ bareContributionTaskRegionData[
 ];
 
 bareContributionTaskEntry[
-  task_IntegralTaskIR
-] := Module[{provenance,diagram,cutID,region,key},
+  task_IntegralTaskIR,
+  cutByID_Association
+] := Module[{provenance,diagram,cutID,cutEntry,region,key},
   provenance=Lookup[task[[2]],"Provenance",<||>];
-  diagram=Lookup[provenance,"QGRAFDiagramNumber",Missing["NotSpecified"]];
   cutID=Lookup[provenance,"CutGraphID",Missing["NotSpecified"]];
+  cutEntry=Lookup[cutByID,bareContributionIndexKey[cutID],Missing["NotFound"]];
+  If[MissingQ[cutEntry],Return[bareContributionRecordFailure["SourceCutGraphRequired"],Module]];
+  diagram=cutEntry["DiagramNumber"];
   region=bareContributionTaskRegionData[task];
   If[
     MissingQ[diagram] || MissingQ[cutID],
@@ -501,54 +504,33 @@ bareContributionTaskIntegralView[
   |>
 ];
 
-bareContributionEvaluationEntry[
+(* Each actually evaluated sum has one result owner. Locations are readable
+   ledger row/task numbers, never source IDs or evaluator object trees. *)
+bareContributionIntegralGroup[
   evaluation_BareIntegralEvaluationIR,
   sources_List,
-  taskKeyByID_Association
-] := Module[{sourceIDs,indexKeys,keys},
-  sourceIDs=Lookup[sources,"ID"];
-  indexKeys=bareContributionIndexKey/@sourceIDs;
-  If[
-    !AllTrue[indexKeys,KeyExistsQ[taskKeyByID,#]&],
-    Return[
-      bareContributionRecordFailure[
-        "EvaluationSourceTaskNotFound",
-        <|"SourceTaskIDs"->sourceIDs|>
-      ],
-      Module
-    ]
-  ];
-
-  keys=DeleteDuplicates[Lookup[taskKeyByID,indexKeys]];
-  If[
-    Length[keys]=!=1,
-    bareContributionRecordFailure[
-      "EvaluationCrossesGraphContributionBoundary",
-      <|
-        "EvaluationKind"->Lookup[
-          evaluation[[2]],
-          "EvaluationKind",
-          Missing["NotSpecified"]
-        ],
-        "ContributionKeys"->keys
-      |>
-    ],
-    <|
-      "ContributionKey"->First[keys],
-      "Evaluation"->evaluation
-    |>
-  ]
+  taskLocations_Association
+] := Module[{locations,groups,indexKeys},
+  indexKeys=bareContributionIndexKey/@Lookup[sources,"ID"];
+  If[!AllTrue[indexKeys,KeyExistsQ[taskLocations,#]&],
+    Return[bareContributionRecordFailure["EvaluationSourceTaskNotFound"],Module]];
+  locations=Lookup[taskLocations,indexKeys];
+  groups=GatherBy[SortBy[locations,{First,Last}],First];
+  <|"SourceContributions"->Map[Function[group,<|
+      "ContributionNumber"->group[[1,1]],"TaskIndices"->(Last/@group)|>],groups],
+    "IntegralResult"->evaluation[[2,"Expression"]],
+    "AnalyticContext"->evaluation[[2,"AnalyticContext"]]|>
 ];
 
-bareContributionRecordsFromValidatedData[
+bareContributionLedgerFromValidatedData[
   sourceData_Association,
   evaluationData_Association,
   cuts_List,
   bornCuts_:None
 ] := Module[
   {
-    tasks,evaluations,sourceLists,taskEntries,taskKeys,taskGroups,
-    taskIndexKeys,taskKeyByID,evaluationEntries,evaluationIndex,
+    tasks,evaluations,sourceLists,taskEntries,taskGroups,
+    taskLocations,integralGroups,evaluationIndex,
     evaluationFailure,classifications,classificationIDs,classificationByCutID,
     bornParticles,cutIDs,cutIndexData,cutByID,cutsByDiagram,
     diagramCutIndexByCutID,recordForGroup,records,failure
@@ -567,70 +549,6 @@ bareContributionRecordsFromValidatedData[
       Module
     ]
   ];
-
-  taskEntries=bareContributionTaskEntry/@tasks;
-  failure=SelectFirst[taskEntries,FailureQ,None];
-  If[FailureQ[failure],Return[failure,Module]];
-  taskKeys=Lookup[taskEntries,"ContributionKey"];
-  taskGroups=Values@GroupBy[
-    taskEntries,
-    bareContributionIndexKey[Lookup[#,"ContributionKey"]]&
-  ];
-
-  taskIndexKeys=bareContributionIndexKey/@sourceData["InputIDs"];
-  taskKeyByID=AssociationThread[taskIndexKeys,taskKeys];
-
-  evaluationEntries=MapThread[
-    bareContributionEvaluationEntry[
-      #1,
-      #2,
-      taskKeyByID
-    ]&,
-    {evaluations,sourceLists}
-  ];
-  evaluationFailure=SelectFirst[evaluationEntries,FailureQ,None];
-  If[FailureQ[evaluationFailure],Return[evaluationFailure,Module]];
-  evaluationIndex=Map[
-    Lookup[#,"Evaluation"]&,
-    GroupBy[
-      evaluationEntries,
-      bareContributionIndexKey[Lookup[#,"ContributionKey"]]&
-    ]
-  ];
-
-  classifications=If[
-    bornCuts===None,
-    {},
-    ClassifyCutContributions[cuts,bornCuts]
-  ];
-  If[FailureQ[classifications],Return[classifications,Module]];
-
-  classificationByCutID=If[
-    classifications==={},
-    <||>,
-    classificationIDs=Lookup[
-      classifications,
-      "CutGraphID",
-      Missing["NotSpecified"]
-    ];
-    If[
-      AnyTrue[classificationIDs,MissingQ] ||
-        !DuplicateFreeQ[classificationIDs],
-      Return[
-        bareContributionRecordFailure[
-          "DistinctContributionClassificationCutIDsRequired"
-        ],
-        Module
-      ]
-    ];
-    AssociationThread[
-      bareContributionIndexKey/@classificationIDs,
-      classifications
-    ]
-  ];
-
-  bornParticles=bareContributionBornParticleDescriptors[bornCuts];
-  If[FailureQ[bornParticles],Return[bornParticles,Module]];
 
   cutIDs=First/@cuts;
   If[
@@ -684,11 +602,70 @@ bareContributionRecordsFromValidatedData[
     ]
   ];
 
-  recordForGroup[group_List] := Module[
+  taskEntries=bareContributionTaskEntry[#,cutByID]&/@tasks;
+  failure=SelectFirst[taskEntries,FailureQ,None];
+  If[FailureQ[failure],Return[failure,Module]];
+  taskGroups=Values@GroupBy[
+    taskEntries,
+    bareContributionIndexKey[Lookup[#,"ContributionKey"]]&
+  ];
+
+  taskGroups=SortBy[taskGroups,Function[group,With[{key=group[[1,"ContributionKey"]]},
+    {key[[1]],diagramCutIndexByCutID[bareContributionIndexKey[key[[2]]]],
+      bareContributionStableKey[Drop[key,2]]}]]];
+  taskLocations=Association@Flatten[MapIndexed[Function[{group,number},
+    MapIndexed[Function[{entry,index},
+      bareContributionIndexKey[entry["Task"][[1]]] -> {First[number],First[index]}],group]],taskGroups]];
+  integralGroups=MapThread[bareContributionIntegralGroup[#1,#2,taskLocations]&,
+    {evaluations,sourceLists}];
+  evaluationFailure=SelectFirst[integralGroups,FailureQ,None];
+  If[FailureQ[evaluationFailure],Return[evaluationFailure,Module]];
+  integralGroups=MapIndexed[Prepend[#1,"IntegralGroupNumber"->First[#2]]&,
+    SortBy[integralGroups,Lookup[#,"SourceContributions"]&]];
+  evaluationIndex=Map[Last,GroupBy[Flatten[Map[Function[group,
+      (#["ContributionNumber"] -> group["IntegralGroupNumber"])& /@ group["SourceContributions"]],
+      integralGroups]],First],{2}];
+
+  classifications=If[
+    bornCuts===None,
+    {},
+    ClassifyCutContributions[cuts,bornCuts]
+  ];
+  If[FailureQ[classifications],Return[classifications,Module]];
+
+  classificationByCutID=If[
+    classifications==={},
+    <||>,
+    classificationIDs=Lookup[
+      classifications,
+      "CutGraphID",
+      Missing["NotSpecified"]
+    ];
+    If[
+      AnyTrue[classificationIDs,MissingQ] ||
+        !DuplicateFreeQ[classificationIDs],
+      Return[
+        bareContributionRecordFailure[
+          "DistinctContributionClassificationCutIDsRequired"
+        ],
+        Module
+      ]
+    ];
+    AssociationThread[
+      bareContributionIndexKey/@classificationIDs,
+      classifications
+    ]
+  ];
+
+  bornParticles=bareContributionBornParticleDescriptors[bornCuts];
+  If[FailureQ[bornParticles],Return[bornParticles,Module]];
+
+
+  recordForGroup[group_List,number_Integer] := Module[
     {
       groupTasks,key,diagram,cutID,regionData,cutEntry,cut,metadata,
       classification,cutParticles,additionalParticles,
-      taskViews,evaluationGroup,result,topology,cutTopology,
+      taskViews,groupNumbers,topology,cutTopology,basisEdges,
       tVirtualLines,antiTVirtualLines,virtualLines,
       loopBasisLines,tLoopBasisLines,antiTLoopBasisLines,
       tags,diagramCutIndex,regionID
@@ -790,25 +767,10 @@ bareContributionRecordsFromValidatedData[
       groupTasks
     ];
 
-    evaluationGroup=Lookup[
-      evaluationIndex,
-      bareContributionIndexKey[key],
-      {}
-    ];
-    If[
-      evaluationGroup==={},
-      Return[
-        bareContributionRecordFailure[
-          "IntegratedResultForGraphContributionNotFound",
-          <|"DiagramNumber"->diagram|>
-        ],
-        Module
-      ]
-    ];
+    groupNumbers=Lookup[evaluationIndex,number,{}];
+    If[groupNumbers==={},Return[bareContributionRecordFailure[
+      "IntegratedResultForGraphContributionNotFound",<|"DiagramNumber"->diagram|>],Module]];
 
-    result=canonicalizeIR[
-      IRSum[(#[[2,"Expression"]]&) /@ evaluationGroup]
-    ];
     topology=bareContributionGraphTopology[cut];
     If[FailureQ[topology],Return[topology,Module]];
     cutTopology=bareContributionCutTopology[cut];
@@ -822,16 +784,14 @@ bareContributionRecordsFromValidatedData[
     )/@cutTopology["AntiTVirtualEdges"];
     virtualLines=Join[tVirtualLines,antiTVirtualLines];
 
-    If[
-      !SameQ@@(#[[2,"Cut","MomentumBases"]]&/@groupTasks),
-      Return[
-        bareContributionRecordFailure[
-          "VirtualLoopBasisMismatchWithinContribution",
-          <|"DiagramNumber"->diagram|>
-        ],
-        Module
-      ]
-    ];
+    (* Dummy momentum names may be permuted by tensor canonicalization.
+       Reporting needs the actual branch/edge representatives, not those names
+       or the unrelated real-cut momentum basis. *)
+    basisEdges=Map[Function[task,Map[Sort,
+      KeyTake[task[[2,"Cut","MomentumBases"]],{"T","AntiT"}] /.
+        MomentumBasisElement[edge_,_]:>edge]],groupTasks];
+    If[!SameQ@@basisEdges,Return[bareContributionRecordFailure[
+      "VirtualLoopRepresentativesMismatchWithinContribution",<|"DiagramNumber"->diagram|>],Module]];
     loopBasisLines=bareContributionLoopBasisLineDescriptors[
       First[groupTasks],
       cut
@@ -921,6 +881,7 @@ bareContributionRecordsFromValidatedData[
     ];
 
     <|
+      "ContributionNumber"->number,
       "DiagramNumber"->diagram,
       "CutIndex"->cutEntry["CutIndex"],
       "DiagramCutIndex"->diagramCutIndex,
@@ -969,31 +930,17 @@ bareContributionRecordsFromValidatedData[
       "FeynmanGraph"->topology,
       "CutTopology"->cutTopology,
       "TaskIntegrals"->taskViews,
-      "IntegralResult"->result
+      "IntegralGroupNumbers"->groupNumbers
     |>
   ];
 
-  records=recordForGroup/@taskGroups;
+  records=MapIndexed[recordForGroup[#1,First[#2]]&,taskGroups];
   failure=SelectFirst[records,FailureQ,None];
-  If[FailureQ[failure],
-    failure,
-    SortBy[
-      records,
-      {
-        Lookup[#,"DiagramNumber",Infinity]&,
-        Lookup[#,"DiagramCutIndex",Infinity]&,
-        bareContributionStableKey[
-          Lookup[#,"SubtractionRegion","None"]
-        ]&,
-        bareContributionStableKey[
-          Lookup[#,"RegionID",None]
-        ]&
-      }
-    ]
-  ]
+  If[FailureQ[failure],failure,
+    <|"Contributions"->records,"IntegralGroups"->integralGroups|>]
 ];
 
-BuildBareContributionRecords[
+BuildBareContributionLedger[
   tasks_List,
   evaluations_List,
   cuts_List,
@@ -1011,7 +958,7 @@ BuildBareContributionRecords[
   ];
   If[FailureQ[coverageCheck],Return[coverageCheck,Module]];
 
-  bareContributionRecordsFromValidatedData[
+  bareContributionLedgerFromValidatedData[
     sourceData,
     evaluationData,
     cuts,
@@ -1019,24 +966,36 @@ BuildBareContributionRecords[
   ]
 ];
 
-BuildBareContributionRecords[___] :=
+BuildBareContributionLedger[___] :=
   bareContributionRecordFailure[
     "IntegralTasksEvaluationsAndCutsRequired"
   ];
 
-SumBareContributionResults[records_List] := Module[{results},
-  If[
-    !AllTrue[
-      records,
-      AssociationQ[#] && KeyExistsQ[#,"IntegralResult"]&
-    ],
-    Return[
-      bareContributionRecordFailure["BareContributionRecordListRequired"],
-      Module
-    ]
-  ];
-  results=Lookup[records,"IntegralResult"];
-  canonicalizeIR[IRSum[results]]
+(* Selecting a proper subset of a computed sum does not determine that
+   subset's integral. Require closure under the actual integrated groups and
+   count each accepted group once, regardless of its number of source rows. *)
+SumBareContributionResults[ledger_Association,selection_:All] := Module[
+  {records,groups,numbers,selected,chosen={},members,overlap},
+  If[!ContainsAll[Keys[ledger],{"Contributions","IntegralGroups"}] ||
+      !ListQ[ledger["Contributions"]] || !ListQ[ledger["IntegralGroups"]],
+    Return[bareContributionRecordFailure["BareContributionLedgerRequired"]]];
+  records=ledger["Contributions"];groups=ledger["IntegralGroups"];
+  numbers=Lookup[records,"ContributionNumber"];
+  selected=If[selection===All,numbers,selection];
+  If[!ListQ[selected] || !AllTrue[selected,IntegerQ] || !DuplicateFreeQ[selected] ||
+      !SubsetQ[numbers,selected],
+    Return[bareContributionRecordFailure["LedgerContributionSelectionRequired"]]];
+  Do[
+    members=Lookup[group["SourceContributions"],"ContributionNumber"];
+    overlap=Intersection[members,selected];
+    If[overlap=!={},
+      If[!SubsetQ[selected,members],Return[bareContributionRecordFailure[
+        "ContributionSelectionSplitsIntegratedGroup",<|
+          "IntegralGroupNumber"->group["IntegralGroupNumber"],
+          "SelectedContributions"->overlap,
+          "RequiredContributions"->Complement[members,selected]|>],Module]];
+      AppendTo[chosen,group["IntegralResult"]]],
+    {group,groups}];
+  canonicalizeIR[IRSum[chosen]]
 ];
-SumBareContributionResults[_] :=
-  bareContributionRecordFailure["BareContributionRecordListRequired"];
+SumBareContributionResults[___] := bareContributionRecordFailure["BareContributionLedgerRequired"];

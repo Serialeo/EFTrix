@@ -2,13 +2,12 @@
    The mathematical grade is reconstructed from the entire current kernel.
    Only full virtual dilation and common on-shell/full-virtual null boosts are
    currently admitted. No physical process or loop-count dispatch is present. *)
-ClearAll[domainScalingContext, EvaluateDomainScalingIntegral];
+ClearAll[domainScalingContext,domainScalingEvaluation,domainScalingLinearity, EvaluateDomainScalingIntegral];
 
-domainScalingContext[task_IntegralTaskIR, action_Association] := Module[
-  {validation,data,integ,variables,virtual,plus,transverse,kind,basis=None,
+domainScalingContext[data_Association, action_Association] := Module[
+  {integ,variables,virtual,plus,transverse,kind,basis=None,
    space,dimension,gram,assumptions,parameters,expected,record,limits,fixedDirection=None},
-  validation=ValidateIntegralTaskIR[task];If[FailureQ[validation],Return[validation]];
-  data=task[[2]];integ=data["Integration"];variables=integ["Variables"];
+  integ=data["Integration"];variables=integ["Variables"];
   kind=Lookup[action,"Kind",None];
   If[! MemberQ[{"Dilation","NullPlaneBoost","NullAnisotropicScaling"},kind] ||
       Sort[Keys[action]]=!=Sort[Switch[kind,"Dilation",{"Kind"},
@@ -18,8 +17,7 @@ domainScalingContext[task_IntegralTaskIR, action_Association] := Module[
       !FreeQ[data["Expression"],_IRDeclaredIntegral|_IRPlusDistribution|_IREndpointDelta|
         _IREndpointMeromorphicContinuation|_IRDistributionAction],
     Return[homogeneousScalingFailure["UnresolvedSubintegralsOrDistributionsInScalingTask"]]];
-  If[! MemberQ[{"Reduced","NotRequired"},data["Cut"]["ConstraintReduction"]["Status"]] ||
-      Lookup[data["Cut"]["ConstraintReduction"],"ResidualConstraints",{}]=!={},
+  If[data["ResidualConstraints"]=!={},
     Return[homogeneousScalingFailure["ResolvedScalingSourceDomainRequired"]]];
   virtual=Select[variables,#["Role"]==="Integration"&];
   plus=Select[variables,#["Role"]==="Plus"&];
@@ -32,13 +30,13 @@ domainScalingContext[task_IntegralTaskIR, action_Association] := Module[
       MatchQ[#["Variable"],IRMomentum[_IRDummyMomentum,_IRAlgebraSpace]] &&
       TrueQ[Cancel[Together[coefficientDomainToOrdinary[#["Dimension"]]-dimension]]===0]&],
     Return[homogeneousScalingFailure["FullVirtualDomainRequiredForScaling"]]];
-  assumptions=loopScalarParameterAssumptions[task];
+  assumptions=data["Assumptions"];
   assumptions=Which[assumptions===True,{},Head[assumptions]===And,List@@assumptions,
     ListQ[assumptions],assumptions,True,{assumptions}];
   If[TrueQ[FullSimplify[And@@assumptions]===False],
     Return[homogeneousScalingFailure["InconsistentScalingParameterAssumptions"]]];
   If[kind==="Dilation",
-    If[virtual==={} || plus=!={} || transverse=!={} || data["Cut"]["Particles"]=!={},
+    If[virtual==={} || plus=!={} || transverse=!={} || data["CutCount"]=!=0,
       Return[homogeneousScalingFailure["PureFullVirtualDilationDomainRequired"]]];
     space=First[virtual]["Variable"][[2]],
     basis=phaseSpaceLightConeBasisData[action["Basis"]];
@@ -53,11 +51,11 @@ domainScalingContext[task_IntegralTaskIR, action_Association] := Module[
     If[kind==="NullAnisotropicScaling",
       fixedDirection=action["FixedDirection"];
       If[! MemberQ[Lookup[basis,{"ProjectionDirection","ConjugateDirection"}],fixedDirection] ||
-          virtual==={} || plus=!={} || transverse=!={} || data["Cut"]["Particles"]=!={},
+          virtual==={} || plus=!={} || transverse=!={} || data["CutCount"]=!=0,
         Return[homogeneousScalingFailure["PureVirtualInvariantNullDirectionRequired"]]],
     parameters=Lookup[integ,"OnShellParameterization",{}];
     If[plus==={} || Length[plus]=!=Length[transverse] || Length[plus]=!=Length[parameters] ||
-        Length[plus]=!=Length[data["Cut"]["Particles"]] ||
+        Length[plus]=!=data["CutCount"] ||
         !AllTrue[plus,#["Domain"]==="Positive" && #["Dimension"]===IRScalar[1]&] ||
         !AllTrue[transverse,#["Domain"]==="Full" &&
           TrueQ[Cancel[Together[coefficientDomainToOrdinary[#["Dimension"]]-dimension+2]]===0]&],
@@ -84,12 +82,11 @@ domainScalingContext[task_IntegralTaskIR, action_Association] := Module[
     "Domain"->variables,"SupportFactors"->integ["SupportFactors"]|>
 ];
 
-EvaluateDomainScalingIntegral[task_IntegralTaskIR,action_Association] := Module[
-  {context,data,grade,support,weight,parameters,parameter,parameterExpression,
+domainScalingEvaluation[data_Association,action_Association] := Module[
+  {context,grade,support,weight,parameters,parameter,parameterExpression,
    scaleCharacter,split,zeroKernel,poleCheck,
    orbitVariable,orbitPower,primitive,primitiveResidual,splitResidual,boundaryLimit},
-  context=domainScalingContext[task,action];If[FailureQ[context],Return[context]];
-  data=task[[2]];
+  context=domainScalingContext[data,action];If[FailureQ[context],Return[context]];
   poleCheck=homogeneousVirtualPoleCompatibility[data["Expression"],context];
   If[FailureQ[poleCheck],Return[poleCheck]];
   grade=homogeneousIRGradeData[data["Expression"],context];If[FailureQ[grade],Return[grade]];
@@ -134,10 +131,13 @@ EvaluateDomainScalingIntegral[task_IntegralTaskIR,action_Association] := Module[
     Limit[0,homogeneousInvariantBoundaryWidth->0,Direction->"FromAbove"]];
   If[!MemberQ[{None,0},boundaryLimit],
     Return[homogeneousScalingFailure["InvariantBoundaryRemovalFailed"]]];
-  BareIntegralEvaluationIR[{task[[1]],"DomainScaling"},<|
+  BareIntegralEvaluationIR[{data["SourceBinding"]["ID"],"DomainScaling"},<|
     "EvaluationKind"->"HomogeneousDomainScalingZero",
-    "Sources"->{bareEvaluationSourceBinding[task]},
+    "Sources"->{data["SourceBinding"]},
     "Expression"->IRScalar[0],
+    "AnalyticContext"->bareMergeAnalyticContexts[{data["AnalyticContext"],
+      bareAnalyticContext[{},{},context["Assumptions"],
+        {"Scaleless integral defined by dimensional-regularization meromorphic continuation on the complete source domain."},{}]}],
     "BareRegulatorStatus"->"Retained",
     "CalculationTarget"->data["CalculationTarget"]
   |>]
@@ -149,20 +149,18 @@ EvaluateDomainScalingIntegral[___] := homogeneousScalingFailure["IntegralTaskAnd
    are explicit mathematical inputs. A child expression is a literal additive
    term of the source, and all source support, measures and identities are
    retained. A failure of all candidate actions remains a failure, never zero. *)
-EvaluateDomainScalingIntegral[task_IntegralTaskIR,actions:{__Association}] := Module[
-  {validation,source,expanded,terms,evaluations,failures,child,ev,
+domainScalingLinearity[data_Association,actions:{__Association}] := Module[
+  {source,expanded,terms,evaluations,failures,child,ev,
    result,selected},
-  validation=ValidateIntegralTaskIR[task];If[FailureQ[validation],Return[validation]];
-  source=task[[2,"Expression"]];
+  source=data["Expression"];
   expanded=homogeneousScalarAdditiveDecomposition[source];
   If[FailureQ[expanded],Return[expanded]];
   terms=expanded["Terms"];
   evaluations=MapIndexed[Function[{term,index},
-    child=IntegralTaskIR[{task[[1]],"AdditiveTerm",First[index]},
-      Join[task[[2]],<|"Expression"->term|>]];
+    child=Join[data,<|"Expression"->term|>];
     failures={};selected=None;
     Do[
-      ev=EvaluateDomainScalingIntegral[child,action];
+      ev=domainScalingEvaluation[child,action];
       If[FailureQ[ev],AppendTo[failures,ev],selected=ev;Break[]],
       {action,actions}];
     If[selected===None,homogeneousScalingFailure["NoAdmissibleDomainScalingForTerm",
@@ -172,11 +170,21 @@ EvaluateDomainScalingIntegral[task_IntegralTaskIR,actions:{__Association}] := Mo
   If[!AllTrue[evaluations,Lookup[#[[2]],"BareRegulatorStatus",None]==="Retained"&],
     Return[homogeneousScalingFailure["ScalingLinearityBareRegulatorStatusMismatch"]]];
   result=canonicalizeIR[IRSum[(#[[2,"Expression"]]&)/@evaluations]];
-  BareIntegralEvaluationIR[{task[[1]],"DomainScalingLinearity"},<|
+  BareIntegralEvaluationIR[{data["SourceBinding"]["ID"],"DomainScalingLinearity"},<|
     "EvaluationKind"->"LinearityOfDomainScaling",
-    "Sources"->{bareEvaluationSourceBinding[task]},
+    "Sources"->{data["SourceBinding"]},
     "Expression"->result,
+    "AnalyticContext"->bareMergeAnalyticContexts[#[[2,"AnalyticContext"]]&/@evaluations],
     "BareRegulatorStatus"->"Retained",
-    "CalculationTarget"->task[[2,"CalculationTarget"]]
+    "CalculationTarget"->data["CalculationTarget"]
   |>]
+];
+
+EvaluateDomainScalingIntegral[task_IntegralTaskIR,action_Association] := Module[{valid},
+  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid]];
+  domainScalingEvaluation[integralTaskMathematicalInput[task,bareEvaluationSourceBinding[task]],action]
+];
+EvaluateDomainScalingIntegral[task_IntegralTaskIR,actions:{__Association}] := Module[{valid},
+  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid]];
+  domainScalingLinearity[integralTaskMathematicalInput[task,bareEvaluationSourceBinding[task]],actions]
 ];

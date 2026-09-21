@@ -246,7 +246,9 @@ EvaluateNullPlaneScalingIntegral[task_IntegralTaskIR] := Module[{data},
     data,
     BareIntegralEvaluationIR[
       {task[[1]],"NullPlaneScaling"},
-      Join[<|"Sources"->{bareEvaluationSourceBinding[task]}|>,KeyTake[
+      Join[<|"Sources"->{bareEvaluationSourceBinding[task]},
+        "AnalyticContext"->bareAnalyticContext[{task},{},data["BranchConditions"],
+          {data["AnalyticContinuation"]},{}]|>,KeyTake[
         data,
         {
           "EvaluationKind","Expression",

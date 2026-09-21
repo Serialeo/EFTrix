@@ -13,6 +13,7 @@ ClearAll[
   integralTransformParameterizationEvidence,
   integralTransformRoutingEvidence,
   integralTransformFourierWeightEvidence,
+  integralTaskTransformEvidence,
   BuildIntegralTaskTransformEvidence
 ];
 
@@ -513,11 +514,10 @@ integralTransformFourierWeightEvidence[
   {ValidateTransformEvidenceIR[evidence]}
 ];
 
-BuildIntegralTaskTransformEvidence[
+integralTaskTransformEvidence[
   task : IntegralTaskIR[taskID_, data_Association]
 ] := Module[
   {
-    validated,
     integration,
     cut,
     transforms,
@@ -531,8 +531,6 @@ BuildIntegralTaskTransformEvidence[
     evidence,
     failure
   },
-  validated = ValidateIntegralTaskIR[task];
-  If[FailureQ[validated], Return[validated]];
   integration = data["Integration"];
   cut = data["Cut"];
   transforms = data["Transforms"];
@@ -581,6 +579,11 @@ BuildIntegralTaskTransformEvidence[
   failure = SelectFirst[evidence, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
   evidence
+];
+
+BuildIntegralTaskTransformEvidence[task_IntegralTaskIR] := Module[{validated},
+  validated=ValidateIntegralTaskIR[task];If[FailureQ[validated],Return[validated]];
+  integralTaskTransformEvidence[task]
 ];
 
 BuildIntegralTaskTransformEvidence[task_] := integralTransformFailure[
