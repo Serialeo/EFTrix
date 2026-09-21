@@ -21,6 +21,7 @@ FeynCalcExpressionData::usage = "FeynCalcExpressionData[objectOrExpression] retu
 FromFeynCalcExpression::usage = "FromFeynCalcExpression[expression,data] parses native FeynCalc operations using the atomic environment from FeynCalcExpressionData. It reconstructs mathematics from the supplied expression and does not return a saved source copy. Unsupported native nodes fail.";
 ValidateFeynCalcRoundTrip::usage = "ValidateFeynCalcRoundTrip[objectOrExpression] validates the mathematical payload, converts it to FeynCalc internal form, verifies no unsupported EFTrix algebra remains, and independently parses the native result and compares its canonical mathematical content with the source.";
 PrincipalPart::usage = "PrincipalPart[expression,variable] projects an already-computed finite Laurent expression onto the terms with negative integer powers of the scalar symbol variable. Subexpressions free of variable, including standard FeynCalc Lorentz/color/Dirac/vector structures, are preserved as coefficients. It performs no Series expansion, limit, subtraction, counterterm inference or renormalization, and returns Failure when variable has non-Laurent dependence.";
+ExactLaurentCoefficients::usage = "ExactLaurentCoefficients[expression,{variable,center,throughOrder}] returns an exact finite Laurent/Taylor coefficient map for the supported analytic class. The first implementation supports algebraic sums/products, integer powers, branch-safe analytic powers, Exp, Log and Gamma at finite centers. Assumptions may be supplied with the standard Assumptions option. Unsupported variable-dependent heads or unresolved branches return Failure.";
 ExpressionExpansionRequest::usage = "ExpressionExpansionRequest[id,pipeline] or ExpressionExpansionRequest[id,<|\"Coordinates\"->coordinates,\"Pipeline\"->pipeline|>] declares one post-Bare analytic expansion request. A pipeline is either an ordered SeriesAt sequence or an optional common SeriesAt prefix followed by one terminal MultiChart stage.";
 DerivedExpansionCoordinate::usage = "DerivedExpansionCoordinate[id,expression] declares an affine local analytic coordinate built only from scalar parameters already declared by the complete bare source.";
 SeriesAt::usage = "SeriesAt[coordinateID,center,throughOrder,options] declares one Taylor/Laurent stage. The current implementation supports an exact nonzero integer/rational Scale, a fresh display Variable and HoldFixed parameter IDs.";
@@ -231,7 +232,7 @@ Scan[
     "ExpansionChartIDs", "ExpansionChartExpression",
     "ValidateExpansionStageIR", "ValidateExpansionChartIR",
     "ValidateExpressionExpansionIR", "ValidateExpressionExpansionAtlasIR",
-    "PrincipalPart",
+    "PrincipalPart", "ExactLaurentCoefficients",
     "BuildPhaseSpaceParameterization", "ValidatePhaseSpaceParameterizationIR",
     "ReduceTransverseFourier", "ValidateTransverseFourierReductionIR",
     "BuildCoupledTransverseRepresentation", "ValidateCoupledTransverseRepresentationIR",
@@ -364,6 +365,7 @@ $EFTrixImplementationFiles = {
   {"Reduction", "ExpressionViews.wl"},
   {"Backends", "FeynCalc.wl"},
   {"Mathematics", "PrincipalPart.wl"},
+  {"Mathematics", "ExactLaurent.wl"},
   {"Expansion", "Core.wl"},
   {"Expansion", "Parameters.wl"},
   {"Expansion", "Requests.wl"},

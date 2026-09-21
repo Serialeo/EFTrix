@@ -101,7 +101,7 @@ fresh 验收已经覆盖 OPMC 当前 35 个 bare tasks、5 条有限支撑 real-
 
 这里“完整展开”不表示构造无限级数，而表示整个当前解析表达式都参与展开。`ThroughOrder` 只给出用户要求保留的最高幂次；负幂、零次和所需正幂共同构成后续代数所消费的 coefficient data。正幂在更高微扰阶可能因为与低阶 counterterm poles 相乘而贡献目标阶系数，因此不能把“正阶”解释成数值收敛或误差控制；具体需要保留到多高必须由后续 counterterm/递推问题决定，当前模块不猜测该深度。
 
-当前 order-budget 策略记录为 `WholeCoefficientSeries`：每个完整 coefficient expression 直接交给 Wolfram `Series` 到用户目标阶数，Gamma/普通 hypergeometric 等 System heads 的内部 pole 补阶由同一次完整 series 运算承担；尚未实现拆分特殊函数子任务的显式 budget propagation。不同 `SeriesAt` 顺序不默认可交换。整个线性前缀和所有 chart-local pipeline 会在第一次 `Series` 前全部编译。
+当前 `SeriesAt` 的 coefficient backend 分两层。优先调用纯数学 `ExactLaurentCoefficients`：V1 先验证完整 coefficient 是否属于 sums/products、rational algebra、整数幂、局部 branch 可证明的非整数/参数幂、`Exp`、`Log`、`Gamma` 这一支持类，然后对**完整支持表达式**执行 exact Wolfram `Series` 到用户目标阶数，并转成整数 Laurent coefficient map。这样例如 `Gamma[-eps]^2 Exp[c eps]` 即使用户只要求到 `eps^0`，完整 series 也会自动使用 regular factor 到 `eps^2` 所需的信息；用户不用手工给内部 factor order。当前还没有把表达式拆成 factor/subexpression 后自行传播 order budget 的 planner。若 V1 因未知 head 或 branch contract 不覆盖而返回 Failure，但原来的 whole-expression Wolfram `Series` 已能精确处理该 coefficient，`SeriesAt` 为兼容现有能力可以 fallback；`OrderBudget` 记录 `CoefficientBackends` 与 `ExactEngineFallbackReasons`。不同 `SeriesAt` 顺序不默认可交换，整个线性前缀和所有 chart-local pipeline 仍在第一次实际 series 前全部编译。
 
 OPMC manuscript 的 generic-`J_L` hierarchy 继续作为后续物理验收目标，而不是算法 dispatch。当前通用数学核已经验证“公共前缀 → 多个互不串行的局部 chart”的编译和执行：每个分支只消费同一个公共 coefficient state，mixed poles 沿各自 sparse coefficient/pole ledger 保留。`PP_x`、counterterm assignment、forest subtraction 与 renormalization **当前不进入 expression-expansion 模块**。
 
@@ -113,7 +113,17 @@ OPMC manuscript 的 generic-`J_L` hierarchy 继续作为后续物理验收目标
 
 pole ledger 保存所有当前 power vector 中含负次幂的项，并标记为 `Retained`；后续预期抵消不能使 expansion layer 删除它们。进入 pipeline 前完整 bare source 自身必须先通过 FeynCalc round-trip；每级 coefficients 与重建 expression 再分别验证。`ValidateExpressionExpansionIR` fresh 重建线性请求，`ValidateExpressionExpansionAtlasIR` fresh 重建公共前缀及全部 chart，并均要求 exact `SameQ`。`ExpansionCoefficient` 只在已请求的 `ThroughOrder` 范围内把缺项解释为精确零，越界 power 返回 Failure；零次 coefficient 只是普通 Laurent coefficient，不在这个层里被自动解释成“最终有限值”或 renormalized result。
 
-### 3.5 `PrincipalPart` 小操作 — 已完成
+### 3.5 `ExactLaurentCoefficients` 精确局部系数 engine — V1 已完成
+
+`ExactLaurentCoefficients[expression,{variable,center,throughOrder}]` 是独立于 Bare／process 的纯数学入口。用户负责声明局部数学问题：展开变量、有限中心、最终保留阶数，以及必要的 `Assumptions`；用户不手工展开 Gamma、不指定某个 factor 要多算几阶。返回对象包含 `LowestPower`、整数 power→exact coefficient association、逐项 `Terms` 和由这些系数重构的有限表达式。
+
+V1 支持 sums/products、rational algebra、整数幂，以及在局部 branch 可证明时的非整数/参数幂、`Exp`、`Log`、`Gamma`。对非整数或参数幂，当前保守 contract 要求底数在中心由 assumptions 证明位于正实 branch；负整数幂若底数在中心既不能证明为 0、也不能证明非零，则拒绝，例如没有任何 assumptions 的 `1/(a+eps)`。局部 `Log` argument 必须证明为正；Gamma argument 必须在中心有限，而且中心是 Gamma pole 还是普通点必须可判定：精确的 `0,-1,-2,...` 允许直接产生 Laurent pole，assumptions 能证明远离这些点时做 Taylor，像无 assumptions 的 `Gamma[a+eps]` 则拒绝。variable-dependent exponent 若在中心发散（如 `Exp[1/eps]` 或 `x^(1/eps)`）明确失败。
+
+V1 不是 factorized series planner。它先完成上述支持类与 branch 检查，然后把**完整表达式**一次性交给 exact Wolfram `Series`。因此 pole × regular factor 的内部补阶由完整表达式运算自动完成；例如 `Gamma[-eps]^2 Exp[c eps]` 请求到 `eps^0` 时 finite coefficient 正确包含 `c^2/2`，而用户没有也不需要请求 `Exp[c eps]` 单独到 `eps^2`。未来若需要自己拆分特殊函数并传播 internal budgets，应在保持相同 coefficient contract 的前提下增加新的 backend，而不是改变用户层语义。
+
+直接调用 `ExactLaurentCoefficients` 时，未知 variable-dependent head、branch 不充分、essential singularity 或非整数 Laurent power 都返回 Failure；不会冻结成 coefficient，也不会自动换成 asymptotic approximation。标准 FeynCalc Lorentz/color/Dirac structure 只要不含当前 variable，就作为 exact coefficient 原样保留。`Examples/Expansion/ExactLaurentCoefficients.wl` 固定了 Gamma×Exp×power、rational、Log、branch-safe power、Gamma 双 pole 的自动补阶，以及 ambiguous/unsupported failure cases。
+
+### 3.6 `PrincipalPart` 小操作 — 已完成
 
 当前不建立自动 counterterm／operator-mixing 流水线。operator basis 本身可能随圈数或理论探索而扩张，甚至在计算前并不知道闭合空间，因此这部分物理解释继续由用户掌握。EFTrix 只提供一个与 source provenance、Bare IR、过程名和 renormalization scheme 都无关的小型数学操作：
 
@@ -125,11 +135,11 @@ pole ledger 保存所有当前 power vector 中含负次幂的项，并标记为
 
 `Examples/Expansion/TwoRegulatorPrincipalPart.wl` 从一个 closed-form Gamma/幂函数 Bare fixture 出发，先由现有 expansion 模块生成 mixed Laurent expression，再调用 `PrincipalPart[...,etaLocal]`；另一个 regulator `epsLocal` 完整保留在 pole coefficient 中。Example 随后只用普通 Mathematica 操作由用户显式相减和取极限，再对得到的 eps series 调用第二次 `PrincipalPart`。这些后续操作不是 `PrincipalPart` 的一部分。`Examples/Expansion/PrincipalPartFeynCalc.wl` 直接用 FeynCalc 10.2.1 的 Lorentz、Dirac、color expression 验证 coefficient structure 原样通过。
 
-### 3.6 special-function expansion ownership 与后续顺序
+### 3.7 special-function expansion ownership 与后续顺序
 
-当前 expression-expansion 第一阶段仍直接使用完整 coefficient 的 Wolfram `Series`。Gamma/Beta、普通 hypergeometric、Meijer-G 等只有内核实际给出所需 series 时才成功；依赖当前 local variable 的未知非-System analytic head 明确失败。参数依赖的 `IRKampeDeFeriet` 当前返回 `ParameterDependentKampeDeFerietExpansionUnsupported`，不能冻结成 coefficient。以后若增加专用 backend，必须先定义数学任务、输入资格、branch/版本契约和结果重构，且不能读取 OPMC/EEC 或预知物理系数。每级 coefficients 和 stage expression 都复用 FeynCalc round-trip。
+special-function ownership 现在从 `ExactLaurentCoefficients` V1 开始明确化：Gamma 是首个显式支持的 meromorphic special function；`Exp`/`Log`/power 由同一纯数学 contract 管理。Beta、普通 hypergeometric、Meijer-G 等目前不属于 direct exact-engine V1 支持类，但 `SeriesAt` 为保持既有能力仍可在 exact engine 返回 unsupported 后尝试原 `WholeCoefficientSeries` fallback，只有 Wolfram 内核真正给出所需 exact series 才成功；fallback 原因保存在 stage `OrderBudget`。依赖当前 local variable 的未知非-System analytic head 仍明确失败，参数依赖的 `IRKampeDeFeriet` 仍返回 `ParameterDependentKampeDeFerietExpansionUnsupported`，不能冻结成 coefficient。以后增加 Beta/hypergeometric/Kampé de Fériet 等专用 backend 时，必须先定义数学任务、branch/版本契约、支持的参数依赖和 coefficient 重构，不能读取 OPMC/EEC 或预知物理系数。每级 coefficients 和 stage expression 继续复用 FeynCalc round-trip。
 
-后续不预设自动 renormalization/operator-basis pipeline。理论探索需要什么小操作，就在明确数学边界后逐个增加；operator basis 的发现、闭合与物理解释不交给框架猜测。任意 Gamma/超几何闭式表达式如何稳定地产生完整请求级 Laurent 数据仍是独立的 expansion 难题；参数依赖 Kampé de Fériet、真正 simultaneous multivariate coefficient selection 等也按各自数学需求推进。通用 `AsymptoticAt`/transseries 分析同样不是当前 regulator 工作流的替代物。
+后续不预设自动 renormalization/operator-basis pipeline。理论探索需要什么小操作，就在明确数学边界后逐个增加；operator basis 的发现、闭合与物理解释不交给框架猜测。超出 V1 的一般 special-function 参数依赖、参数依赖 Kampé de Fériet、以及真正 simultaneous multivariate coefficient selection 仍是独立的 expansion 难题，按各自数学契约推进。通用 `AsymptoticAt`/transseries 分析同样不是当前 regulator 工作流的替代物。
 
 ## 4. 请求级终端闭合
 

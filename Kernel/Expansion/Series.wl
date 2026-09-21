@@ -4,7 +4,10 @@ expansionSeriesTerms[
   expression_,
   stage_Association
 ] := Module[
-  {prepared,local,through,series,coefficients,min,max,den,powers,terms,assumptions,unsupported},
+  {
+    prepared,local,through,series,coefficients,min,max,den,powers,
+    terms,assumptions,unsupported,exactResult,exactFailureTag,backend
+  },
   local=stage["LocalVariable"];
   through=stage["ThroughOrder"];
   assumptions=And@@stage["Assumptions"];
@@ -29,6 +32,27 @@ expansionSeriesTerms[
       Module
     ]
   ];
+
+  exactResult=ExactLaurentCoefficients[
+    prepared,
+    {local,0,through},
+    Assumptions->assumptions
+  ];
+
+  If[!FailureQ[exactResult],
+    Return[
+      <|
+        "Terms"->exactResult["Terms"],
+        "Backend"->"ExactLaurentCoefficients",
+        "ExactEngineFallbackReason"->None
+      |>,
+      Module
+    ]
+  ];
+
+  exactFailureTag=exactResult[[1]];
+  backend="WholeCoefficientSeries";
+
   series=Quiet@Check[
     Series[prepared,{local,0,through}],
     $Failed
@@ -39,7 +63,8 @@ expansionSeriesTerms[
         "LocalSeriesEvaluationFailed",
         <|"StageIndex"->stage["StageIndex"],
           "CoordinateID"->stage["CoordinateID"],
-          "PreparedExpression"->prepared|>
+          "PreparedExpression"->prepared,
+          "ExactEngineFailure"->exactResult|>
       ],
       Module
     ]
@@ -85,7 +110,11 @@ expansionSeriesTerms[
       Module
     ]
   ];
-  terms
+  <|
+    "Terms"->terms,
+    "Backend"->backend,
+    "ExactEngineFallbackReason"->exactFailureTag
+  |>
 ];
 
 expansionCoefficientFeynCalcCheck[terms_List,stageIndex_] := Module[
@@ -158,27 +187,42 @@ expansionApplySeriesStage[
   compiledStage_Association,
   priorStages_List
 ] := Module[
-  {expanded,merged,checks,allStages,valuations,expression,expressionCheck,
-   remainder,orderBudget},
-  expanded=Flatten[
-    Map[
-      Function[term,Module[{seriesTerms},
-        seriesTerms=expansionSeriesTerms[term["Coefficient"],compiledStage];
-        If[FailureQ[seriesTerms],Return[seriesTerms,Module]];
-        Map[
+  {
+    applications,expanded,backends,fallbackReasons,merged,checks,allStages,
+    valuations,expression,expressionCheck,remainder,orderBudget
+  },
+  applications=Map[
+    Function[term,Module[{seriesResult,seriesTerms},
+      seriesResult=expansionSeriesTerms[
+        term["Coefficient"],compiledStage
+      ];
+      If[FailureQ[seriesResult],Return[seriesResult,Module]];
+      seriesTerms=seriesResult["Terms"];
+      <|
+        "Terms"->Map[
           <|
             "Powers"->Append[term["Powers"],#["Power"]],
             "Coefficient"->#["Coefficient"]
           |>&,
           seriesTerms
-        ]
-      ]],
-      priorTerms
-    ],
-    1
+        ],
+        "Backend"->seriesResult["Backend"],
+        "ExactEngineFallbackReason"->
+          seriesResult["ExactEngineFallbackReason"]
+      |>
+    ]],
+    priorTerms
   ];
-  If[!FreeQ[expanded,_Failure],
-    Return[FirstCase[expanded,f_Failure:>f],Module]
+  If[!FreeQ[applications,_Failure],
+    Return[FirstCase[applications,f_Failure:>f],Module]
+  ];
+  expanded=Flatten[Lookup[applications,"Terms"],1];
+  backends=DeleteDuplicates[Lookup[applications,"Backend"]];
+  fallbackReasons=DeleteCases[
+    DeleteDuplicates[
+      Lookup[applications,"ExactEngineFallbackReason",None]
+    ],
+    None
   ];
   merged=Map[
     Function[group,
@@ -200,6 +244,8 @@ expansionApplySeriesStage[
   orderBudget=<|
     "TargetThroughOrder"->compiledStage["ThroughOrder"],
     "Strategy"->"WholeCoefficientSeries",
+    "CoefficientBackends"->backends,
+    "ExactEngineFallbackReasons"->fallbackReasons,
     "InputCoefficientCount"->Length[priorTerms],
     "OutputCoefficientCount"->Length[merged]
   |>;

@@ -699,7 +699,7 @@ Bare 计算路径本身只负责当前积分及其证明；正则化参数的极
 
 #### 6.22a “完整展开”的含义
 
-这里“完整”首先指**被展开的是完整闭式解析对象**。真实 Bare 矩阵元通常由 Gamma/Beta、普通或多变量超几何函数、regulator-dependent powers、对数以及其他 exact meromorphic factors 组成；生产算法不能要求调用者先把它人工整理成 `1/epsilon`、`1/eta` 等 Laurent 片段，也不能只挑出看起来 singular 的因子再分别展开。`ExpandAnalyticExpression` 从完整 `MathematicalExpressionView[bare]` 出发，对整个当前 coefficient expression 调用 `Series`，因此某个 pole、mixed pole 或正幂系数必须由闭式表达式本身算出来。
+这里“完整”首先指**被展开的是完整闭式解析对象**。真实 Bare 矩阵元通常由 Gamma/Beta、普通或多变量超几何函数、regulator-dependent powers、对数以及其他 exact meromorphic factors 组成；生产算法不能要求调用者先把它人工整理成 `1/epsilon`、`1/eta` 等 Laurent 片段，也不能只挑出看起来 singular 的因子再分别展开。`ExpandAnalyticExpression` 从完整 `MathematicalExpressionView[bare]` 出发，每个 `SeriesAt` stage 都处理前一级的完整 coefficient expression：V1 支持类优先交给 `ExactLaurentCoefficients`，否则只在原 whole-expression Wolfram `Series` 已可精确工作的范围内兼容性 fallback。因此某个 pole、mixed pole 或正幂系数必须由闭式表达式本身算出来，而不是由调用者预填。
 
 “完整”不表示要构造数学上的无限级数。每个 `SeriesAt[coordinate,center,ThroughOrder]` 都明确给出当前请求要保留到的最高幂次；负幂、零次和请求范围内的正幂共同形成 sparse mixed-power coefficient table。`ThroughOrder` 是**系数范围**，不是误差条、收敛半径或 QCD 微扰级数收敛性的陈述。正幂在更高微扰阶可能与低阶 counterterm poles 相乘并贡献目标系数，因此后续高阶 renormalization 层必须根据自己的递推关系决定需要多深的正幂；当前 expansion 层不猜这个深度。
 
@@ -717,13 +717,27 @@ OPMC 的 `J_L`、维数参数或 rapidity regulator 在这个数学层没有不�
 
 #### 6.22c mixed Laurent representation 与现有结果边界
 
-当前 order-budget strategy 是 `WholeCoefficientSeries`：每个完整 coefficient expression 直接交给 Wolfram `Series` 到请求阶数，Gamma 和普通 System special functions 的内部 pole 补阶由同一次完整 series 运算承担。执行结果保存 sparse mixed-power coefficient table、actual valuation、pole ledger、stage expression 与 FeynCalc round-trip evidence。后一 stage 处理前一级的完整 coefficient expressions，不重新回到 Bare integration，也不只处理 pole terms。
+当前 stage 的总体 strategy 仍是 `WholeCoefficientSeries`，含义是每个前级完整 coefficient expression 作为一个整体求当前坐标的 coefficient data，而不是先手工拆出 pole factors。具体 coefficient backend 现在可为 `ExactLaurentCoefficients` 或兼容性的 `WholeCoefficientSeries` fallback：支持类优先进入前者；V1 未覆盖但 Wolfram 原路径已有 exact series 的对象才退回后者。`OrderBudget` 保存 `CoefficientBackends` 和 `ExactEngineFallbackReasons`，因此 validator/fresh reconstruction 可以审计每级实际选择。Gamma pole 与 regular factor 的内部补阶在 V1 仍由**完整表达式一次 exact Series**负责；尚不存在拆分 factor/subexpression 后显式传播内部 budget 的 planner。执行结果继续保存 sparse mixed-power coefficient table、actual valuation、pole ledger、stage expression 与 FeynCalc round-trip evidence。后一 stage 处理前一级完整 coefficients，不重新回到 Bare integration，也不只处理 pole terms。
 
 `ExpansionHistory`、`ExpansionStageExpression`、`ExpansionCoefficient`、`ExpansionPoleLedger`、`ExpansionChartIDs` 和 `ExpansionChartExpression` 都是只读访问。`ExpansionCoefficient` 在已请求范围内返回某个 mixed power coefficient；零次 coefficient 只是 coefficient table 的一个普通元素，不在本层被自动命名为“最终有限值”。pole ledger 保存所有当前 power vector 中含负次幂的项；任何 pole 都不能仅因为后续物理上“应该抵消”就在 expansion 层被删除。
 
 `ValidateExpressionExpansionIR` 和 `ValidateExpressionExpansionAtlasIR` 都从 retained complete Bare source 与原始 request fresh 重跑并要求 exact `SameQ`。修改 coefficient、pole ledger、stage expression、分叉顺序或 chart expression 都不能靠标签伪装成成功。stage/atlas 记录只存在内存对象，不写科研缓存。
 
-#### 6.22d `PrincipalPart`：与物理解释解耦的 Laurent 小操作
+#### 6.22d `ExactLaurentCoefficients`：纯数学 exact local-series engine
+
+`ExactLaurentCoefficients[expression,{variable,center,throughOrder}]` 是不依赖 Bare、过程名、regulator 角色或物理阶段的纯数学入口。用户只定义局部问题：哪个 commuting scalar symbol、哪个有限中心、最终保留到哪个整数幂，以及必要的 `Assumptions`。返回 association 至少包含 `LowestPower`、整数 power→exact coefficient map、逐项 `Terms`、重构有限表达式和 backend 标记；它不返回 opaque success label，也不要求调用者预先把 expression 手工整理成 Laurent 形式。
+
+V1 先对 expression tree 做支持类与 branch qualification，再执行 exact coefficient evaluation。支持 sums/products、rational algebra、非负整数幂；负整数幂要求底数在中心要么明确为 0、要么 assumptions 能证明非零，否则无法决定局部 pole 类型而失败。非整数或参数幂当前采用保守 branch contract：底数在中心必须由 assumptions 证明位于正实 branch；variable-dependent exponent 还必须在中心有限，因此 `Exp[1/eps]`、`x^(1/eps)` 之类 essential behavior 被拒绝。局部 `Log` argument 必须证明为正；`Gamma[arg]` 要求 argument 在中心有限，并且 Gamma pole status 必须可判定：精确的非正整数中心允许 Laurent pole，assumptions 能证明不在这些点时允许 regular Taylor；无 assumptions 的 `Gamma[a+eps]` 因 `a` 是否命中 pole 未定而返回 `ExactLaurentGammaPoleStatusUndetermined`。未知 variable-dependent head 明确 Failure。
+
+通过 qualification 后，V1 将**完整支持表达式**一次性交给 Wolfram exact `Series`，只接受整数 Laurent powers，并把 `SeriesData` 转成自己的 exact coefficient contract。这个策略故意先保证正确边界，而不是假装已经有 factorized planner。完整表达式 evaluation 会自动完成 pole-order compensation：例如 `Gamma[-eps]^2 Exp[c eps]` 只请求 through `eps^0` 时，finite coefficient 仍自动包含 regular exponential 的 `eps^2` 信息。用户不需要知道或指定这个内部深度。当前尚未实现“先拆 factors/special functions，再根据 valuations 自己传播各子任务 order budget”的独立 planner；以后增加时必须保持同一个 public coefficient contract。
+
+held-fixed 参数的局部特殊值不能被偷偷按 generic 情况处理。例如 `1/(a+eps)` 在没有足够 assumptions 时既可能是普通 Taylor，也可能在 `a=0` 变成 Laurent pole，因此 V1 返回 `ExactLaurentNegativePowerLocalZeroUndetermined`；给出可证明的 `a!=0` 条件后才展开。类似地，branch 不充分的 `Sqrt[a+eps]` 会失败，而 `Assumptions->a>0` 后可精确展开。这种 Failure 是数学 contract，而不是数值/收敛警告。
+
+标准 FeynCalc Lorentz、color、Dirac、vector structure 只要不含当前 local variable，就作为 coefficient 原样保留；engine 不需要理解这些 coefficient 的物理含义。`Examples/Expansion/ExactLaurentCoefficients.wl` 固定 V1 的 Gamma×Exp×power、rational、Log、branch-safe power、Gamma 双 pole 自动补阶与 unsupported cases。
+
+`SeriesAt` 在编译好 local coordinate 后优先调用这个 engine；若 direct engine 因 V1 支持类不足而返回 Failure，但既有 whole-expression Wolfram `Series` 能精确处理该 coefficient，则为了不缩窄现有 `SeriesAt` 能力允许 fallback，并把 backend 与 Failure tag 写进 `OrderBudget`。direct 用户调用 `ExactLaurentCoefficients` 本身不会 fallback。
+
+#### 6.22e `PrincipalPart`：与物理解释解耦的 Laurent 小操作
 
 当前不建立自动 ordered-renormalization、counterterm 或 operator-mixing IR。理论探索中 operator basis 本身可能随圈数出现新结构，框架不能要求用户在计算前声明一个实际上尚未发现的闭合 basis，也不能从 pole expression 猜测某个结构应被解释成哪个 `Z` 或 mixing entry。
 

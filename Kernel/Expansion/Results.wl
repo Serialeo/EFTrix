@@ -379,6 +379,19 @@ ValidateExpansionStageIR[
     !AssociationQ[orderBudget] ||
       Lookup[orderBudget,"TargetThroughOrder",None]=!=data["ThroughOrder"] ||
       Lookup[orderBudget,"Strategy",None]=!="WholeCoefficientSeries" ||
+      !ListQ[Lookup[orderBudget,"CoefficientBackends",None]] ||
+      !AllTrue[
+        Lookup[orderBudget,"CoefficientBackends",{}],
+        MemberQ[
+          {"ExactLaurentCoefficients","WholeCoefficientSeries"},
+          #
+        ]&
+      ] ||
+      !ListQ[Lookup[orderBudget,"ExactEngineFallbackReasons",None]] ||
+      !AllTrue[
+        Lookup[orderBudget,"ExactEngineFallbackReasons",{}],
+        StringQ
+      ] ||
       Lookup[orderBudget,"OutputCoefficientCount",None]=!=
         Length[data["CoefficientTerms"]],
     Return[
