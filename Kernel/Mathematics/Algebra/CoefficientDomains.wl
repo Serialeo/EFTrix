@@ -33,8 +33,7 @@ coefficientDomainDistributionalQ[expression_] := ! FreeQ[
   expression,
   _IRDelta | _IRTheta | _IRCutPhaseSpaceFactor | _IROnShellDelta |
     _IRPositiveEnergyTheta | _IRCutStateConstraintDelta |
-    _IRPlusDistribution | _IREndpointDelta |
-    _IREndpointMeromorphicContinuation | _IRDistributionAction |
+    _IRPlusDistribution |
     _IRFixedTransverseSupport
 ];
 

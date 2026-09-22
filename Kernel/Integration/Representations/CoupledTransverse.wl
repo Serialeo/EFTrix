@@ -8,7 +8,7 @@ coupledTransverseData[source : IntegralTaskIR[id_, data_Association]] := Module[
   {validated, integration, records, transverseRecords, vectors, parent, dimensions,
    parameterizations, selected, directions, rules, positions, spaces, metricFactors,
    metric, normalized, mathematics, sourceMeasure, measure, support, regulators,
-   integral, check},
+   integral, check, context},
   validated = ValidateIntegralTaskIR[source];
   If[FailureQ[validated], Return[validated, Module]];
   integration = data["Integration"]; records = integration["Variables"];
@@ -72,7 +72,9 @@ coupledTransverseData[source : IntegralTaskIR[id_, data_Association]] := Module[
       "Measure" -> measure, "MeasureApplication" -> "IncludedInExpression"|>];
   check = ValidateIRDeclaredIntegral[integral];
   If[FailureQ[check], Return[check, Module]];
-  Join[integralParameterContext[source,{}],
+  context=integralParameterContext[integralTaskMathematicalInput[source,bareEvaluationSourceBinding[source]],{}];
+  If[FailureQ[context],Return[context]];
+  Join[context,
     <|"Integral"->integral,"Variables"->records,"TransverseVariables"->vectors,
       "TransverseDimension"->First[dimensions],"Mathematics"->KeyDrop[mathematics,"Expression"],
       "SupportFactors"->support,"RegulatorFactors"->regulators|>]
@@ -101,3 +103,5 @@ ValidateCoupledTransverseRepresentationIR[object:CoupledTransverseRepresentation
   object
 ];
 ValidateCoupledTransverseRepresentationIR[_] := coupledTransverseFailure["InvalidCoupledTransverseRepresentationIR"];
+
+integralPipelineContract[BuildCoupledTransverseRepresentation] = {{IntegralTaskIR},CoupledTransverseRepresentationIR,0};

@@ -2,9 +2,10 @@
 
 ClearAll[
   scalarEndpointFailure,
-  scalarEndpointData,
+  scalarEndpointData,scalarEndpointParameterMethodAdmission,
+  scalarEndpointPrepareCollection,
   BuildScalarEndpointParameterization,
-  ValidateScalarEndpointParameterizationIR
+  ValidateScalarEndpointParameterizationIR,ValidateRadialBesselReductionIR
 ];
 
 scalarEndpointFailure[tag_, data_Association : <||>] := Failure[tag, data];
@@ -75,8 +76,7 @@ scalarEndpointData[
   If[
     ! FreeQ[
       expression,
-      _IRPlusDistribution | _IREndpointDelta |
-        _IREndpointMeromorphicContinuation
+      _IRPlusDistribution
     ],
     Return[scalarEndpointFailure[
       "PreexistingEndpointDistributionUnsupported",
@@ -166,3 +166,43 @@ ValidateScalarEndpointParameterizationIR[object:ScalarEndpointParameterizationIR
   object
 ];
 ValidateScalarEndpointParameterizationIR[_] := scalarEndpointFailure["InvalidScalarEndpointParameterizationIR"];
+
+(* Collection provenance is assembled once before a mathematical endpoint
+   method is selected. Conversion and convergence proofs belong to that method. *)
+scalarEndpointPrepareCollection[sources_List,requirements_Association] := Module[{valid,origin},
+  If[sources==={} || !AllTrue[sources,MatchQ[#,_ScalarEndpointParameterizationIR]&],
+    Return[scalarEndpointFailure["ScalarEndpointSourceListRequired"]]];
+  valid=ValidateScalarEndpointParameterizationIR/@sources;
+  If[AnyTrue[valid,FailureQ],Return[SelectFirst[valid,FailureQ]]];
+  origin=integralReductionMergeOrigins[integralReductionOrigin/@sources];
+  If[FailureQ[origin],Return[origin]];
+  ScalarEndpointCollectionIR[Lookup[origin["Sources"],"ID"],
+    Join[origin,<|"Integrals"->sources,"Requirements"->requirements|>]]
+];
+
+ValidateRadialBesselReductionIR[object:RadialBesselReductionIR[_,data_Association]] :=
+  If[integralParameterContextQ[data] &&
+      ContainsAll[Keys[data],{"Expression","Variables","SupportFactors","RegulatorFactors","Assumptions"}] &&
+      AllTrue[Lookup[data,{"Variables","SupportFactors","RegulatorFactors","Assumptions"}],ListQ] &&
+      AllTrue[data["Variables"],AssociationQ] && FreeQ[data,_Failure|_Missing|$Failed|$Aborted],
+    object,radialBesselFailure["InvalidRadialBesselReductionIRData"]];
+ValidateRadialBesselReductionIR[_] := radialBesselFailure["InvalidRadialBesselReductionIR"];
+
+integralPipelineContract[BuildScalarEndpointParameterization] = {{RadialBesselReductionIR},ScalarEndpointParameterizationIR,1};
+
+(* Selection belongs to the current radial representation, after its integral
+   has actually been evaluated. The selected coordinate map executes once. *)
+scalarEndpointParameterMethodAdmission[source_RadialBesselReductionIR,context_Association,_Symbol] :=
+  If[!MatchQ[Lookup[context,"Endpoint",None],_Symbol] || Lookup[context,"Endpoint",None]===None,
+    Failure["ExplicitScalarEndpointCoordinateRequired",<||>],
+    <|"Input"->source,"Steps"->{IntegralPipelineStep[BuildScalarEndpointParameterization,{context["Endpoint"]}]},
+      "Summation"->None|>];
+integralReductionStructureFields[RadialBesselReductionIR] = {"CoordinateKinds","CoordinateRoles"};
+integralReductionStructure[RadialBesselReductionIR[_,data_Association]] := Module[{roles},
+  roles=Lookup[data["Variables"],"Role"];
+  <|"CoordinateKinds"->roles,"CoordinateRoles"->roles|>
+];
+integralDefineRepresentation["ScalarEndpointParameterization",<|
+  "Input"->RadialBesselReductionIR,"Target"->ScalarEndpointParameterizationIR,
+  "Domain"->"One remaining scalar endpoint coordinate whose support reduces to a proved open unit interval, with explicit endpoint orientation, parameter map and Jacobian.",
+  "Plan"->scalarEndpointParameterMethodAdmission|>];

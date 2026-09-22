@@ -12,7 +12,7 @@ bareIntegralCollectionData[
 ] := Catch[Module[
   {
     check,sourceData,evaluationData,coverageCheck,
-    evaluations,bare,workers,inputs,preparation
+    evaluations,bare,workers,inputs
   },
 
   check[value_,stage_] := If[
@@ -37,11 +37,8 @@ bareIntegralCollectionData[
   ];
 
   inputs=MapThread[integralTaskMathematicalInput,{tasks,sourceData["SourceBindings"]}];
-  preparation=check[integralCollectionPreparation[tasks,inputs,context],"IntegrationPreparation"];
+  evaluations=check[integralExecuteCollection[inputs,context,workers],"IntegralPlanExecution"];
   inputs=.;
-  evaluations=check[integralExecuteCollection[preparation,sourceData["SourceBindings"],workers],
-    "IntegralPlanExecution"];
-  preparation=.;
 
   evaluationData=check[
     bareEvaluationValidationData[evaluations],
@@ -75,6 +72,12 @@ bareIntegralCollectionData[
 Options[EvaluateBareIntegralCollection] = {
   "ParallelWorkers" -> 1
 };
+
+EvaluateBareIntegralCollection[result_BareIntegralAssemblyResult,OptionsPattern[]] := Module[{check},
+  check=bareAssemblyResultCheck[result,False];If[FailureQ[check],Return[check]];
+  bareIntegralCollectionData[result[[1,"IntegralTasks"]],result[[1,"IntegrationContext"]],
+    False,OptionValue["ParallelWorkers"]]
+];
 
 EvaluateBareIntegralCollection[
   tasks_List,
@@ -139,17 +142,16 @@ EvaluateBareIntegralCollectionWithLedger[___] :=
   Failure["IntegralSourcesCutsOptionalBornAndMathematicalContextRequired",<||>];
 
 (* Controller registration retains bindings, not task bodies. Each completed
-   cut still sends its tasks in Admission packets; workers consume them into
-   mathematical inputs. Final assembly reuses the registered bindings. *)
-ClearAll[bareStreamState,bareStreamRegister,bareStreamAdmit,bareStreamClose,
-  bareStreamFinish,CalculateBareMatrixElement];
-SetAttributes[{bareStreamRegister,bareStreamAdmit,bareStreamClose},HoldFirst];
+   cut projects its validated tasks before Admission dispatch. Final assembly
+   reuses the registered bindings. *)
+ClearAll[bareStreamState,bareStreamRegister,
+  bareStreamFinish];
+SetAttributes[bareStreamRegister,HoldFirst];
 bareStreamState[] := <|"SourceBatches"-><||>,"SourceIDs"-><||>,"Boundary"->None,
-  "NextSource"->0,"PendingAdmissions"->0,"SourceComplete"->False,
   "Execution"->integralExecutionState[]|>;
 
-bareStreamRegister[state_,tasks_List,cut_Integer] := Module[{data,boundary,indices,packets},
-  data=bareSourceCollectionData[tasks];If[FailureQ[data],Return[data]];
+bareStreamRegister[state_,tasks_List,cut_Integer] := Module[{data,boundary,packets},
+  data=bareProducedSourceCollectionData[tasks];If[FailureQ[data],Return[data]];
   boundary=bareSourceBoundary[First[tasks]];
   If[state["Boundary"]=!=None && state["Boundary"]=!=boundary,
     Return[bareEvaluationFailure["CommonBareSourceBoundaryRequired"]]];
@@ -157,25 +159,15 @@ bareStreamRegister[state_,tasks_List,cut_Integer] := Module[{data,boundary,indic
     Return[bareEvaluationFailure["DuplicateCollectionInputIdentity"]]];
   state[["Boundary"]]=boundary;
   state[["SourceIDs"]]=Join[state["SourceIDs"],AssociationThread[data["InputIDs"],ConstantArray[True,Length[tasks]]]];
-  indices=Range[state["NextSource"]+1,state["NextSource"]+Length[tasks]];
-  state[["NextSource"]]+=Length[tasks];state[["PendingAdmissions"]]+=Length[tasks];
   state[["SourceBatches"]]=Append[state["SourceBatches"],cut->data];
-  MapThread[Function[{i,task,binding},<|"Stage"->"Admission","CutIndex"->cut,
-    "SourceIndices"->{i},"Input"->task,"SourceBinding"->binding|>],
-    {indices,tasks,data["SourceBindings"]}]
+  packets=integralExecutionSourcePackets[state[["Execution"]],
+    MapThread[integralTaskMathematicalInput,{tasks,data["SourceBindings"]}]];
+  If[FailureQ[packets],Return[packets]];
+  Join[#,<|"Stage"->"Admission","CutIndex"->cut|>]&/@packets
 ];
-
-bareStreamAdmit[state_,index_Integer,binding_Association,entry_Association] := Module[{ready},
-  ready=integralExecutionRegister[state[["Execution"]],entry,index,binding];
-  If[FailureQ[ready],Return[ready]];
-  state[["PendingAdmissions"]]--;ready
-];
-
-bareStreamClose[state_] := If[TrueQ[state["SourceComplete"]] && state["PendingAdmissions"]===0 &&
-    !TrueQ[state["Execution"]["Closed"]],integralExecutionClose[state[["Execution"]]],{}];
 
 bareStreamFinish[state_Association] := Module[{batches,sourceData,evaluations,evaluationData,coverage},
-  If[!TrueQ[state["SourceComplete"]] || state["PendingAdmissions"]=!=0 || state["SourceBatches"]===<||>,
+  If[!TrueQ[state["Execution"]["SourceComplete"]] || state["Execution"]["PendingAdmissions"]=!=<||> || state["SourceBatches"]===<||>,
     Return[Failure["BareStreamSourceCoverageIncomplete",<||>]]];
   evaluations=integralExecutionFinish[state["Execution"]];If[FailureQ[evaluations],Return[evaluations]];
   batches=Values[KeySort[state["SourceBatches"]]];
@@ -186,10 +178,3 @@ bareStreamFinish[state_Association] := Module[{batches,sourceData,evaluations,ev
   coverage=bareCheckEvaluationSourceCoverage[sourceData,evaluationData];If[FailureQ[coverage],Return[coverage]];
   bareMatrixElementFromValidatedData[sourceData,evaluationData]
 ];
-
-Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None};
-CalculateBareMatrixElement[declaration_Association,qgraf_QGRAFBackend,context_Association,OptionsPattern[]] :=
-  If[Complement[Keys[context],{"LightConeFrame","SquaredDistance"}]=!={},
-    Failure["UnsupportedIntegrationContext",<|"Fields"->Keys[context]|>],
-    bareRunRequest[declaration,qgraf,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],False,context]];
-CalculateBareMatrixElement[___] := Failure["PhysicalDeclarationGraphBackendAndIntegrationContextRequired",<||>];

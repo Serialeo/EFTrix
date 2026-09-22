@@ -1,5 +1,6 @@
 (* Shared source, frame and boundary-value context for the supported cut Laplace evaluators. *)
-ClearAll[cutLaplaceSourceData,positiveSquaredDistanceData,cutLaplaceContext,cutLaplaceBoundaryData];
+ClearAll[cutLaplaceSourceData,positiveSquaredDistanceData,cutLaplaceContext,
+  integralPrepareSquaredDistance,cutLaplaceContextDisposition,cutLaplaceMethodAdmission];
 
 cutLaplaceSourceData[x_LightConeScalarKernelIR] := Module[{v=ValidateLightConeScalarKernelIR[x]},
   If[FailureQ[v],v,x[[2]]]];
@@ -7,15 +8,25 @@ cutLaplaceSourceData[x_LoopIntegratedCutKernelIR] := Module[{v=ValidateLoopInteg
   If[FailureQ[v],v,x[[2]]]];
 cutLaplaceSourceData[_] := laplaceFourierFailure["ScalarOrLoopIntegratedCutKernelRequired"];
 
-positiveSquaredDistanceData[requirements_Association,sourceAssumptions_] := Module[
-  {bparameter,b2,assumptions},
-  If[Sort[Keys[requirements]]=!=Sort[{"SquaredDistance"}],
-    Return[laplaceFourierFailure["ExplicitSquaredDistanceRequirementRequired"]]];
-  bparameter=ValidateIRScalarParameter[requirements["SquaredDistance"]];
+integralPrepareSquaredDistance[value_] := Module[{bparameter,b2},
+  bparameter=ValidateIRScalarParameter[value];
   If[FailureQ[bparameter],Return[bparameter]];
   b2=coefficientDomainToOrdinary[bparameter[[2,"Expression"]]];
   If[bparameter[[2,"MassDimension"]]=!=-2 || bparameter[[2,"Domain"]]=!=Reals,
     Return[laplaceFourierFailure["RealLengthSquaredDeclarationRequired"]]];
+  IntegralSquaredDistance[<|"DistanceParameter"->bparameter,"SquaredDistance"->b2|>]
+];
+integralRegisterContextField["SquaredDistance",integralPrepareSquaredDistance];
+
+positiveSquaredDistanceData[requirements_Association,sourceAssumptions_] := Module[{prepared},
+  If[Keys[requirements]=!={"SquaredDistance"},
+    Return[laplaceFourierFailure["ExplicitSquaredDistanceRequirementRequired"]]];
+  prepared=requirements["SquaredDistance"];
+  If[!MatchQ[prepared,_IntegralSquaredDistance],prepared=integralPrepareSquaredDistance[prepared]];
+  If[FailureQ[prepared],prepared,positiveSquaredDistanceData[prepared,sourceAssumptions]]
+];
+positiveSquaredDistanceData[IntegralSquaredDistance[data_Association],sourceAssumptions_] := Module[
+  {bparameter=data["DistanceParameter"],b2=data["SquaredDistance"],assumptions},
   assumptions=And[sourceAssumptions,Element[b2,Reals],
     And@@bparameter[[2,"Assumptions"]]];
   If[TrueQ[FullSimplify[assumptions]===False] ||
@@ -32,7 +43,7 @@ cutLaplaceContext[source_,requirements_Association] := Module[
   {bparameter,b2,assumptions}=Lookup[distance,{"DistanceParameter","SquaredDistance","Assumptions"}];
   dimension=coefficientDomainToOrdinary[data["Dimension"]];
   If[MissingQ[dimension],Return[laplaceFourierFailure["ExplicitGenericDimensionRequired"]]];
-  frame=phaseSpaceLightConeBasisData[data["Frame"]];If[FailureQ[frame],Return[frame]];
+  frame=data["Frame"][[1,"Basis"]];
   If[Length[data["Positions"]]=!=1 ||
       data["SupportFactors"]=!={},
     Return[laplaceFourierFailure["OneTransversePositionAndUnboundedPositiveCutDomainRequired"]]];
@@ -48,17 +59,44 @@ cutLaplaceContext[source_,requirements_Association] := Module[
     "DimensionSymbol"->dimension,"Frame"->frame|>
 ];
 
-cutLaplaceBoundaryData[expression_,coordinates_List,assumptions_] := Module[
-  {poles,records,failed,result},
-  poles=DeleteDuplicates@Cases[expression,p_lcDen:>p,{0,Infinity}];
-  records=Map[Function[p,
-    If[!MemberQ[{-1,1},p[[2]]] || !TrueQ[NumericQ[p[[3]]]&&p[[3]]>0] ||
-        !TrueQ[FullSimplify[Element[p[[1]],Reals]&&p[[1]]!=0,Assumptions->assumptions]],
-      laplaceFourierFailure["RealCutPoleIsNotOffTheOpenDomain",<|"Pole"->p|>],
-      <|"Pole"->p,"OrdinaryBase"->p[[1]],"PointwiseBound"->
-        "For every real nonzero x and positive width, Abs[1/(x+i sign width)] <= 1/Abs[x]. Products obey the product bound; boundary removal is used only with the subsequent initial-dimensional convergence certificate."|>]
-  ],poles];
-  failed=SelectFirst[records,FailureQ,None];If[FailureQ[failed],Return[failed]];
-  result=expression/.Thread[poles->(First/@poles)];
-  <|"Expression"->result,"BoundaryRecords"->records|>
+cutLaplaceContextDisposition[result_] := integralScopeDisposition["CutLaplaceContext",result,{
+  "UnsubtractedExplicitCutIntegralRequired",
+  "ResolvedCutCoordinateDomainRequired",
+  "CompleteUnconstrainedCutChartsRequired",
+  "FullPositiveCutDomainsRequired",
+  "MostlyMinusEmbeddedTransverseGeometryRequired",
+  "UnsupportedScalarizationPair",
+  "UnsupportedCutScalarNode",
+  "ExplicitPositionSpaceSourceCharacterRequired",
+  "SingleExponentialSourceCharacterRequired",
+  "UnfactoredPositionDependence",
+  "OneTransversePositionAndUnboundedPositiveCutDomainRequired"}];
+
+(* Scalarization and the Laplace character context are shared once by all
+   methods for this representation. Arity indexes mathematical coordinates,
+   never Born-relative real/virtual labels. *)
+integralReductionStructureFields[CutLaplaceContextIR] = {"CutCount","LoopCount"};
+integralReductionStructure[CutLaplaceContextIR[data_Association]] :=
+  KeyTake[data["Data"],{"CutCount","LoopCount"}];
+cutLaplaceMethodAdmission[input_Association,context_Association,target_Symbol] := Module[{data,source,laplace},
+  If[!KeyExistsQ[context,"LightConeFrame"],Return[integralAdmissionNotApplicable[
+    "CutLaplace","DeclaredLightConeFrameRequired"]]];
+  If[integralMethodCandidates[CutLaplaceContextIR,BareIntegralEvaluationIR,
+      integralReductionKeys[CutLaplaceContextIR,<|"CutCount"->input["CutCount"],
+        "LoopCount"->Count[Lookup[input["Integration"]["Variables"],"Role"],"Integration"]|>]]==={},
+    Return[integralAdmissionNotApplicable["CutLaplace","NoMethodForCutCoordinates"]]];
+  data=cutLaplaceContextDisposition[lightConeScalarKernelData[input,context["LightConeFrame"]]];
+  If[integralAdmissionTerminalQ[data],Return[data]];
+  source=LightConeScalarKernelIR[input["SourceBinding"]["ID"],data];
+  laplace=cutLaplaceContextDisposition[cutLaplaceContext[source,KeyTake[context,{"SquaredDistance"}]]];
+  If[integralAdmissionTerminalQ[laplace],Return[laplace]];
+  integralSelectMethod[CutLaplaceContextIR[laplace],target,context]
 ];
+integralReductionOrigin[CutLaplaceContextIR[context_Association]] :=
+  Join[integralReductionOrigin[context["Data"]],KeyTake[context,{"AnalyticContext"}]];
+integralDefineRepresentation["CutLaplace",<|
+  "Input"->Association,"Target"->BareIntegralEvaluationIR,
+  "Structure"->{<|"CoordinateKinds"->{"Plus","Transverse"}|>,
+    <|"CoordinateKinds"->{"Integration","Plus","Transverse"}|>},
+  "Domain"->"Resolved positive massless cut charts with an explicit null frame and a positive squared transverse distance; candidate cut integrals must prove their own character and boundary-value conditions.",
+  "Priority"->20,"Plan"->cutLaplaceMethodAdmission|>];

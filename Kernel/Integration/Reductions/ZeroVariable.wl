@@ -2,7 +2,14 @@
    This is a terminal analytic contribution evaluator, not a collection or
    matrix-element assembler. *)
 
-ClearAll[zeroVariableIntegralExpression,zeroVariableIntegralEvaluation,EvaluateZeroVariableIntegral];
+ClearAll[zeroVariableIntegralExpression,zeroVariableIntegralAdmission,zeroVariableIntegralEvaluation,
+  zeroVariablePrepare];
+
+DefineIntegralReduction["ZeroVariable",<|
+  "Structure"-><|"CoordinateRoles"->{}|>,
+  "Domain"->"An explicit scalar analytic kernel with no integration variables, cut particles, support factors, unresolved distributions or declared subintegrals.",
+  "Priority"->0,"Prepare"->zeroVariablePrepare,"Prepared"->Association,
+  "Evaluate"->zeroVariableIntegralEvaluation|>];
 
 zeroVariableIntegralExpression[d_Association] := Module[{expr},
 
@@ -39,25 +46,14 @@ zeroVariableIntegralExpression[d_Association] := Module[{expr},
   expr
 ];
 
-zeroVariableIntegralEvaluation[d_Association] := Module[{expr},
+zeroVariableIntegralAdmission[d_Association] := Module[{expr},
   expr=zeroVariableIntegralExpression[d];If[FailureQ[expr],Return[expr]];
-  BareIntegralEvaluationIR[
-    {d["SourceBinding"]["ID"],"ZeroVariable"},
-    <|
-      "EvaluationKind"->"ZeroVariableIntegral",
-      "Sources"->{d["SourceBinding"]},
-      "Expression"->IRScalar[expr],
-      "AnalyticContext"->d["AnalyticContext"],
-      "BareRegulatorStatus"->"Retained",
-        "CalculationTarget"->d["CalculationTarget"]
-    |>
-  ]
+  <|"Expression"->IRScalar[expr]|>
 ];
 
-EvaluateZeroVariableIntegral[___] :=
-  bareEvaluationFailure["ExplicitIntegralTaskRequired"];
-
-EvaluateZeroVariableIntegral[task_IntegralTaskIR] := Module[{valid},
-  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid]];
-  zeroVariableIntegralEvaluation[integralTaskMathematicalInput[task,bareEvaluationSourceBinding[task]]]
-];
+zeroVariableIntegralEvaluation[d_Association] := IntegralReductionValue[d["Expression"]];
+zeroVariablePrepare[input_Association,_Association] :=
+  Replace[zeroVariableIntegralAdmission[input],Failure[tag:(
+    "NoIntegrationVariablesOrUnresolvedDistributionsRequired"|
+    "ExplicitScalarZeroVariableKernelRequired"),details_Association] :>
+      IntegralReductionNotApplicable[tag,details]];

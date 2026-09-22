@@ -41,7 +41,9 @@ EECBackToBackSoftCalculation[___] := Failure["EECRequestAndExplicitExecutionRequ
        "CliffordBackend"->formBackend,"ParallelWorkers"->workers,
        "SquaredDistance"->IRScalarParameter["EEC.bSquared",<|
          "Expression"->IRScalar[bSquared],"Domain"->Reals,
-         "Assumptions"->{bSquared>0},"MassDimension"->-2|>]|>],
+         "Assumptions"->{bSquared>0},"MassDimension"->-2,
+         "Presentation"-><|"TeX"->"b_T^2", "Name"->"Squared transverse impact parameter",
+           "Definitions"->{"b_T^2=-b_\\perp^2"}|>|>]|>],
      If[DirectoryQ[scratch]&&FileNames["*",scratch]==={},DeleteDirectory[scratch]]
    ];
 

@@ -196,3 +196,5 @@ BuildIBPFamilyProjection[task_] := loopScalarFailure[
   "InvalidIBPFamilyProjectionInput",
   <|"Task" -> HoldForm[task]|>
 ];
+
+integralPipelineContract[BuildIBPFamilyProjection] = {{IntegralTaskIR},IBPFamilyProjectionIR,0};

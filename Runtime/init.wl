@@ -13,43 +13,35 @@ requiredEnvironment[name_String] := With[{value = Environment[name]},
   ]
 ];
 
+configuredEnvironment[name_String] := With[{value=Environment[name]},
+  If[StringQ[value] && StringLength[value]>0,value,Missing["NotConfigured"]]
+];
+configuredPaths[declarations_Association] := Select[
+  Map[configuredEnvironment,declarations],StringQ
+];
+packageRoots=configuredPaths[<|
+  "FiniteFlow"->"EFTRIX_FINITEFLOW_WOLFRAM_ROOT","Blade"->"EFTRIX_BLADE_ROOT",
+  "NeatIBP"->"EFTRIX_NEATIBP_ROOT","FeynCalc"->"EFTRIX_FEYNCALC_ROOT"|>];
+packagePaths=Association@KeyValueMap[Function[{name,root},name->Switch[name,
+  "FiniteFlow",FileNameJoin[{root,"mathlink","FiniteFlow.m"}],
+  "Blade",FileNameJoin[{root,"Blade.wl"}],
+  "FeynCalc",FileNameJoin[{root,"FeynCalc.m"}],
+  "NeatIBP",root]],packageRoots];
 $Configuration = <|
   "SourceRoot" -> requiredEnvironment["EFTRIX_SOURCE_ROOT"],
-  "SoftwareRoot" -> requiredEnvironment["EFTRIX_SOFTWARE_ROOT"],
-  "Executables" -> <|
-    "WolframKernel" -> requiredEnvironment["EFTRIX_WOLFRAM_KERNEL"],
-    "QGRAF" -> requiredEnvironment["EFTRIX_QGRAF"],
-    "FORM" -> requiredEnvironment["EFTRIX_FORM"],
-    "TFORM" -> requiredEnvironment["EFTRIX_TFORM"],
-    "Kira" -> requiredEnvironment["EFTRIX_KIRA"],
-    "Singular" -> requiredEnvironment["EFTRIX_SINGULAR"],
-    "Fermat" -> requiredEnvironment["EFTRIX_FERMAT"]
-  |>,
-  "WolframPackages" -> <|
-    "FiniteFlow" -> FileNameJoin[{requiredEnvironment["EFTRIX_FINITEFLOW_WOLFRAM_ROOT"], "mathlink", "FiniteFlow.m"}],
-    "Blade" -> FileNameJoin[{requiredEnvironment["EFTRIX_BLADE_ROOT"], "Blade.wl"}],
-    "NeatIBP" -> requiredEnvironment["EFTRIX_NEATIBP_ROOT"],
-    "FeynCalc" -> FileNameJoin[{requiredEnvironment["EFTRIX_FEYNCALC_ROOT"], "FeynCalc.m"}]
-  |>,
-  "LibraryDirectories" -> {requiredEnvironment["EFTRIX_FINITEFLOW_WOLFRAM_ROOT"]}
+  "Executables" -> Join[<|"WolframKernel"->requiredEnvironment["EFTRIX_WOLFRAM_KERNEL"]|>,
+    configuredPaths[<|"QGRAF"->"EFTRIX_QGRAF","FORM"->"EFTRIX_FORM",
+      "TFORM"->"EFTRIX_TFORM","Kira"->"EFTRIX_KIRA",
+      "Singular"->"EFTRIX_SINGULAR","Fermat"->"EFTRIX_FERMAT"|>]],
+  "WolframPackages" -> packagePaths
 |>;
 
 sourceFile = FileNameJoin[{$Configuration["SourceRoot"], "Kernel", "EFTrix.wl"}];
 If[!FileExistsQ[sourceFile], Message[$Configuration::source, sourceFile]; Quit[66]];
 
-(* Make optional packages discoverable without loading their contexts. *)
-$Path = DeleteDuplicates[Join[
-  {FileNameJoin[{$Configuration["SourceRoot"], "Kernel"}]},
-  Select[{
-    DirectoryName[$Configuration["WolframPackages"]["FiniteFlow"]],
-    DirectoryName[$Configuration["WolframPackages"]["Blade"]],
-    DirectoryName[requiredEnvironment["EFTRIX_FEYNCALC_ROOT"]]
-  }, DirectoryQ],
-  $Path
-]];
-$LibraryPath = DeleteDuplicates[Join[
-  Select[$Configuration["LibraryDirectories"], DirectoryQ], $LibraryPath
-]];
+(* Optional backend packages are not loaded or made global dependencies of
+   an EFTrix session. Their configured paths remain available to explicit use. *)
+$Path = DeleteDuplicates[Prepend[$Path,FileNameJoin[{$Configuration["SourceRoot"],"Kernel"}]]];
 
 End[];
 EndPackage[];

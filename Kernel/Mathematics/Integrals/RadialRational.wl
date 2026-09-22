@@ -122,8 +122,10 @@ radialRationalTKernelData[
     ],
     $Failed
   ];
+  If[mapped === $Failed,
+    Return[radialRationalFailure["RadialSquareCoordinateMapFailed"], Module]];
   If[
-    mapped === $Failed || ! FreeQ[mapped, radial] ||
+    ! FreeQ[mapped, radial] ||
       ! PolynomialQ[Numerator[mapped], variable] ||
       ! PolynomialQ[Denominator[mapped], variable],
     Return[radialRationalFailure[

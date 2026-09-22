@@ -35,15 +35,72 @@ EFTrix 节点上的 **`/workspace/EFTrix` 是当前唯一权威源码 checkout**
 
 上图列出当前源码的主要模块；完整文件归属见 ARCHITECTURE。第三方软件、任务 scratch 和用户数据均位于源码仓库之外；具体可执行文件必须由当前运行环境或后端对象显式提供，算法不推断机器路径。
 
+Runtime 入口只解析 source/kernel 启动配置和显式提供的可选工具路径；不推断仓库下的安装布局，不自动加载未选择的 backend 依赖。所选 backend 继续检查自己的路径与版本要求；当前配置调整的原生工具验收见 [PLAN.md](PLAN.md)。
+
 ## 计算与积分的分层
 
-`Calculation` 连接模型、请求、图和贡献，`Calculation/Bare` 编排完整 Bare source 集合并装配终态。`Integration` 负责积分任务、表示、具体求值器及 IBP 族处理；`Mathematics` 提供共用数学内核；`Execution` 只管理通用任务和资源；`Backends` 适配第三方协议；`Diagnostics` 与 `Presentation` 消费已生成的数据。
+`Calculation` 连接模型、请求、图和贡献；当前职责拆分候选由 `Calculation/Bare/Requests.wl` 编排共享请求队列，`Sources.wl` 生产物理源，`Evaluation.wl` 管理 collection 求值与终态装配。`Integration` 负责积分任务、表示、具体求值器及 IBP 族处理；`Mathematics` 提供共用数学内核；`Execution` 只管理通用任务和资源；`Backends` 适配第三方协议；`Diagnostics` 与 `Presentation` 消费已生成的数据。
 
 通用物理声明使用 `EFTModel`、`EFTField`、`EFTSourceOperator` 和 `SourceContract`；`CompileMatrixElementProblem` 产生 `CompiledMatrixElementProblem`。SCET-II 的物理定义仍在独立模型包。当前仍只有该模型和明确受限的 source/cut、Leading Power 与坐标能力；目录和命名整理是待验收候选，未扩大数学适用范围。
 
-用户声明物理问题、measurement、regulator、几何参数和计算目标后调用计算入口，不需要选择积分算法或编写操作计划。Integration 从当前被积函数、积分域和处方建立内部步骤；当前工作树候选先分离无积分准入与求值：检查齐次缩放、Laplace character／处方，或 phase-space/Fourier 的相位、径向性与支撑条件，复用已构造的表示再执行；cut／loop 数只限制操作的坐标数。已选步骤失败即停止；IBP projection 尚未接入自动 reduction/master 闭合。真实输入与并发的剩余验收见 [PLAN.md](PLAN.md)。`RunIntegralPipeline` 是供数学开发使用的显式组合接口，生产链复用其操作契约。
+用户声明物理问题、measurement、regulator、几何参数和计算目标后调用计算入口，不需要选择积分算法或编写操作计划。Integration 从当前被积函数、积分域和处方建立内部步骤。当前工作树候选把所有已定义的特殊约化模块集中在 `Kernel/Integration/Reductions/`，其中只放模块 `.wl` 文件。作者声明数学准备／求值或受检条件规则，返回解析值或实际剩余积分；共同求和只需声明数学域键。框架负责来源追踪、结果装配、完整成员收集及共享上下文传递，无须作者编写流水线协议。内建与新增模块遵循同一缺省值、返回协议和符号所有权；公共数学能力由 Mathematics 提供，模块不修改中央索引或执行状态。编写方法见 [INTEGRAL_REDUCTIONS.md](INTEGRAL_REDUCTIONS.md)。加载器检查每文件一个声明，模块自动加载并纳入 worker 源码身份；`DescribeIntegralReduction` 查看声明，`ExplainIntegralReduction` 对当前积分说明准入原因，声明存在不代表会被选中。路由按数学表示、目标和结构键索引方法，复用一次排序的方法元数据；请求几何和源／作用上下文在各自边界准备，入口拒绝嵌套错误，worker 与后继数学步骤复用已准备对象，逐项接口只消费准备结果，齐次性优先在因式形式证明；各方法拥有自己的准入、操作契约与必要的完整求和条件。只有数学上不适用才检查下一候选，真实错误立即传播；已生成的中间表示可继续选择适用方法，双实端点选择复用本次完整组的角积分结果，Fourier／radial／scalar-endpoint 同样在已生成的表示上选择方法。分组采用精确键索引并复核来源与域，避免逐源扫描全部组。该机制不扩大已有解析算法范围，也不保证同一结构下任意多重叠方法或高圈符号表达式的求解成本；IBP projection 尚未接入自动 reduction/master 闭合。真实输入与并发的剩余验收见 [PLAN.md](PLAN.md)。`RunIntegralPipeline` 是供数学开发使用的显式组合接口，消费各操作模块声明的契约。
 
 当前工作树的最终 Bare 契约包含 `AnalyticContext`，保留参数定义、有效条件与分支约定；不保存来源树，也不因读取结果重新积分。该契约及执行层候选的剩余验收见 [PLAN.md](PLAN.md)。
+
+## 计算阶段交接与报告
+
+当前工作树提供生图、积分组装、特殊约化和 Bare 装配四个独立阶段，各自交付机器数据与英文 HTML 报告，只在明确指定路径时写入。单请求总报告组织各阶段的显式链接；后继计算显式读取上一环节的实际产物。接口仍有待验收范围，更广真实输入的剩余验收见 [PLAN.md](PLAN.md)。
+
+```wl
+(* declaration 与 bornDeclaration 显式声明同一物理通道；qgraf 是 QGRAFBackend。 *)
+bornGraphs = GenerateMatrixElementGraphs[bornDeclaration, qgraf];
+graphs = GenerateMatrixElementGraphs[declaration, qgraf, "BornReference" -> bornGraphs];
+WriteGraphGenerationResult[graphDataPath, graphs];
+WriteGraphGenerationReport[graphReportPath, graphs];
+
+(* 新内核加载当前 EFTrix，显式读取；无需重载 Example 或运行 QGRAF。 *)
+graphs = ReadGraphGenerationResult[graphDataPath];
+(* context 是后续所需的明确几何、参数声明；无需额外定义时显式传 <||>。 *)
+assembly = BuildBareIntegralSources[graphs, context, "ParallelWorkers" -> 1];
+WriteBareIntegralAssemblyResult[integralDataPath, assembly];
+WriteBareIntegralAssemblyReport[integralReportPath, assembly, "InputReport" -> graphReportLink];
+
+(* 再一个新内核：读取已组装积分，执行适用的数学约化。 *)
+assembly = ReadBareIntegralAssemblyResult[integralDataPath];
+reduction = ReduceBareIntegralCollection[assembly, "ParallelWorkers" -> 1];
+WriteBareIntegralReductionResult[reductionDataPath, reduction];
+WriteBareIntegralReductionReport[reductionReportPath, reduction, "InputReport" -> integralReportLink];
+
+(* 后继内核显式读取约化产物。 *)
+reduction = ReadBareIntegralReductionResult[reductionDataPath];
+(* reduction 必须已经是完整 Value；装配只做一次求和。 *)
+bare = AssembleBareMatrixElementResult[reduction];
+WriteBareMatrixElementResult[bareDataPath, bare];
+WriteBareMatrixElementReport[bareReportPath, bare,
+  "InputReport" -> reductionReportLink, "OverviewReport" -> summaryLink];
+WriteCalculationReport[summaryPath, bare,
+  "StageReports" -> {
+    <|"Title" -> "Diagram generation", "URL" -> graphReportLink|>,
+    <|"Title" -> "Integral assembly", "URL" -> integralReportLink|>,
+    <|"Title" -> "Integral reduction", "URL" -> reductionReportLink|>,
+    <|"Title" -> "Bare matrix element", "URL" -> bareReportLink|>
+  }];
+(* BareMatrixElementValue[bare] 读取数学核心；MathematicalExpressionView[bare] 读取表达式。 *)
+```
+
+组装产物携带完整积分集合、实际图／cut、Born-relative `Classification`、图／cut 与积分的对应关系、紧凑拓扑及明确的 `context`。生图阶段已经构造物理 cuts；`BuildBareIntegralSources` 只消费这些 cuts，不重新构造。报告显示实际图／cut、分类和完整数学公式，物理 Name/TeX 从模型或 Example 的 `Presentation` 声明读取；公式由固定 MathJax 3.2.2 CDN 渲染。当前 EEC 的后续数学上下文含 `LightConeFrame` 和带定义域／假设的 `SquaredDistance` 标量参数；参数须保持未赋值，不能依赖前一会话的活动定义。
+
+`ReduceBareIntegralCollection` 在所选数学模块交付解析值或实际余项时结束当前阶段；必须共同求和的积分仍等待完整数学组。产物保留来源内容绑定、原积分编号、解析上下文和余项所需的核／域／测度／处方，不保存图／cut 分类、原任务树、执行计划或 worker 状态。无适用方法的合法积分作为实际余项保留，真实错误继续返回失败。再次显式调用 `ReduceBareIntegralCollection[reduction]` 可推进余项的下一次约化；`EvaluateBareIntegralCollection[reduction]` 则继续到完整 integrated Bare 数学核心，并复用已得值。约化报告只展示输入积分及其结果；共同约化组按积分之和展示。
+
+完整 Value 交给 `AssembleBareMatrixElementResult[reduction]` 后只求和一次，返回 `BareMatrixElementResult`。其 `data` 恰有 `SourceSignature`、`MatrixElement`（原四字段 `BareMatrixElementIR`）和 `ReportContext`；后者保存 `LoopOrder`、`EFTPower`、声明处的 `Presentation`、`IntegralCount` 和按最小原编号排序的 `IntegralGroups`。不保留任务、Outcomes、来源 ID 或求值树。`BareMatrixElementValue` 取得数学核心，`MathematicalExpressionView` 取得其中的表达式；显式 `WriteBareMatrixElementResult`／`ReadBareMatrixElementResult` 使用相同的当前源码文件契约。
+
+四个阶段的报告都可接受显式 `OverviewReport` 返回总报告。Bare 报告输出精确公式和组成关系，并从 `SourceContract` 的 `Presentation.TeX` 取得物理量基础符号，按明确 `LoopOrder` 附加 `(L)` 上标。`WriteCalculationReport` 可从单个生图、组装、约化或 Bare 阶段对象生成入口；提供 Bare 阶段时显示完整本阶公式，其余阶段只展示题目和已有导航。`StageReports` 显式给出链接标题与 URL；总报告不读取链接文件、不混算其他请求，也不提供多阶汇总或物理检验结果接口。公共定义与框架 BranchConventions 说明段落不在后继报告重复输出，解析语义完整保留在机器对象中。
+
+各阶段的 `*DataPath` 是调用者选择的机器文件，`*ReportPath` 是独立 HTML 报告；`graphReportLink`、`integralReportLink` 是调用者明确给出的上游报告链接（例如同目录的相对 HTML 路径），不会由文件名推断。父目录必须已存在，已有文件不会被覆盖。读写核对文件内容与当前加载源码身份，没有默认输出目录、文件发现、隐式恢复或旧格式兼容。生图读取不重编译／重跑 QGRAF；积分组装读取不重新构造 cut 或被积函数；约化读取不重复已完成的数学操作。保存、读取和报告不会执行积分，阶段产物不作为物理正确性基准。
+
+生图报告展示条件、拓扑和粒子连线；组装报告展示逐图／逐 cut 的积分公式、坐标与积分域、参数假设、测量、测度与极点处方。测度等说明不再次乘入表达式。公式用 LaTeX 表达，由固定 MathJax 3.2.2 CDN 脚本排版；公共参数与几何约定只列一次。没有人类数学记号的表达式会明确拒绝写报告，不回退显示内部函数或 IR 数据树。无 cut 的图仍列入覆盖表；空组装集合不构成矩阵元为零的结论，完整 Bare 入口仍要求非空源集合。
+
+组装可另传 `"CliffordBackend"`；`"RetainCutGraphs" -> True` 为后续逐图积分 ledger 额外保留完整 cuts，可从 `assembly[[1,"CutGraphs"]]` 读取，普通组装报告无需此选项。工具路径与临时目录不进入普通阶段产物。`CalculateBareMatrixElement` 仍可从物理声明执行整条请求，内部共用生图与组装算法。
 
 ## 当前能做到哪里
 
@@ -57,7 +114,7 @@ EFTrix 节点上的 **`/workspace/EFTrix` 是当前唯一权威源码 checkout**
 
 EFTrix 的用户可见解析终点是紧凑的完整 `BareMatrixElementIR`。控制端输入与 evaluation 内容关联在队列执行和 Bare 终端装配中用于覆盖与一致性检查，成功后不再保存在最终对象中；最终 Bare 只保留 exact `Expression`、`AnalyticContext`、regulator-retained 状态与 `CalculationTarget`。`ValidateBareMatrixElementIR` 和 `MathematicalExpressionView` 只检查／读取这个终态对象，不重新构造 sources、不调用 evaluator、不重新计算。框架不再提供对该对象自动做 regulator／Laurent／渐近展开的模块；调用者可通过 `MathematicalExpressionView` 取得完整数学表达式，并在 EFTrix 之外按自己的变量、中心、阶数与分支约定做展开。展开结果不属于 Bare 完整性证明，也不会回写成 `BareMatrixElementIR`。
 
-`ParallelWorkers` 为独立 cut、realization 和积分工作单元设置并发上限；`BuildIBPFamilyInventoryReport` 使用同一个 scheduler 构造分块 inventory 并返回资源报告；它不执行 native IBP reduction，其预算仅约束并发、分块大小和执行时间，不声明 CPU 线程总预算；实际并发为 1 时在 controller 本地执行。`WithExecutionSession[settings, expression]` 创建本次请求独占 kernels，源构造和积分复用它们；源码启动时加载一次，各阶段共享上下文在阶段结束释放，source、准入与积分分别发送各自阶段的输入；准入仍接收 task，数学表示仍可能保留完整参数和 regulator 记录。`ControllerThreads`／`WorkerThreads` 可显式配置，默认保留运行时设置。失败后停止提交、取消本次在途工作并报告清理问题；用户已有 kernels 不参与本次调度。FORM Clifford 的调用各有独占通信子目录，允许与外层并行一起使用，TFORM 原生线程仍由 backend 单独声明。当前动态队列使独立 realization 连续完成组装与相空间约化，双实重型准入与其他积分共享调度；完整数学组仍在成员全部准入后才求和。EEC 通过 `CalculateBareMatrixElement` 使用同一 source／准入／积分队列，execution 直接接收统一的 `ParallelWorkers` 和 `CliffordBackend`，可选 `ThreadPolicy` 提供上述线程配置。独立积分就绪即运行；求和组在完整 source 准入确定成员后各自推进。以上是待验收候选，高负载与真实多图验收范围见 [PLAN.md](PLAN.md)。
+`ParallelWorkers` 为独立 cut、realization 和积分工作单元设置并发上限；`BuildIBPFamilyInventoryReport` 使用同一个 scheduler 构造分块 inventory 并返回资源报告；它不执行 native IBP reduction，其预算仅约束并发、分块大小和执行时间，不声明 CPU 线程总预算；实际并发为 1 时在 controller 本地执行。`WithExecutionSession[settings, expression]` 创建本次请求独占 kernels，源构造和积分复用它们；源码启动时加载一次，各阶段共享上下文在阶段结束释放，source、准入与积分分别发送各自阶段的输入；准入接收在派发前投影的数学输入，保留必要的 measure、measurement 因子、参数、regulator 和变换依据；纯积分工作不捕获源构造的物理上下文。消费式队列只保留未派发和未确认项，Map 才收集结果列表。`ControllerThreads`／`WorkerThreads` 可显式配置，默认保留运行时设置。失败后停止提交、取消本次在途工作并报告清理问题；用户已有 kernels 不参与本次调度。FORM Clifford 的调用各有独占通信子目录，允许与外层并行一起使用，TFORM 原生线程仍由 backend 单独声明。当前动态队列使独立 realization 连续完成组装与相空间约化，双实重型准入与其他积分共享调度；完整数学组仍在成员全部准入后才求和。EEC 通过 `CalculateBareMatrixElement` 使用同一 source／准入／积分队列，execution 直接接收统一的 `ParallelWorkers` 和 `CliffordBackend`，可选 `ThreadPolicy` 提供上述线程配置。`EvaluateBareIntegralCollection` 和 ledger 入口也使用同一逐源准入／后继消费状态机。独立积分及 Fourier／radial／endpoint 成员准备就绪即运行；组求和同时等待完整 source 准入关闭成员集合和本组全部准备完成。以上是待验收候选，高负载与真实多图验收范围见 [PLAN.md](PLAN.md)。
 
 为排查逐图错误，`EvaluateBareIntegralCollectionWithLedger[tasks,cuts,bornCuts,context]` 在同次计算中返回 `<|"BareMatrixElement"->bare,"ContributionLedger"->ledger|>`。`ledger["Contributions"]` 保存逐图／逐 cut 的拓扑、Born-relative R/V 分类、real mode/sector、uncut propagator、独立虚圈代表线，以及完整被积函数与积分域；图号从本次 cut/forward graph 取得，不进入数学 worker 输入。`ledger["IntegralGroups"]` 按本次实际求值的分组保存 `IntegralResult`、`AnalyticContext` 及所覆盖的 contribution/task 序号。结果只保存一次，逐图记录用 `IntegralGroupNumbers` 关联；序号是可读表行引用，不是随机内部 ID。
 

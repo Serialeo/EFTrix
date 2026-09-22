@@ -13,7 +13,6 @@ ClearAll[
   bladeRenderInput,
   bladeRenderIntegral,
   bladeBuildScript,
-  bladeReductionExpressionQ,
   bladeResultPayloadValidation,
   CompileBladeReductionJob,
   RunBladeReduction
@@ -214,34 +213,6 @@ bladeBuildScript[
   StringRiffle[DeleteCases[lines, Null], "\n"] <> "\n"
 ];
 
-bladeReductionExpressionQ[
-  expression_,
-  family_String,
-  propagatorCount_Integer,
-  parameters_List
-] := Module[{integrals, variables, converted, constant, coefficients},
-  If[! FreeQ[HoldComplete[expression], _Real | _Missing | _Failure | $Failed],
-    Return[False]
-  ];
-  integrals = DeleteDuplicates@Cases[expression, _IBPIntegralIR, {0, Infinity}];
-  If[
-    ! AllTrue[integrals, MatchQ[#, IBPIntegralIR[family, p_List] /;
-      Length[p] === propagatorCount && AllTrue[p, IntegerQ]] &],
-    Return[False]
-  ];
-  variables = Table[Unique["ibpMaster"], Length[integrals]];
-  converted = Expand[expression /. Thread[integrals -> variables]];
-  If[
-    ! PolynomialQ[converted, variables] ||
-      AnyTrue[variables, Exponent[converted, #] > 1 &],
-    Return[False]
-  ];
-  constant = converted /. Thread[variables -> 0];
-  If[! TrueQ[PossibleZeroQ[constant]], Return[False]];
-  coefficients = Coefficient[converted, #] & /@ variables;
-  AllTrue[coefficients, ibpQualificationRationalScalarQ[#, parameters] &]
-];
-
 bladeResultPayloadValidation[
   payload_Association,
   problem : IBPReductionProblemIR[problemID_, problemData_Association]
@@ -256,28 +227,13 @@ bladeResultPayloadValidation[
   ];
   results = payload["Results"];
   masters = payload["Masters"];
-  family = problemData["Family"];
-  count = Length[problemData["Propagators"]];
-  parameters = problemData["Parameters"];
   If[Length[results] =!= Length[problemData["Targets"]],
     Return[bladeBackendFailure[
       "BladeResultTargetCountMismatch",
       <|"Expected" -> Length[problemData["Targets"]], "Actual" -> Length[results]|>
     ]]
   ];
-  If[
-    ! AllTrue[masters, MatchQ[#, IBPIntegralIR[family, p_List] /;
-      Length[p] === count && AllTrue[p, IntegerQ]] &] ||
-      ! AllTrue[results, bladeReductionExpressionQ[#, family, count, parameters] &],
-    Return[bladeBackendFailure[
-      "InvalidBladeReductionStructure",
-      <|"ProblemID" -> problemID, "Payload" -> HoldForm[payload]|>
-    ]]
-  ];
-  <|
-    "Results" -> Thread[problemData["Targets"] -> results],
-    "Masters" -> masters
-  |>
+  ibpValidateReductionRules[Thread[problemData["Targets"] -> results],masters,problem]
 ];
 
 CompileBladeReductionJob[

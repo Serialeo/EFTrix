@@ -443,6 +443,7 @@ RunNeatIBPReduction[
         Return[neatIBPBackendFailure["NeatIBPOutputMissing",<|
           "ReductionPath"->paths["Reduction"],"MastersPath"->paths["Masters"],
           "ProcessResult"->runResult|>],Module]];
+      runResult=.;
       checkResult=executionCaptureProcess[run,neatIBPPreloadedCommand[backendData,
         {backendData["WolframKernel"],"-script",
           FileNameJoin[{packageRoot,"CheckIBP.wl"}],paths["Output"]}]];
@@ -450,15 +451,20 @@ RunNeatIBPReduction[
       If[checkResult["ExitCode"]=!=0 || !neatIBPCheckPassedQ[checkResult["StandardOutput"]],
         Return[neatIBPBackendFailure["NeatIBPIndependentCheckFailed",
           <|"ProcessResult"->checkResult|>],Module]];
+      checkResult=.;
       reductionText=Quiet@Check[Import[paths["Reduction"],"Text"],$Failed];
-      mastersText=Quiet@Check[Import[paths["Masters"],"Text"],$Failed];
-      If[!StringQ[reductionText] || !StringQ[mastersText],
+      If[!StringQ[reductionText],
         Return[neatIBPBackendFailure["NeatIBPOutputReadFailed"],Module]];
       reduction=neatIBPParseReduction[reductionText,aliases,problem];
+      reductionText=.;
       If[FailureQ[reduction],Return[reduction,Module]];
+      mastersText=Quiet@Check[Import[paths["Masters"],"Text"],$Failed];
+      If[!StringQ[mastersText],Return[neatIBPBackendFailure["NeatIBPOutputReadFailed"],Module]];
       masters=neatIBPParseMasters[mastersText,aliases,problem];
+      mastersText=.;
       If[FailureQ[masters],Return[masters,Module]];
-      payload=kiraValidateReductionPayload[reduction,masters,problem];
+      payload=ibpValidateReductionRules[reduction,masters,problem];
+      reduction=.;masters=.;
       If[FailureQ[payload],Return[payload,Module]];
       result=IBPReductionResultIR[workID,<|
         "ProblemID"->problem[[1]],"Results"->payload["Results"],"Masters"->payload["Masters"],

@@ -118,7 +118,12 @@ executionRunBoundedQueue[items_List,function_Function,requestedWorkers_Integer,
     WithExecutionSession[<|"ParallelWorkers"->requestedWorkers,
         "CleanupTimeSeconds"->Lookup[limits,"CleanupTimeSeconds",10]|>,run[]],run[]];
   If[!FailureQ[outcome] || MatchQ[outcome,Failure["ParallelExecutionIncomplete",_Association]],Return[outcome]];
-  If[AssociationQ[queueResult],progress=KeyTake[queueResult,Keys[progress]]];
+  If[AssociationQ[queueResult],progress=<|
+    "DispatchAttemptedIndices"->Range[queueResult["EnumeratedCount"]],
+    "SubmittedIndices"->Range[queueResult["EnumeratedCount"]],
+    "CompletedIndices"->Range[queueResult["EnumeratedCount"]],
+    "UnsubmittedIndices"->{},"UnconfirmedIndices"->{},
+    "PeakInFlight"->queueResult["PeakInFlight"]|>];
   If[MatchQ[queueResult,Failure["ParallelExecutionIncomplete",_Association]],
     progress=KeyTake[queueResult[[2]],Keys[progress]]];
   Failure["ParallelExecutionIncomplete",Join[progress,<|"Cause"->outcome|>]]
@@ -136,9 +141,10 @@ executionQueueInSession[items_List,function_Function,requestedWorkers_Integer,
 
 executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     prepare_Function,accept_Function,limits_Association] := Module[
-  {count=Length[items],queue=items,pending=Range[Length[items]],enqueue,bindPacket,
+  {count=Length[items],queue=AssociationThread[Range[Length[items]],items],pending=Range[Length[items]],enqueue,bindPacket,
    finish,additions,newIndices,acceptWork=accept,workers,useWorkers,runSeconds,
-   owned={},available={},attempted={},submitted={},completed={},results,peak=0,
+   owned={},available={},unconfirmed=<||>,attemptedCount=0,submittedCount=0,completedCount=0,
+   collectResults=False,results=<||>,peak=0,
    outcome,packet,sent,response,value,index,kernel,position,stop,run,poll,progress,
    priority,workerCleanup,stageResult,cleanup=True},
   workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
@@ -158,23 +164,29 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
       Return[executionFailure["ExecutionSessionUnavailable"]]];
     If[workers>$executionSession["ParallelWorkers"],Return[executionFailure["ExecutionSessionCapacityExceeded"]]];
     owned=Take[$executionSession["Kernels"],workers]];
-  results=ConstantArray[Missing["NotCompleted"],count];
+  collectResults=Lookup[limits,"CollectResults",False];
+  If[!BooleanQ[collectResults],Return[executionFailure["BooleanCollectResultsRequired"]]];
   stop[cause_] := Throw[cause,executionQueueTag];
-  progress[] := <|"DispatchAttemptedIndices"->attempted,"SubmittedIndices"->submitted,
-    "CompletedIndices"->completed,"UnsubmittedIndices"->Complement[Range[count],attempted],
-    "UnconfirmedIndices"->Complement[attempted,completed],"PeakInFlight"->peak|>;
+  (* Historical index lists are materialized only for an incomplete run.
+     During execution only undispatched packets and unconfirmed work survive. *)
+  progress[] := Module[{attempted=Complement[Range[count],Keys[queue]],done},
+    done=Complement[attempted,Keys[unconfirmed]];
+    <|"DispatchAttemptedIndices"->attempted,
+      "SubmittedIndices"->Sort[Join[done,Keys[Select[unconfirmed,TrueQ]]]],
+      "CompletedIndices"->done,"UnsubmittedIndices"->Keys[queue],
+      "UnconfirmedIndices"->Keys[unconfirmed],"PeakInFlight"->peak|>];
   poll[k_] := Check[Parallel`Developer`ReceiveIfReady[k,Function[v,{"Returned",v}]],
     executionFailure["ParallelWorkerReceiveFailed"]];
   finish[i_,returned_] := Module[{accepted=acceptWork[i,returned]},
     If[FailureQ[accepted],stop[accepted]];
-    results[[i]]=accepted;AppendTo[completed,i];
+    If[collectResults,AssociateTo[results,i->accepted]];
+    KeyDropFrom[unconfirmed,i];completedCount++;
     If[enqueue=!=None,
       additions=enqueue[i,accepted];If[FailureQ[additions],stop[additions]];
       If[!ListQ[additions],stop[executionFailure["ParallelQueueItemsRequired"]]];
       newIndices=Range[count+1,count+Length[additions]];
-      queue=Join[queue,additions];
+      AssociateTo[queue,AssociationThread[newIndices,additions]];
       pending=If[priority==="Front",Join[newIndices,pending],Join[pending,newIndices]];
-      results=Join[results,ConstantArray[Missing["NotCompleted"],Length[additions]]];
       count+=Length[additions];additions=.]];
   run[] := Catch[
     If[useWorkers,
@@ -183,23 +195,25 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     While[pending=!={} || $executionActiveWorkers=!={},
       If[!useWorkers,
         index=First[pending];pending=Rest[pending];
-        packet=prepare[index,queue[[index]]];queue[[index]]=None;
+        packet=prepare[index,queue[index]];
         If[FailureQ[packet],stop[packet]];
         packet=bindPacket[index,packet,0];If[FailureQ[packet],stop[packet]];
-        AppendTo[attempted,index];AppendTo[submitted,index];peak=1;
+        KeyDropFrom[queue,index];AssociateTo[unconfirmed,index->True];
+        attemptedCount++;submittedCount++;peak=1;
         value=executionWorkerValue[function,packet];packet=.;
         If[FailureQ[value],stop[value]];finish[index,value];value=.,
         While[pending=!={} && available=!={},
           index=First[pending];pending=Rest[pending];
-          packet=prepare[index,queue[[index]]];queue[[index]]=None;
+          packet=prepare[index,queue[index]];
           If[FailureQ[packet],stop[packet]];
           kernel=First[available];available=Rest[available];
           packet=bindPacket[index,packet,kernel];If[FailureQ[packet],stop[packet]];
-          AppendTo[attempted,index];AppendTo[$executionActiveWorkers,<|"Kernel"->kernel,"Index"->index|>];
+          KeyDropFrom[queue,index];AssociateTo[unconfirmed,index->False];attemptedCount++;
+          AppendTo[$executionActiveWorkers,<|"Kernel"->kernel,"Index"->index|>];
           peak=Max[peak,Length[$executionActiveWorkers]];
           sent=executionSendWork[kernel,index,packet];
           If[sent===$Failed,stop[executionFailure["ParallelWorkerSendFailed",<|"Index"->index|>]]];
-          packet=.;AppendTo[submitted,index]];
+          packet=.;AssociateTo[unconfirmed,index->True];submittedCount++];
         position=None;
         Do[response=poll[$executionActiveWorkers[[j,"Kernel"]]];
           If[response=!=Parallel`Developer`$NotReady,position=j;Break[]],{j,Length[$executionActiveWorkers]}];
@@ -211,7 +225,10 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
             stop[executionFailure["ParallelWorkerResponseMismatch",<|"Index"->index,"Cause"->response|>]]];
           value=response[[2]];response=.;If[FailureQ[value],stop[value]];
           finish[index,value];value=.]]];
-    Join[<|"Results"->results|>,progress[]],executionQueueTag];
+    Join[If[collectResults,<|"Results"->Values[KeySort[results]]|>,<||>],
+      <|"EnumeratedCount"->count,"DispatchAttemptedCount"->attemptedCount,
+        "SubmittedCount"->submittedCount,"CompletedCount"->completedCount,
+        "PeakInFlight"->peak|>],executionQueueTag];
   outcome=CheckAbort[TimeConstrained[run[],runSeconds,executionFailure["ParallelRunTimeout"]],
     executionFailure["ParallelRunAborted"]];
   If[useWorkers,
@@ -230,7 +247,7 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
 executionMapBounded[items_List, function_Function, requestedWorkers_Integer] := Module[{run},
   run = executionRunBoundedQueue[items, function, requestedWorkers,
     Function[{index, item}, item], Function[{index, value}, value],
-    <|"UseWorkers" -> (requestedWorkers > 1 && Length[items] > 1)|>];
+    <|"UseWorkers" -> (requestedWorkers > 1 && Length[items] > 1),"CollectResults"->True|>];
   If[FailureQ[run], run, run["Results"]]
 ];
 executionMapBounded[_, _, workers_] := executionFailure[

@@ -612,3 +612,53 @@ EFTrix`OnShellPhaseSpaceIR /: Format[
     {"PhysicalResult", "not-integrated"}
   }
 ];
+
+(* The graph-stage result is a data object, but its ordinary display is for
+   the person inspecting the stage. FullForm remains an explicit data view. *)
+EFTrix`GraphGenerationResult /: MakeBoxes[
+  object:EFTrix`GraphGenerationResult[data_Association],StandardForm
+] := With[{count=Length[Lookup[data,"ForwardGraphs",{}]]},
+  InterpretationBox[ToBoxes[Panel[Column[{
+    Style["Diagram generation",Bold],Row[{"Forward diagrams: ",count}],
+    Row[{"Cut contributions: ",Length[Lookup[data,"CutGraphs",{}]]}]
+  }]],StandardForm],object,Editable->False]
+];
+EFTrix`GraphGenerationResult /: Format[
+  EFTrix`GraphGenerationResult[data_Association],OutputForm
+] := "Diagram generation: "<>ToString[Length[Lookup[data,"ForwardGraphs",{}]]]<>" forward diagrams, "<>ToString[Length[Lookup[data,"CutGraphs",{}]]]<>" cut contributions.";
+
+EFTrix`BareIntegralAssemblyResult /: MakeBoxes[
+  object:EFTrix`BareIntegralAssemblyResult[data_Association],StandardForm
+] := With[{count=Length[Lookup[data,"IntegralTasks",{}]],cuts=Length[Lookup[data,"Contributions",{}]]},
+  InterpretationBox[ToBoxes[Panel[Column[{
+    Style["Integral assembly",Bold],Row[{"Contributions: ",cuts,"; integrals: ",count}]
+  }]],StandardForm],object,Editable->False]
+];
+EFTrix`BareIntegralAssemblyResult /: Format[
+  EFTrix`BareIntegralAssemblyResult[data_Association],OutputForm
+] := "Integral assembly: "<>ToString[Length[Lookup[data,"IntegralTasks",{}]]]<>" integrals.";
+
+EFTrix`BareIntegralReductionResult /: MakeBoxes[
+  object:EFTrix`BareIntegralReductionResult[data_Association],StandardForm
+] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
+  InterpretationBox[ToBoxes[Panel[Column[{
+    Style["Integral reduction",Bold],
+    Row[{"Analytic values: ",Count[kinds,"Value"],"; remaining integrals: ",Count[kinds,"Remainder"]}]
+  }]],StandardForm],object,Editable->False]
+];
+EFTrix`BareIntegralReductionResult /: Format[
+  EFTrix`BareIntegralReductionResult[data_Association],OutputForm
+] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
+  "Integral reduction: "<>ToString[Count[kinds,"Value"]]<>" analytic values, "<>
+    ToString[Count[kinds,"Remainder"]]<>" remaining integrals."];
+
+EFTrix`BareMatrixElementResult /: MakeBoxes[
+  object:EFTrix`BareMatrixElementResult[data_Association],StandardForm
+] := With[{context=Lookup[data,"ReportContext",<||>]},
+  InterpretationBox[ToBoxes[Panel[Column[{
+    Style["Bare matrix element",Bold],Row[{"Loop order: ",Lookup[context,"LoopOrder","—"]}]
+  }]],StandardForm],object,Editable->False]
+];
+EFTrix`BareMatrixElementResult /: Format[
+  EFTrix`BareMatrixElementResult[data_Association],OutputForm
+] := "Bare matrix element, loop order "<>ToString[Lookup[Lookup[data,"ReportContext",<||>],"LoopOrder","—"]]<>".";

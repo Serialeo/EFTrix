@@ -126,7 +126,10 @@ homogeneousIRGradeData[expression_, context_Association] := Module[
     -power w];
   grade[e_] := Module[{v},
     If[KeyExistsQ[cache,e],Return[cache[e]]];
-    v=compute[e];AssociateTo[cache,e->v];v];
+    v=Catch[compute[e],homogeneousScalingTag,Function[{failure,tag},
+      Throw[If[FailureQ[failure] && !KeyExistsQ[failure[[2]],"Node"],
+        Failure[failure[[1]],Append[failure[[2]],"Node"->e]],failure],tag]]];
+    AssociateTo[cache,e->v];v];
   compute[e_] := Which[
     SameQ[e,0]||SameQ[e,IRScalar[0]],zeroGrade,
     MemberQ[plus,e],If[kind==="NullPlaneBoost",1,fail["PhaseSpaceDilationNotDeclared"]],
@@ -273,30 +276,41 @@ homogeneousVirtualPoleCompatibility[expression_, context_Association] := Module[
   result
 ];
 
-(* Distribute only the outer commutative scalar sums/products. In particular,
-   do not descend into prescribed denominators, Fourier functions or vector
-   arguments. A polynomial identity with all remaining objects as opaque atoms
-   independently checks the reconstruction without assigning values to poles. *)
-ClearAll[homogeneousScalarAdditiveDecomposition];
-homogeneousScalarAdditiveDecomposition[expression_] := Module[
-  {terms,distribute,encode,atoms=<||>,counter=0,reconstruction,residual},
-  If[algebraIndices[expression]=!={},
-    Return[homogeneousScalingFailure["ContractedScalarRequiredForLinearity"]]];
-  distribute[IRSum[items_List]] := Flatten[distribute/@items,1];
-  distribute[IRProduct[items_List]] := Fold[
-    Flatten[Table[IRProduct[{left,right}],{left,#1},{right,distribute[#2]}],1]&,
-    {IRScalar[1]},items];
-  distribute[e_] := {e};
-  encode[IRScalar[value_]] := value;
-  encode[IRSum[items_List]] := Total[encode/@items];
-  encode[IRProduct[items_List]] := Times@@(encode/@items);
-  encode[e_] := If[KeyExistsQ[atoms,e],atoms[e],
-    counter++;AssociateTo[atoms,e->homogeneousLinearityAtom[counter]];
-    homogeneousLinearityAtom[counter]];
-  terms=distribute[expression];
-  reconstruction=IRSum[terms];
-  residual=Expand[encode[reconstruction]-encode[expression]];
+(* Split one outer scalar additive factor. Other sums, prescribed denominators,
+   Fourier functions and vector arguments remain opaque. The independent
+   polynomial reconstruction opens only the selected sum, so the proof itself
+   cannot expand the remaining product of sums. Input scalarity is checked at
+   the source boundary, before this internal operation is reachable. *)
+ClearAll[homogeneousScalarAdditiveParts];
+homogeneousScalarAdditiveParts[expression_,failures_List] := Module[
+  {positions,walk,tag,nodes,position,target,parts,encode,atom,atoms=<||>,counter=0,residual},
+  If[Head[expression]===IRSum,Return[expression[[1]]]];
+  If[Head[expression]=!=IRProduct,Return[None]];
+  walk[e_,path_] := Which[
+    Head[e]===IRSum,Sow[path,tag],
+    Head[e]===IRProduct,MapIndexed[walk[#1,Join[path,{1,First[#2]}]]&,e[[1]]],
+    True,Null];
+  positions=Reap[walk[expression,{}],tag][[2]];
+  If[positions==={},Return[None]];positions=First[positions];
+  nodes=DeleteCases[Lookup[#[[2]],"Node",None]&/@failures,None];
+  (* An obstructing opaque factor outside every additive factor survives every
+     possible distribution. If every available action has such an obstruction,
+     splitting cannot change admissibility. *)
+  If[failures=!={} && Length[nodes]===Length[failures] &&
+      AllTrue[nodes,Function[node,AllTrue[positions,Function[path,
+        FreeQ[Extract[expression,path],value_/;SameQ[value,node]]]]]],Return[None]];
+  position=SelectFirst[positions,Function[path,
+    AnyTrue[nodes,Function[node,!FreeQ[Extract[expression,path],value_/;SameQ[value,node]]]]],First[positions]];
+  target=Extract[expression,position];
+  parts=ReplacePart[expression,position->#]&/@target[[1]];
+  atom[e_] := If[KeyExistsQ[atoms,e],atoms[e],
+    counter++;AssociateTo[atoms,e->homogeneousLinearityAtom[counter]];homogeneousLinearityAtom[counter]];
+  encode[e_,path_] := Which[
+    path===position,If[SameQ[e,target],Total[atom/@target[[1]]],atom[e]],
+    Length[path]<Length[position] && Take[position,Length[path]]===path && Head[e]===IRProduct,
+      Times@@MapIndexed[encode[#1,Join[path,{1,First[#2]}]]&,e[[1]]],
+    True,atom[e]];
+  residual=Expand[encode[expression,{}]-Total[encode[#,{}]&/@parts]];
   If[residual=!=0,Return[homogeneousScalingFailure["ScalingLinearityPolynomialIdentityFailed"]]];
-  <|"Terms"->terms,"ReconstructionResidual"->residual,
-    "AtomCount"->counter,"AtomsAreNotEvaluated"->True|>
+  parts
 ];

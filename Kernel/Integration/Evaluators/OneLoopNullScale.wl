@@ -281,3 +281,5 @@ EvaluateOneLoopNullScaleIntegral[task_] := oneLoopNullScaleFailure[
   "InvalidOneLoopNullScaleIntegralInput",
   <|"Task" -> HoldForm[task]|>
 ];
+
+integralPipelineContract[EvaluateOneLoopNullScaleIntegral] = {{IntegralTaskIR},BareIntegralEvaluationIR,0};

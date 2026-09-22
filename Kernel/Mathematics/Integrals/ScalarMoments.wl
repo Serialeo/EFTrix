@@ -12,7 +12,8 @@
 
 ClearAll[scalarMomentFailure, scalarMomentSimplify, scalarMomentPositiveQ,
   scalarMomentCoefficientTerms, scalarMomentPowerData, scalarMomentValueData,
-  scalarMomentBesselValue, scalarMomentRayTerms, scalarMomentIntervalData];
+  scalarMomentBesselValue, scalarMomentLinearBesselData,
+  scalarMomentRayTerms, scalarMomentIntervalData];
 
 scalarMomentFailure[tag_, data_Association : <||>] := Failure[tag, data];
 scalarMomentSimplify[e_, assumptions_] := Quiet[
@@ -93,6 +94,50 @@ scalarMomentBesselValue[a_, b_, nu_, z_] := If[
     {{nu/2, -nu/2, (b - a)/2, (b - a + 1)/2}, {}}, z^2/4]
 ];
 
+(* Extract an expression that is genuinely affine-linear in every active
+   BesselK kernel.  Coefficient[...] alone is not a proof of linearity:
+   e.g. the coefficient and constant projections of K[u]^2 are both zero.
+   The exact reconstruction check is therefore the admission boundary used by
+   every scalar-moment caller before any Bessel term can be discarded. *)
+scalarMomentLinearBesselData[expression_, u_Symbol, assumptions_] := Module[
+  {expanded, kernels, coefficients, regular, reconstructed, residual},
+  expanded = Expand[expression];
+  kernels = DeleteDuplicates[
+    Cases[expanded, k_BesselK /; ! FreeQ[k, u] :> k, {0, Infinity}]
+  ];
+  coefficients = (
+    scalarMomentSimplify[
+      Cancel[Together[Coefficient[expanded, #]]],
+      assumptions
+    ] &
+  ) /@ kernels;
+  regular = scalarMomentSimplify[
+    Cancel[Together[
+      expanded /. Thread[kernels -> ConstantArray[0, Length[kernels]]]
+    ]],
+    assumptions
+  ];
+  reconstructed = regular + Total[MapThread[Times, {coefficients, kernels}]];
+  residual = scalarMomentSimplify[
+    Cancel[Together[expanded - reconstructed]],
+    assumptions
+  ];
+  If[
+    ! FreeQ[coefficients, k_BesselK /; ! FreeQ[k, u]] ||
+      ! TrueQ[residual === 0],
+    Return[scalarMomentFailure[
+      "ScalarMomentBesselLinearityRequired",
+      <|"Residual" -> residual|>
+    ]]
+  ];
+  <|
+    "Kernels" -> kernels,
+    "Coefficients" -> coefficients,
+    "RegularKernel" -> regular,
+    "ReconstructedExpression" -> reconstructed
+  |>
+];
+
 scalarMomentValueData[normal_Association, bessel_, assumptions_] := Module[
   {a = 1 + normal["Power"], affine = normal["AffineFactors"], c,
    slopes, powers, b, value, condition, method, nu, z, scale},
@@ -140,16 +185,13 @@ scalarMomentValueData[normal_Association, bessel_, assumptions_] := Module[
 ];
 
 scalarMomentRayTerms[expression_, u_Symbol, assumptions_] := Module[
-  {expanded, terms, result = {}, bessels, bessel, coefficient, pieces, normal, data,
-   kernels, coefficients, regular, reconstruction},
-  kernels = DeleteDuplicates[Cases[expression, k_BesselK /; ! FreeQ[k, u] :> k, {0, Infinity}]];
-  expanded = Expand[expression];
-  coefficients = (Cancel[Together[Coefficient[expanded, #]]] &) /@ kernels;
-  regular = Cancel[Together[expanded /. Thread[kernels -> ConstantArray[0, Length[kernels]]]]];
-  reconstruction = regular + Total[MapThread[Times, {coefficients, kernels}]];
-  If[! FreeQ[coefficients, k_BesselK /; ! FreeQ[k, u]] ||
-      ! TrueQ[Cancel[Together[expanded - reconstruction]] === 0],
-    Return[scalarMomentFailure["ScalarMomentBesselLinearityRequired"]]];
+  {terms, result = {}, bessels, bessel, coefficient, pieces, normal, data,
+   kernels, coefficients, regular, linear},
+  linear = scalarMomentLinearBesselData[expression, u, assumptions && u > 0];
+  If[FailureQ[linear], Return[linear]];
+  kernels = linear["Kernels"];
+  coefficients = linear["Coefficients"];
+  regular = linear["RegularKernel"];
   regular = Expand[regular];
   terms = Join[If[regular === 0, {}, If[Head[regular] === Plus, List @@ regular, {regular}]],
     MapThread[Times, {coefficients, kernels}]];

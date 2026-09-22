@@ -24,6 +24,9 @@ irScalarParameterValidation[data_Association] := Module[{missing},
     {"Expression", "Domain", "Assumptions", "MassDimension"}
   ];
   Which[
+    KeyExistsQ[data,"Presentation"] && (!irPresentationQ[data["Presentation"]] ||
+      !ContainsAll[Keys[data["Presentation"]],{"TeX","Name"}]),
+      Failure["InvalidDeclaredPresentation",<||>],
     missing =!= {},
       Failure["IncompleteIRScalarParameter", <|"MissingKeys" -> missing|>],
     ! MatchQ[data["Expression"], _IRScalar],
@@ -72,6 +75,9 @@ irExternalVectorValidation[space_, data_Association] := Module[{missing},
     {"GeometricRole", "Domain", "MassDimension"}
   ];
   Which[
+    KeyExistsQ[data,"Presentation"] && (!irPresentationQ[data["Presentation"]] ||
+      !ContainsAll[Keys[data["Presentation"]],{"TeX","Name"}]),
+      Failure["InvalidDeclaredPresentation",<||>],
     ! MatchQ[space, _IRAlgebraSpace],
       Failure["InvalidIRExternalVectorSpace", <|"Space" -> space|>],
     missing =!= {},

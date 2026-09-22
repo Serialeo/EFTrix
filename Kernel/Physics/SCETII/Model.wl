@@ -108,11 +108,14 @@ $scetIIBranchConjugation = BranchConjugationMap[
 SCETIIReferenceModel = EFTModel[
   "SCETIIReference",
   <|
+    "Presentation" -> <|"Name" -> "SCET II", "TeX" -> "\\mathrm{SCET}_{\\mathrm{II}}",
+      "Description" -> "Soft-collinear effective theory with soft and collinear modes."|>,
     "Fields" -> $scetIIFields,
     "Parameters" -> <|
       "StrongCoupling" -> IRScalarParameter["SCETII.BareStrongCoupling", <|
         "Expression" -> IRScalar[SCETIIStrongCoupling], "Domain" -> Reals,
         "Assumptions" -> {}, "MassDimension" -> (4 - D)/2,
+        "Presentation" -> <|"TeX" -> "g_0", "Name" -> "Bare strong coupling"|>,
         "Convention" -> "BareDimensionfulCoupling"|>]
     |>,
     "BulkPropagatorRules" -> $scetIIBulkPropagatorRules,
@@ -154,4 +157,3 @@ SCETIIReferenceModel = EFTModel[
     |>
   |>
 ];
-

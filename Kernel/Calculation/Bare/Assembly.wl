@@ -5,7 +5,7 @@
    exactly once by a fully integrated regulator-dependent contribution. *)
 
 ClearAll[
-  bareTaskCollectionValidationData,
+  bareTaskCollectionValidationData, bareTaskCollectionData, bareProducedSourceCollectionData,
   bareSourceBoundary,
   bareSourceCollectionCheck,
   bareSourceCollectionData,
@@ -43,7 +43,7 @@ bareSourceCollectionCheck[tasks_List] := Module[{boundaries,failure},
    already holds this transient validation data must not validate the same
    task collection again. *)
 bareTaskCollectionValidationData[tasks_List,retainTasks_:True] := Module[
-  {validated,failure,inputIDs},
+  {validated,failure},
   If[
     tasks==={} || !AllTrue[tasks,MatchQ[#,_IntegralTaskIR]&],
     Return[
@@ -58,6 +58,12 @@ bareTaskCollectionValidationData[tasks_List,retainTasks_:True] := Module[
   failure=SelectFirst[validated,FailureQ,None];
   If[FailureQ[failure],Return[failure,Module]];
 
+  bareTaskCollectionData[tasks,retainTasks]
+];
+
+(* Same-invocation producers already validated each task. This extraction owns
+   the one content binding; collection identity and target checks still run. *)
+bareTaskCollectionData[tasks_List,retainTasks_] := Module[{inputIDs},
   inputIDs=First/@tasks;
   If[
     !DuplicateFreeQ[inputIDs],
@@ -93,6 +99,12 @@ bareSourceCollectionData[tasks_List,retainTasks_:False] := Module[
     validated,
     <|"CalculationTarget"->First[targets]|>
   ]
+];
+
+bareProducedSourceCollectionData[tasks_List] := Module[{data,boundary},
+  data=bareTaskCollectionData[tasks,False];If[FailureQ[data],Return[data]];
+  boundary=bareSourceCollectionCheck[tasks];If[FailureQ[boundary],Return[boundary]];
+  Join[data,<|"CalculationTarget"->First[tasks][[2,"CalculationTarget"]]|>]
 ];
 
 bareSourceCollectionData[_] :=

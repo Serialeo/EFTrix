@@ -13,7 +13,7 @@ ClearAll[
   integralTransformParameterizationEvidence,
   integralTransformRoutingEvidence,
   integralTransformFourierWeightEvidence,
-  integralTaskTransformEvidence,
+  integralTaskTransformEvidence, integralMathematicalTransformEvidence,
   BuildIntegralTaskTransformEvidence
 ];
 
@@ -506,14 +506,9 @@ integralTransformFourierWeightEvidence[
   {ValidateTransformEvidenceIR[evidence]}
 ];
 
-integralTaskTransformEvidence[
-  task : IntegralTaskIR[taskID_, data_Association]
-] := Module[
+integralMathematicalTransformEvidence[taskID_, integration_Association,
+  reduction_Association,cut_Association,transforms_Association] := Module[
   {
-    integration,
-    cut,
-    transforms,
-    reduction,
     parameterizations,
     constraintEvidence,
     parameterizationEvidence,
@@ -522,10 +517,6 @@ integralTaskTransformEvidence[
     evidence,
     failure
   },
-  integration = data["Integration"];
-  cut = data["Cut"];
-  transforms = data["Transforms"];
-  reduction = cut["ConstraintReduction"];
   parameterizations = Lookup[
     integration,
     "OnShellParameterization",
@@ -568,6 +559,10 @@ integralTaskTransformEvidence[
   If[FailureQ[failure], Return[failure]];
   evidence
 ];
+
+integralTaskTransformEvidence[task_IntegralTaskIR] :=
+  integralMathematicalTransformEvidence[task[[1]],task[[2,"Integration"]],
+    task[[2,"Cut","ConstraintReduction"]],KeyTake[task[[2,"Cut"]],{"MomentumBases"}],task[[2,"Transforms"]]];
 
 BuildIntegralTaskTransformEvidence[task_IntegralTaskIR] := Module[{validated},
   validated=ValidateIntegralTaskIR[task];If[FailureQ[validated],Return[validated]];

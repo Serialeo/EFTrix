@@ -5,9 +5,12 @@ ClearAll[integralTaskMathematicalInput];
 integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module[{data=task[[2]]},
   <|"Expression"->data["Expression"],
     "Integration"->KeyTake[data["Integration"],{"Variables","SupportFactors","DeclaredSubintegrals",
-      "OnShellParameterization","Dimension"}],
+      "OnShellParameterization","Dimension","Measure"}],
     "CutCount"->Length[data["Cut"]["Particles"]],
     "ResidualConstraints"->data["Cut"]["ConstraintReduction"]["ResidualConstraints"],
+    "ConstraintReduction"->data["Cut"]["ConstraintReduction"],
+    "MomentumBases"->data["Cut"]["MomentumBases"],
+    "MeasurementFactors"->data["Transforms"]["MeasurementFactors"],
     "Parameters"->data["Parameters"],"Regulators"->data["Regulators"],
     "SourceMomentumRouting"->data["Transforms"]["SourceMomentumRouting"],
     "RegionExpansion"->data["RegionExpansion"],"CalculationTarget"->data["CalculationTarget"],
@@ -18,19 +21,21 @@ integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module
 (* Scalar integration stages retain parameter semantics, not the source task.
    This boundary is called only after the task and any added scales are checked. *)
 ClearAll[integralParameterContext,integralParameterContextQ];
-integralParameterContext[task_IntegralTaskIR,extraParameters_List] := Module[
+integralParameterContext[input_Association,extraParameters_List] := Module[
   {context,parameters,assumptions,binding,bindingAssumptions={}},
-  context=bareAnalyticContext[{task},{},{},{},extraParameters];
+  context=bareMergeAnalyticContexts[{input["AnalyticContext"],
+    bareAnalyticContext[{},{},{},{},extraParameters]}];
+  If[FailureQ[context],Return[context]];
   parameters=Cases[context["Parameters"],_IRScalarParameter];
   assumptions=DeleteDuplicates@Flatten[Map[Function[p,
     Join[{Element[p[[2,"Expression",1]],p[[2,"Domain"]]]},p[[2,"Assumptions"]]]],parameters],1];
-  binding=task[[2,"Regulators","Binding"]];
+  binding=input["Regulators"]["Binding"];
   If[MatchQ[binding,RapidityRegulatorBinding[_,_Association]],
     bindingAssumptions=Join[{Element[binding[[2,"Scale"]],binding[[2,"ScaleDomain"]]]},
       binding[[2,"ScaleAssumptions"]]]];
-  <|"SourceBinding"->bareEvaluationSourceBinding[task],
-    "CalculationTarget"->task[[2,"CalculationTarget"]],"AnalyticContext"->context,
-    "RegulatorParameters"->task[[2,"Parameters","Declarations","Regulators"]],
+  <|"SourceBinding"->input["SourceBinding"],
+    "CalculationTarget"->input["CalculationTarget"],"AnalyticContext"->context,
+    "RegulatorParameters"->input["Parameters"]["Declarations"]["Regulators"],
     "ParameterAssumptions"->assumptions,"BindingAssumptions"->bindingAssumptions|>
 ];
 integralParameterContextQ[data_Association] :=
@@ -42,3 +47,19 @@ integralParameterContextQ[data_Association] :=
   bareAnalyticContextQ[data["AnalyticContext"]] &&
   AllTrue[Lookup[data,{"RegulatorParameters","ParameterAssumptions","BindingAssumptions"}],ListQ] &&
   AllTrue[data["RegulatorParameters"],MatchQ[#,_IRScalarParameter]&];
+
+(* Compute structural discrimination once, without inspecting the expression
+   or using physical labels. The exact role multiset is an optional narrower
+   bucket for methods with coordinate-specific mathematical hypotheses. *)
+integralReductionStructureFields[Association] = {"CoordinateKinds","CoordinateRoles","CutCount","LoopCount"};
+integralReductionStructure[input_Association] := Module[{integration,variables,roles},
+  integration=Lookup[input,"Integration",None];
+  If[!AssociationQ[integration],Return[Failure["MathematicalIntegralDomainRequired",<||>]]];
+  variables=Lookup[integration,"Variables",None];
+  If[!MatchQ[variables,{___Association}] || !IntegerQ[Lookup[input,"CutCount",None]] || input["CutCount"]<0,
+    Return[Failure["MathematicalIntegralCoordinatesRequired",<||>]]];
+  roles=Lookup[#,"Role",None]&/@variables;
+  If[!MatchQ[roles,{___String}],Return[Failure["ExplicitIntegralCoordinateRolesRequired",<||>]]];
+  <|"CoordinateKinds"->roles,"CoordinateRoles"->roles,
+    "CutCount"->input["CutCount"],"LoopCount"->Count[roles,"Integration"]|>
+];

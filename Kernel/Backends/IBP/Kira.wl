@@ -23,7 +23,6 @@ ClearAll[
   kiraOutputPayload,
   kiraParseOutputExpression,
   kiraParseMasters,
-  kiraValidateReductionPayload,
   CompileKiraReductionJob,
   RunKiraReduction
 ];
@@ -429,53 +428,6 @@ kiraParseMasters[
   ]
 ];
 
-kiraValidateReductionPayload[
-  rules_,
-  masters_List,
-  problem : IBPReductionProblemIR[_, problemData_Association]
-] := Module[{targets, family, count, parameters, left, right, integrals},
-  targets = problemData["Targets"];
-  family = problemData["Family"];
-  count = Length[problemData["Propagators"]];
-  parameters = problemData["Parameters"];
-  If[
-    ! ListQ[rules] || ! AllTrue[rules, MatchQ[#, _Rule] &] ||
-      Sort[First /@ rules] =!= Sort[targets],
-    Return[kiraBackendFailure[
-      "KiraReductionTargetsMismatch",
-      <|"ExpectedTargets" -> targets, "Rules" -> HoldForm[rules]|>
-    ]]
-  ];
-  If[
-    ! AllTrue[masters, MatchQ[#, IBPIntegralIR[family, p_List] /;
-      Length[p] === count && AllTrue[p, IntegerQ]] &],
-    Return[kiraBackendFailure[
-      "KiraMasterStructureInvalid",
-      <|"Masters" -> HoldForm[masters]|>
-    ]]
-  ];
-  Do[
-    left = rule[[1]];
-    right = rule[[2]];
-    If[
-      ! bladeReductionExpressionQ[right, family, count, parameters],
-      Return[kiraBackendFailure[
-        "KiraReductionCoefficientStructureInvalid",
-        <|"Target" -> left, "RightHandSide" -> HoldForm[right]|>
-      ]]
-    ];
-    integrals = DeleteDuplicates@Cases[right, _IBPIntegralIR, {0, Infinity}];
-    If[! ContainsAll[masters, integrals],
-      Return[kiraBackendFailure[
-        "KiraReductionUsesUndeclaredMaster",
-        <|"Target" -> left, "Integrals" -> integrals, "Masters" -> masters|>
-      ]]
-    ],
-    {rule, rules}
-  ];
-  <|"Results" -> rules, "Masters" -> masters|>
-];
-
 (* For D_i = a_i d_i, I_D(n) = Product[a_i^-n_i] I_d(n).
    Convert both sides of every returned rule back to the original family. *)
 kiraRestorePropagatorNormalization[rules_List, qualification_BackendInputQualificationIR] := Module[
@@ -527,10 +479,10 @@ RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
     If[FailureQ[parsedRules],Return[parsedRules,Module]];
     masters=kiraParseMasters[masterText,context["AliasData"],problem];masterText=.;
     If[FailureQ[masters],Return[masters,Module]];
-    payload=kiraValidateReductionPayload[parsedRules,masters,problem];
+    payload=ibpValidateReductionRules[parsedRules,masters,problem];
     If[FailureQ[payload],Return[payload,Module]];
     parsedRules=kiraRestorePropagatorNormalization[payload["Results"],qualification];
-    payload=kiraValidateReductionPayload[parsedRules,masters,problem];
+    payload=ibpValidateReductionRules[parsedRules,masters,problem];
     If[FailureQ[payload],Return[payload,Module]];
     result=IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
       "Results"->payload["Results"],"Masters"->payload["Masters"],

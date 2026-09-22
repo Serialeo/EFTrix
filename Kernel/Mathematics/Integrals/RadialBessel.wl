@@ -17,9 +17,11 @@ ClearAll[
   radialBesselPrescribedPoleFactorQ,
   radialBesselHomogeneousPoleData,
   radialBesselPoleResolutionData,
-  radialBesselRationalPieceIntegralData,
+  radialBesselRationalPieceAdmission,
+  radialBesselEvaluatePiece,
   radialBesselCommonConvergenceStrip,
-  radialBesselTermData
+  radialBesselTermAdmission,
+  radialBesselEvaluateTerm
 ];
 
 radialBesselFailure[tag_, data_Association : <||>] := Failure[tag, data];
@@ -28,9 +30,14 @@ radialBesselProduct[factors_List] := canonicalizeIR[IRProduct[factors]];
 radialBesselSum[terms_List] := canonicalizeIR[IRSum[terms]];
 radialBesselNegative[expression_] := radialBesselProduct[{IRScalar[-1], expression}];
 
-radialBesselOrdinary[expression_] := Quiet@Check[
-  coefficientDomainToOrdinary[canonicalizeIR[expression]],
-  Missing["Unsupported"]
+radialBesselOrdinary[expression_] := Module[{prepared},
+  (* The Fourier producer expresses its scale as |c| times an explicit
+     transverse radius. Keep that radius as the same scalar appearing in the
+     assumptions; do not invent a sign or a replacement coordinate. *)
+  prepared=canonicalizeIR[expression]/.radius_IRTransverseRadius:>IRScalar[radius];
+  prepared=prepared/.IRAbs[value_]:>With[{ordinary=coefficientDomainToOrdinary[value]},
+    If[MissingQ[ordinary],ordinary,IRScalar[Abs[ordinary]]]];
+  Quiet@Check[coefficientDomainToOrdinary[prepared],Missing["Unsupported"]]
 ];
 
 radialBesselZeroQ[expression_] := Module[{ordinary},
@@ -317,23 +324,17 @@ radialBesselPoleResolutionData[
   |>
 ];
 
-radialBesselRationalPieceIntegralData[
+radialBesselRationalPieceAdmission[
   piece_Association,
-  order_,
   orderOrdinary_,
-  scale_,
   assumptions_List
 ] := Module[
-  {kind, power, coefficient, coefficientIR, massSquared, massSquaredIR,
-   mass, core, expression, bounds, convergenceStrip,
+  {kind, power, massSquared, massSquaredIR, bounds, convergenceStrip,
    contactResolution = None, kinematicConditions = {}, kernelClass},
   kind = piece["Kind"];
   power = piece["Power"];
-  coefficient = piece["Coefficient"];
-  coefficientIR = canonicalizeIR[IRScalar[coefficient]];
   Switch[kind,
     "Polynomial",
-      expression = IRScalar[0];
       bounds = None;
       convergenceStrip = None;
       contactResolution = <|
@@ -344,8 +345,6 @@ radialBesselRationalPieceIntegralData[
       |>;
       kernelClass = "PolynomialRadialContact",
     "Homogeneous",
-      core = radialBesselHomogeneousPowerIntegral[order, scale, power];
-      expression = radialBesselProduct[{coefficientIR, core}];
       bounds = {power - 1, 2 power - 1/2};
       convergenceStrip = {
         Re[orderOrdinary] > First[bounds],
@@ -370,9 +369,6 @@ radialBesselRationalPieceIntegralData[
           "ProofAssumptions" -> assumptions
         |>
       };
-      mass = IRPower[massSquaredIR, IRScalar[1/2]];
-      core = radialBesselStandardIntegral[order, scale, mass, power];
-      expression = radialBesselProduct[{coefficientIR, core}];
       bounds = {-1, 2 power - 1/2};
       convergenceStrip = {
         Re[orderOrdinary] > First[bounds],
@@ -388,12 +384,24 @@ radialBesselRationalPieceIntegralData[
   <|
     "KernelClass" -> kernelClass,
     "NormalFormPiece" -> piece,
-    "Expression" -> expression,
     "ConvergenceBounds" -> bounds,
     "ConvergenceStrip" -> convergenceStrip,
     "KinematicConditions" -> kinematicConditions,
     "ContactTermResolution" -> contactResolution
   |>
+];
+
+(* All branch and convergence checks have already succeeded. This operation
+   applies the admitted Hankel identities without repeating their preparation. *)
+radialBesselEvaluatePiece[prepared_Association,order_,scale_] := Module[
+  {piece=prepared["NormalFormPiece"],core},
+  core=Switch[piece["Kind"],
+    "Polynomial",IRScalar[0],
+    "Homogeneous",radialBesselHomogeneousPowerIntegral[order,scale,piece["Power"]],
+    "Affine",radialBesselStandardIntegral[order,scale,
+      IRPower[IRScalar[piece["MassSquared"]],IRScalar[1/2]],piece["Power"]],
+    _,Return[radialBesselFailure["UnsupportedRadialRationalNormalFormPiece",<|"Piece"->piece|>]]];
+  Append[prepared,"Expression"->radialBesselProduct[{IRScalar[piece["Coefficient"]],core}]]
 ];
 
 radialBesselCommonConvergenceStrip[
@@ -415,7 +423,7 @@ radialBesselCommonConvergenceStrip[
   {Re[orderOrdinary] > lower, Re[orderOrdinary] < upper}
 ];
 
-radialBesselTermData[
+radialBesselTermAdmission[
   monomial_, radial_, assumptions_List
 ] := Module[
   {factors, radialFactors, bessels, bessel, order, orderOrdinary, argument,
@@ -424,7 +432,7 @@ radialBesselTermData[
    expectedRadialExponent, extraRadialExponent, radialPowerOffset,
    prescribedCandidates, poleFactors, ordinaryRadialFactors, ordinaryKernel,
    tData, poleData, poleResolutionData, normalForm, pieceData, failure,
-   convergenceStrip, externalCoefficient, expression, contactResolutions,
+   convergenceStrip, externalCoefficient, contactResolutions,
    rationalSummary},
   factors = If[
     Head[monomial] === IRProduct,
@@ -452,6 +460,8 @@ radialBesselTermData[
       <|"Bessel" -> HoldForm[bessel]|>
     ], Module]
   ];
+  If[!radialBesselPositiveQ[scale,assumptions],
+    Return[radialBesselFailure["PositiveRadialFourierScaleUnproven",<|"Scale"->scale|>]]];
   angularPowers = Select[
     radialFactors,
     MatchQ[#, IRPower[base_, _] /; SameQ[base, argument]] &
@@ -543,8 +553,8 @@ radialBesselTermData[
     tData["Variable"]
   ];
   If[FailureQ[normalForm], Return[normalForm, Module]];
-  pieceData = radialBesselRationalPieceIntegralData[
-      #, order, orderOrdinary, scale, assumptions
+  pieceData = radialBesselRationalPieceAdmission[
+      #, orderOrdinary, assumptions
     ] & /@ normalForm["Pieces"];
   failure = SelectFirst[pieceData, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
@@ -557,12 +567,6 @@ radialBesselTermData[
   externalCoefficient = canonicalizeIRProduct[
     Select[factors, FreeQ[#, radial] &]
   ];
-  expression = radialBesselProduct[{
-    externalCoefficient,
-    poleResolutionData["PoleMultiplier"],
-    IRPower[scale, radialBesselNegative[order]],
-    radialBesselSum[Lookup[pieceData, "Expression"]]
-  }];
   contactResolutions = DeleteCases[
     Lookup[pieceData, "ContactTermResolution"],
     None
@@ -577,13 +581,14 @@ radialBesselTermData[
   |>;
   <|
     "SourceMonomial" -> monomial,
-    "Expression" -> expression,
+    "ExternalCoefficient" -> externalCoefficient,
+    "PoleMultiplier" -> poleResolutionData["PoleMultiplier"],
     "KernelClass" -> "RadialRationalNormalForm",
     "BesselOrder" -> order,
     "FourierScale" -> scale,
     "RadialPowerOffset" -> radialPowerOffset,
     "RationalNormalForm" -> rationalSummary,
-    "PieceIntegrals" -> pieceData,
+    "PieceAdmissions" -> pieceData,
     "PoleResolution" -> poleResolutionData["PoleResolution"],
     "ContactTermResolutions" -> contactResolutions,
     "ConvergenceStrip" -> convergenceStrip,
@@ -593,4 +598,14 @@ radialBesselTermData[
       "ZeroScaleStatus" -> "NotEvaluatedByRadialBesselTransform"
     |>
   |>
+];
+
+radialBesselEvaluateTerm[prepared_Association] := Module[
+  {order=prepared["BesselOrder"],scale=prepared["FourierScale"],pieces,failure,expression},
+  pieces=radialBesselEvaluatePiece[#,order,scale]&/@prepared["PieceAdmissions"];
+  failure=SelectFirst[pieces,FailureQ,None];If[FailureQ[failure],Return[failure]];
+  expression=radialBesselProduct[{prepared["ExternalCoefficient"],prepared["PoleMultiplier"],
+    IRPower[scale,radialBesselNegative[order]],radialBesselSum[Lookup[pieces,"Expression"]]}];
+  Join[KeyDrop[prepared,{"ExternalCoefficient","PoleMultiplier","PieceAdmissions"}],
+    <|"Expression"->expression,"PieceIntegrals"->pieces|>]
 ];

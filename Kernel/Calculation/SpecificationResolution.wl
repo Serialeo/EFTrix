@@ -180,7 +180,8 @@ resolveCalculationRegulatorList[requestID_, regulators_] := Module[
   failure = SelectFirst[validated, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
   If[! AllTrue[validated,
-      Sort[Keys[#[[2]]]] === Sort[{"Expression", "Domain", "Assumptions", "MassDimension"}] &],
+      Sort[DeleteCases[Keys[#[[2]]],"Presentation"]] ===
+        Sort[{"Expression", "Domain", "Assumptions", "MassDimension"}] &],
     Return[Failure["RegulatorDefinitionFieldsRequired", <|"RequestID" -> requestID|>]]
   ];
   ids = First /@ validated;

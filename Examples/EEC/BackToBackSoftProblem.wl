@@ -27,13 +27,16 @@ ClearAll[EECSoftImpactParameter, EECSoftRapidityTime, EECSoftRapidityTimeParamet
 
 EECSoftImpactParameter = ValidateIRExternalVector@IRExternalVector[
   "EEC.b", SCETIITransverseSpace,
-  <|"GeometricRole" -> "Position", "Domain" -> Reals, "MassDimension" -> -1|>];
+  <|"GeometricRole" -> "Position", "Domain" -> Reals, "MassDimension" -> -1,
+    "Presentation" -> <|"TeX" -> "b_\\perp", "Name" -> "Transverse impact parameter"|>|>];
 (* tau=e^(-EulerGamma)/nu.  In the Bare calculation tau is an explicit
    positive regulator length and remains finite through all integrations.
    Any later small-tau expansion is a user-side operation after the complete Bare result. *)
 EECSoftRapidityTimeParameter = ValidateIRScalarParameter@IRScalarParameter[
   "EEC.tau", <|"Expression" -> IRScalar[EECSoftRapidityTime], "Domain" -> Reals,
-    "Assumptions" -> {EECSoftRapidityTime > 0}, "MassDimension" -> -1|>];
+    "Assumptions" -> {EECSoftRapidityTime > 0}, "MassDimension" -> -1,
+    "Presentation" -> <|"TeX" -> "\\tau", "Name" -> "Exponential rapidity-regulator length",
+      "Definitions" -> {"\\tau=e^{-\\gamma_E}/\\nu"}|>|>];
 EECSoftRapidityDisplacement = IRSum[{
   EECSoftImpactParameter,
   SCETIIExponentialRapidityShift[IRScalar[Exp[-EulerGamma]/EECSoftRapidityTime]]
@@ -49,6 +52,12 @@ EECSoftSource = EFTSourceOperator["EEC.OutgoingDipole", <|
     "Right" -> OperatorOpenIndex[WilsonEndpoint["EEC.WnbarDagger", "Right", "FundamentalColor"], "Down"]|>,
   "QuantumNumbers" -> <||>, "EFTPower" -> 0|>];
 EECSoftContract = SourceContract["EEC.Soft", <|
+  "Presentation" -> <|"Name" -> "Back-to-back EEC soft function", "TeX" -> "S_{\\mathrm{bare}}",
+    "Description" -> "Leading-power vacuum matrix element of two outgoing fundamental Wilson lines in impact-parameter space.",
+    "Definitions" -> {
+      "O(x)=W_n(x) W_{\\bar n}^{\\dagger}(x)",
+      "W_v(x)=\\mathcal P\\exp[-i g_0\\int_0^\\infty ds\\,v\\cdot A_s(x+s v)]"
+    }|>,
   "TInsertion" -> OperatorInsertion["EEC.T", <|"Branch" -> "T", "Position" -> IRScalar[0], "Operator" -> EECSoftSource|>],
   "AntiTInsertion" -> OperatorInsertion["EEC.AntiT", <|"Branch" -> "AntiT",
     "Position" -> EECSoftRapidityDisplacement,
@@ -74,7 +83,8 @@ EECSoftRequest[order_Integer?NonNegative] := CalculationRequest["EEC.Bare", <|
   "Regulators" -> {
     EECSoftRapidityTimeParameter,
     IRScalarParameter["SCETII.D", <|"Expression" -> IRScalar[D],
-      "Domain" -> Reals, "Assumptions" -> {}, "MassDimension" -> 0|>]},
+      "Domain" -> Reals, "Assumptions" -> {}, "MassDimension" -> 0,
+      "Presentation" -> <|"TeX" -> "D", "Name" -> "Spacetime dimension"|>|>]},
   "Renormalization" -> None, "AnalyticTarget" -> <|"Kind" -> "MatrixElement", "Representation" -> "ImpactParameterSpace"|>|>];
 (* The null reference n is fixed for the entire calculation, not chosen per
    diagram. On the positive-plus chart k.n=k^+>0; the collinear endpoint remains

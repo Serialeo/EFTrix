@@ -2,7 +2,8 @@
 
 ClearAll[
   transverseFourierParameterAssumptions,
-  transverseFourierAdmission, transverseFourierData,
+  transverseFourierAdmission, transverseFourierData,reduceAdmittedTransverseFourier,
+  integralFourierDisposition,integralAutomaticPhaseSpaceCharts,transverseFourierMethodAdmission,
   ReduceTransverseFourier,
   ValidateTransverseFourierReductionIR
 ];
@@ -278,3 +279,147 @@ ValidateTransverseFourierReductionIR[object:TransverseFourierReductionIR[_,data_
   object
 ];
 ValidateTransverseFourierReductionIR[_] := transverseFourierFailure["InvalidTransverseFourierReductionIR"];
+
+integralPipelineContract[ReduceTransverseFourier] = {{PhaseSpaceParameterizationIR},TransverseFourierReductionIR,0};
+integralPipelineContract[reduceAdmittedTransverseFourier] = {{TransverseFourierSourceIR},TransverseFourierReductionIR,0};
+
+reduceAdmittedTransverseFourier[TransverseFourierSourceIR[id_,data_Association]] := Module[{result},
+  result=transverseFourierData[data];
+  If[FailureQ[result],result,TransverseFourierReductionIR[{id,"TransverseAngularFourier"},result]]
+];
+
+integralFourierScopeTagQ[tag_] := MemberQ[
+  {
+    "PurePhaseSpaceCoordinatesRequired",
+    "PositiveLightConeCoordinateDomainRequired",
+    "NestedIntegralOrEndpointDistributionNotSupported",
+    "UnqualifiedSourcePhaseSpaceEvidence",
+    "SingleFullTransverseIntegrationRequired",
+    "TransverseMomentumVariableRequired",
+    "TransverseOnShellParameterizationRequired",
+    "TwoLightConeDirectionsRequired",
+    "UnnormalizedTransverseDenominatorRemains",
+    "FourierPositionSpaceRequired",
+    "DeclaredEuclideanTransverseMetricRequired",
+    "SingleTransverseFourierPhasePerTermRequired",
+    "SingleLinearTransverseFourierProductRequired",
+    "FourierPositionVectorRequired",
+    "RealPositionVectorRequired",
+    "NonlinearTransverseFourierPhase",
+    "FourierScaleCoefficientUnsupported",
+    "RealFourierScaleUnproven",
+    "NonRadialTransverseDependence",
+    "NonRadialTransverseFourierPhaseRemainder",
+    "TransverseMeasureNotRadial"
+  },
+  tag
+];
+
+integralFourierDisposition[failure : Failure[tag_, data_Association]] :=
+  If[
+    integralFourierScopeTagQ[tag],
+    integralAdmissionNotApplicable["TransverseFourier", tag, data],
+    failure
+  ];
+integralFourierDisposition[value_] := value;
+
+(* A chart scale is a coordinate convention, not a new physical scale. Select
+   the first declared, independent positive mass scale; any such choice gives
+   the same bijection of the positive ray. No scale or branch is invented. *)
+integralAutomaticPhaseSpaceCharts[input_Association] := Module[
+  {records,variables,plus,scales,scale,parameters,proof},
+  records=input["Integration"]["Variables"];variables=Lookup[records,"Variable"];
+  plus=Select[records,#["Role"]==="Plus"&];
+  If[plus==={} || !AllTrue[records,MemberQ[{"Plus","Transverse"},#["Role"]]&],
+    Return[integralAdmissionNotApplicable[
+      "TransverseFourier","PurePositivePhaseSpaceChartRequired"
+    ]]];
+  parameters=Table[Unique["phaseSpaceParameter$"],{Length[plus]}];
+  scales=DeleteDuplicates@Cases[input["Parameters"],p_IRScalarParameter:>p,Infinity];
+  scale=None;
+  Do[
+    proof=ValidateIRScalarParameter[candidate];
+    If[FailureQ[proof],Return[proof,Module]];
+    proof=positiveScalarMobiusChartData[
+      <|"Variable"->First[plus]["Variable"],"Parameter"->First[parameters],"Scale"->candidate|>,
+      variables,parameters];
+    If[FailureQ[proof],
+      (* A valid declaration need not be a suitable coordinate scale.
+         Inconsistent assumptions and failed chart identities are errors. *)
+      If[!MemberQ[{"InvalidCoordinateScale","CoordinateScalePositivityUnproven"},proof[[1]]],
+        Return[proof,Module]],
+      scale=candidate;Break[]],
+    {candidate,scales}];
+  If[scale===None,
+    Return[integralAdmissionNotApplicable[
+      "TransverseFourier","DeclaredPositiveCoordinateScaleUnavailable"
+    ]]];
+  MapThread[<|"Variable"->#1,"Parameter"->#2,"Scale"->scale|>&,
+    {Lookup[plus,"Variable"],parameters}]
+];
+
+transverseFourierMethodAdmission[input_Association,context_Association,target_Symbol] := Module[
+  {charts,source,admission,radial,scalars,positions,distance,radius,conditions,analyticContext},
+  If[input["ResidualConstraints"]=!={},
+    Return[integralAdmissionNotApplicable[
+      "TransverseFourier",
+      "ResolvedFourierSourceDomainRequired",
+      <|"ResidualConstraints"->input["ResidualConstraints"]|>
+    ]]];
+  charts=integralAutomaticPhaseSpaceCharts[input];
+  If[integralAdmissionTerminalQ[charts],Return[charts]];
+  source=integralFourierDisposition[phaseSpaceParameterData[input,charts]];
+  If[integralAdmissionTerminalQ[source],Return[source]];
+  source=PhaseSpaceParameterizationIR[
+    {input["SourceBinding"]["ID"],"PositivePhaseSpaceCompactification"},
+    source
+  ];
+  admission=integralFourierDisposition[transverseFourierAdmission[source]];
+  If[integralAdmissionTerminalQ[admission],Return[admission]];
+  radial=Lookup[Select[admission["Variables"],#["Role"]==="Radial"&],"Variable"];
+  scalars=Select[admission["Variables"],#["Role"]==="ScalarParameter"&];
+  If[Length[radial]=!=1 || Length[scalars]=!=1 ||
+      !FreeQ[{admission["SupportFactors"],admission["RegulatorFactors"]},First[radial]],
+    Return[integralAdmissionNotApplicable[
+      "TransverseFourier",
+      "SingleScalarEndpointWithRadialIndependentSupportRequired"
+    ]]];
+  positions=DeleteDuplicates[#["PhaseData"]["Position"]&/@admission["TermAdmissions"]];
+  If[Length[positions]=!=1,
+    Return[integralAdmissionNotApplicable[
+      "TransverseFourier",
+      "PerPositionRadiusGeometryRequired",
+      <|"Positions"->positions|>
+    ]]];
+  distance=positiveSquaredDistanceData[KeyTake[context,{"SquaredDistance"}],
+    And@@source[[2,"ParameterAssumptions"]]];
+  If[FailureQ[distance],Return[distance]];
+  radius=IRTransverseRadius[First[positions],First[positions][[2]]];
+  conditions={radius>0,radius^2==distance["SquaredDistance"],distance["Assumptions"]};
+  analyticContext=bareMergeAnalyticContexts[{admission["AnalyticContext"],
+    bareAnalyticContext[{}, {radius^2==distance["SquaredDistance"]},conditions,
+      {"The transverse radius is the positive Euclidean norm fixed by the declared squared distance."},
+      {distance["DistanceParameter"]}]}];
+  If[FailureQ[analyticContext],Return[analyticContext]];
+  admission=Join[admission,<|"AnalyticContext"->analyticContext,
+    "ParameterAssumptions"->Join[admission["ParameterAssumptions"],conditions],
+    "Assumptions"->Join[admission["Assumptions"],conditions]|>];
+  <|"Input"->TransverseFourierSourceIR[input["SourceBinding"]["ID"],admission],
+    "Steps"->{IntegralPipelineStep[reduceAdmittedTransverseFourier,{}],
+      IntegralPipelineStep[integralContinueMethod,{RadialBesselReductionIR}],
+      IntegralPipelineStep[integralContinueMethod,{ScalarEndpointParameterizationIR}]},
+    "Summation"-><|"Key"->admission["CalculationTarget"],"PreparedHead"->ScalarEndpointParameterizationIR,
+      "PreparedKey"->scalarEndpointPreparedKey,"Sources"->scalarEndpointPreparedSources,
+      "Steps"->{IntegralPipelineStep[integralEvaluateScalarEndpointCollection,{<|"KinematicAssumptions"->{}|>,target}]}|>|>
+];
+
+integralReductionStructureFields[TransverseFourierReductionIR] = {"CoordinateKinds","CoordinateRoles","RadialCount"};
+integralReductionStructure[TransverseFourierReductionIR[_,data_Association]] := Module[{roles},
+  roles=Lookup[data["Variables"],"Role"];
+  <|"CoordinateKinds"->roles,"CoordinateRoles"->roles,"RadialCount"->Count[roles,"Radial"]|>
+];
+integralDefineRepresentation["TransverseFourier",<|
+  "Input"->Association,"Target"->BareIntegralEvaluationIR,
+  "Structure"-><|"CoordinateRoles"->{"Plus","Transverse"}|>,
+  "Domain"->"A resolved positive phase-space chart with one transverse Fourier coordinate and one scalar endpoint, radial-independent support and a declared positive position-space radius. Subsequent reductions inspect the actually obtained radial and endpoint integrals.",
+  "Priority"->30,"Plan"->transverseFourierMethodAdmission|>];

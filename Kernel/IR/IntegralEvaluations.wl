@@ -6,7 +6,7 @@ ClearAll[completedAnalyticExpressionQ, ValidateFamilyIntegralEvaluationIR];
 
 completedAnalyticExpressionQ[expression_] := FreeQ[
   expression,
-  _IRDeclaredIntegral | _IRIteratedIntegral | _IBPIntegralIR | _Integrate |
+  _IRDeclaredIntegral | _IBPIntegralIR | _Integrate |
     _Inactive | _Series | _SeriesData | _SeriesCoefficient | _Limit |
     _Failure | _Missing | $Failed | $Aborted | Indeterminate |
     _DirectedInfinity | _Real

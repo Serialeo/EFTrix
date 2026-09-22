@@ -22,14 +22,11 @@ phaseSpaceParameterCoordinates[expression_] := Module[{walk, found, tag},
   If[found === {}, {}, DeleteDuplicates[First[found]]]
 ];
 
-phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
-  {validation, data, integration, records, plusRecords, sourceVariables,
+phaseSpaceParameterData[data_Association, charts_List] := Module[
+  {validation, integration, records, plusRecords, sourceVariables,
    targets, scales, declarations, groups, evidence, functions, rules,
    jacobian, mappedRecords, mappedMeasure, mappedExpression, integral,
    context, chart, unbound},
-  validation = ValidateIntegralTaskIR[task];
-  If[FailureQ[validation], Return[validation]];
-  data = task[[2]];
   integration = data["Integration"];
   records = integration["Variables"];
   If[records === {} || ! AllTrue[records,
@@ -44,8 +41,7 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
     Return[phaseSpaceParameterFailure["PositiveLightConeCoordinateDomainRequired"]]];
   If[integration["DeclaredSubintegrals"] =!= {} ||
       ! FreeQ[data["Expression"], _IRDeclaredIntegral | _IRPlusDistribution |
-        _IRBoundExpression | _IRDistributionAction | _IRIteratedIntegral |
-        _IREndpointDelta | _IREndpointMeromorphicContinuation |
+        _IRBoundExpression |
         _Integrate |
         _Sum | _Product | _Function | _Inactive],
     Return[phaseSpaceParameterFailure["NestedIntegralOrEndpointDistributionNotSupported"]]];
@@ -56,7 +52,7 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
   unbound = Select[
     phaseSpaceParameterCoordinates[{
       data["Expression"], integration["Measure"], integration["SupportFactors"],
-      data["Regulators"]["Factors"], data["Transforms"]["MeasurementFactors"]
+      data["Regulators"]["Factors"], data["MeasurementFactors"]
     }],
     ! MemberQ[sourceVariables, #] &
   ];
@@ -71,7 +67,7 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
   targets = Lookup[charts, "Parameter"];
   If[! AllTrue[targets, MatchQ[#, _Symbol] && Context[#] =!= "System`" &] ||
       ! DuplicateFreeQ[targets] ||
-      ! AllTrue[targets, FreeQ[task, #] &],
+      ! AllTrue[targets, FreeQ[data, #] &],
     Return[phaseSpaceParameterFailure["PhaseSpaceParameterCaptureOrInvalidSymbol"]]];
   scales = Lookup[charts, "Scale"];
   If[! AllTrue[scales, MatchQ[#, _IRScalarParameter] &&
@@ -81,7 +77,9 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
   groups = GatherBy[declarations, First];
   If[AnyTrue[groups, Length[DeleteDuplicates[#]] > 1 &],
     Return[phaseSpaceParameterFailure["ConflictingCoordinateScaleDeclarations"]]];
-  evidence = integralTaskTransformEvidence[task];
+  evidence = integralMathematicalTransformEvidence[data["SourceBinding"]["ID"],integration,
+    data["ConstraintReduction"],KeyTake[data,{"MomentumBases"}],
+    KeyTake[data,{"SourceMomentumRouting","MeasurementFactors"}]];
   If[FailureQ[evidence], Return[evidence]];
   If[AnyTrue[evidence, FailureQ[#] || #[[2, "Status"]] =!= "Qualified" &],
     Return[phaseSpaceParameterFailure["UnqualifiedSourcePhaseSpaceEvidence",
@@ -105,15 +103,17 @@ phaseSpaceParameterData[task_IntegralTaskIR, charts_List] := Module[
       "Measure" -> mappedMeasure, "MeasureApplication" -> "IncludedInExpression"|>];
   validation = ValidateIRDeclaredIntegral[integral];
   If[FailureQ[validation], Return[validation]];
-  context=integralParameterContext[task,DeleteDuplicates[scales]];
+  context=integralParameterContext[data,DeleteDuplicates[scales]];
+  If[FailureQ[context],Return[context]];
   Join[context,<|"Integral"->integral,"Variables"->mappedRecords,
     "OnShellParameterization"->(integration["OnShellParameterization"]/.rules),
     "SupportFactors"->(integration["SupportFactors"]/.rules),
     "RegulatorFactors"->(data["Regulators"]["Factors"]/.rules)|>]
 ];
 
-BuildPhaseSpaceParameterization[task_IntegralTaskIR, charts_List] := Module[{data},
-  data = phaseSpaceParameterData[task, charts];
+BuildPhaseSpaceParameterization[task_IntegralTaskIR, charts_List] := Module[{data,valid},
+  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid]];
+  data = phaseSpaceParameterData[integralTaskMathematicalInput[task,bareEvaluationSourceBinding[task]], charts];
   If[FailureQ[data], data,
     PhaseSpaceParameterizationIR[{task[[1]], "PositivePhaseSpaceCompactification"}, data]]
 ];
@@ -135,3 +135,5 @@ ValidatePhaseSpaceParameterizationIR[object:PhaseSpaceParameterizationIR[_,data_
   object
 ];
 ValidatePhaseSpaceParameterizationIR[_] := phaseSpaceParameterFailure["InvalidPhaseSpaceParameterizationIR"];
+
+integralPipelineContract[BuildPhaseSpaceParameterization] = {{IntegralTaskIR},PhaseSpaceParameterizationIR,1};

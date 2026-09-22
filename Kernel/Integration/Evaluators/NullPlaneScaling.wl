@@ -259,3 +259,5 @@ EvaluateNullPlaneScalingIntegral[task_IntegralTaskIR] := Module[{data},
   ]
 ];
 EvaluateNullPlaneScalingIntegral[_] := nullPlaneScalingFailure["IntegralTaskRequiredForScaling"];
+
+integralPipelineContract[EvaluateNullPlaneScalingIntegral] = {{IntegralTaskIR},BareIntegralEvaluationIR,0};

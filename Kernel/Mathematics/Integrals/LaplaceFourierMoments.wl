@@ -1,9 +1,26 @@
 (* Positive-ray Laplace/Fourier moments. These formulas concern explicit
    scalar exponents and Euclidean dimension, not a diagram or a perturbative
    coefficient. Source density and normalization belong to the caller. *)
-ClearAll[laplaceFourierFailure,laplaceFourierMoment,
+ClearAll[laplaceFourierFailure,laplaceFourierMoment,laplaceFourierBoundaryData,
   laplaceFourierMonomialData];
 laplaceFourierFailure[tag_,data_:<||>] := Failure[tag,data];
+
+(* Off-domain signed poles admit a pointwise majorant. Removing their width
+   still requires the caller's common initial-dimensional convergence proof. *)
+laplaceFourierBoundaryData[expression_,assumptions_] := Module[
+  {poles,records,failed,result},
+  poles=DeleteDuplicates@Cases[expression,p_lcDen:>p,{0,Infinity}];
+  records=Map[Function[p,
+    If[!MemberQ[{-1,1},p[[2]]] || !TrueQ[NumericQ[p[[3]]]&&p[[3]]>0] ||
+        !TrueQ[FullSimplify[Element[p[[1]],Reals]&&p[[1]]!=0,Assumptions->assumptions]],
+      laplaceFourierFailure["RealCutPoleIsNotOffTheOpenDomain",<|"Pole"->p|>],
+      <|"Pole"->p,"OrdinaryBase"->p[[1]],"PointwiseBound"->
+        "For every real nonzero x and positive width, Abs[1/(x+i sign width)] <= 1/Abs[x]. Products obey the product bound; boundary removal is used only with the subsequent initial-dimensional convergence certificate."|>]
+  ],poles];
+  failed=SelectFirst[records,FailureQ,None];If[FailureQ[failed],Return[failed]];
+  result=expression/.Thread[poles->(First/@poles)];
+  <|"Expression"->result,"BoundaryRecords"->records|>
+];
 
 laplaceFourierMoment[a_,c_,dimension_,A_,B_,distanceSquared_,assumptions_] := Module[
   {H,U,V,j,ratio,expectedRatio,check,result},

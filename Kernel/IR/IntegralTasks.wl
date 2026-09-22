@@ -292,7 +292,8 @@ integralTaskValidation[data_Association] := Module[
     Return[integralTaskFailure["IntegralTaskRegulatorDeclarationsRequired", <||>]]
   ];
   If[! AllTrue[regulatorDeclarations,
-      Sort[Keys[#[[2]]]] === Sort[{"Expression", "Domain", "Assumptions", "MassDimension"}] &],
+      Sort[DeleteCases[Keys[#[[2]]],"Presentation"]] ===
+        Sort[{"Expression", "Domain", "Assumptions", "MassDimension"}] &],
     Return[integralTaskFailure["IntegralTaskRegulatorDefinitionFieldsRequired", <||>]]
   ];
   scalarDeclarations = Cases[parameters["Declarations"], p_IRScalarParameter :> p, Infinity];

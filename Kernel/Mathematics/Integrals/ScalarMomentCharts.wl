@@ -5,8 +5,7 @@ ClearAll[scalarMomentCommonChart, scalarMomentCombinedIntervalData];
 
 scalarMomentCommonChart[e_, x_Symbol, u_Symbol, scale_, assumptions_] := Module[
   {args, equation, solutions, f, inverse, jac, derivative, ends, mapped,
-   ks, coefficients, regular, reconstructed, residuals, reconstructedSource,
-   argumentEnds, finiteEnd, targetArgument},
+   linear, argumentEnds, finiteEnd, targetArgument},
   args = DeleteDuplicates[Cases[e, BesselK[_, z_] /; ! FreeQ[z, x] :> z, {0, Infinity}]];
   targetArgument = scale u;
   If[args === {}, f = u/(1+u); inverse = x/(1-x),
@@ -16,7 +15,7 @@ scalarMomentCommonChart[e_, x_Symbol, u_Symbol, scale_, assumptions_] := Module[
         Max[Exponent[Numerator[Together[equation]], x],
           Exponent[Denominator[Together[equation]], x]] > 1,
       Return[scalarMomentFailure["ScalarMomentMobiusArgumentRequired"]]];
-    (* Keep the range of the Bessel argument.  A bounded source is not a
+    (* Keep the range of the Bessel argument. A bounded source is not a
        positive ray: normalize its exact finite range to a ray before taking
        coefficient sums, rather than extending the physical endpoint. *)
     argumentEnds = scalarMomentSimplify[{
@@ -56,32 +55,17 @@ scalarMomentCommonChart[e_, x_Symbol, u_Symbol, scale_, assumptions_] := Module[
     Return[scalarMomentFailure["ScalarMomentCommonBesselArgumentRequired"]]];
   mapped = e /. x -> f;
   mapped = mapped /. (BesselK[n_, z_] /; ! FreeQ[z, u]) :> BesselK[n, targetArgument];
-  ks = DeleteDuplicates[Cases[mapped, k_BesselK /; ! FreeQ[k, u] :> k, {0, Infinity}]];
-  coefficients = (scalarMomentSimplify[Cancel[Together[jac Coefficient[Expand[mapped], #]]],
-      assumptions && u > 0] &) /@ ks;
-  regular = scalarMomentSimplify[Cancel[Together[jac (mapped /.
-      Thread[ks -> ConstantArray[0, Length[ks]]])]], assumptions && u > 0];
-  If[! FreeQ[coefficients, k_BesselK /; ! FreeQ[k, u]],
-    Return[scalarMomentFailure["ScalarMomentBesselLinearityRequired"]]];
-  reconstructed = regular + Total[MapThread[Times, {coefficients, ks}]];
-  residuals = Join[
-    (scalarMomentSimplify[Coefficient[Expand[jac mapped - reconstructed], #],
-      assumptions && u > 0] &) /@ ks,
-    {scalarMomentSimplify[(jac mapped - reconstructed) /.
-      Thread[ks -> ConstantArray[0, Length[ks]]], assumptions && u > 0]}];
-  If[! AllTrue[residuals, TrueQ[# === 0] &],
-    Return[scalarMomentFailure["ScalarMomentChartKernelReconstructionFailed"]]];
-  reconstructedSource = (reconstructed/jac) /. u -> inverse;
-  <|"Forward" -> f, "Inverse" -> inverse, "Jacobian" -> jac,
-    "MappedEndpoints" -> ends, "BesselArgument" -> targetArgument,
-    "BesselKernels" -> ks,
-    "Coefficients" -> coefficients, "RegularKernel" -> regular,
-    "SourceReconstructionResiduals" -> residuals,
-    "ReconstructedSourceKernel" -> reconstructedSource|>
+  linear = scalarMomentLinearBesselData[jac mapped, u, assumptions && u > 0];
+  If[FailureQ[linear], Return[linear]];
+  <|
+    "BesselKernels" -> linear["Kernels"],
+    "Coefficients" -> linear["Coefficients"],
+    "RegularKernel" -> linear["RegularKernel"]
+  |>
 ];
 
 scalarMomentCombinedIntervalData[expressions_List, variables_List, assumptions_] := Module[
-  {u, scale, args, charts, kernels, coefficientSums, regular, combined, moments,
+  {u, scale, args, charts, kernels, coefficientSums, moments,
    besselSum, besselMoments, regularMoments, failure},
   If[expressions === {} || Length[expressions] =!= Length[variables],
     Return[scalarMomentFailure["ScalarMomentNonemptyMatchedInputsRequired"]]];
@@ -99,9 +83,7 @@ scalarMomentCombinedIntervalData[expressions_List, variables_List, assumptions_]
     scalarMomentSimplify[Total[Map[Function[c,
       Total[Pick[c["Coefficients"], SameQ[#, k] & /@ c["BesselKernels"]]]], charts]],
       assumptions && u > 0]], kernels];
-  regular = Total[Lookup[charts, "RegularKernel"]];
   besselSum = Total[MapThread[Times, {coefficientSums, kernels}]];
-  combined = regular + besselSum;
   (* Different exact source charts need not use the same regular-kernel
      coordinate convention.  Do not put their Bessel-free terms over a common
      denominator: this manufactures unrelated affine poles and unnecessarily
@@ -119,12 +101,5 @@ scalarMomentCombinedIntervalData[expressions_List, variables_List, assumptions_]
   If[! ListQ[moments] || ! AllTrue[moments,
       AssociationQ[#] && ContainsAll[Keys[#], {"Expression", "Method"}] &],
     Return[scalarMomentFailure["ScalarMomentEvaluationDidNotReturnExplicitRecords"]]];
-  <|"Expression" -> scalarMomentSimplify[Total[Lookup[moments, "Expression", {}]], assumptions],
-    "Moments" -> moments, "CommonScale" -> scale,
-    "Charts" -> charts, "CombinedKernel" -> combined,
-    "BesselKernels" -> kernels, "CombinedBesselCoefficients" -> coefficientSums,
-    "Coordinate" -> u,
-    "InitialConvergenceConditions" -> Lookup[moments, "InitialConvergenceCondition", {}],
-    "EndpointLocalContinuation" -> "Each endpoint is continued from its own local convergence domain before addition; no common global strip is presumed."|>
-      /. u -> scalarMomentIntegrationCoordinate
+  <|"Expression" -> scalarMomentSimplify[Total[Lookup[moments, "Expression", {}]], assumptions]|>
 ];

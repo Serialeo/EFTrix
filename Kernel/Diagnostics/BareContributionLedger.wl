@@ -163,8 +163,10 @@ bareContributionMultisetDifference[
 
 bareContributionGraphTopology[
   cut_CutGraphIR
-] := Module[{forward,data,vertices,edges},
-  forward=cut[[2,"ForwardGraph"]];
+] := bareContributionGraphTopology[cut[[2,"ForwardGraph"]]];
+bareContributionGraphTopology[
+  forward_
+] := Module[{data,vertices,edges},
   If[
     !MatchQ[forward,_ForwardGraphIR],
     Return[bareContributionRecordFailure["ForwardGraphRequired"],Module]

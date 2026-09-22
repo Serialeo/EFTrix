@@ -5,12 +5,17 @@ ClearAll[
   scalarEndpointPrescribedFactorQ,
   scalarEndpointOrdinaryPoleLimit,
   scalarEndpointBareRegulatorData,
-  scalarEndpointLocalConvergenceCertificate,
+  scalarEndpointLocalConvergenceCertificate, scalarEndpointInitialConvergenceDomain,
   scalarEndpointPoleBoundaryCertificate,
   scalarEndpointOrdinarySources,
-  scalarEndpointIntegralData,
-  EvaluateScalarEndpointIntegrals
+  scalarEndpointPrepare,scalarEndpointEvaluateCollection
 ];
+
+DefineIntegralReduction["ScalarEndpointMoment",<|
+  "Input"->ScalarEndpointCollectionIR,
+  "Domain"->"A complete validated scalar endpoint collection with common parameter assumptions; the exact Mellin/Bessel moment evaluator must prove a supported chart, endpoint convergence and regulator-meromorphic continuation for the combined density.",
+  "Prepare"->scalarEndpointPrepare,"Prepared"->Association,
+  "Evaluate"->scalarEndpointEvaluateCollection|>];
 
 scalarEndpointPrescribedFactorQ[expression_] := MatchQ[
   expression,
@@ -63,6 +68,23 @@ scalarEndpointBareRegulatorData[
   ];
   <|"Symbols"->symbols,"ParameterSymbols"->parameterSymbols|>
 
+];
+
+(* A returned condition is not by itself proof that the initial domain is
+   nonempty. Quantify the active continuation parameters and prove existence
+   under the retained background assumptions before issuing a certificate. *)
+scalarEndpointInitialConvergenceDomain[conditions_,active_List,background_List] := Module[
+  {domain,exists,unresolved},
+  unresolved=_Reduce|_Resolve|_Exists|_ForAll|_FullSimplify|_Failure|_Missing|$Failed|$Aborted;
+  domain=Quiet@Check[If[active==={},FullSimplify[conditions],Reduce[conditions,active,Reals]],$Failed];
+  If[domain===False || !FreeQ[domain,unresolved],
+    Return[scalarMomentFailure["ScalarEndpointInitialDomainUnresolved",<|"ReducedDomain"->domain|>]]];
+  exists=Quiet@Check[If[active==={},domain,With[{variables=active},Resolve[Exists[variables,domain],Reals]]],$Failed];
+  If[!FreeQ[exists,unresolved] ||
+      !TrueQ[Quiet@Check[FullSimplify[exists,Assumptions->And@@background],False]],
+    Return[scalarMomentFailure["ScalarEndpointInitialDomainNonemptinessUnproven",
+      <|"ReducedDomain"->domain,"ExistenceCondition"->exists|>]]];
+  domain
 ];
 
 scalarEndpointLocalConvergenceCertificate[
@@ -168,15 +190,8 @@ scalarEndpointLocalConvergenceCertificate[
           branchDomainConditions,
           conditions
         ];
-        domain=Quiet@Check[
-          If[
-            activeSymbols==={},
-            FullSimplify[domainConditions],
-            Reduce[domainConditions,activeSymbols,Reals]
-          ],
-          $Failed
-        ];
-        If[domain===$Failed||SameQ[domain,False],
+        domain=scalarEndpointInitialConvergenceDomain[domainConditions,activeSymbols,backgroundAssumptions];
+        If[FailureQ[domain],
           scalarMomentFailure[
             "ScalarEndpointLocalAbsoluteConvergenceDomainUnproven",
             <|"Endpoint"->endpoint,
@@ -375,7 +390,7 @@ scalarEndpointPoleBoundaryCertificate[
 scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
   {variables, declarations, assumptions, extra, frozen = {}, freeze,
    convert, expressions = {}, certificate, expression, regulatorData,
-   currentVariable, values, normalized, bindings, radialObjects},
+   currentVariable, values, normalized, bindings, radialObjects, failure},
   variables = Lookup[sources[[All,2]], "Parameter"];
   If[Keys[requirements] =!= {"KinematicAssumptions"} ||
       ! ListQ[requirements["KinematicAssumptions"]],
@@ -410,7 +425,7 @@ scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
     AtomQ[v], v,
     Head[v] === IRTransverseRadius, freeze[v],
     FreeQ[v,currentVariable] && FreeQ[v,_IRPolePrescription | _IRDeclaredIntegral |
-        _IRPlusDistribution | _IREndpointDelta | _IREndpointMeromorphicContinuation |
+        _IRPlusDistribution |
         _Integrate | _Inactive | _Failure], freeze[v],
     True, Throw[scalarMomentFailure["ScalarEndpointUnsupportedScalarNode",
       <|"NodeHead"->Head[v]|>]]
@@ -440,32 +455,23 @@ scalarEndpointOrdinarySources[sources_List, requirements_Association] := Module[
     Return[scalarMomentFailure["ScalarEndpointPositiveRadiusBranchRequired",
       <|"ScalarBindings"->bindings|>]]];
   normalized = MapThread[Function[{e,x},
-    Module[{r,k,c,expanded},
-      r = e /. (BesselK[n_,z_]) :> BesselK[n,scalarMomentSimplify[z,assumptions && 0<x<1]];
-      k = DeleteDuplicates[Cases[r,_BesselK,{0,Infinity}]];
-      expanded=If[k==={},r,Expand[r]];
-      c = (scalarMomentSimplify[Cancel[Together[Coefficient[expanded,#]]],
-        assumptions && 0<x<1]&) /@ k;
-      Total[MapThread[Times,{c,k}]] + scalarMomentSimplify[
-        Cancel[Together[r/.Thread[k->ConstantArray[0,Length[k]]]]],assumptions && 0<x<1]]],
+    Module[{r,linear},
+      r = e /. (BesselK[n_,z_]) :>
+        BesselK[n,scalarMomentSimplify[z,assumptions && 0<x<1]];
+      linear = scalarMomentLinearBesselData[r,x,assumptions && 0<x<1];
+      If[FailureQ[linear],linear,linear["ReconstructedExpression"]]]],
     {values,variables}];
+  failure=SelectFirst[normalized,FailureQ,None];
+  If[FailureQ[failure],Return[failure]];
   <|"Expressions"->normalized,"Variables"->variables,"Assumptions"->assumptions,
     "ScalarBindings"->bindings|>
 ];
 
-scalarEndpointIntegralData[sources_List,requirements_Association] := Module[
-  {validated, sourceBindings, identities, targets, converted, evaluated, bindings, value, context},
-  If[sources === {} || ! AllTrue[sources,MatchQ[#,_ScalarEndpointParameterizationIR]&],
-    Return[scalarMomentFailure["ScalarEndpointSourceListRequired"]]];
-  validated = ValidateScalarEndpointParameterizationIR /@ sources;
-  If[AnyTrue[validated,FailureQ],Return[SelectFirst[validated,FailureQ]]];
-  sourceBindings=Lookup[sources[[All,2]],"SourceBinding"];
-  identities=Lookup[sourceBindings,"ID"];
-  targets = Lookup[sources[[All,2]],"CalculationTarget"];
-  If[! DuplicateFreeQ[identities] || Length[DeleteDuplicates[targets]]=!=1,
-    Return[scalarMomentFailure["ScalarEndpointContributionOrRequestMismatch"]]];
-  converted = scalarEndpointOrdinarySources[sources,requirements];
-  If[FailureQ[converted],Return[converted]];
+scalarEndpointPrepare[ScalarEndpointCollectionIR[_,data_Association],_Association] :=
+  scalarEndpointOrdinarySources[data["Integrals"],data["Requirements"]];
+
+scalarEndpointEvaluateCollection[converted_Association] := Module[
+  {evaluated,bindings,value},
   evaluated = scalarMomentCombinedIntervalData[converted["Expressions"],
     converted["Variables"],converted["Assumptions"]];
   If[FailureQ[evaluated],Return[evaluated]];
@@ -474,21 +480,6 @@ scalarEndpointIntegralData[sources_List,requirements_Association] := Module[
   If[! FreeQ[value,Alternatives @@ Join[converted["Variables"],
         {_Integrate,_Inactive,_Failure,scalarMomentIntegrationCoordinate}]],
     Return[scalarMomentFailure["ScalarEndpointUnevaluatedIntegralRemaining"]]];
-  context=bareMergeAnalyticContexts[Append[Lookup[sources[[All,2]],"AnalyticContext"],
-    bareAnalyticContext[{},{},{converted["Assumptions"]/.bindings},
-      {"Positive real transverse radius; powers use the real logarithm on positive bases. Endpoint moments are continued meromorphically to the declared parameter domain, retaining regulator poles."},{}]]];
-  If[FailureQ[context],Return[context]];
-  <|"EvaluationKind"->"ScalarEndpointMeromorphicSum",
-    "Sources"->sourceBindings,
-    "Expression"->value,
-    "AnalyticContext"->context,
-    "BareRegulatorStatus"->"Retained",
-    "CalculationTarget"->First[targets]|>
+  IntegralReductionValue[value,<|"Conditions"->{converted["Assumptions"]/.bindings},
+    "BranchConventions"->{"Positive real transverse radius; powers use the real logarithm on positive bases. Endpoint moments are continued meromorphically to the declared parameter domain, retaining regulator poles."}|>]
 ];
-
-EvaluateScalarEndpointIntegrals[sources_List,requirements_Association] := Module[{data},
-  data=scalarEndpointIntegralData[sources,requirements];
-  If[FailureQ[data],data,BareIntegralEvaluationIR[
-    {sources[[All,1]],"ScalarEndpointMeromorphicSum"},data]]
-];
-EvaluateScalarEndpointIntegrals[_,_] := scalarMomentFailure["InvalidScalarEndpointIntegralInput"];

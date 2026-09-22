@@ -15,6 +15,9 @@ mathematicalViewSpec[_] := None;
 (* Reading a payload cannot audit or rebuild the transformation that produced
    it. Public transformation constructors and explicit Validate... calls own
    that obligation. Check just the representation needed to extract it. *)
+MathematicalExpressionView[object_BareMatrixElementResult] := Module[{bare=BareMatrixElementValue[object]},
+  If[FailureQ[bare],bare,MathematicalExpressionView[bare]]
+];
 MathematicalExpressionView[object_] := Module[{path,result},
   path=mathematicalViewSpec[Head[object]];
   If[path===None,Return[object,Module]];
