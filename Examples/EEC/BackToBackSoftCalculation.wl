@@ -10,37 +10,24 @@ Get[FileNameJoin[{DirectoryName[$InputFileName],"BackToBackSoftProblem.wl"}]];
 ClearAll[EECBackToBackSoftCalculation];
 
 EECBackToBackSoftCalculation[request_CalculationRequest,execution_Association] := Module[
-  {required,allowed,sourceExecution,integralExecution,declaration,threadPolicy,workerCounts},
+  {required,allowed,declaration,threadPolicy,workers},
   required={"QGRAFBackend","SquaredDistance"};
-  allowed=Join[required,{"SourceExecution","IntegralExecution","ThreadPolicy"}];
+  allowed=Join[required,{"CliffordBackend","ParallelWorkers","ThreadPolicy"}];
   If[!ContainsAll[Keys[execution],required] || Complement[Keys[execution],allowed]=!={},
     Return[Failure["ExplicitEECExecutionRequirements",<|"RequiredKeys"->required,
       "AllowedKeys"->allowed|>],Module]];
-  sourceExecution=Lookup[execution,"SourceExecution",<||>];
-  integralExecution=Lookup[execution,"IntegralExecution",<||>];
-  If[!AssociationQ[sourceExecution] || !AssociationQ[integralExecution] ||
-      Complement[Keys[sourceExecution],{"CliffordBackend","ParallelWorkers"}]=!={} ||
-      Complement[Keys[integralExecution],{"ParallelWorkers"}]=!={},
-    Return[Failure["InvalidEECStageExecutionOptions",<|
-      "SourceExecutionKeys"->{"CliffordBackend","ParallelWorkers"},
-      "IntegralExecutionKeys"->{"ParallelWorkers"}|>],Module]];
   threadPolicy=Lookup[execution,"ThreadPolicy",<||>];
   If[!AssociationQ[threadPolicy] || Complement[Keys[threadPolicy],{"ControllerThreads","WorkerThreads"}]=!={},
     Return[Failure["InvalidEECThreadPolicy",<||>],Module]];
-  workerCounts=Lookup[#,"ParallelWorkers",1]&/@{sourceExecution,integralExecution};
-  If[!AllTrue[workerCounts,IntegerQ[#] && #>0&],
-    Return[Failure["PositiveParallelWorkerCountRequired",<||>],Module]];
+  workers=Lookup[execution,"ParallelWorkers",1];
+  If[!IntegerQ[workers] || workers<1,Return[Failure["PositiveParallelWorkerCountRequired",<||>],Module]];
   declaration=EECBackToBackSoftProblem[request];
-  WithExecutionSession[Join[threadPolicy,<|"ParallelWorkers"->Max[workerCounts]|>],Module[{sources},
-    sources=BuildBareIntegralSources[declaration,execution["QGRAFBackend"],
-      "CliffordBackend"->Lookup[sourceExecution,"CliffordBackend",None],
-      "ParallelWorkers"->Lookup[sourceExecution,"ParallelWorkers",1]];
-    If[FailureQ[sources],Return[sources,Module]];
-    EvaluateBareIntegralCollection[sources["IntegralTasks"],<|
+  WithExecutionSession[Join[threadPolicy,<|"ParallelWorkers"->workers|>],
+    CalculateBareMatrixElement[declaration,execution["QGRAFBackend"],<|
       "LightConeFrame"->SCETIIPowerCounting["LightConeBasis"],
       "SquaredDistance"->execution["SquaredDistance"]|>,
-      "ParallelWorkers"->Lookup[integralExecution,"ParallelWorkers",1]]
-  ]]
+      "CliffordBackend"->Lookup[execution,"CliffordBackend",None],
+      "ParallelWorkers"->workers]]
 ];
 EECBackToBackSoftCalculation[___] := Failure["EECRequestAndExplicitExecutionRequired",<||>];
 
@@ -51,8 +38,7 @@ EECBackToBackSoftCalculation[___] := Failure["EECRequestAndExplicitExecutionRequ
      result=EECBackToBackSoftCalculation[EECSoftRequest[2],<|
        "QGRAFBackend"->QGRAFBackend["3.6",<|"Executable"->qgrafExecutable,
          "JobDirectory"->scratch|>],
-       "SourceExecution"-><|"CliffordBackend"->formBackend,"ParallelWorkers"->workers|>,
-       "IntegralExecution"-><|"ParallelWorkers"->workers|>,
+       "CliffordBackend"->formBackend,"ParallelWorkers"->workers,
        "SquaredDistance"->IRScalarParameter["EEC.bSquared",<|
          "Expression"->IRScalar[bSquared],"Domain"->Reals,
          "Assumptions"->{bSquared>0},"MassDimension"->-2|>]|>],

@@ -2,7 +2,7 @@
    an operation's arity. No evaluator is called to discover a route. Exact
    coordinate constructions and admissions are retained for execution once;
    later integration/convergence failures never select another operation. *)
-ClearAll[integralCollectionPreparation,integralSourcePreparation,
+ClearAll[integralCollectionPreparation,integralSourcePreparation,integralAdmissionGroupKey,
   integralScalingActions,integralLaplacePreparation,integralFourierPreparation,
   integralAutomaticPhaseSpaceCharts];
 
@@ -125,7 +125,7 @@ integralSourcePreparation[task_IntegralTaskIR,input_Association,context_Associat
 ];
 
 integralCollectionPreparation[tasks_List,inputs_List,context_Association] := Module[
-  {prepared={},units,groups,entry,endpoint=Unique["scalarEndpoint$"]},
+  {prepared={},entry,endpoint=Unique["scalarEndpoint$"]},
   If[Complement[Keys[context],{"LightConeFrame","SquaredDistance"}]=!={},
     Return[Failure["UnsupportedIntegrationContext",<|"Fields"->Keys[context]|>]]];
   If[Length[tasks]=!=Length[inputs] || inputs==={},
@@ -135,12 +135,20 @@ integralCollectionPreparation[tasks_List,inputs_List,context_Association] := Mod
     If[FailureQ[entry],Return[Failure["IntegralPlanningFailed",<|"SourceIndex"->i,
       "Cause"->entry,"AdmittedSourceIndices"->Range[i-1],"UnprocessedSourceIndices"->Range[i+1,Length[inputs]]|>],Module]];
     AppendTo[prepared,entry],{i,Length[inputs]}];
-  groups=GatherBy[Range[Length[prepared]],{Head[prepared[[#,"Input"]]],
-    prepared[[#,"Steps"]],prepared[[#,"Reduction"]]}&];
-  units=Map[Function[members,With[{first=prepared[[First[members]]]},
-    If[first["Reduction"]===None,IntegralPipelineMap[members,first["Steps"]],
-      IntegralPipelineGroup[members,first["Steps"],first["Reduction"]]]]],groups];
-  <|"Inputs"->Lookup[prepared,"Input"],"Plan"->IntegralCollectionPlan[units]|>
+  prepared
+];
+
+(* Admission must determine the full summation key before preparation can be
+   split into independent groups. No topology class or observed prefix is a
+   completion proof. The Fourier chain preserves CalculationTarget exactly;
+   its endpoint reducer's group key is precisely that target. *)
+integralAdmissionGroupKey[entry_Association] := Which[
+  entry["Steps"]==={},
+    integralPipelineGroupKey[entry["Reduction"][[1]],entry["Input"]],
+  entry["Reduction"][[1]]===EvaluateScalarEndpointIntegrals &&
+      MatchQ[entry["Input"],_TransverseFourierSourceIR],
+    entry["Input"][[2,"CalculationTarget"]],
+  True,Failure["IntegralSummationMembershipNotAdmitted",<||>]
 ];
 
 integralPipelinePreparedBinding[ScalarEndpointParameterizationIR[_,data_Association]] := data["SourceBinding"];

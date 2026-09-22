@@ -695,7 +695,7 @@ MergeIBPFamilyInventories[inventories_List, expectedInputCount_Integer] /;
 
 (* The public entry validates every supplied chunk. The bounded executor may
    call this implementation only with the unchanged inventories accepted by
-   ibpExecutionValidateResponse during its current invocation. No persisted
+   ibpInventoryConstructionValidateResponse during its current invocation. No persisted
    validation flag or caller-provided evidence bypasses the public boundary. *)
 ibpFamilyInventoryMergeValidated[inventories_List, expectedInputCount_Integer] /;
     expectedInputCount >= 0 := Module[

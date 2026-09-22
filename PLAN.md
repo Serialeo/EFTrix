@@ -4,9 +4,9 @@
 
 开发基线只有 `/workspace/EFTrix` 当前 `main` 工作树，当前已提交恢复入口为本分支 Git `HEAD`（用 `git log -1` 确认具体提交）；提交身份不代表完整物理验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
 
-当前待验收候选包括 Bare／Integration 接口重组、紧凑最终对象与逐图 ledger，以及第二份 review 对应的执行和数据流整改：共享 backend 生命周期与 FORM 分块解析、realization 连续消费和动态队列、并发坐标准入、紧凑 evaluation 内容关联、IBP 内部增量累积，以及恒定字段和错误接口删除。当前接口采用 EFT 模型声明、矩阵元编译和显式 IntegralPipeline 命名；Calculation/Bare、Integration、Execution、IR、Diagnostics、Presentation 与各 backend 按实际职责分离。当前职责与接口见 ARCHITECTURE；当前调度与紧凑表示已用于 fresh EEC 一圈及完整二圈请求，FORM／TFORM 已做有限原生检查；其余真实模型、多域及 IBP 原生后端仍待验收，不能称为普遍稳定能力。
+当前待验收候选包括 Bare／Integration 接口重组、紧凑最终对象与逐图 ledger，以及第二份 review 对应的执行和数据流整改：共享 backend 生命周期与 FORM 分块解析、realization 连续消费和动态队列、并发坐标准入、紧凑 evaluation 内容关联、IBP 内部增量累积，以及恒定字段和错误接口删除。当前接口采用 EFT 模型声明、矩阵元编译和显式 IntegralPipeline 命名；Calculation/Bare、Integration、Execution、IR、Diagnostics、Presentation 与各 backend 按实际职责分离。当前职责与接口见 ARCHITECTURE；此前版本的调度与表示曾用于 fresh EEC 一圈及完整二圈请求，FORM／TFORM 已做有限原生检查；0.2 所列当前准入、传输收缩和统一 source→integration 队列候选仍待新的真实请求验收，既往运行结论不覆盖这些后续修改。其余真实模型、多域及 IBP 原生后端仍待验收。
 
-**用户已恢复 EEC soft function 一圈及完整二圈实测；其他真实请求仍待安排。** 已有执行、数据流和命名／模块边界改动仍包含本轮 review 指出的结构问题，不能统称整改完成；此前 EEC 一圈及完整二圈的 Bare 路径与 CPU／内存采样已运行，当前 EEC 二圈串并行 Bare 已精确一致，ledger 已支持同次逐图记录与实际积分分组；独立物理检验和更高阶验收仍未完成。下一恢复入口是 0.2 的剩余结构整改与性能瓶颈分析，再按 0.1 扩展验收范围。有限包加载、合成数据流和执行协议检查不构成物理验收，也不能证明任意高圈输入的性能。此前局部数学证明仅在明确适用条件内有效；没有实测证据的方向不记作已排除路线。旧输出不作为当前正确性依据。
+**用户已恢复 EEC soft function 一圈及完整二圈实测；其他真实请求仍待安排。** 已有执行、数据流和命名／模块边界改动仍包含本轮 review 指出的结构问题，不能统称整改完成；此前 EEC 一圈及完整二圈的 Bare 路径与 CPU／内存采样已运行，此前版本的 EEC 二圈串并行 Bare 曾精确一致，ledger 已支持同次逐图记录与实际积分分组；独立物理检验和更高阶验收仍未完成。下一恢复入口是 0.2 的剩余结构整改与性能瓶颈分析，再按 0.1 扩展验收范围。有限包加载、合成数据流和执行协议检查不构成物理验收，也不能证明任意高圈输入的性能。此前局部数学证明仅在明确适用条件内有效；没有实测证据的方向不记作已排除路线。旧输出不作为当前正确性依据。
 
 完整 integrated Bare 的数据边界仍是 `BareMatrixElementIR`：全部 supplied sources 一一覆盖、所有积分完成且 regulator 依赖原样保留。保留当前紧凑最终对象及同次结果供 ledger 消费的方向；来源对应关系只在本次构造中用于 coverage/content matching，不进入最终结果，读取不得重新执行 evaluator。`CalculationRequest` 的 Bare regulator 声明与禁止 regulator limit/asymptotic/Laurent expansion 的约束继续有效。现有零变量、纯虚、一实及受限双实解析算法不重复建设。Euler family/master 的测度匹配不替代完整源贡献与请求覆盖；双实的 `3F2`／Kampé de Fériet 解析表示和精确零分支也都只在各自数学范围内使用，真实双实贡献及完整请求的剩余验收见下文。
 
@@ -39,14 +39,12 @@ resolver 共享、角像复用、已删除的无消费者矩阵通道、payload 
 当前源码包含契约与后端修正，以及 Bare／Integration 内部编排分离、紧凑数学输入，光锥／虚圈、phase-space／Fourier／radial／endpoint 和 coupled-transverse 表示祖先链删除；用户入口只声明物理与几何，不选择内部算法。这些源码修改不是任意真实请求的验收结论。本次源码提交不包含本地 Reports 运行产物的改动；不读取其中输出作为依据。提交后新增的未提交修改须通过 git status 单独确认。以下只列仍未完成的工作：
 
 - 当前未提交的数学准入规划已替换 cut／loop 计数选链，并拆分 scaling、single-cut Laplace、null Euler 与 Fourier 的 admission/evaluation；尚需真实有限支撑输入、RV、共同域双实及串并行来源覆盖验收，不能沿用此次改造前的一圈／二圈运行结论。新规划只做坐标构造与准入，已选积分步骤失败直接传播；单实/虚圈核在准入时分解，双实完整组的 endpoint 条件和 Fourier 后续 radial/endpoint 条件仍在实际输入产生后证明。当前自动 Fourier 链要求已声明正质量 chart 尺度、单径向/单标量坐标、径向无关 support/regulator 和单位置正距离；多位置几何、无可用正质量尺度及未获准入的径向/endpoint 数学族按真实需求扩展。IBP/coupled-transverse 的自动表示→后端→解析 master→Bare 闭合仍未接入。
-- 当前 EEC 完整二圈 Bare 已在 fresh 请求中作串并行精确对照；更广 RV／非零双实输入、region 诊断与高负载工作集仍需验收。用户不传操作计划；Bare 只管理目标、来源完整性与装配，Integration 自行建立数学步骤和必要的完整求和类。更广算法只有实际数学输入需要时才扩展准入，不能引入 measurement 名称路由或失败后试算法。
+- 此前版本的 EEC 完整二圈 Bare 曾在 fresh 请求中作串并行精确对照；当前修改仍须重新验收；更广 RV／非零双实输入、region 诊断与高负载工作集仍需验收。用户不传操作计划；Bare 只管理目标、来源完整性与装配，Integration 自行建立数学步骤和必要的完整求和类。更广算法只有实际数学输入需要时才扩展准入，不能引入 measurement 名称路由或失败后试算法。
 - 紧凑 phase-space→Fourier→radial→endpoint 及 coupled-transverse 表示仍需真实有限支撑／多向量源、处方与解析域交接、同次 ledger 和工作集验收。当前端点直接消费参数／域／分支，普通 Bare 验证上下文不保留完整源任务；这些修改不扩大算法范围。固定特殊维数使 Fourier 幂因子消失的径向输入、Bessel argument 在两个端点都为有限正常数的端点核，仍不在当前识别范围内；按实际数学需求补充相应准入与证明。IBP 等其他路径按实际消费者需要接入紧凑数学边界，不能为旧对象增加兼容读取。
-- 把 regulator 声明态与物化态分成明确的构造边界，删除同一个 `BareIntegrandIR` 上靠字段存在性识别阶段的路径；保持当前数学表示中真实 measure、support 和 branch 的唯一所有权。
-- 当前调度已按游标生成 realization、优先消费后继并复用请求范围 worker；阶段上下文及时清空，线程策略显式且默认保留 runtime 设置。有限 EEC 实测的并行收益仍小，worker 总 PSS 随并发明显增加。下一步分析 source 组装、必要聚合与传输的实际耗时组成；不继续以扩大并发代替算法改造，不设置内存配额。双实成员只有共同数学准入后才能分组；若实际输入允许更早确定成员，须先证明完整分组再闭合，不能拆开必要相消。
+- 当前调度已按游标生成 realization、优先消费后继并复用请求范围 worker；阶段上下文及时清空，线程策略显式且默认保留 runtime 设置。有限 EEC 实测的并行收益仍小，worker 总 PSS 随并发明显增加。当前未提交的 realization 结果收缩候选在 worker 首次发送固定上下文、后续只发送逐项载荷；controller 精确归组并只保留一次共同字段，完整覆盖闭合后才交给 worker 求和。求和描述现已逐对象构造一次，约束证明与描述分开，内部闭合不重复公共入口检查；双实 key 已改用当前坐标／域、实际平方距离与假设，完整 Parameters/Regulators 的 ParameterDomain 副本已删除。当前统一 `CalculateBareMatrixElement` 候选已接通 source 完成后的逐项准入和独立积分，求和集合在全部 source 准入后按实际数学键封闭，各组独立准备／求值；worker 只接收当前操作定义，成员与覆盖清单留在 controller。仍需新入口真实 source 请求、多数学组错开完成、双实必要相消的串并行数学结果、参数／处方交接、覆盖、异常清理与峰值工作集验收；局部合成检查不证明实际内存收益。下一步分析 source 组装、必要聚合与传输的实际耗时组成；不继续以扩大并发代替算法改造，不设置内存配额。双实成员只有共同数学准入后才能分组；若实际输入允许更早确定成员，须先证明完整分组再闭合，不能拆开必要相消。
 - FORM live reader 已随 stdout 推进解析，不积累完整 payload；较大有限精确多项式和真实源组装已调用当前原生 FORM。其余高增长代数族的解析树／表达式工作集与 FORM/TFORM 线程组合仍需按实际输入验收；不从有限检查推广到任意大输出。
 - Bare `AnalyticContext` 在双实、RV、scalar endpoint 与零积分路径的真实输入交接、冲突参数处理和通用条件合并仍需集中验收；保持最终对象精简，不能把初始收敛带变成延拓后的限制，不能重新引入 source/witness 树。
 - NeatIBP 新独占目录路径仍需实际最小 family reduction、同父目录并发与中止/后代进程清理验收；统一 Execution 的协议检查不等于原生 NeatIBP 验收。
-- 按实际职责整理 `RunIBPFamilyInventory` 的投影／inventory 构造命名，同步公开符号、加载表、调用者、Example 和文档；不建立兼容别名。
 
 
 ## 1. RV／RR 表示与后端交接
@@ -107,7 +105,7 @@ resolver 共享、角像复用、已删除的无消费者矩阵通道、payload 
 
 ## 3. 请求级终端闭合
 
-后续 Bare 请求级接续统一使用 `AssembleBareMatrixElement` 的逐一覆盖与 source-content matching 语义；一次终端 Bare 调用只建立一份 source validation data 和一份 evaluation/source-chain data，随后执行一次 exact coverage/content-matching 检查。检查成功只推进当前控制流，不生成可供后续消费的 verification token；最终 matrix assembly 与可选 ledger 复用实际 source/evaluation 数据，成功后不把完整 source/evaluation 链带入 `BareMatrixElementIR`。Bare 完成条件不是“表达式看起来为零”、不是“后端无 master”，也不是 regulator limit 已经执行；而是当前完整 source 集合的每一项都已经得到无残留积分的 exact regulator-dependent 解析结果，并能够共同构成紧凑的 `BareMatrixElementIR`。有限支撑 OPMC 与新 master 家族都必须接入这一边界。
+后续 Bare 请求级接续统一使用 `AssembleBareMatrixElement` 的逐一覆盖与 source-content matching 语义；终端 matrix assembly 与可选 ledger 复用本次 source validation data 和 evaluation bindings；统一入口的 source 数据按已完成 cut 登记，终端再合并。完整调用链仍有 task／流水线边界校验、队列接收及结束覆盖检查，以及 Bare 终端的 target/content matching，不能记为全链仅校验一次。后续减少重复检查须先证明各自覆盖的约束已保留，不以计数下降替代正确性。检查不生成可供后续消费的 verification token，完整 source/evaluation 链不进入 `BareMatrixElementIR`。Bare 完成条件不是“表达式看起来为零”、不是“后端无 master”，也不是 regulator limit 已经执行；而是当前完整 source 集合的每一项都已经得到无残留积分的 exact regulator-dependent 解析结果，并能够共同构成紧凑的 `BareMatrixElementIR`。有限支撑 OPMC 与新 master 家族都必须接入这一边界。
 
 对 `Bare` 请求，不执行 regulator expansion，不擅自增加反项或重整化；一般 `D`、rapidity regulator 及其亚纯 poles 原样保留。严格 scaleless virtual integral 在纯 DR 中仍允许按其亚纯恒等式为零。`Subtracted`／`Renormalized` 等物理阶段按用户请求另行定义；完整 Bare 之后的 regulator／Laurent expression expansion 由调用者自行处理，EFTrix 不再提供自动展开模块。
 

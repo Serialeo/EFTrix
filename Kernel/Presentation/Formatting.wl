@@ -503,14 +503,7 @@ EFTrix`BareIntegrandIR /: MakeBoxes[
   },
   {
     eftrixPresentationField["Measurement", Lookup[data, "MeasurementID", Missing["NotAvailable"]]],
-    eftrixPresentationField[
-      "Rapidity prescription",
-      Replace[
-        Lookup[data, "RapidityRegulatorPrescription", Missing["NotAvailable"]],
-        EFTrix`RapidityRegulatorPrescription[prescriptionID_, _Association] :> prescriptionID
-      ]
-    ],
-    {"Details", "Use InputForm for the full expression, measure records, bases, and provenance."}
+    {"Details", "Use InputForm for the full expression, declared cut measure, bases, and provenance."}
   },
   StandardForm
 ];
@@ -523,6 +516,56 @@ EFTrix`BareIntegrandIR /: Format[
   {
     {"Stage", "bare-integrand"},
     eftrixPresentationField["LeadingPower", eftrixPresentationLeadingPower[object]],
+    eftrixPresentationField[
+      "Result",
+      eftrixPresentationExpressionState[
+        Lookup[data, "Expression", Missing["NotAvailable"]]
+      ]
+    ],
+    {"PhysicalResult", "not-integrated"}
+  }
+];
+
+EFTrix`CutPhaseSpaceIntegrandIR /: MakeBoxes[
+  object : EFTrix`CutPhaseSpaceIntegrandIR[_, data_Association],
+  StandardForm
+] := eftrixPresentationSummaryBoxes[
+  EFTrix`CutPhaseSpaceIntegrandIR,
+  object,
+  {
+    {"Stage", "materialized cut phase-space integrand"},
+    eftrixPresentationField[
+      "Result",
+      eftrixPresentationExpressionState[
+        Lookup[data, "Expression", Missing["NotAvailable"]]
+      ]
+    ],
+    {"Physical result", "not integrated"}
+  },
+  {
+    eftrixPresentationField[
+      "Rapidity prescription",
+      Replace[
+        Lookup[data, "RapidityRegulatorPrescription", Missing["NotAvailable"]],
+        {
+          None -> "none",
+          EFTrix`RapidityRegulatorPrescription[prescriptionID_, _Association] :>
+            prescriptionID
+        }
+      ]
+    ],
+    {"Details", "Use InputForm for the materialized expression, cut measure, and phase-space data."}
+  },
+  StandardForm
+];
+
+EFTrix`CutPhaseSpaceIntegrandIR /: Format[
+  object : EFTrix`CutPhaseSpaceIntegrandIR[_, data_Association],
+  OutputForm
+] := eftrixPresentationOutputString[
+  EFTrix`CutPhaseSpaceIntegrandIR,
+  {
+    {"Stage", "materialized-cut-phase-space"},
     eftrixPresentationField[
       "Result",
       eftrixPresentationExpressionState[

@@ -96,7 +96,7 @@ nullEikonalLoopEvaluateAdmitted[admission_Association] := Module[
   LoopIntegratedCutKernelIR[
     id,
     Join[KeyTake[data,{"SourceBinding","CalculationTarget","Assumptions","AnalyticContext",
-      "SupportFactors","ParameterDomain","Frame","Dimension","Positions","Character","CharacterArgument"}],
+      "SupportFactors","Frame","Dimension","Positions","Character","CharacterArgument"}],
       <|"AnalyticContext"->analyticContext,"Expression"->expr data["Character"],"Kernel"->expr,
         "CutCount"->1,"LoopCount"->0,"Coordinates"->remaining|>]
 

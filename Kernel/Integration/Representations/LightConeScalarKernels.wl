@@ -144,7 +144,6 @@ lightConeScalarKernelData[data_Association, frame_Association] := Catch[Module[
   <|"SourceBinding"->data["SourceBinding"],"CalculationTarget"->data["CalculationTarget"],
     "Assumptions"->assumptions,"AnalyticContext"->data["AnalyticContext"],
     "SupportFactors"->integ["SupportFactors"],
-    "ParameterDomain"->KeyTake[data,{"Parameters","Regulators"}],
     "Frame"->frame,"Dimension"->dim,
     "PlusCoordinates"->(lcPlus/@Range[Length[cut]]),
     "LoopCount"->Length[loops],"CutCount"->Length[cut],"Positions"->positions,
@@ -162,13 +161,11 @@ BuildLightConeScalarKernel[___] := lightConeScalarFailure["IntegralTaskAndDeclar
    task to recursively validate. The constructor already proved the chart. *)
 lightConeScalarStructureQ[data_Association] :=
   ContainsAll[Keys[data],{"SourceBinding","CalculationTarget","Assumptions","AnalyticContext",
-    "SupportFactors","ParameterDomain","Frame","Dimension","LoopCount","CutCount","Positions",
+    "SupportFactors","Frame","Dimension","LoopCount","CutCount","Positions",
     "Coordinates","Expression","Character","CharacterArgument","Kernel"}] &&
   AssociationQ[data["SourceBinding"]] &&
   Sort[Keys[data["SourceBinding"]]]==={"ID","Signature"} && IntegerQ[data["SourceBinding"]["Signature"]] &&
-  AssociationQ[data["Frame"]] && AssociationQ[data["ParameterDomain"]] &&
-  ContainsAll[Keys[data["ParameterDomain"]],{"Parameters","Regulators"}] &&
-  AllTrue[Lookup[data["ParameterDomain"],{"Parameters","Regulators"}],AssociationQ] &&
+  AssociationQ[data["Frame"]] &&
   AssociationQ[data["CalculationTarget"]] && bareAnalyticContextQ[data["AnalyticContext"]] &&
   IntegerQ[data["CutCount"]] && data["CutCount"]>=0 &&
   IntegerQ[data["LoopCount"]] && data["LoopCount"]>=0 &&

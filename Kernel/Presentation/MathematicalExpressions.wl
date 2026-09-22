@@ -3,7 +3,7 @@
    validated source object; no factor is multiplied into the payload again. *)
 ClearAll[mathematicalViewSpec, MathematicalExpressionView];
 mathematicalViewSpec[IRDeclaredIntegral] := {3};
-mathematicalViewSpec[IntegralTaskIR | BareIntegrandIR |
+mathematicalViewSpec[IntegralTaskIR | BareIntegrandIR | CutPhaseSpaceIntegrandIR |
     RadialBesselReductionIR | LightConeScalarKernelIR | LoopIntegratedCutKernelIR |
     FamilyIntegralEvaluationIR | BareIntegralEvaluationIR | BareMatrixElementIR] := {2,"Expression"};
 mathematicalViewSpec[PhaseSpaceParameterizationIR | TransverseFourierReductionIR |

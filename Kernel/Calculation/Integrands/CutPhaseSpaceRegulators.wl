@@ -10,7 +10,8 @@ ClearAll[
   rapidityCutPhaseSpaceFactor,
   rapidityMaterializePhaseSpaceExpression,
   rapidityMaterializeCutMeasureData,
-  rapidityApplyFromContext,
+  rapidityMaterializedCutParticles,
+  rapidityMaterializeCutPhaseSpaceIntegrand,
   ApplyCutPhaseSpaceRegulator
 ];
 
@@ -218,73 +219,60 @@ rapidityMaterializeCutMeasureData[
   If[FailureQ[failure], failure, result]
 ];
 
-rapidityApplyFromContext[
-  integrand : BareIntegrandIR[integrandID_, data_Association],
-  problemID_, context_Association
+rapidityMaterializedCutParticles[particles_List] := Replace[
+  particles,
+  CutParticleIR[id_, particleData_Association] :>
+    CutParticleIR[id, KeyDrop[particleData, "PhaseSpaceFactors"]],
+  {1}
+];
+
+
+rapidityMaterializeCutPhaseSpaceIntegrand[
+  BareIntegrandIR[integrandID_, data_Association],
+  context_Association
 ] := Module[
   {
-    validation,
     declarations,
+    binding,
+    prescription,
     rapidityFactors,
     materializationRules,
     expression,
+    integrationDomainExpression,
     cutMeasureData,
-    updates,
-    result
+    cutParticles,
+    materializedData
   },
-  validation = ValidateBareIntegrandIR[integrand];
-  If[FailureQ[validation], Return[validation]];
-  If[AnyTrue[{"RapidityFactors", "RapidityRegulatorBinding", "RapidityRegulatorPrescription"},
-      KeyExistsQ[data, #] &],
-    Return[Failure[
-      "RapidityRegulatorAlreadyApplied",
-      <|"IntegrandID" -> integrandID,
-        "MessageTemplate" -> "Rapidity factors have already been materialized. Apply the prescription to the original bare integrand, not to an already regulated result.",
-        "MessageParameters" -> {}|>
-    ]]
-  ];
-  If[
-    ! SameQ[Lookup[data, "ProblemID", Missing["NotSpecified"]], problemID],
-    Return[Failure[
-      "RapidityIntegrandProblemMismatch",
-      <|
-        "IntegrandProblemID" -> Lookup[
-          data,
-          "ProblemID",
-          Missing["NotSpecified"]
-        ],
-        "CompiledProblemID" -> problemID,
-        "MessageTemplate" ->
-          "The bare integrand belongs to a different compiled problem. Apply the rapidity regulator with the CompiledMatrixElementProblem that produced this integrand.",
-        "MessageParameters" -> {}
-      |>
-    ]]
-  ];
-  declarations = CutMeasurePhaseSpaceFactors[
-    data["CutMeasureData"]
-  ];
+  declarations = CutMeasurePhaseSpaceFactors[data["CutMeasureData"]];
   If[FailureQ[declarations], Return[declarations]];
-  If[context["Binding"] === None,
+
+  binding = context["Binding"];
+  If[binding === None,
     If[declarations =!= {},
       Return[Failure[
         "RapidityBindingRequired",
-        <|
-          "CutPhaseSpaceFactors" -> declarations,
-          "MessageTemplate" ->
-            "This integrand contains rapidity-regulator declarations, but the compiled problem has no active rapidity binding.",
-          "MessageParameters" -> {}
-        |>
+        <|"CutPhaseSpaceFactors" -> declarations|>
       ]]
     ];
-    result = BareIntegrandIR[
-      integrandID,
-      Join[
+    materializedData = Join[
+      KeyTake[
         data,
-        <|"RapidityFactors" -> {}|>
-      ]
+        Join[
+          cutPhaseSpaceIntegrandInheritedKeys,
+          cutPhaseSpaceIntegrandOptionalKeys
+        ]
+      ],
+      <|
+        "CutParticles" -> rapidityMaterializedCutParticles[data["CutParticles"]],
+        "RapidityFactors" -> {},
+        "RapidityRegulatorBinding" -> None,
+        "RapidityRegulatorPrescription" -> None
+      |>
     ];
-    Return[result]
+    Return[CutPhaseSpaceIntegrandIR[integrandID, materializedData]]
   ];
+
+  prescription = context["Prescription"];
   rapidityFactors = rapidityCutPhaseSpaceFactor[context, #] & /@ declarations;
   If[! FreeQ[rapidityFactors, _Failure],
     Return[Failure[
@@ -292,6 +280,7 @@ rapidityApplyFromContext[
       <|"Factors" -> rapidityFactors|>
     ]]
   ];
+
   materializationRules = MapThread[
     Rule,
     {declarations, rapidityFactors}
@@ -301,34 +290,62 @@ rapidityApplyFromContext[
     materializationRules
   ];
   If[FailureQ[expression], Return[expression]];
+  integrationDomainExpression = rapidityMaterializePhaseSpaceExpression[
+    data["IntegrationDomainExpression"],
+    materializationRules
+  ];
+  If[FailureQ[integrationDomainExpression], Return[integrationDomainExpression]];
   cutMeasureData = rapidityMaterializeCutMeasureData[
     data["CutMeasureData"],
     materializationRules
   ];
   If[FailureQ[cutMeasureData], Return[cutMeasureData]];
-  updates = <|
-    "Expression" -> expression,
-    "CutMeasureData" -> cutMeasureData,
-    "RapidityFactors" -> rapidityFactors,
-    "RapidityRegulatorBinding" -> context["Binding"],
-    "RapidityRegulatorBindingSource" -> context["BindingSource"],
-    "RapidityRegulatorPrescription" -> context["Prescription"]
-  |>;
-  result = BareIntegrandIR[integrandID, Join[data, updates]];
-  validation = ValidateBareIntegrandIR[result];
-  If[FailureQ[validation], validation, result]
-];
 
+  materializedData = Join[
+    KeyTake[
+      data,
+      Join[
+        cutPhaseSpaceIntegrandInheritedKeys,
+        cutPhaseSpaceIntegrandOptionalKeys
+      ]
+    ],
+    <|
+      "Expression" -> expression,
+      "IntegrationDomainExpression" -> integrationDomainExpression,
+      "CutMeasureData" -> cutMeasureData,
+      "CutParticles" -> rapidityMaterializedCutParticles[data["CutParticles"]],
+      "RapidityFactors" -> rapidityFactors,
+      "RapidityRegulatorBinding" -> binding,
+      "RapidityRegulatorPrescription" -> prescription
+    |>
+  ];
+  CutPhaseSpaceIntegrandIR[integrandID, materializedData]
+];
 ApplyCutPhaseSpaceRegulator[
-  integrand_BareIntegrandIR,
+  integrand : BareIntegrandIR[_, data_Association],
   CompiledMatrixElementProblem[problemID_,problemData_Association]
-] := Module[{context=rapidityContext[problemData]},
-  If[FailureQ[context],context,rapidityApplyFromContext[integrand,problemID,context]]
+] := Module[{validation, context},
+  validation = ValidateBareIntegrandIR[integrand];
+  If[FailureQ[validation], Return[validation]];
+  If[! SameQ[data["ProblemID"], problemID],
+    Return[Failure[
+      "RapidityIntegrandProblemMismatch",
+      <|
+        "IntegrandProblemID" -> data["ProblemID"],
+        "CompiledProblemID" -> problemID
+      |>
+    ]]
+  ];
+  context = rapidityContext[problemData];
+  If[
+    FailureQ[context],
+    context,
+    rapidityMaterializeCutPhaseSpaceIntegrand[integrand, context]
+  ]
 ];
 
 ApplyCutPhaseSpaceRegulator[integrand_, problem_] := Failure[
   "InvalidRapidityApplicationInput",
   <|"IntegrandHead" -> Head[integrand], "ProblemHead" -> Head[problem],
-    "MessageTemplate" -> "ApplyCutPhaseSpaceRegulator expects a bare integrand and its compiled problem.",
-    "MessageParameters" -> {}|>
+    "ExpectedInput" -> "BareIntegrandIR and CompiledMatrixElementProblem"|>
 ];

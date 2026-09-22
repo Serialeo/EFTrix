@@ -1,5 +1,6 @@
 (* Called after the source task boundary has validated the current task.
-   Source/report metadata remains with the Bare request and diagnostics. *)
+   This projection omits the enclosing task and contribution metadata but keeps
+   Parameters, Regulators and SourceMomentumRouting as current nested records. *)
 ClearAll[integralTaskMathematicalInput];
 integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module[{data=task[[2]]},
   <|"Expression"->data["Expression"],

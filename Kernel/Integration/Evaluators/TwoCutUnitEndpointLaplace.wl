@@ -11,7 +11,7 @@ ClearAll[
   EvaluateTwoCutUnitEndpointLaplaceIntegral,
   twoCutLaplaceSourceContext,
   twoCutLaplacePreparedGroup,
-  twoCutLaplacePreparedData,
+  evaluatePreparedTwoCutLaplaceGroup,
   prepareTwoCutLaplaceSource,
   evaluateTwoCutLaplaceSources,
   twoCutLaplaceCharacter,
@@ -223,7 +223,10 @@ twoCutLaplaceEulerMoment[
    character. Keep every density with the same key together: cancellation may
    be necessary before endpoint integration. Graph/report identities and the
    density itself cannot split this class. Exact equality is conservative;
-   no unproved regulator or parameter equivalence is inferred. *)
+   no unproved regulator or parameter equivalence is inferred. Parameter
+   declarations are merged in AnalyticContext (including conflict checks).
+   Materialized regulators and signed boundary values remain in each Kernel;
+   their upstream record layout is not a summation condition. *)
 twoCutLaplaceSourceContext[source_, requirements_Association] := Module[
   {context, data, target, character, compactData, compactContext},
   context = cutLaplaceContext[source, requirements];
@@ -265,9 +268,8 @@ twoCutLaplaceSourceContext[source_, requirements_Association] := Module[
     "Context" -> compactContext,
     "Character" -> character,
     "SummationKey" -> {
-      data["Dimension"], data["Positions"], data["Frame"],
-      data["ParameterDomain"], target,
-      context["DistanceParameter"], context["Assumptions"], character
+      data["Dimension"], data["Positions"], context["Frame"],
+      target, context["SquaredDistance"], context["Assumptions"], character
     }
   |>
 ];
@@ -292,7 +294,10 @@ twoCutLaplacePreparedGroup[prepared_List] := Module[{context,analyticContext},
         KeyTake[entry["Context"]["Data"],{"SourceBinding","Kernel"}]]],prepared]|>
 ];
 
-twoCutLaplacePreparedData[group_Association] := Catch[Module[
+(* Evaluate one complete admitted mathematical group: sum current densities,
+   resolve prescription boundaries, separate homogeneous factors, integrate
+   angles and endpoint moments, and assemble the exact analytic result. *)
+evaluatePreparedTwoCutLaplaceGroup[group_Association] := Catch[Module[
   {
     fail,data,context,char,dim,dimSymbol,H,b2,
     assumptions,ids,P=twoCutLaplaceTotalPlus,W=twoCutLaplaceTotalProduct,
@@ -597,8 +602,9 @@ twoCutLaplacePreparedData[group_Association] := Catch[Module[
     "CalculationTarget"->target
   |>],twoCutLaplaceTag];
 
-(* Preparation is an internal pipeline operation. Its output contains the
-   admitted current density and mathematical grouping key, never its ancestors. *)
+(* Admission retains the scalar Kernel and SourceBinding, target, dimension,
+   positions/frame, resolved distance, assumptions, AnalyticContext, character
+   and SummationKey. It does not perform the group integral. *)
 prepareTwoCutLaplaceSource[source_LightConeScalarKernelIR,requirements_Association] := Module[{data},
   data=twoCutLaplaceSourceContext[source,requirements];
   If[FailureQ[data],data,TwoCutLaplaceSourceIR[source[[1]],data]]
@@ -609,7 +615,7 @@ integralPipelinePreparedBinding[TwoCutLaplaceSourceIR[_,data_Association]] := da
 
 evaluateTwoCutLaplaceSources[sources:{__TwoCutLaplaceSourceIR}] := Module[{group,data},
   group=twoCutLaplacePreparedGroup[#[[2]]&/@sources];If[FailureQ[group],Return[group]];
-  data=twoCutLaplacePreparedData[group];
+  data=evaluatePreparedTwoCutLaplaceGroup[group];
   If[FailureQ[data],data,BareIntegralEvaluationIR[{First/@sources,data["EvaluationKind"]},data]]
 ];
 evaluateTwoCutLaplaceSources[___] := twoBodyAngleFailure["PreparedTwoCutSourcesRequired"];

@@ -6,6 +6,7 @@
 
 ClearAll[
   bareTaskCollectionValidationData,
+  bareSourceBoundary,
   bareSourceCollectionCheck,
   bareSourceCollectionData,
   bareEvaluationValidationData,
@@ -17,62 +18,23 @@ ClearAll[
 
 (* Validate the target before doing any integration. Completeness of graph
    enumeration remains the source builder's obligation, not a list heuristic. *)
-bareSourceCollectionCheck[tasks_List] := Module[
-  {targets,problems,metadata,orders},
-  targets=#[[2,"CalculationTarget"]]&/@tasks;
-  If[
-    tasks==={} ||
-      !SameQ@@targets ||
-      Lookup[First[targets],"Stage",None]=!="Bare" ||
-      Lookup[
-        First[targets],
-        "Renormalization",
-        Missing["NotSpecified"]
-      ]=!=None,
-    Return[
-      bareEvaluationFailure[
-        "CommonBareCalculationTargetRequired"
-      ]
-    ]
-  ];
+bareSourceBoundary[task_IntegralTaskIR] := Module[
+  {target=task[[2,"CalculationTarget"]],metadata=task[[2,"ContributionIdentity","ContributionMetadata"]],order},
+  If[Lookup[target,"Stage",None]=!="Bare" || Lookup[target,"Renormalization",Missing["NotSpecified"]]=!=None,
+    Return[bareEvaluationFailure["CommonBareCalculationTargetRequired"]]];
+  If[task[[2,"RegionExpansion"]]=!=None || Lookup[metadata,"SubtractionRegion",None]=!="None",
+    Return[bareEvaluationFailure["UnsubtractedBareSourcesRequired"]]];
+  order=Lookup[metadata,"PerturbativeOrder",None];
+  If[!AssociationQ[order],Return[bareEvaluationFailure["CommonBarePerturbativeOrderRequired"]]];
+  <|"CalculationTarget"->target,"PerturbativeOrder"->KeySort[order],
+    "ProblemSignature"->task[[2,"ContributionIdentity","ProblemSignature"]]|>
+];
 
-  metadata=
-    #[[2,"ContributionIdentity","ContributionMetadata"]]&/@tasks;
-  If[
-    !AllTrue[tasks,#[[2,"RegionExpansion"]]===None&] ||
-      !AllTrue[
-        metadata,
-        Lookup[#,"SubtractionRegion",None]==="None"&
-      ],
-    Return[
-      bareEvaluationFailure[
-        "UnsubtractedBareSourcesRequired"
-      ]
-    ]
-  ];
-
-  orders=Lookup[metadata,"PerturbativeOrder",None];
-  If[
-    !AllTrue[orders,AssociationQ] ||
-      !SameQ@@(KeySort/@orders),
-    Return[
-      bareEvaluationFailure[
-        "CommonBarePerturbativeOrderRequired"
-      ]
-    ]
-  ];
-
-  problems=#[[2,"ContributionIdentity","ProblemSignature"]]&/@tasks;
-  If[
-    !SameQ@@problems,
-    Return[
-      bareEvaluationFailure[
-        "CommonBareSourceProblemRequired"
-      ]
-    ]
-  ];
-
-  True
+bareSourceCollectionCheck[tasks_List] := Module[{boundaries,failure},
+  If[tasks==={},Return[bareEvaluationFailure["CommonBareCalculationTargetRequired"]]];
+  boundaries=bareSourceBoundary/@tasks;failure=SelectFirst[boundaries,FailureQ,None];
+  If[FailureQ[failure],Return[failure]];
+  If[!SameQ@@boundaries,Return[bareEvaluationFailure["CommonBareSourceBoundaryRequired"]]];True
 ];
 
 (* Structural validation is intentionally separated from the Bare target
@@ -138,8 +100,9 @@ bareSourceCollectionData[_] :=
     "NonemptyExplicitIntegralTaskCollectionRequired"
   ];
 
-(* Validate each completed evaluation once. The final Bare assembler and
-   optional contribution ledger reuse its current content bindings. *)
+(* This terminal collection pass validates each evaluation and extracts its
+   current bindings for assembly and optional ledger use. Pipeline contracts
+   may already have validated these evaluations at their producing boundary. *)
 bareEvaluationValidationData[evaluations_List] := Module[
   {validated,failure,sourceLists},
   If[
