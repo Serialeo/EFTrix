@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "birdview": {
+      "source": "Qiuner/birdview",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "5b35970a859745da9ae694946a52130afdf19c09c77ff91ac723e4d4b21fc6ac"
+    }
+  }
+}
