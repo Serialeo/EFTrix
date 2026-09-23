@@ -362,7 +362,7 @@ OnShell 对象的 `Expression`、物化 `Measure`、积分变量、参数化、�
 
 `BuildZeroBinContributions[problem, source]` 生成 overlap 项，不赋最终 inclusion-exclusion 系数；`AssembleRegionSubtractions[problem, source]` 由 [RegionSubtractions.wl](Kernel/Calculation/Contributions/RegionSubtractions.wl) 对子集阶数赋予 `(-1)^|S|`，并将原贡献放在返回列表中。它不是积分器，不保证未解决的约束变成已解决，也不证明 integrated zero-bin、regulator cancellation 或重整化完成。
 
-`SupportFactors` 是当前积分域的一部分，不参与被积核的 homogeneous leading-term 替换。区域作用先对表达式、measure 与 measurement／rapidity witnesses 做同一个精确坐标正规化；从表达式和 measure 中剥离可证明共有的 support，再展开核并恢复 support，最后执行约束换元。`RegionExpansion["SupportTreatment"]` 为 `"InheritedSourceDomain"`。不能把 `theta(Q-k)` 换成 `theta(Q)`，也不能凭 numerator 为零丢弃域的声明。子集符号只用不改变变量身份的标量正规化；只对表达式调用会 alpha-rename 哑动量的 `CanonicalizeAlgebraIR` 是不合法的，除非同时转换变量、measure 和全部 witness。
+`SupportFactors` 是当前积分域的一部分，不与被积核一起做 leading-term 替换。区域作用先对表达式、measure 与 measurement／rapidity witnesses 做同一个精确坐标正规化；从表达式和 measure 中剥离可证明共有的 support，展开核，再按区域声明的 `SupportExpansion` 变换 support 后恢复，最后执行约束换元。当前唯一接受的声明是 `"LeadingHomogeneousTerm"`（由 Physics 的 overlap 声明给出，交集区域要求各成员一致，缺失或其他值明确失败）：`theta(a)` 变为 `theta` 作用于 `a` 的领头齐次项，因为展开参数的正幂不改变符号；不含积分变量且在当前假设下可证为正的领头项给出 1，可证为负的是空积分域，明确失败，其余保留为齐次的 theta。这是 method of regions 的积分域：zero-bin 中由 collinear 约束留下的 `theta(Q-n.k)` 在 soft 标度下成为 1，与 soft 贡献在同一无界齐次区域上积分。`RegionExpansion` 记录 `SupportTreatment`、`SourceSupportFactors` 与 `ExpandedSupportFactors`。不能凭 numerator 为零丢弃域的声明。子集符号只用不改变变量身份的标量正规化；只对表达式调用会 alpha-rename 哑动量的 `CanonicalizeAlgebraIR` 是不合法的，除非同时转换变量、measure 和全部 witness。
 
 Math 的区域作用支持明确声明的单坐标仿射缩放：若 `c+a x` 的幂为 `p`，完整作用为 `x(lambda)=(lambda^p(c+a x)-c)/a`，不是把 `x` 错当作小量。正负有理倍数的向量共享同一缩放；冲突声明被拒绝。首项相消后只在完整形式缩放能重构成精确有理函数时，按分子分母最低幂求下一项；仅有 `LeadingRules` 而无精确余项信息时不使用这一证明。耦合仿射坐标、非不变中心和未证明非零的中心仍明确拒绝。
 

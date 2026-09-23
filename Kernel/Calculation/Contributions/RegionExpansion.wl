@@ -25,6 +25,8 @@ ClearAll[
   regionApplicationProtectSupportInTerm,
   regionApplicationProtectSupport,
   regionApplicationRestoreProtectedSupport,
+  regionApplicationSupportExpansion,
+  regionApplicationExpandSupportFactor,
   regionApplicationEdgeMomentum,
   regionApplicationParameterizationForMomentum,
   regionApplicationLightConeBindings,
@@ -197,6 +199,11 @@ regionApplicationMaterializeOverlapRegion[
         "SubtractionKind" -> Lookup[
           overlap,
           "SubtractionKind",
+          Missing["NotSpecified"]
+        ],
+        "SupportExpansion" -> Lookup[
+          overlap,
+          "SupportExpansion",
           Missing["NotSpecified"]
         ]
       |>
@@ -374,11 +381,50 @@ regionApplicationMergedConstraintStatus[sourceStatus_, postStatus_] := Which[
   True, "Invalid"
 ];
 
-(* Source support is part of the integration domain, not an ordinary factor to
-   be replaced by its leading homogeneous coefficient.  A region may rescale
-   the integrand while keeping the source domain fixed.  If a future region is
-   intended to change the domain, that must be declared as an explicit domain
-   transformation instead of being inferred from the leading term of Theta. *)
+(* Source support is part of the integration domain.  It is separated from the
+   kernel before expansion and transformed only by the region's declared
+   SupportExpansion.  "LeadingHomogeneousTerm" is the method-of-regions domain:
+   Theta[a] becomes Theta of the leading homogeneous term of a, because the
+   positive power of the expansion parameter does not change its sign.  A
+   variable-free leading term proven positive leaves no restriction; one
+   proven negative is an empty domain and fails explicitly.  For a zero-bin
+   this removes collinear kinematic bounds such as Theta[Q - n.k] whose
+   argument is dominated by Q under soft scaling, so the subtraction is
+   integrated over the same unbounded homogeneous region as the soft sector. *)
+regionApplicationSupportExpansion[region_ScalingRegion] := Module[
+  {declared = Lookup[regionApplicationData[region], "SupportExpansion",
+    Missing["NotSpecified"]]},
+  If[declared === "LeadingHomogeneousTerm", declared,
+    Failure["RegionSupportExpansionDeclarationRequired",
+      <|"Declared" -> declared, "Supported" -> {"LeadingHomogeneousTerm"}|>]]
+];
+
+regionApplicationExpandSupportFactor[
+  support : IRTheta[argument_],
+  region_ScalingRegion,
+  variables_List
+] := Module[{expanded, leading, ordinary, assumptions},
+  expanded = regionApplicationExpandValue[argument, region];
+  If[Lookup[expanded, "Status", "Rejected"] =!= "Accepted",
+    Return[Failure["RegionSupportArgumentExpansionFailed",
+      <|"Support" -> support, "Expansion" -> expanded|>]]];
+  leading = expanded["Coefficient"];
+  If[! FreeQ[leading, _IRPhaseSpacePlus | _IRDummyMomentum | Alternatives @@ variables],
+    Return[IRTheta[leading]]];
+  ordinary = coefficientDomainToOrdinary[leading];
+  If[MissingQ[ordinary] || FailureQ[ordinary], Return[IRTheta[leading]]];
+  assumptions = Lookup[regionApplicationData[region], "Assumptions", True];
+  Which[
+    TrueQ[Simplify[ordinary > 0, assumptions]], IRScalar[1],
+    TrueQ[Simplify[ordinary < 0, assumptions]],
+      Failure["RegionSupportLeadingTermEmptyDomain",
+        <|"Support" -> support, "LeadingTerm" -> leading|>],
+    True, IRTheta[leading]
+  ]
+];
+
+regionApplicationExpandSupportFactor[support_, _ScalingRegion, _List] :=
+  Failure["RegionSupportFactorNotTheta", <|"Support" -> support|>];
 regionApplicationAdditiveTerms[IRSum[terms_List]] := flattenIRSumTerms[terms];
 regionApplicationAdditiveTerms[expression_] := {expression};
 
@@ -531,7 +577,10 @@ ExpandPhaseSpaceRegion[
     supportFactors,
     protectedFields,
     protection,
-    protected
+    protected,
+    supportTreatment,
+    supportMap,
+    expandedSupport
   },
   region = regionApplicationBindDualCoordinates[inputRegion, data];
   If[FailureQ[region], Return[region]];
@@ -585,6 +634,16 @@ ExpandPhaseSpaceRegion[
   supportFactors = regionApplicationNormalizeCoordinates[
     constraintData["ResidualSupportFactors"], data];
   If[FailureQ[supportFactors], Return[supportFactors]];
+  supportTreatment = regionApplicationSupportExpansion[region];
+  If[FailureQ[supportTreatment], Return[supportTreatment]];
+  supportMap = AssociationMap[
+    regionApplicationExpandSupportFactor[#, region,
+      Lookup[constraintData["EffectivePhaseSpaceVariables"], "Variable", {}]] &,
+    DeleteDuplicates[supportFactors]
+  ];
+  If[AnyTrue[Values[supportMap], FailureQ],
+    Return[SelectFirst[Values[supportMap], FailureQ]]];
+  expandedSupport = DeleteCases[supportFactors /. Normal[supportMap], IRScalar[1]];
   workingData = Join[
     data,
     <|
@@ -663,7 +722,7 @@ ExpandPhaseSpaceRegion[
           KeyExistsQ[protectedFields, field],
           regionApplicationRestoreProtectedSupport[
             expanded[field]["Coefficient"],
-            protectedFields[field]
+            DeleteCases[protectedFields[field] /. Normal[supportMap], IRScalar[1]]
           ],
           expanded[field]["Coefficient"]
         ]
@@ -671,7 +730,7 @@ ExpandPhaseSpaceRegion[
     ],
     fields
   ];
-  AssociateTo[newData, "SupportFactors" -> supportFactors];
+  AssociateTo[newData, "SupportFactors" -> expandedSupport];
   domains = regionApplicationDomainRules[region];
   If[
     MatchQ[domains, {(_Rule | _RuleDelayed)...}] &&
@@ -777,8 +836,9 @@ ExpandPhaseSpaceRegion[
         Lookup[expanded[#], "Power"] &,
         fields
       ],
-      "SupportTreatment" -> "InheritedSourceDomain",
-      "ProtectedSupportFactors" -> supportFactors,
+      "SupportTreatment" -> supportTreatment,
+      "SourceSupportFactors" -> supportFactors,
+      "ExpandedSupportFactors" -> expandedSupport,
       "ConstraintReduction" -> <|
         "BeforeExpansion" -> constraintData,
         "AfterExpansion" -> postConstraintData
@@ -1187,6 +1247,7 @@ regionApplicationMaterializeOverlapIntersection[
     leadingRules,
     variableDomains,
     assumptions,
+    supportExpansion,
     intersectionID
   },
   orderedTargets = SortBy[
@@ -1240,6 +1301,14 @@ regionApplicationMaterializeOverlapIntersection[
   ];
   If[FailureQ[variableDomains], Return[variableDomains]];
   assumptions = And @@ Lookup[regionData, "Assumptions", True];
+  supportExpansion = DeleteDuplicates[
+    Lookup[regionData, "SupportExpansion", Missing["NotSpecified"]], SameQ];
+  If[Length[supportExpansion] =!= 1,
+    Return[Failure[
+      "IncompatibleOverlapSupportExpansion",
+      <|"Targets" -> orderedTargets, "SupportExpansion" -> supportExpansion|>
+    ]]
+  ];
   intersectionID = {
     "OverlapIntersection",
     regionApplicationTargetKey /@ orderedTargets
@@ -1252,6 +1321,7 @@ regionApplicationMaterializeOverlapIntersection[
       "Assumptions" -> assumptions,
       "LeadingRules" -> leadingRules,
       "VariableDomains" -> variableDomains,
+      "SupportExpansion" -> First[supportExpansion],
       "DualCoordinateScalings" -> DeleteDuplicates[
         Flatten[(Lookup[#, "DualCoordinateScalings", {}] &) /@ regionData, 1]
       ],

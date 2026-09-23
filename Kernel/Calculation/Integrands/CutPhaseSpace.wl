@@ -287,7 +287,7 @@ calculationPhaseSpaceAggregationContext[data_Association] := Module[
   If[region=!=None && !AssociationQ[region],
     Return[Failure["OnShellAggregationRegionSemanticsRequired",<||>]]];
   If[region=!=None,AssociateTo[fixed,"RegionExpansion"->KeyTake[region,{
-    "Status","Region","FieldPowers","SupportTreatment","ProtectedSupportFactors",
+    "Status","Region","FieldPowers","SupportTreatment","SourceSupportFactors","ExpandedSupportFactors",
     "Kind","SubtractionTargets","SubtractionOrder"}]]];
   <|"Fixed"->fixed,"ConstraintSystems"->Lookup[reduction,"Systems",{}]|>
 ];

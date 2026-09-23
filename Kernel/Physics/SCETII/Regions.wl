@@ -47,13 +47,15 @@ SCETIIOverlapRegions = {
     "ParentMode" -> "NCollinear",
     "LimitMode" -> "Soft",
     "RegionID" -> "SCETII.Soft",
-    "SubtractionKind" -> "ZeroBin"
+    "SubtractionKind" -> "ZeroBin",
+    "SupportExpansion" -> "LeadingHomogeneousTerm"
   |>,
   <|
     "OverlapID" -> "SCETII.NBarCollinearToSoft",
     "ParentMode" -> "NBarCollinear",
     "LimitMode" -> "Soft",
     "RegionID" -> "SCETII.Soft",
-    "SubtractionKind" -> "ZeroBin"
+    "SubtractionKind" -> "ZeroBin",
+    "SupportExpansion" -> "LeadingHomogeneousTerm"
   |>
 };
