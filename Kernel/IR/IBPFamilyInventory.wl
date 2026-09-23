@@ -7,68 +7,12 @@ ClearAll[
   ibpFamilyInventoryFailure,
   ibpFamilyInventoryValidateAccounting,
   ibpFamilyInventoryValidateSources,
-  ValidateIBPFamilyEquivalenceResult,
   ValidateIBPFamilyInventoryIR,
   IBPFamilyInventoryRepresentatives,
   IBPFamilyInventoryFailures
 ];
 
 ibpFamilyInventoryFailure[tag_, data_Association : <||>] := Failure[tag, data];
-
-ValidateIBPFamilyEquivalenceResult[
-  result : IBPFamilyEquivalenceResult[status_String, data_Association]
-] := Module[{leftCanonical, rightCanonical, expected},
-  If[! MemberQ[{"ProvenEquivalent", "Undetermined"}, status],
-    Return[ibpFamilyInventoryFailure[
-      "InvalidIBPFamilyEquivalenceStatus",
-      <|"Status" -> status|>
-    ], Module]
-  ];
-  If[
-    Sort[Keys[data]] =!= Sort[{
-      "LeftCore", "RightCore", "LeftCanonical", "RightCanonical",
-      "Reason", "LeftToRight", "RightToLeft", "Verification", "Diagnostics"
-    }] || ! AssociationQ[data["LeftCore"]] || ! AssociationQ[data["RightCore"]] ||
-      ! AssociationQ[data["Verification"]] || ! ListQ[data["Diagnostics"]],
-    Return[ibpFamilyInventoryFailure[
-      "InvalidIBPFamilyEquivalenceResultData",
-      <|"Status" -> status, "Data" -> HoldForm[data]|>
-    ], Module]
-  ];
-  leftCanonical = ibpFamilyValidateCanonicalDataForCore[
-    data["LeftCore"],
-    data["LeftCanonical"]
-  ];
-  If[FailureQ[leftCanonical], Return[leftCanonical, Module]];
-  rightCanonical = ibpFamilyValidateCanonicalDataForCore[
-    data["RightCore"],
-    data["RightCanonical"]
-  ];
-  If[FailureQ[rightCanonical], Return[rightCanonical, Module]];
-  expected = ibpFamilyCompareCanonicalData[
-    data["LeftCore"],
-    data["RightCore"],
-    leftCanonical,
-    rightCanonical
-  ];
-  If[FailureQ[expected], Return[expected, Module]];
-  If[
-    ! SameQ[
-      result,
-      IBPFamilyEquivalenceResult[expected["Status"], expected["Data"]]
-    ],
-    Return[ibpFamilyInventoryFailure[
-      "IBPFamilyEquivalenceReconstructionMismatch",
-      <|"Result" -> HoldForm[result]|>
-    ], Module]
-  ];
-  result
-];
-
-ValidateIBPFamilyEquivalenceResult[result_] := ibpFamilyInventoryFailure[
-  "InvalidIBPFamilyEquivalenceResult",
-  <|"Result" -> HoldForm[result]|>
-];
 
 (* Every supplied input is represented either by all of its indexed problems
    or by its original Failure. Counts alone cannot establish coverage. *)
@@ -86,7 +30,7 @@ ibpFamilyInventoryValidateAccounting[data_Association] := Module[
       ! AllTrue[failedInputs, IntegerQ[#] && # > 0 &] ||
       ! DuplicateFreeQ[problemKeys] || ! DuplicateFreeQ[failedInputs],
     Return[ibpFamilyInventoryFailure["IBPFamilyInventoryDuplicateOrInvalidSourceIndex"], Module]];
-  (* A proven zero projection has a source record but no reduction problem.
+  (* An established zero projection has a source record but no reduction problem.
      Source validation below requires the exact zero combination. *)
   successfulInputs = Lookup[#, "InputIndex", None] & /@ data["SourceRecords"];
   If[! AllTrue[successfulInputs, IntegerQ[#] && # > 0 &] ||

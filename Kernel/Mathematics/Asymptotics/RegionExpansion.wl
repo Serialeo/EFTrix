@@ -95,7 +95,7 @@ regionExpansionAffineData[coordinate_, pairs_List, coordinates_List, assumptions
   If[record["Power"] > 0 && ! regionExpansionZeroQ[record["Center"]],
     ordinary = coefficientDomainToOrdinary[record["Center"]];
     If[MissingQ[ordinary] || ! regionExpansionDecision[ordinary != 0, assumptions],
-      Return[Failure["NonzeroAffineRegionCenterUnproven", <|"Scaling" -> record|>]]
+      Return[Failure["NonzeroAffineRegionCenterUnavailable", <|"Scaling" -> record|>]]
     ]
   ];
   record
@@ -258,24 +258,19 @@ regionExpansionZeroQ[coefficient_] := Module[{normalized},
     regionExpansionExactZeroQ[normalized]
 ];
 
-regionExpansionMinimum[orders_List, assumptions_] := Module[{minimum, relation},
+regionExpansionMinimum[orders_List, assumptions_] := Module[{minimum},
   If[orders === {}, Return[$Failed]];
   minimum = First[orders];
   Do[
-    relation = Which[
+    Which[
       SameQ[order, minimum] || regionExpansionDecision[order == minimum, assumptions],
-        "Equal",
+        Null,
       regionExpansionDecision[order < minimum, assumptions],
-        "Less",
+        minimum = order,
       regionExpansionDecision[minimum < order, assumptions],
-        "Greater",
+        Null,
       True,
-        "Undetermined"
-    ];
-    Switch[relation,
-      "Less", minimum = order,
-      "Equal" | "Greater", Null,
-      _, Return[$Failed]
+        Return[$Failed]
     ],
     {order, Rest[orders]}
   ];
@@ -562,7 +557,7 @@ regionExpansionLeadingSum[terms_List, constructor_, region_, pairs_, assumptions
   If[nonzero === {}, Return[regionExpansionResult[0, IRScalar[0]]]];
   minimum = regionExpansionMinimum[Lookup[nonzero, "Power"], assumptions];
   If[minimum === $Failed,
-    Return[<|"Status" -> "Rejected", "Reason" -> "RegionPowerOrderingUndetermined", "Terms" -> nonzero|>]
+    Return[<|"Status" -> "Rejected", "Reason" -> "RegionPowerOrderingUnavailable", "Terms" -> nonzero|>]
   ];
   selected = Pick[
     nonzero,
@@ -575,7 +570,7 @@ regionExpansionLeadingSum[terms_List, constructor_, region_, pairs_, assumptions
     (* Exact cancellation of the full sum is different from cancellation of
        only its leading terms.  First certify an identically zero sum in the
        formal ring.  Otherwise use the exact rational formal-scaling fallback
-       to determine the next nonzero power; if that proof is unavailable the
+       to determine the next nonzero power; if that relation cannot be resolved the
        expansion remains rejected. *)
     full = regionExpansionNormalizeCoefficient[constructor[terms]];
     If[regionExpansionExactZeroQ[full], Return[regionExpansionResult[0, IRScalar[0]]]];
@@ -893,7 +888,7 @@ regionExpansionLeading[expr_, region_, pairs_, assumptions_, leadingRules_] := M
       prescription = expr[[4]];
       spaces = DeleteDuplicates@Cases[{momentum}, IRMomentum[_, vectorSpace_] :> vectorSpace, Infinity];
       If[Length[spaces] =!= 1,
-        Return[<|"Status" -> "Rejected", "Reason" -> "PropagatorRegionStructureUndetermined", "Source" -> expr|>]
+        Return[<|"Status" -> "Rejected", "Reason" -> "PropagatorRegionStructureUnavailable", "Source" -> expr|>]
       ];
       scalar = IRSum[{
         IRScalarProduct[First[spaces], momentum, momentum],

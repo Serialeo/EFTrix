@@ -8,11 +8,11 @@ homogeneousScalingFailure[tag_, data_:<||>] := Failure[tag, data];
 
 homogeneousIRGradeData[expression_, context_Association] := Module[
   {kind, loops, plus, transverse, basis, space, transverseSpace, n, nb,
-   assumptions, cache=<||>, poles={}, gram={}, zeroGrade, fail, sameGrade,
+   assumptions, cache=<||>, zeroGrade, fail, sameGrade,
    sumGrades, productGrades, scalarPowerGrade, grade, compute,
    vectorTerms, vectorKind, vectorDilationGrade, vectorPairGrade, scalarPairGrade,
    registerPole, eikonalScalar, eikonalGrade, result, active, exponent, g,
-   vectorWeight, fixedDirection, invariantBoundaries={}},
+   vectorWeight, fixedDirection},
   kind=context["Kind"]; loops=context["VirtualMomenta"];
   plus=context["PlusCoordinates"]; transverse=context["TransverseMomenta"];
   basis=Lookup[context,"Basis",None]; assumptions=And@@Lookup[context,"Assumptions",{}];
@@ -74,8 +74,7 @@ homogeneousIRGradeData[expression_, context_Association] := Module[
         If[a==="Full"&&b==="Full",2 vectorWeight,
           If[a==="Full"||b==="Full",vectorWeight,0]],
       True,0];
-    AppendTo[gram,<|"Space"->s,"Vectors"->{left,right},
-      "Grade"->If[w===zeroGrade,"ZeroByNullOrTransverseOrthogonality",w]|>];w];
+    w];
   scalarPairGrade[s_,left_,right_] := Module[{ll,rr,grades},
     ll=vectorTerms[left,s];rr=vectorTerms[right,s];
     grades=Flatten[Table[
@@ -106,12 +105,6 @@ homogeneousIRGradeData[expression_, context_Association] := Module[
       finite=IRSum[{s,IRScalar[I Last[t[[3]]][[1]] widthWeight homogeneousInvariantBoundaryWidth]}];
       finiteGrade=grade[finite];
       If[finiteGrade=!=0,fail["FiniteBoundaryHomogeneityReconstructionFailed"]];
-      AppendTo[invariantBoundaries,<|"Tensor"->t,"Power"->power,
-        "BoundaryWidthDomain"->(homogeneousInvariantBoundaryWidth>0),
-        "BoundaryWidthWeight"->widthWeight,"FiniteDenominator"->finite,
-        "FiniteReciprocalKernel"->IRPower[finite,-power],"FiniteKernelGrade"->finiteGrade,
-        "Deformation"->"Keep the declared signed imaginary width finite; the full linear denominator is invariant under the declared map.",
-        "BoundaryValueOrder"->"After the integrated homogeneous identity at generic dimensional regulator"|>];
       Return[0]];
     registerPole[s,Last[t[[3]]],power]
   ];
@@ -121,8 +114,6 @@ homogeneousIRGradeData[expression_, context_Association] := Module[
       fail["IntegerPrescribedPowerRequired"]];
     If[! TrueQ[FullSimplify[Element[w,Reals],Assumptions->assumptions]],
       fail["PositivePrescribedDenominatorScalingRequired",<|"Grade"->w|>]];
-    AppendTo[poles,<|"Scalar"->scalar,"Prescription"->pole,"Power"->power,
-      "Grade"->w,"VirtualDependence"->(loops=!={}&&!FreeQ[scalar,Alternatives@@loops])|>];
     -power w];
   grade[e_] := Module[{v},
     If[KeyExistsQ[cache,e],Return[cache[e]]];
@@ -175,10 +166,7 @@ homogeneousIRGradeData[expression_, context_Association] := Module[
     If[! MemberQ[{"Dilation","NullPlaneBoost","NullAnisotropicScaling"},kind],fail["UnknownLinearScalingAction"]];
     If[algebraIndices[expression]=!={},fail["ScalarContractedKernelRequiredForScaling"]];
     g=grade[expression];
-    <|"IdenticallyZero"->(g===zeroGrade),"Grade"->If[g===zeroGrade,0,g],
-      "PrescribedFactors"->DeleteDuplicates[poles],"InvariantFiniteBoundaries"->DeleteDuplicates[invariantBoundaries],
-      "ScalarProductActions"->DeleteDuplicates[gram],
-      "Construction"->"ExhaustiveScalarAlgebraHomogeneityWithPositiveBoundaryValueRescaling"|>,
+    If[g===zeroGrade,IRScalar[0],<|"Grade"->g|>],
     homogeneousScalingTag];
   result
 ];
@@ -196,7 +184,7 @@ homogeneousVirtualPoleCompatibility[expression_, context_Association] := Module[
    transverse=context["TransverseMomenta"], space=context["MomentumSpace"],
    basis=Lookup[context,"Basis",None], assumptions, atoms={}, atom, scalar,
    pairScalar, terms, memo=<||>, pairMemo=<||>, records={}, walk,
-   collect, pole, compare, product, fail, result, comparisons=0},
+   collect, pole, compare, product, fail},
   assumptions=And@@Join[Lookup[context,"Assumptions",{}], (#>0&)/@plus];
   fail[tag_,data_:<||>] := Throw[homogeneousScalingFailure[tag,data],homogeneousPoleTag];
   atom[e_] := Module[{p=FirstPosition[atoms,e,Missing["NotFound"],{1}]},
@@ -241,7 +229,7 @@ homogeneousVirtualPoleCompatibility[expression_, context_Association] := Module[
       sgn=FullSimplify[Sign[decodedRatio],Assumptions->assumptions];
       If[!MemberQ[{-1,1},sgn] || a["Prescription"] sgn =!= b["Prescription"],
         fail["CoincidentOppositeVirtualBoundaryValues",<|"Factors"->{a,b},"Ratio"->ratio|>]]];
-    comparisons++;AssociateTo[pairMemo,key->True];True];
+    AssociateTo[pairMemo,key->True];True];
   product[sets_List] := Module[{seen={},current},
     Do[current=set;Do[compare[a,b],{a,seen},{b,current}];seen=Union[seen,current],{set,sets}];seen];
   walk[e_] := Module[{r},If[KeyExistsQ[memo,e],Return[memo[e]]];r=collect[e];AssociateTo[memo,e->r];r];
@@ -268,17 +256,12 @@ homogeneousVirtualPoleCompatibility[expression_, context_Association] := Module[
           If[power===0,{},If[power>1,product[{set,set}],set]]]],
     True,{}
   ];
-  result=Catch[walk[expression];
-    <|"VirtualPoleRecords"->records,"ScalarCoordinates"->atoms,
-      "SimultaneousPairComparisons"->comparisons,
-      "Criterion"->"No coincident oppositely prescribed virtual denominators occur in any multiplicative branch among boundary values already taken. The explicitly invariant eikonal families keep positive finite widths and are separately reconstructed before their limits. Additive alternatives are not multiplied together.",
-      "Scope"->"This check excludes identical-pole virtual pinches. Other Landau/infrared singularities retain the original causal and dimensionally continued cut-integral definition."|>,homogeneousPoleTag];
-  result
+  Catch[walk[expression];Null,homogeneousPoleTag]
 ];
 
 (* Split one outer scalar additive factor. Other sums, prescribed denominators,
    Fourier functions and vector arguments remain opaque. The independent
-   polynomial reconstruction opens only the selected sum, so the proof itself
+   polynomial reconstruction opens only the selected sum, so the check itself
    cannot expand the remaining product of sums. Input scalarity is checked at
    the source boundary, before this internal operation is reachable. *)
 ClearAll[homogeneousScalarAdditiveParts];

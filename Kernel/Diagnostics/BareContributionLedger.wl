@@ -13,9 +13,7 @@ ClearAll[
   bareContributionIndexKey,
   bareContributionTaskRegionData,
   bareContributionTaskEntry,
-  bareContributionParticleDescriptor,
   bareContributionSortedParticleDescriptors,
-  bareContributionBornParticleDescriptors,
   bareContributionMultisetDifference,
   bareContributionGraphTopology,
   bareContributionCutTopology,
@@ -93,47 +91,8 @@ bareContributionTaskEntry[
   |>
 ];
 
-bareContributionParticleDescriptor[
-  CutParticleIR[_,data_Association]
-] := <|
-  "Field"->Lookup[data,"Field",Missing["NotSpecified"]],
-  "Mode"->Lookup[data,"Mode",Missing["NotSpecified"]],
-  "Sector"->Lookup[data,"Sector",Missing["NotSpecified"]]
-|>;
-bareContributionParticleDescriptor[_] :=
-  Missing["InvalidCutParticle"];
-
-bareContributionSortedParticleDescriptors[
-  cut_CutGraphIR
-] := SortBy[
-  bareContributionParticleDescriptor /@ Lookup[cut[[2]],"CutParticles",{}],
-  bareContributionStableKey
-];
-
-bareContributionBornParticleDescriptors[None] :=
-  Missing["BornReferenceNotProvided"];
-
-bareContributionBornParticleDescriptors[bornCuts_List] := Module[
-  {signatures},
-  If[
-    bornCuts==={} || !AllTrue[bornCuts,MatchQ[#,_CutGraphIR]&],
-    Return[
-      bareContributionRecordFailure["ExplicitBornCutReferenceRequired"],
-      Module
-    ]
-  ];
-  signatures=DeleteDuplicates[
-    bareContributionSortedParticleDescriptors /@ bornCuts
-  ];
-  If[
-    Length[signatures]=!=1,
-    bareContributionRecordFailure[
-      "AmbiguousBornParticleContent",
-      <|"BornParticleSignatures"->signatures|>
-    ],
-    First[signatures]
-  ]
-];
+bareContributionSortedParticleDescriptors[cut_CutGraphIR] :=
+  contributionParticleContent[cut[[2,"CutParticles"]]];
 
 bareContributionMultisetDifference[
   current_List,
@@ -144,14 +103,7 @@ bareContributionMultisetDifference[
     If[
       MissingQ[position],
       Return[
-        bareContributionRecordFailure[
-          "BornParticleContentMismatch",
-          <|
-            "CurrentParticles"->current,
-            "BornParticles"->reference,
-            "MissingBornParticle"->item
-          |>
-        ],
+        Missing["ParticlewiseBornCorrespondenceUnavailable"],
         Module
       ]
     ];
@@ -527,17 +479,20 @@ bareContributionIntegralGroup[
 bareContributionLedgerFromValidatedData[
   sourceData_Association,
   evaluationData_Association,
-  cuts_List,
-  bornCuts_:None
+  graphs_GraphGenerationResult
 ] := Module[
   {
-    tasks,evaluations,sourceLists,taskEntries,taskGroups,
+    cuts,graphCheck,graphClassification,tasks,evaluations,sourceLists,taskEntries,taskGroups,
     taskLocations,integralGroups,evaluationIndex,
-    evaluationFailure,classifications,classificationIDs,classificationByCutID,
+    evaluationFailure,classifications,classificationSignatures,classificationByCutSignature,
     bornParticles,cutIDs,cutSignatures,cutIndexData,cutByID,cutBySignature,cutsByDiagram,
     diagramCutIndexByCutID,recordForGroup,records,failure
   },
 
+  graphCheck=ValidateGraphGenerationResult[graphs];
+  If[FailureQ[graphCheck],Return[graphCheck]];
+  cuts=graphs[[1,"CutGraphs"]];
+  graphClassification=graphs[[1,"Classification"]];
   tasks=sourceData["Tasks"];
   evaluations=evaluationData["Evaluations"];
   sourceLists=evaluationData["SourceBindings"];
@@ -546,7 +501,7 @@ bareContributionLedgerFromValidatedData[
     !AllTrue[cuts,MatchQ[#,_CutGraphIR]&],
     Return[
       bareContributionRecordFailure[
-        "IntegralTasksEvaluationsAndCutsRequired"
+        "IntegralTasksEvaluationsAndGraphResultRequired"
       ],
       Module
     ]
@@ -636,23 +591,23 @@ bareContributionLedgerFromValidatedData[
       integralGroups]],First],{2}];
 
   classifications=If[
-    bornCuts===None,
+    graphClassification===None,
     {},
-    ClassifyCutContributions[cuts,bornCuts]
+    graphClassification["Contributions"]
   ];
   If[FailureQ[classifications],Return[classifications,Module]];
 
-  classificationByCutID=If[
+  classificationByCutSignature=If[
     classifications==={},
     <||>,
-    classificationIDs=Lookup[
+    classificationSignatures=Lookup[
       classifications,
-      "CutGraphID",
+      "CutGraphSignature",
       Missing["NotSpecified"]
     ];
     If[
-      AnyTrue[classificationIDs,MissingQ] ||
-        !DuplicateFreeQ[classificationIDs],
+      AnyTrue[classificationSignatures,MissingQ] ||
+        !DuplicateFreeQ[classificationSignatures],
       Return[
         bareContributionRecordFailure[
           "DistinctContributionClassificationCutIDsRequired"
@@ -661,12 +616,13 @@ bareContributionLedgerFromValidatedData[
       ]
     ];
     AssociationThread[
-      bareContributionIndexKey/@classificationIDs,
+      bareContributionIndexKey/@classificationSignatures,
       classifications
     ]
   ];
 
-  bornParticles=bareContributionBornParticleDescriptors[bornCuts];
+  bornParticles=If[graphClassification===None,Missing["BornReferenceNotProvided"],
+    graphClassification["Born"]["ParticleContent"]];
   If[FailureQ[bornParticles],Return[bornParticles,Module]];
 
 
@@ -727,15 +683,15 @@ bareContributionLedgerFromValidatedData[
     ];
 
     classification=If[
-      classificationByCutID===<||>,
+      classificationByCutSignature===<||>,
       Missing["BornReferenceNotProvided"],
       Lookup[
-        classificationByCutID,
-        bareContributionIndexKey[cutID],
+        classificationByCutSignature,
+        bareContributionIndexKey[Hash[cutID,"SHA256"]],
         Missing["NotFound"]
       ]
     ];
-    If[MissingQ[classification] && classificationByCutID =!= <||>,
+    If[MissingQ[classification] && classificationByCutSignature =!= <||>,
       Return[
         bareContributionRecordFailure[
           "ContributionClassificationNotFound",
@@ -952,8 +908,7 @@ bareContributionLedgerFromValidatedData[
 BuildBareContributionLedger[
   tasks_List,
   evaluations_List,
-  cuts_List,
-  bornCuts_:None
+  graphs_GraphGenerationResult
 ] := Module[{sourceData,evaluationData,coverageCheck},
   sourceData=bareTaskCollectionValidationData[tasks];
   If[FailureQ[sourceData],Return[sourceData,Module]];
@@ -970,14 +925,13 @@ BuildBareContributionLedger[
   bareContributionLedgerFromValidatedData[
     sourceData,
     evaluationData,
-    cuts,
-    bornCuts
+    graphs
   ]
 ];
 
 BuildBareContributionLedger[___] :=
   bareContributionRecordFailure[
-    "IntegralTasksEvaluationsAndCutsRequired"
+    "IntegralTasksEvaluationsAndGraphResultRequired"
   ];
 
 (* Selecting a proper subset of a computed sum does not determine that

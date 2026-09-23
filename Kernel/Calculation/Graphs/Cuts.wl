@@ -38,9 +38,16 @@ calculationCutRuleData[CutRule[_, data_Association]] := data;
 calculationCutSelectedRules[
   CompiledMatrixElementProblem[_, problemData_Association],
   CutScheme[_, schemeData_Association]
-] := Select[
-  calculationCutDatabaseData[problemData["RuleDatabase"]]["CutRules"],
-  MemberQ[schemeData["CutRuleIDs"], calculationCutRuleID[#]] &
+] := Module[{rules, requested, available, unknown},
+  rules = calculationCutDatabaseData[problemData["RuleDatabase"]]["CutRules"];
+  requested = Lookup[schemeData, "CutRuleIDs", None];
+  If[!ListQ[requested] || !DuplicateFreeQ[requested],
+    Return[Failure["DistinctCutRuleIDsRequired", <||>]]];
+  available = calculationCutRuleID /@ rules;
+  If[!DuplicateFreeQ[available], Return[Failure["DuplicateCutRuleDefinition", <||>]]];
+  unknown = Complement[requested, available];
+  If[unknown =!= {}, Return[Failure["UnknownCutRuleIDs", <|"CutRuleIDs" -> unknown|>]]];
+  Select[rules, MemberQ[requested, calculationCutRuleID[#]] &]
 ];
 
 calculationCutEdgeFieldPair[edge_GraphEdgeIR] := SortBy[
@@ -330,6 +337,7 @@ EnumeratePhysicalCuts[
   {rules, cuttableEdgeIDs, anchors, anchorBranches, requireConnectedBranches,
    partitions},
   rules = calculationCutSelectedRules[problem, cutScheme];
+  If[FailureQ[rules], Return[rules]];
   cuttableEdgeIDs = calculationCuttableEdgeIDs[forwardGraph, rules];
   anchors = calculationCutBranchAnchors[forwardGraph];
   anchorBranches = Sort@DeleteDuplicates[

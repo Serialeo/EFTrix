@@ -9,8 +9,11 @@ graphClassificationQ[c_Association,signatures_List] := Module[{rows,born},
       !MatchQ[c["Contributions"],{___Association}],Return[False]];
   rows=c["Contributions"];born=c["Born"];
   Sort[Keys[born]]===Sort[{"CutParticleMultiplicity","ForwardGraphLoopOrder",
-    "ConnectedComponentCount","DiagramCount","CutCount"}] &&
-  AllTrue[Values[born],IntegerQ[#] && #>=0&] && born["CutCount"]>0 && born["DiagramCount"]>0 &&
+    "ConnectedComponentCount","DiagramCount","CutCount","ParticleContent"}] &&
+  MatchQ[born["ParticleContent"], {___Association}] &&
+  AllTrue[born["ParticleContent"], Sort[Keys[#]] === {"Field","Mode","Sector"} && FreeQ[#, _Missing] &] &&
+  Length[born["ParticleContent"]] === born["CutParticleMultiplicity"] &&
+  AllTrue[Values[KeyDrop[born,"ParticleContent"]],IntegerQ[#] && #>=0&] && born["CutCount"]>0 && born["DiagramCount"]>0 &&
   Lookup[rows,"CutGraphSignature",{}]===signatures &&
   AllTrue[rows,Sort[Keys[#]]===Sort[{"CutGraphSignature","WholeContributionClass",
       "AdditionalFinalStateMultiplicity","VirtualCorrectionLoopOrder","CorrectionOrder","BranchLoopOrders"}] &&

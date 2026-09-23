@@ -1,12 +1,19 @@
 (* Reporting only: Born-relative R/V labels of WHOLE cut contributions.
    They never select an integrator, alter a graph, or discard a contribution.
-   The caller supplies the tree-Born cuts of the same declared physical channel;
+   The caller supplies current and tree-Born graph results with explicit physical declarations;
    no minimum of the higher-order sample is used as a hidden Born reference. *)
-ClearAll[contributionWholeCutData, ClassifyCutContributions];
+ClearAll[contributionParticleContent, contributionWholeCutData,
+  contributionClassifyCuts, ClassifyCutContributions];
+
+contributionParticleContent[particles_List] := Module[{content},
+  content = (KeyTake[#[[2]], {"Field", "Mode", "Sector"}] &) /@ particles;
+  If[!AllTrue[content, Sort[Keys[#]] === {"Field", "Mode", "Sector"} && FreeQ[#, _Missing] &],
+    Failure["CutParticlePhysicalContentRequired", <||>], SortBy[content, ToString[#, InputForm] &]]
+];
 
 contributionWholeCutData[CutGraphIR[id_, data_Association]] := Module[
   {required, forward, fd, assignments, marks, vertexIDs, edgeIDs, metadata,
-   marking, markingKeys, particles, loops, expected, fail, topology},
+   marking, markingKeys, particles, particleContent, loops, expected, fail, topology},
   fail[tag_] := Failure[tag, <|"CutGraphID" -> id|>];
   required = {"ProblemID", "CutSchemeID", "MomentumSpace", "ForwardGraph",
     "Provenance", "CutParticles", "CutEdgeAssignments", "ContributionMetadata",
@@ -67,13 +74,16 @@ contributionWholeCutData[CutGraphIR[id_, data_Association]] := Module[
     metadata["SubtractionRegion"], metadata["ContributionStatus"]];
   If[Lookup[metadata, Keys[expected]] =!= Values[expected],
     Return[fail["WholeCutStructuralCountsMismatch"], Module]];
-  <|"CutGraphID" -> id, "Context" -> KeyTake[data, {"ProblemID", "CutSchemeID", "MomentumSpace"}],
+  particleContent = contributionParticleContent[particles];
+  If[FailureQ[particleContent], Return[particleContent]];
+  <|"CutGraphID" -> id, "Context" -> KeyTake[data, {"CutSchemeID", "MomentumSpace"}],
+    "ParticleContent" -> particleContent,
     "Structure" -> expected, "Topology" -> topology|>
 ];
 contributionWholeCutData[_] := Failure["WholeCutGraphRequiredForRVClassification", <||>];
 
-ClassifyCutContributions[cuts_List, bornCuts_List] := Module[
-  {born, current, failure, contexts, signatures, reference, bornMultiplicity,
+contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
+  {born, current, failure, contexts, signatures, particleContents, reference, bornMultiplicity,
    bornLoops, bornComponents, classify},
   If[bornCuts === {}, Return[Failure["ExplicitBornCutReferenceRequired", <||>], Module]];
   born = contributionWholeCutData /@ bornCuts;
@@ -85,6 +95,10 @@ ClassifyCutContributions[cuts_List, bornCuts_List] := Module[
       #["Structure"]["SubtractionRegion"] === "None" &&
       #["Structure"]["ContributionStatus"] === "Original" &],
     Return[Failure["TreeBornCutReferenceRequired", <||>], Module]];
+  particleContents = DeleteDuplicates[Lookup[born, "ParticleContent"]];
+  failure = SelectFirst[particleContents, FailureQ, None];
+  If[FailureQ[failure], Return[failure]];
+  If[Length[particleContents] =!= 1, Return[Failure["AmbiguousBornParticleContent", <||>]]];
   contexts = DeleteDuplicates[Lookup[born, "Context"]];
   signatures = DeleteDuplicates[(Append[Lookup[#["Structure"],
     {"CutParticleMultiplicity", "ForwardGraphLoopOrder", "PerturbativeOrder"}],
@@ -98,9 +112,9 @@ ClassifyCutContributions[cuts_List, bornCuts_List] := Module[
   If[FailureQ[failure], Return[failure, Module]];
   If[! DuplicateFreeQ[Lookup[current, "CutGraphID"]],
     Return[Failure["DuplicateCutContribution", <||>], Module]];
-  reference = <|"CutGraphIDs" -> Lookup[born, "CutGraphID"],
+  reference = <|"ParticleContent" -> First[particleContents],
     "CutParticleMultiplicity" -> bornMultiplicity, "ForwardGraphLoopOrder" -> bornLoops,
-    "ConnectedComponentCount" -> bornComponents, "Context" -> First[contexts]|>;
+    "ConnectedComponentCount" -> bornComponents|>;
   classify[record_] := Module[{s = record["Structure"], r, v, order},
     If[record["Context"] =!= First[contexts],
       Return[Failure["BornContributionContextMismatch", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
@@ -116,10 +130,30 @@ ClassifyCutContributions[cuts_List, bornCuts_List] := Module[
       "WholeContributionClass" -> If[order === 0, "Born", StringRepeat["R", r] <> StringRepeat["V", v]],
       "AdditionalFinalStateMultiplicity" -> r, "VirtualCorrectionLoopOrder" -> v,
       "CorrectionOrder" -> order, "BranchLoopOrders" -> s["BranchLoopOrders"],
-      "BornReference" -> reference, "ContributionMetadata" -> s|>
+      "ContributionMetadata" -> s|>
   ];
   current = classify /@ current;
   failure = SelectFirst[current, FailureQ, None];
-  If[FailureQ[failure], failure, current]
+  If[FailureQ[failure], failure, <|"BornReference" -> reference, "Contributions" -> current|>]
 ];
-ClassifyCutContributions[___] := Failure["WholeCutListAndExplicitBornCutListRequired", <||>];
+
+ClassifyCutContributions[current_GraphGenerationResult, born_GraphGenerationResult] := Module[
+  {check, data, reference, b, r, classes},
+  check = ValidateGraphGenerationResult[current]; If[FailureQ[check], Return[check]];
+  check = ValidateGraphGenerationResult[born]; If[FailureQ[check], Return[check]];
+  data = current[[1]]; reference = born[[1]]; b = data["Problem"][[2]]; r = reference["Problem"][[2]];
+  If[KeyTake[data, {"Measurement", "CutStateKinematics", "CutScheme"}] =!=
+      KeyTake[reference, {"Measurement", "CutStateKinematics", "CutScheme"}] ||
+      KeyTake[b, {"Model", "SourceContract"}] =!= KeyTake[r, {"Model", "SourceContract"}] ||
+      KeyDrop[b["CalculationSpecification"][[2]], {"RequestID", "LoopOrder", "PerturbativeOrder"}] =!=
+      KeyDrop[r["CalculationSpecification"][[2]], {"RequestID", "LoopOrder", "PerturbativeOrder"}],
+    Return[Failure["BornReferencePhysicalDeclarationMismatch", <||>]]];
+  classes = contributionClassifyCuts[data["CutGraphs"], reference["CutGraphs"]];
+  If[FailureQ[classes], Return[classes]];
+  <|"Born" -> Join[classes["BornReference"], <|
+      "DiagramCount" -> Length[reference["ForwardGraphs"]], "CutCount" -> Length[reference["CutGraphs"]]|>],
+    "Contributions" -> Map[Join[<|"CutGraphSignature" -> Hash[#["CutGraphID"], "SHA256"]|>,
+      KeyTake[#, {"WholeContributionClass", "AdditionalFinalStateMultiplicity",
+        "VirtualCorrectionLoopOrder", "CorrectionOrder", "BranchLoopOrders"}]] &, classes["Contributions"]]|>
+];
+ClassifyCutContributions[___] := Failure["CurrentAndBornGraphResultsRequired", <||>];

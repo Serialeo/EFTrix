@@ -53,7 +53,7 @@ ValidateBareMatrixElementIR[
   ];
 
   If[
-    !completedAnalyticExpressionQ[data["Expression"]],
+    !bareAnalyticExpressionQ[data["Expression"],data["AnalyticContext"]],
     Return[
       bareEvaluationFailure[
         "BareMatrixElementContainsUnevaluatedIntegral"

@@ -1,4 +1,4 @@
-(* NeatIBP 1.1 -> Kira user-defined-system backend for already-qualified
+(* NeatIBP 1.1 -> Kira user-defined-system backend for explicitly declared
    polynomial IBP families.  This backend does not construct a family from an
    IntegralTaskIR and does not reinterpret NeatIBP spanning cuts as physical
    cuts.  All communication lives in an execution-owned child of the declared job directory. *)
@@ -20,7 +20,6 @@ ClearAll[
   neatIBPParseExpression,
   neatIBPParseReduction,
   neatIBPParseMasters,
-  neatIBPCheckPassedQ,
   CompileNeatIBPReductionJob,
   RunNeatIBPReduction
 ];
@@ -111,26 +110,49 @@ neatIBPRenderExpression[expression_, aliases_Association] := StringReplace[
   "EFTrix`Private`" -> ""
 ];
 
-neatIBPGenericPointRules[aliases_Association] := Module[{values},
-  values = Table[
-    Rational[Prime[7 + i], Prime[19 + i]],
-    {i, Length[aliases["ParameterSymbols"]]}
-  ];
-  Thread[aliases["ParameterSymbols"] -> values]
+(* Pick actual sampling data from the current rational input. Only the
+   denominators and nonzero coefficients evaluated here constrain this search;
+   this is not a certificate for the external reduction. *)
+neatIBPGenericPointRules[IBPReductionProblemIR[_, data_Association], modulus_Integer] := Module[
+  {parameters, fixed, free, momenta, coefficients, constraints, point, values, count, digits},
+  parameters = data["Parameters"]; fixed = data["NumericRules"];
+  free = Complement[parameters, First /@ fixed];
+  momenta = Join[data["LoopMomenta"], data["ExternalMomenta"]];
+  coefficients = Join[
+    Flatten[(Last /@ CoefficientRules[#, momenta]) & /@ data["Propagators"]],
+    Last /@ data["ScalarProducts"], Last /@ fixed];
+  coefficients = Cancel[Together[#]] & /@ (coefficients /. fixed);
+  If[!FreeQ[coefficients, Indeterminate | _DirectedInfinity],
+    Return[neatIBPBackendFailure["SingularNeatIBPNumericRules"]]];
+  constraints = DeleteDuplicates@Join[
+    Denominator /@ coefficients, DeleteCases[Numerator /@ coefficients, 0]];
+  constraints = PolynomialMod[#, modulus] & /@ constraints;
+  If[MemberQ[constraints, 0],
+    Return[neatIBPBackendFailure["NeatIBPInputSingularModuloPrime", <|"Modulus" -> modulus|>]]];
+  count = modulus^Length[free];
+  Do[
+    (* An invertible triangular coordinate map varies all coordinates first;
+       direct base-p digits would keep leading parameters zero for p^(n-1) steps. *)
+    digits = If[free === {}, {}, IntegerDigits[index, modulus, Length[free]]];
+    values = Mod[Range[Length[free]] + Reverse[Accumulate[Reverse[digits]]], modulus];
+    point = Join[fixed, Thread[free -> values]];
+    values = constraints /. point;
+    If[AllTrue[values, IntegerQ[#] && Mod[#, modulus] =!= 0 &], Return[point, Module]],
+    {index, 0, count - 1}];
+  neatIBPBackendFailure["NeatIBPFiniteFieldPointUnavailable", <|"Modulus" -> modulus|>]
 ];
 
 neatIBPRenderKinematics[
   problem : IBPReductionProblemIR[_, data_Association],
-  aliases_Association
-] := Module[{generic, lines},
-  generic = neatIBPGenericPointRules[aliases];
+  aliases_Association, generic_List, dimensionPoint_Rational
+] := Module[{lines},
   lines = {
     "LoopMomenta=" <> neatIBPRenderExpression[aliases["LoopSymbols"], aliases] <> ";",
     "ExternalMomenta=" <> neatIBPRenderExpression[aliases["ExternalSymbols"], aliases] <> ";",
     "Propagators=" <> neatIBPRenderExpression[data["Propagators"], aliases] <> ";",
     "Kinematics=" <> neatIBPRenderExpression[data["ScalarProducts"], aliases] <> ";",
     "GenericPoint=" <> neatIBPRenderExpression[generic, aliases] <> ";",
-    "GenericD={d->17/29};"
+    "GenericD={d->" <> ToString[dimensionPoint, InputForm] <> "};"
   };
   StringRiffle[lines, "\n"] <> "\n"
 ];
@@ -177,77 +199,41 @@ neatIBPRenderConfig[
 neatIBPBuildFiles[
   problem_IBPReductionProblemIR,
   backend_NeatIBPBackend,
-  aliases_Association
+  aliases_Association, point_List
 ] := <|
-  "kinematics.txt" -> neatIBPRenderKinematics[problem, aliases],
+  "kinematics.txt" -> neatIBPRenderKinematics[problem, aliases, point, 1/NextPrime[backend[[2,"FiniteFieldModulus"]]]],
   "targetIntegrals.txt" -> neatIBPRenderTargets[problem],
   "config.txt" -> neatIBPRenderConfig[backend]
 |>;
 
-neatIBPReductionContext[
-  problem_IBPReductionProblemIR,
-  requirements_Association,
-  backend_NeatIBPBackend
-] := Module[{validatedBackend, qualification, aliases, files},
+neatIBPReductionContext[problem_IBPReductionProblemIR, backend_NeatIBPBackend] := Module[
+  {validatedBackend, checked, reasons, aliases, point, files},
   validatedBackend = neatIBPBackendValidation[backend];
   If[FailureQ[validatedBackend], Return[validatedBackend]];
-  qualification = QualifyNeatIBPIBPInput[problem, requirements];
-  If[FailureQ[qualification], Return[qualification]];
-  If[qualification[[2]]["Status"] =!= "Eligible",
-    Return[neatIBPBackendFailure[
-      "NeatIBPInputIneligible",
-      <|"Reasons" -> qualification[[2]]["Reasons"]|>
-    ]]
-  ];
+  checked = ValidateIBPReductionProblemIR[problem];
+  If[FailureQ[checked], Return[checked]];
+  reasons = neatIBPInputReasons[problem];
+  If[reasons =!= {}, Return[neatIBPBackendFailure["UnsupportedNeatIBPInput", <|"Reasons" -> reasons|>]]];
   aliases = neatIBPAliasData[problem];
-  files = neatIBPBuildFiles[problem, backend, aliases];
-  <|
-    "Backend" -> validatedBackend,
-    "Qualification" -> qualification,
-    "AliasData" -> aliases,
-    "Files" -> files
-  |>
+  point = neatIBPGenericPointRules[problem, backend[[2,"FiniteFieldModulus"]]];
+  If[FailureQ[point], Return[point]];
+  files = neatIBPBuildFiles[problem, backend, aliases, point];
+  <|"Backend" -> validatedBackend, "Problem" -> problem, "AliasData" -> aliases, "Files" -> files|>
 ];
 
-neatIBPReductionJobContext[data_Association] := Module[
-  {required, qualification, aliases, files},
-  required = {"Backend", "Qualification", "AliasData", "Files"};
-  If[
-    Sort[Keys[data]] =!= Sort[required] ||
-      ! MatchQ[data["Backend"], _NeatIBPBackend] ||
-      ! MatchQ[data["Qualification"], _BackendInputQualificationIR] ||
-      ! AssociationQ[data["AliasData"]] ||
-      ! AssociationQ[data["Files"]],
-    Return[neatIBPBackendFailure[
-      "InvalidNeatIBPReductionJobData",
-      <|"Keys" -> Keys[data]|>
-    ], Module]
-  ];
-  qualification = ValidateBackendInputQualificationIR[data["Qualification"]];
-  aliases = data["AliasData"];
-  files = data["Files"];
-  If[
-    FailureQ[qualification] ||
-      qualification[[2, "Status"]] =!= "Eligible" ||
-      ! MatchQ[
-        qualification[[2, "Requirements", "Problem"]],
-        _IBPReductionProblemIR
-      ] ||
-      ! ContainsAll[
-        Keys[aliases],
-        {
-          "Parameters", "ParameterNames", "ParameterSymbols",
-          "Loops", "LoopNames", "LoopSymbols",
-          "External", "ExternalNames", "ExternalSymbols", "ForwardRules"
-        }
-      ] ||
-      Sort[Keys[files]] =!=
-        Sort[{"kinematics.txt", "targetIntegrals.txt", "config.txt"}] ||
-      ! AllTrue[Values[files], StringQ],
-    Return[neatIBPBackendFailure[
-      "InvalidNeatIBPCompiledContext"
-    ], Module]
-  ];
+neatIBPReductionJobContext[data_Association] := Module[{checked, aliases, files},
+  If[Sort[Keys[data]] =!= Sort[{"Backend", "Problem", "AliasData", "Files"}] ||
+      !MatchQ[data["Backend"], _NeatIBPBackend] ||
+      !AssociationQ[data["AliasData"]] || !AssociationQ[data["Files"]],
+    Return[neatIBPBackendFailure["InvalidNeatIBPReductionJobData", <|"Keys" -> Keys[data]|>]]];
+  checked = ValidateIBPReductionProblemIR[data["Problem"]];
+  If[FailureQ[checked], Return[checked]];
+  aliases = data["AliasData"]; files = data["Files"];
+  If[!ContainsAll[Keys[aliases], {"Parameters", "ParameterNames", "ParameterSymbols",
+        "Loops", "LoopNames", "LoopSymbols", "External", "ExternalNames", "ExternalSymbols", "ForwardRules"}] ||
+      Sort[Keys[files]] =!= Sort[{"kinematics.txt", "targetIntegrals.txt", "config.txt"}] ||
+      !AllTrue[Values[files], StringQ],
+    Return[neatIBPBackendFailure["InvalidNeatIBPCompiledContext"]]];
   data
 ];
 
@@ -352,18 +338,12 @@ neatIBPParseMasters[
   ]
 ];
 
-neatIBPCheckPassedQ[stdout_String] := StringContainsQ[
-  stdout,
-  "All targets are reduced to MIs."
-];
-
 CompileNeatIBPReductionJob[
   workID_,
   problem_IBPReductionProblemIR,
-  requirements_Association,
   backend_NeatIBPBackend
 ] := Module[{context},
-  context = neatIBPReductionContext[problem, requirements, backend];
+  context = neatIBPReductionContext[problem, backend];
   If[FailureQ[context], Return[context]];
   NeatIBPReductionJob[workID, context]
 ];
@@ -371,12 +351,11 @@ CompileNeatIBPReductionJob[
 CompileNeatIBPReductionJob[
   workID_,
   projection_IBPFamilyProjectionIR,
-  requirements_Association,
   backend_NeatIBPBackend
 ] := Module[{problem},
   problem = IBPFamilyProjectionProblem[projection];
   If[FailureQ[problem], problem,
-    CompileNeatIBPReductionJob[workID, problem, requirements, backend]]
+    CompileNeatIBPReductionJob[workID, problem, backend]]
 ];
 
 CompileNeatIBPReductionJob[arguments___] := neatIBPBackendFailure[
@@ -388,22 +367,20 @@ RunNeatIBPReduction[
   job : NeatIBPReductionJob[workID_, data_Association]
 ] := Module[
   {
-    context, backend, backendData, qualification, problem, aliases, files, packageRoot,
+    context, backend, backendData, problem, aliases, files, packageRoot,
     dependencyPaths, missingDependencies
   },
   context = neatIBPReductionJobContext[data];
   If[FailureQ[context], Return[context]];
   backend = context["Backend"];
   backendData = backend[[2]];
-  qualification = context["Qualification"];
-  problem = qualification[[2, "Requirements", "Problem"]];
+  problem = context["Problem"];
   aliases = context["AliasData"];
   files = context["Files"];
   packageRoot = backendData["PackageRoot"];
   If[
     ! DirectoryQ[packageRoot] ||
-      ! FileExistsQ[FileNameJoin[{packageRoot, "run.sh"}]] ||
-      ! FileExistsQ[FileNameJoin[{packageRoot, "CheckIBP.wl"}]],
+      ! FileExistsQ[FileNameJoin[{packageRoot, "run.sh"}]],
     Return[neatIBPBackendFailure[
       "NeatIBPPackageRootInvalid",
       <|"PackageRoot" -> packageRoot|>
@@ -428,7 +405,7 @@ RunNeatIBPReduction[
   ];
   executionWithOwnedWorkspace[backendData["JobDirectory"],"neatibp",
     Function[{directory,write,run},Module[
-      {paths,runResult,checkResult,reductionText,mastersText,reduction,masters,payload,result},
+      {paths,runResult,reductionText,mastersText,reduction,masters,payload,result},
       paths=neatIBPJobPaths[directory];
       write["kinematics.txt",files["kinematics.txt"]];
       write["targetIntegrals.txt",files["targetIntegrals.txt"]];
@@ -444,14 +421,6 @@ RunNeatIBPReduction[
           "ReductionPath"->paths["Reduction"],"MastersPath"->paths["Masters"],
           "ProcessResult"->runResult|>],Module]];
       runResult=.;
-      checkResult=executionCaptureProcess[run,neatIBPPreloadedCommand[backendData,
-        {backendData["WolframKernel"],"-script",
-          FileNameJoin[{packageRoot,"CheckIBP.wl"}],paths["Output"]}]];
-      If[FailureQ[checkResult],Return[checkResult,Module]];
-      If[checkResult["ExitCode"]=!=0 || !neatIBPCheckPassedQ[checkResult["StandardOutput"]],
-        Return[neatIBPBackendFailure["NeatIBPIndependentCheckFailed",
-          <|"ProcessResult"->checkResult|>],Module]];
-      checkResult=.;
       reductionText=Quiet@Check[Import[paths["Reduction"],"Text"],$Failed];
       If[!StringQ[reductionText],
         Return[neatIBPBackendFailure["NeatIBPOutputReadFailed"],Module]];

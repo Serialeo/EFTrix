@@ -1,4 +1,4 @@
-(* Kira 3 + external FireFly backend for direct, uncut scalar families.
+(* Kira 3 + external FireFly backend for directly representable scalar families.
    Compile performs qualification, exact quadratic normalization, aliasing and
    rendering once; Run consumes the compiled context directly. All physical
    scales remain symbolic; NumericRules never set a scale to one. *)
@@ -61,65 +61,46 @@ kiraBackendValidation[backend_] := kiraBackendFailure[
   <|"Backend" -> HoldForm[backend]|>
 ];
 
-kiraReductionContext[problem_IBPReductionProblemIR, requirements_Association, backend_] := Module[
-  {validatedBackend, qualification, aliases, files},
+kiraReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
+  {validatedBackend, checked, problemData, propagators, reasons, input, aliases, files},
   validatedBackend = kiraBackendValidation[backend];
   If[FailureQ[validatedBackend], Return[validatedBackend]];
-  qualification = QualifyKiraIBPInput[problem, requirements];
-  If[FailureQ[qualification], Return[qualification]];
-  If[qualification[[2]]["Status"] =!= "Eligible",
-    Return[kiraBackendFailure["KiraIBPInputIneligible",
-      <|"Reasons" -> qualification[[2]]["Reasons"]|>]]];
-  aliases = kiraAliasData[qualification];
-  files = kiraBuildFiles[qualification, aliases];
+  checked = ValidateIBPReductionProblemIR[problem];
+  If[FailureQ[checked], Return[checked]];
+  problemData = problem[[2]];
+  propagators = MapThread[
+    ibpKiraPropagatorData[#1, problemData["LoopMomenta"],
+      problemData["ExternalMomenta"], kiraIBPKinematicParameters[problem], #2, #3, #4] &,
+    Lookup[problemData, {"Propagators", "TopSector", "Cut", "Prescription"}]];
+  reasons = kiraIBPInputReasons[problem, propagators];
+  If[reasons =!= {}, Return[kiraBackendFailure["UnsupportedKiraIBPInput", <|"Reasons" -> reasons|>]]];
+  input = <|"Problem" -> problem, "PropagatorData" -> propagators|>;
+  aliases = kiraAliasData[input];
+  files = kiraBuildFiles[input, aliases];
   If[FailureQ[files], Return[files]];
-  <|"Backend" -> validatedBackend, "Qualification" -> qualification,
-    "AliasData" -> aliases, "Files" -> files|>
+  Join[input, <|"Backend" -> validatedBackend, "AliasData" -> aliases, "Files" -> files|>]
 ];
 
-kiraReductionJobContext[data_Association] := Module[
-  {required, qualification, aliases, files},
-  required = {"Backend", "Qualification", "AliasData", "Files"};
-  If[
-    Sort[Keys[data]] =!= Sort[required] ||
-      ! MatchQ[data["Backend"], _KiraBackend] ||
-      ! MatchQ[data["Qualification"], _BackendInputQualificationIR] ||
-      ! AssociationQ[data["AliasData"]] ||
-      ! AssociationQ[data["Files"]],
-    Return[kiraBackendFailure[
-      "InvalidKiraReductionJobData",
-      <|"Keys" -> Keys[data]|>
-    ], Module]
-  ];
-  qualification = ValidateBackendInputQualificationIR[data["Qualification"]];
-  aliases = data["AliasData"];
-  files = data["Files"];
-  If[
-    FailureQ[qualification] ||
-      qualification[[2, "Status"]] =!= "Eligible" ||
-      ! MatchQ[
-        qualification[[2, "Requirements", "Problem"]],
-        _IBPReductionProblemIR
-      ] ||
-      ! ContainsAll[
-        Keys[aliases],
-        {
-          "FamilyName", "Parameters", "ParameterNames",
-          "Loops", "LoopNames", "External", "ExternalNames", "ForwardRules"
-        }
-      ] ||
-      Sort[Keys[files]] =!=
-        Sort[{"Kinematics", "IntegralFamilies", "Targets", "Jobs"}] ||
-      ! AllTrue[Values[files], StringQ],
-    Return[kiraBackendFailure[
-      "InvalidKiraCompiledContext"
-    ], Module]
-  ];
+kiraReductionJobContext[data_Association] := Module[{checked, aliases, files},
+  If[Sort[Keys[data]] =!= Sort[{"Backend", "Problem", "PropagatorData", "AliasData", "Files"}] ||
+      !MatchQ[data["Backend"], _KiraBackend] || !ListQ[data["PropagatorData"]] ||
+      !AssociationQ[data["AliasData"]] || !AssociationQ[data["Files"]],
+    Return[kiraBackendFailure["InvalidKiraReductionJobData", <|"Keys" -> Keys[data]|>]]];
+  checked = ValidateIBPReductionProblemIR[data["Problem"]];
+  If[FailureQ[checked], Return[checked]];
+  aliases = data["AliasData"]; files = data["Files"];
+  If[Length[data["PropagatorData"]] =!= Length[data["Problem"][[2,"Propagators"]]] ||
+      !AllTrue[data["PropagatorData"], AssociationQ[#] && KeyExistsQ[#, "Factor"] &] ||
+      !ContainsAll[Keys[aliases], {"FamilyName", "Parameters", "ParameterNames",
+        "Loops", "LoopNames", "External", "ExternalNames", "ForwardRules"}] ||
+      Sort[Keys[files]] =!= Sort[{"Kinematics", "IntegralFamilies", "Targets", "Jobs"}] ||
+      !AllTrue[Values[files], StringQ],
+    Return[kiraBackendFailure["InvalidKiraCompiledContext"]]];
   data
 ];
 
 kiraAliasData[
-  qualification_BackendInputQualificationIR
+  input_Association
 ] := Module[
   {
     problem,
@@ -131,7 +112,7 @@ kiraAliasData[
     loopNames,
     externalNames
   },
-  problem = qualification[[2]]["Requirements"]["Problem"];
+  problem = input["Problem"];
   data = problem[[2]];
   parameters = data["Parameters"];
   loops = data["LoopMomenta"];
@@ -194,24 +175,22 @@ kiraTopSectorNumber[topSector_List] := Total@MapIndexed[
 ];
 
 kiraRenderKinematics[
-  qualification_BackendInputQualificationIR,
+  input_Association,
   aliasData_Association
 ] := Module[
   {
     problem,
     data,
-    requirements,
     kinematicParameters,
     dimensions,
     scalarPairs,
     scalarLines,
     invariantLines
   },
-  problem = qualification[[2]]["Requirements"]["Problem"];
+  problem = input["Problem"];
   data = problem[[2]];
-  requirements = qualification[[2]]["Requirements"];
-  kinematicParameters = requirements["KinematicParameters"];
-  dimensions = requirements["KinematicInvariantDimensions"];
+  kinematicParameters = kiraIBPKinematicParameters[problem];
+  dimensions = data["KinematicInvariantDimensions"];
   scalarPairs = Map[
     Function[rule,
       With[{pair = kiraScalarProductPair[rule[[1]], data["ExternalMomenta"]]},
@@ -252,18 +231,22 @@ kiraRenderKinematics[
 ];
 
 kiraRenderIntegralFamilies[
-  qualification_BackendInputQualificationIR,
+  input_Association,
   aliasData_Association
 ] := Module[
-  {problem, data, pairs, propagatorLines},
-  problem = qualification[[2]]["Requirements"]["Problem"];
+  {problem, data, pairs, propagatorLines, cutIndices},
+  problem = input["Problem"];
   data = problem[[2]];
-  pairs = qualification[[2]]["Requirements"]["PropagatorData"];
+  pairs = input["PropagatorData"];
   propagatorLines = Map[
-    "      - [\"" <> kiraRenderExpression[#["Momentum"], aliasData] <> "\", " <>
-      kiraRenderExpression[#["MassSquared"], aliasData] <> "]" &,
+    If[#["Kind"] === "Quadratic",
+      "      - [\"" <> kiraRenderExpression[#["Momentum"], aliasData] <> "\", " <>
+        kiraRenderExpression[#["MassSquared"], aliasData] <> "]",
+      "      - [\"" <> kiraRenderExpression[#["Expression"], aliasData] <> "\", 0]"
+    ] &,
     pairs
   ];
+  cutIndices = Flatten@Position[data["Cut"], 1];
   StringRiffle[
     Join[
       {
@@ -274,6 +257,9 @@ kiraRenderIntegralFamilies[
         "    propagators:"
       },
       propagatorLines,
+      If[cutIndices === {}, {},
+        {"    cut_propagators: [" <>
+          StringRiffle[ToString /@ cutIndices, ","] <> "]"}],
       {""}
     ],
     "\n"
@@ -281,10 +267,10 @@ kiraRenderIntegralFamilies[
 ];
 
 kiraRenderTargets[
-  qualification_BackendInputQualificationIR,
+  input_Association,
   aliasData_Association
 ] := Module[{problem, data},
-  problem = qualification[[2]]["Requirements"]["Problem"];
+  problem = input["Problem"];
   data = problem[[2]];
   StringRiffle[
     (aliasData["FamilyName"] <> "[" <>
@@ -313,14 +299,14 @@ kiraRenderJobs[aliasData_Association] := StringRiffle[
 ];
 
 kiraBuildFiles[
-  qualification_BackendInputQualificationIR,
+  input_Association,
   aliasData_Association
 ] := Module[{kinematics, families, targets},
-  kinematics = kiraRenderKinematics[qualification, aliasData];
+  kinematics = kiraRenderKinematics[input, aliasData];
   If[FailureQ[kinematics], Return[kinematics]];
-  families = kiraRenderIntegralFamilies[qualification, aliasData];
+  families = kiraRenderIntegralFamilies[input, aliasData];
   If[FailureQ[families], Return[families]];
-  targets = kiraRenderTargets[qualification, aliasData];
+  targets = kiraRenderTargets[input, aliasData];
   <|
     "Kinematics" -> kinematics,
     "IntegralFamilies" -> families,
@@ -339,7 +325,7 @@ kiraJobPaths[directory_String, aliases_Association] := Module[{family},
     "Jobs" -> FileNameJoin[{directory, "jobs.yaml"}],
     "Results" -> FileNameJoin[{directory, "results"}],
     "Result" -> FileNameJoin[{directory, "results", family, "kira_integrals.m"}],
-    "Masters" -> FileNameJoin[{directory, "results", family, "masters.final"}],
+    "Masters" -> FileNameJoin[{directory, "results", family, "masters"}],
     "Temporary" -> FileNameJoin[{directory, "tmp"}],
     "SectorMappings" -> FileNameJoin[{directory, "sectormappings"}],
     "FireFlySaves" -> FileNameJoin[{directory, "firefly_saves"}],
@@ -440,18 +426,18 @@ kiraCompleteMasterTargets[rules_List, masters_List, targets_List] := Join[
 
 (* For D_i = a_i d_i, I_D(n) = Product[a_i^-n_i] I_d(n).
    Convert both sides of every returned rule back to the original family. *)
-kiraRestorePropagatorNormalization[rules_List, qualification_BackendInputQualificationIR] := Module[
+kiraRestorePropagatorNormalization[rules_List, input_Association] := Module[
   {factors, weight},
-  factors = Lookup[qualification[[2]]["Requirements"]["PropagatorData"], "Factor"];
+  factors = Lookup[input["PropagatorData"], "Factor"];
   weight[IBPIntegralIR[_, powers_List]] := Times @@ MapThread[Power, {factors, -powers}];
   Map[Function[rule, rule[[1]] -> Expand[weight[rule[[1]]] *
     (rule[[2]] /. integral_IBPIntegralIR :> integral/weight[integral])]], rules]
 ];
 
 CompileKiraReductionJob[
-  workID_, problem_IBPReductionProblemIR, requirements_Association, backend_KiraBackend
+  workID_, problem_IBPReductionProblemIR, backend_KiraBackend
 ] := Module[{context},
-  context = kiraReductionContext[problem, requirements, backend];
+  context = kiraReductionContext[problem, backend];
   If[FailureQ[context], Return[context]];
   KiraReductionJob[workID, context]
 ];
@@ -461,10 +447,10 @@ CompileKiraReductionJob[arguments___] := kiraBackendFailure[
 ];
 
 RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
-  {context,backend,backendData,qualification,problem},
+  {context,backend,backendData,problem},
   context=kiraReductionJobContext[data];If[FailureQ[context],Return[context]];
-  backend=context["Backend"];backendData=backend[[2]];qualification=context["Qualification"];
-  problem=qualification[[2,"Requirements","Problem"]];
+  backend=context["Backend"];backendData=backend[[2]];
+  problem=context["Problem"];
   If[!FileExistsQ[backendData["Executable"]] || !FileExistsQ[backendData["FermatExecutable"]],
     Return[kiraBackendFailure["KiraBackendFilesUnavailable"]]];
   executionWithOwnedWorkspace[backendData["JobDirectory"],"kira",Function[{directory,write,run},Module[
@@ -479,13 +465,17 @@ RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
     process=executionCaptureProcess[run,{"/usr/bin/env","FERMATPATH="<>backendData["FermatExecutable"],
       backendData["Executable"],"--parallel="<>ToString[backendData["Parallel"]],"jobs.yaml"}];
     If[FailureQ[process],Return[process,Module]];
-    If[process["ExitCode"]=!=0 || !FileExistsQ[paths["Result"]] || !FileExistsQ[paths["Masters"]],
+    If[process["ExitCode"]=!=0 || !FileExistsQ[paths["Masters"]],
       Return[kiraBackendFailure["KiraReductionExecutionFailed",<|"ProcessResult"->process|>],Module]];
     process=.;
-    outputText=kiraOutputPayload[paths["Result"]];masterText=kiraOutputPayload[paths["Masters"]];
+    outputText=If[FileExistsQ[paths["Result"]],
+      kiraOutputPayload[paths["Result"]], ""];
+    masterText=kiraOutputPayload[paths["Masters"]];
     If[outputText===$Failed || masterText===$Failed,
       Return[kiraBackendFailure["KiraReductionOutputReadFailed"],Module]];
-    parsedRules=kiraParseOutputExpression[outputText,context["AliasData"],problem];outputText=.;
+    parsedRules=If[StringTrim[outputText]==="", {},
+      kiraParseOutputExpression[outputText,context["AliasData"],problem]];
+    outputText=.;
     If[FailureQ[parsedRules],Return[parsedRules,Module]];
     masters=kiraParseMasters[masterText,context["AliasData"],problem];masterText=.;
     If[FailureQ[masters],Return[masters,Module]];
@@ -493,7 +483,7 @@ RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
     parsedRules=kiraCompleteMasterTargets[parsedRules,masters,problem[[2,"Targets"]]];
     payload=ibpValidateReductionRules[parsedRules,masters,problem];
     If[FailureQ[payload],Return[payload,Module]];
-    parsedRules=kiraRestorePropagatorNormalization[payload["Results"],qualification];
+    parsedRules=kiraRestorePropagatorNormalization[payload["Results"],context];
     payload=ibpValidateReductionRules[parsedRules,masters,problem];
     If[FailureQ[payload],Return[payload,Module]];
     result=IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],

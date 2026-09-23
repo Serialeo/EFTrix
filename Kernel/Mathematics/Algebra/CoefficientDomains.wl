@@ -1,4 +1,4 @@
-(* Exact coefficient-domain classification and finite-field eligibility.
+(* Exact coefficient-domain classification.
    Classification inspects the complete supplied expression.  Unknown IR
    factors make the input unsupported; they are never dropped to manufacture
    a rational coefficient. *)
@@ -18,13 +18,10 @@ ClearAll[
   coefficientDomainRationalCoefficientQ,
   coefficientDomainRationalPolynomialQ,
   coefficientDomainRationalQ,
-  coefficientDomainSpecialKinematicRiskQ,
   ClassifyCoefficientDomain,
   integralTaskCoefficientVariables,
   integralTaskCoefficientParameters,
-  ClassifyIntegralTaskCoefficientDomain,
-  finiteFieldQualificationReasons,
-  QualifyFiniteFieldInput
+  ClassifyIntegralTaskCoefficientDomain
 ];
 
 coefficientDomainFailure[tag_, data_Association] := Failure[tag, data];
@@ -194,15 +191,6 @@ coefficientDomainRationalQ[ordinary_, declarations_List] := Module[
     ! TrueQ[denominator === 0]
 ];
 
-coefficientDomainSpecialKinematicRiskQ[
-  denominator_,
-  declarations_List
-] := Module[{symbols},
-  If[MissingQ[denominator] || TrueQ[denominator === 0], Return[False]];
-  symbols = DeleteDuplicates@Cases[declarations, _Symbol];
-  symbols =!= {} && ! FreeQ[HoldComplete[denominator], Alternatives @@ symbols]
-];
-
 coefficientDomainPrimaryCategory[
   expression_,
   ordinary_,
@@ -216,6 +204,7 @@ coefficientDomainPrimaryCategory[
   coefficientDomainRationalQ[ordinary, declarations], "RationalFunction",
   True, "UnsupportedStructure"
 ];
+
 
 ClassifyCoefficientDomain[
   expression_,
@@ -311,154 +300,4 @@ ClassifyIntegralTaskCoefficientDomain[
 ClassifyIntegralTaskCoefficientDomain[task_] := coefficientDomainFailure[
   "InvalidIntegralTaskCoefficientDomainInput",
   <|"Task" -> HoldForm[task]|>
-];
-
-finiteFieldQualificationReasons[
-  domain_CoefficientDomainIR,
-  requirements_Association,
-  denominator_
-] := Module[{reasons, category, data, policy, samples, risk},
-  reasons = {};
-  category = domain[[1]];
-  data = domain[[2]];
-  policy = Lookup[requirements, "BadPrimePolicy", Missing["NotSpecified"]];
-  samples = Lookup[
-    requirements,
-    "IndependentExactSamples",
-    Missing["NotSpecified"]
-  ];
-  risk = coefficientDomainSpecialKinematicRiskQ[
-    denominator,
-    Join[data["Variables"], data["Parameters"]]
-  ];
-  If[category =!= "RationalFunction",
-    AppendTo[reasons, <|
-      "Code" -> "NonRationalCoefficientDomain",
-      "Category" -> category,
-      "Features" -> data["Features"]
-    |>]
-  ];
-  If[! TrueQ[data["Exact"]],
-    AppendTo[reasons, <|"Code" -> "InexactCoefficientData"|>]
-  ];
-  If[data["UndeclaredSymbols"] =!= {},
-    AppendTo[reasons, <|
-      "Code" -> "UndeclaredCoefficientSymbols",
-      "Symbols" -> data["UndeclaredSymbols"]
-    |>]
-  ];
-  If[
-    coefficientDomainExplicitZeroDenominatorQ[data["Expression"]] ||
-      TrueQ[denominator === 0],
-    AppendTo[reasons, <|"Code" -> "ZeroDenominator"|>]
-  ];
-  If[risk && ! TrueQ[Lookup[requirements, "GenericKinematics", False]],
-    AppendTo[reasons, <|
-      "Code" -> "SpecialKinematicDegeneracyRiskUnresolved",
-      "ExcludedCondition" -> HoldForm[denominator == 0]
-    |>]
-  ];
-  If[
-    ! AssociationQ[policy] ||
-      ! TrueQ[Lookup[policy, "RejectDenominatorZeros", False]] ||
-      ! TrueQ[Lookup[policy, "RejectSingularSamples", False]],
-    AppendTo[reasons, <|"Code" -> "BadPrimePolicyRequired"|>]
-  ];
-  If[! IntegerQ[samples] || samples < 2,
-    AppendTo[reasons, <|
-      "Code" -> "IndependentExactSampleValidationRequired",
-      "MinimumSamples" -> 2,
-      "Provided" -> samples
-    |>]
-  ];
-  reasons
-];
-
-QualifyFiniteFieldInput[
-  expression_,
-  requirements_Association
-] := Module[
-  {
-    required,
-    missing,
-    variables,
-    parameters,
-    domain,
-    domainData,
-    ordinary,
-    denominator,
-    risk,
-    reasons,
-    object,
-    validation
-  },
-  required = {
-    "Variables",
-    "Parameters",
-    "GenericKinematics",
-    "BadPrimePolicy",
-    "IndependentExactSamples"
-  };
-  missing = Select[required, ! KeyExistsQ[requirements, #] &];
-  If[missing =!= {},
-    Return[coefficientDomainFailure[
-      "IncompleteFiniteFieldQualificationRequirements",
-      <|"MissingKeys" -> missing|>
-    ]]
-  ];
-  variables = requirements["Variables"];
-  parameters = requirements["Parameters"];
-  If[! ListQ[variables] || ! ListQ[parameters],
-    Return[coefficientDomainFailure[
-      "InvalidFiniteFieldDeclarations",
-      <|"Variables" -> variables, "Parameters" -> parameters|>
-    ]]
-  ];
-  domain = ClassifyCoefficientDomain[expression, variables, parameters];
-  If[FailureQ[domain], Return[domain]];
-  domainData = domain[[2]];
-  ordinary = domainData["OrdinaryExpression"];
-  denominator = If[
-    domain[[1]] === "RationalFunction" && ! MissingQ[ordinary],
-    Quiet@Check[Denominator[Together[ordinary]], Missing["Unavailable"]],
-    Missing["NotRational"]
-  ];
-  risk = coefficientDomainSpecialKinematicRiskQ[
-    denominator,
-    Join[variables, parameters]
-  ];
-  reasons = finiteFieldQualificationReasons[domain, requirements, denominator];
-  object = BackendInputQualificationIR[
-    "FiniteFieldRationalReconstruction",
-    <|
-      "Status" -> If[reasons === {}, "Eligible", "Ineligible"],
-      "CoefficientDomain" -> domain,
-      "Denominator" -> denominator,
-      "SpecialKinematicDegeneracyRisk" -> TrueQ[risk],
-      "Requirements" -> <|
-        "Variables" -> variables,
-        "Parameters" -> parameters,
-        "GenericKinematics" -> requirements["GenericKinematics"],
-        "ExcludedSpecialKinematics" -> If[
-          TrueQ[risk],
-          {HoldForm[denominator == 0]},
-          {}
-        ],
-        "BadPrimePolicy" -> requirements["BadPrimePolicy"],
-        "IndependentExactSamples" ->
-          requirements["IndependentExactSamples"]
-      |>,
-      "Reasons" -> reasons
-    |>
-  ];
-  validation = ValidateBackendInputQualificationIR[object];
-  If[FailureQ[validation], validation, object]
-];
-
-QualifyFiniteFieldInput[expression_, requirements_] := coefficientDomainFailure[
-  "InvalidFiniteFieldQualificationInput",
-  <|
-    "Expression" -> HoldForm[expression],
-    "Requirements" -> HoldForm[requirements]
-  |>
 ];

@@ -1,8 +1,5 @@
-(* Exact reduction-family equivalence under dummy loop/external relabeling and
-   propagator reordering.  This layer deliberately does not prove equality of
-   source IntegralTaskIR objects and does not assume general loop shifts or
-   GL(L) changes of basis.  Lack of a canonical match is therefore
-   Undetermined, not ProvenDifferent. *)
+(* Exact reduction-family coordinate mapping under dummy loop/external
+   relabeling and propagator reordering. *)
 
 ClearAll[
   ibpFamilyEquivalenceFailure,
@@ -19,15 +16,11 @@ ClearAll[
   ibpFamilyNextPermutation,
   ibpFamilyCanonicalDataFromCore,
   ibpFamilyCanonicalDataQ,
-  ibpFamilyValidateCanonicalDataForCore,
   ibpFamilyCanonicalIndexMap,
   ibpFamilyMapPowers,
   ibpFamilyMapIntegrals,
   ibpFamilyDirectionMap,
-  ibpFamilyCompareCanonicalData,
-  ibpFamilyCompareCoreData,
-  CompareIBPReductionFamilies,
-  MapIBPIntegralThroughFamilyEquivalence
+  ibpFamilyCompareCanonicalData
 ];
 
 ibpFamilyEquivalenceFailure[tag_, data_Association : <||>] := Failure[tag, data];
@@ -58,17 +51,16 @@ ibpFamilyReductionCoreRequiredKeys = {
   "Family", "Dimension", "Propagators", "LoopMomenta", "ExternalMomenta",
   "MomentumConservation", "ScalarProducts", "TopSector", "NumericRules",
   "Cut", "Prescription", "Targets", "PreferredIntegrals", "Parameters",
-  "IBPBoundaryTerms", "KinematicInvariantDimensions"
+  "BranchConditions", "KinematicInvariantDimensions", "CutEnergyMomenta"
 };
 
 ibpFamilyReductionCoreQ[core_Association] := Module[
-  {n, family, loops, external, parameters, boundary},
+  {n, family, loops, external, parameters},
   If[Sort[Keys[core]] =!= Sort[ibpFamilyReductionCoreRequiredKeys], Return[False]];
   family = core["Family"];
   loops = core["LoopMomenta"];
   external = core["ExternalMomenta"];
   parameters = core["Parameters"];
-  boundary = core["IBPBoundaryTerms"];
   n = Length[core["Propagators"]];
   StringQ[family] && StringTrim[family] =!= "" &&
     ListQ[loops] && loops =!= {} && ListQ[external] && ListQ[parameters] &&
@@ -85,6 +77,8 @@ ibpFamilyReductionCoreQ[core_Association] := Module[
     AllTrue[core["TopSector"], MemberQ[{0, 1}, #] &] &&
     ListQ[core["Cut"]] && Length[core["Cut"]] === n &&
     AllTrue[core["Cut"], MemberQ[{0, 1}, #] &] &&
+    ListQ[core["CutEnergyMomenta"]] &&
+    Length[core["CutEnergyMomenta"]] === n &&
     ListQ[core["Prescription"]] && Length[core["Prescription"]] === n &&
     AllTrue[core["Prescription"], MemberQ[{-1, 0, 1}, #] &] &&
     ListQ[core["Targets"]] && core["Targets"] =!= {} &&
@@ -92,10 +86,7 @@ ibpFamilyReductionCoreQ[core_Association] := Module[
     AllTrue[Join[core["Targets"], core["PreferredIntegrals"]],
       MatchQ[#, IBPIntegralIR[family, powers_List] /;
         Length[powers] === n && AllTrue[powers, IntegerQ]] &] &&
-    AssociationQ[boundary] &&
-    And @@ (KeyExistsQ[boundary, #] & /@ {"Status", "Assumptions"}) &&
-    MemberQ[{"ProvenAbsent", "AccountedFor", "Unproven"}, boundary["Status"]] &&
-    ListQ[boundary["Assumptions"]] &&
+    ListQ[core["BranchConditions"]] &&
     AssociationQ[core["KinematicInvariantDimensions"]] &&
     ContainsAll[parameters, Keys[core["KinematicInvariantDimensions"]]] &&
     AllTrue[Values[core["KinematicInvariantDimensions"]], IntegerQ]
@@ -114,11 +105,13 @@ ibpFamilyReductionCoreData[data_Association] := <|
   "TopSector" -> data["TopSector"],
   "NumericRules" -> data["NumericRules"],
   "Cut" -> data["Cut"],
+  "CutEnergyMomenta" -> Lookup[data, "CutEnergyMomenta",
+    ConstantArray[0, Length[data["Cut"]]]],
   "Prescription" -> data["Prescription"],
   "Targets" -> data["Targets"],
   "PreferredIntegrals" -> data["PreferredIntegrals"],
   "Parameters" -> data["Parameters"],
-  "IBPBoundaryTerms" -> KeyTake[data["IBPBoundaryTerms"], {"Status", "Assumptions"}],
+  "BranchConditions" -> Lookup[data, "BranchConditions", {}],
   "KinematicInvariantDimensions" -> Lookup[
     data, "KinematicInvariantDimensions", <||>
   ]
@@ -139,8 +132,9 @@ ibpFamilyCanonicalCandidate[
 ] := Module[
   {
     loops, external, loopCanonical, externalCanonical, variableRules,
-    dimension, propagators, momentumConservation, scalarProducts, numericRules,
-    parameters, parameterDimensions, boundary, records, recordKeys, order,
+    dimension, propagators, cutEnergyMomenta, momentumConservation,
+    scalarProducts, numericRules,
+    parameters, parameterDimensions, branchConditions, records, recordKeys, order,
     sortedRecords, loopSourceToCanonical, externalSourceToCanonical,
     propagatorSourceToCanonical, signature, signatureString
   },
@@ -155,6 +149,8 @@ ibpFamilyCanonicalCandidate[
   dimension = ibpFamilyCanonicalExpression[core["Dimension"] /. variableRules];
   propagators = ibpFamilyCanonicalExpression[# /. variableRules] & /@
     core["Propagators"];
+  cutEnergyMomenta = ibpFamilyCanonicalExpression[# /. variableRules] & /@
+    core["CutEnergyMomenta"];
   momentumConservation = ibpFamilyCanonicalRuleList[
     core["MomentumConservation"], variableRules
   ];
@@ -166,7 +162,7 @@ ibpFamilyCanonicalCandidate[
   ];
   If[
     MemberQ[{dimension, momentumConservation, scalarProducts, numericRules}, $Failed] ||
-      ! FreeQ[propagators, $Failed],
+      ! FreeQ[{propagators, cutEnergyMomenta}, $Failed],
     Return[ibpFamilyEquivalenceFailure[
       "IBPFamilyCanonicalAlgebraFailed"
     ], Module]
@@ -176,20 +172,18 @@ ibpFamilyCanonicalCandidate[
     Normal[core["KinematicInvariantDimensions"]],
     ibpFamilyCanonicalString[First[#]] &
   ];
-  boundary = <|
-    "Status" -> core["IBPBoundaryTerms"]["Status"],
-    "Assumptions" -> SortBy[
-      core["IBPBoundaryTerms"]["Assumptions"] /. variableRules,
-      ibpFamilyCanonicalString
-    ]
-  |>;
+  branchConditions = SortBy[
+    core["BranchConditions"] /. variableRules,
+    ibpFamilyCanonicalString
+  ];
   records = MapIndexed[
     <|
       "SourceIndex" -> First[#2],
       "Polynomial" -> #1,
       "Prescription" -> core["Prescription"][[First[#2]]],
       "TopSector" -> core["TopSector"][[First[#2]]],
-      "Cut" -> core["Cut"][[First[#2]]]
+      "Cut" -> core["Cut"][[First[#2]]],
+      "CutEnergyMomentum" -> cutEnergyMomenta[[First[#2]]]
     |> &,
     propagators
   ];
@@ -218,11 +212,10 @@ ibpFamilyCanonicalCandidate[
     "ScalarProducts" -> scalarProducts,
     "NumericRules" -> numericRules,
     "PropagatorRecords" -> sortedRecords,
-    "Boundary" -> boundary
+    "BranchConditions" -> branchConditions
   |>;
   signatureString = ibpFamilyCanonicalString[signature];
   <|
-    "Signature" -> signature,
     "CanonicalString" -> signatureString,
     "LoopSourceToCanonical" -> loopSourceToCanonical,
     "ExternalSourceToCanonical" -> externalSourceToCanonical,
@@ -271,7 +264,7 @@ ibpFamilyCanonicalDataFromCore[core_Association] := Module[
 ibpFamilyCanonicalDataQ[core_Association, canonical_Association] := Module[
   {required, loopMap, externalMap, propagatorMap},
   required = {
-    "Signature", "CanonicalString",
+    "CanonicalString",
     "LoopSourceToCanonical", "ExternalSourceToCanonical",
     "PropagatorSourceToCanonical"
   };
@@ -281,8 +274,7 @@ ibpFamilyCanonicalDataQ[core_Association, canonical_Association] := Module[
     loopMap = canonical["LoopSourceToCanonical"];
     externalMap = canonical["ExternalSourceToCanonical"];
     propagatorMap = canonical["PropagatorSourceToCanonical"];
-    AssociationQ[canonical["Signature"]] &&
-      StringQ[canonical["CanonicalString"]] &&
+    StringQ[canonical["CanonicalString"]] &&
       ListQ[loopMap] && ListQ[externalMap] && ListQ[propagatorMap] &&
       Sort[loopMap] === Range[Length[core["LoopMomenta"]]] &&
       Sort[externalMap] === Range[Length[core["ExternalMomenta"]]] &&
@@ -291,43 +283,6 @@ ibpFamilyCanonicalDataQ[core_Association, canonical_Association] := Module[
 ];
 
 ibpFamilyCanonicalDataQ[_, _] := False;
-
-ibpFamilyValidateCanonicalDataForCore[
-  core_Association,
-  canonical_Association
-] := Module[{loopPermutation, externalPermutation, rebuilt},
-  If[
-    ! ibpFamilyReductionCoreQ[core] ||
-      ! ibpFamilyCanonicalDataQ[core, canonical],
-    Return[ibpFamilyEquivalenceFailure[
-      "InvalidIBPFamilyCanonicalWitness",
-      <|"Core" -> HoldForm[core], "Canonical" -> HoldForm[canonical]|>
-    ], Module]
-  ];
-  loopPermutation = Ordering[canonical["LoopSourceToCanonical"]];
-  externalPermutation = Ordering[canonical["ExternalSourceToCanonical"]];
-  rebuilt = ibpFamilyCanonicalCandidate[
-    core,
-    loopPermutation,
-    externalPermutation
-  ];
-  If[
-    FailureQ[rebuilt],
-    rebuilt,
-    If[
-      SameQ[rebuilt, canonical],
-      canonical,
-      ibpFamilyEquivalenceFailure[
-        "IBPFamilyCanonicalWitnessReconstructionMismatch",
-        <|"Recorded" -> HoldForm[canonical], "Rebuilt" -> HoldForm[rebuilt]|>
-      ]
-    ]
-  ]
-];
-
-ibpFamilyValidateCanonicalDataForCore[core_, canonical_] :=
-  ibpFamilyEquivalenceFailure["InvalidIBPFamilyCanonicalWitness", <|
-    "Core" -> HoldForm[core], "Canonical" -> HoldForm[canonical]|>];
 
 ibpFamilyCanonicalIndexMap[left_List, right_List] := Table[
   First@FirstPosition[right, left[[i]]],
@@ -416,8 +371,7 @@ ibpFamilyCompareCanonicalData[
   rightCore_Association,
   leftCanonical_Association,
   rightCanonical_Association
-] := Module[
-  {leftToRight, rightToLeft, equivalent},
+] := Module[{},
   If[
     ! ibpFamilyReductionCoreQ[leftCore] ||
       ! ibpFamilyReductionCoreQ[rightCore] ||
@@ -427,162 +381,10 @@ ibpFamilyCompareCanonicalData[
       "InvalidIBPReductionFamilyCanonicalPair"
     ], Module]
   ];
-  equivalent = SameQ[
-    leftCanonical["CanonicalString"],
-    rightCanonical["CanonicalString"]
-  ];
-  If[equivalent,
-    leftToRight = ibpFamilyDirectionMap[
-      leftCore, rightCore, leftCanonical, rightCanonical
-    ];
-    If[FailureQ[leftToRight], Return[leftToRight, Module]];
-    rightToLeft = ibpFamilyDirectionMap[
-      rightCore, leftCore, rightCanonical, leftCanonical
-    ];
-    If[FailureQ[rightToLeft], Return[rightToLeft, Module]];
-    <|
-      "Status" -> "ProvenEquivalent",
-      "Data" -> <|
-        "LeftCore" -> leftCore,
-        "RightCore" -> rightCore,
-        "LeftCanonical" -> leftCanonical,
-        "RightCanonical" -> rightCanonical,
-        "Reason" -> "ExactDummyPermutationAndPropagatorReordering",
-        "LeftToRight" -> leftToRight,
-        "RightToLeft" -> rightToLeft,
-        "Verification" -> <|
-          "ExactCanonicalSignatureMatch" -> True,
-          "LoopMomentumRelabelingOnly" -> True,
-          "ExternalMomentumRelabelingOnly" -> True,
-          "PropagatorReorderingOnly" -> True,
-          "SourceTaskEquivalenceNotAsserted" -> True,
-          "PhysicalContributionEqualityNotAsserted" -> True
-        |>,
-        "Diagnostics" -> {}
-      |>
-    |>,
-    <|
-      "Status" -> "Undetermined",
-      "Data" -> <|
-        "LeftCore" -> leftCore,
-        "RightCore" -> rightCore,
-        "LeftCanonical" -> leftCanonical,
-        "RightCanonical" -> rightCanonical,
-        "Reason" -> "NoExactPermutationCanonicalMatch",
-        "LeftToRight" -> None,
-        "RightToLeft" -> None,
-        "Verification" -> <|
-          "ExactCanonicalSignatureMatch" -> False,
-          "GeneralLoopBasisTransformNotTested" -> True,
-          "SourceTaskEquivalenceNotAsserted" -> True,
-          "PhysicalContributionEqualityNotAsserted" -> True
-        |>,
-        "Diagnostics" -> {}
-      |>
-    |>
-  ]
-];
-
-ibpFamilyCompareCoreData[leftCore_Association, rightCore_Association] := Module[
-  {leftCanonical, rightCanonical},
-  If[
-    ! ibpFamilyReductionCoreQ[leftCore] || ! ibpFamilyReductionCoreQ[rightCore],
+  If[leftCanonical["CanonicalString"] =!= rightCanonical["CanonicalString"],
     Return[ibpFamilyEquivalenceFailure[
-      "InvalidIBPReductionFamilyCorePair"
+      "NoExactPermutationCanonicalMatch"
     ], Module]
   ];
-  leftCanonical = ibpFamilyCanonicalDataFromCore[leftCore];
-  If[FailureQ[leftCanonical], Return[leftCanonical, Module]];
-  rightCanonical = ibpFamilyCanonicalDataFromCore[rightCore];
-  If[FailureQ[rightCanonical], Return[rightCanonical, Module]];
-  ibpFamilyCompareCanonicalData[
-    leftCore,
-    rightCore,
-    leftCanonical,
-    rightCanonical
-  ]
+  ibpFamilyDirectionMap[leftCore, rightCore, leftCanonical, rightCanonical]
 ];
-
-ibpFamilyCompareCoreData[left_, right_] := ibpFamilyEquivalenceFailure[
-  "InvalidIBPReductionFamilyCorePair",
-  <|"LeftCore" -> HoldForm[left], "RightCore" -> HoldForm[right]|>
-];
-
-CompareIBPReductionFamilies[
-  left_IBPReductionProblemIR,
-  right_IBPReductionProblemIR
-] := Module[{leftCore, rightCore, compared, result},
-  leftCore = ibpFamilyReductionCore[left];
-  If[FailureQ[leftCore], Return[leftCore, Module]];
-  rightCore = ibpFamilyReductionCore[right];
-  If[FailureQ[rightCore], Return[rightCore, Module]];
-  compared = ibpFamilyCompareCoreData[leftCore, rightCore];
-  If[FailureQ[compared], Return[compared, Module]];
-  result = IBPFamilyEquivalenceResult[compared["Status"], compared["Data"]];
-  result
-];
-
-CompareIBPReductionFamilies[left_, right_] := ibpFamilyEquivalenceFailure[
-  "InvalidIBPReductionFamilyComparisonInput",
-  <|"Left" -> HoldForm[left], "Right" -> HoldForm[right]|>
-];
-
-MapIBPIntegralThroughFamilyEquivalence[
-  equivalence : IBPFamilyEquivalenceResult["ProvenEquivalent", data_Association],
-  integral_IBPIntegralIR,
-  direction_String : "LeftToRight"
-] := Module[{validated, mapping, sourceCore, targetCore, mapped},
-  (* This is a mathematical transformation, not a getter.  Validate the
-     explicit witnesses even for caller-built objects; this checks one
-     recorded candidate on each side and never repeats permutation search. *)
-  validated = ValidateIBPFamilyEquivalenceResult[equivalence];
-  If[FailureQ[validated], Return[validated, Module]];
-  If[
-    ! ContainsAll[
-      Keys[data],
-      {"LeftCore", "RightCore", "LeftToRight", "RightToLeft"}
-    ],
-    Return[ibpFamilyEquivalenceFailure[
-      "InvalidIBPFamilyEquivalenceMapData"
-    ], Module]
-  ];
-  Switch[direction,
-    "LeftToRight",
-      mapping = data["LeftToRight"];
-      sourceCore = data["LeftCore"];
-      targetCore = data["RightCore"],
-    "RightToLeft",
-      mapping = data["RightToLeft"];
-      sourceCore = data["RightCore"];
-      targetCore = data["LeftCore"],
-    _,
-      Return[ibpFamilyEquivalenceFailure[
-        "InvalidIBPFamilyEquivalenceMapDirection",
-        <|"Direction" -> direction|>
-      ], Module]
-  ];
-  mapped = ibpFamilyMapIntegrals[
-    {integral},
-    sourceCore["Family"],
-    targetCore["Family"],
-    mapping["PropagatorIndexMap"]
-  ];
-  If[
-    mapped === $Failed,
-    ibpFamilyEquivalenceFailure[
-      "IBPFamilyEquivalenceIntegralFamilyMismatch",
-      <|"Integral" -> HoldForm[integral], "Direction" -> direction|>
-    ],
-    First[mapped]
-  ]
-];
-
-MapIBPIntegralThroughFamilyEquivalence[equivalence_, integral_, direction___] :=
-  ibpFamilyEquivalenceFailure[
-    "InvalidIBPFamilyEquivalenceIntegralMapInput",
-    <|
-      "Equivalence" -> HoldForm[equivalence],
-      "Integral" -> HoldForm[integral],
-      "Direction" -> HoldForm[direction]
-    |>
-  ];

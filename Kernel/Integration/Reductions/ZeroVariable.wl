@@ -29,7 +29,7 @@ zeroVariableIntegralExpression[d_Association] := Module[{expr},
 
   expr=coefficientDomainToOrdinary[d["Expression"]];
   If[
-    !completedAnalyticExpressionQ[expr] ||
+    !analyticExpressionStructureQ[expr] ||
       !FreeQ[
         expr,
         _IRMomentum | _IRDeclaredIntegral | _IRIndex | _IRTensor |

@@ -11,6 +11,7 @@ ClearAll[
   loopScalarScalarCoordinateCount,
   loopScalarExternalBackendMomenta,
   loopScalarProblemBasis,
+  loopScalarFullDimensionalFamilyContext,
   loopScalarFullVirtualFamilyContext,
   loopScalarFullVirtualContext,
   loopScalarProduct,
@@ -216,7 +217,9 @@ loopScalarCancelUnprescribedFactors[expression_, variables_List,
     records_List, formal_List] := Module[
   {positions, rules, rational, numerator, denominator, powers, coefficient,
    candidate, result, residual},
-  positions = Select[Range[Length[records]], records[[#, "Prescription"]] === 0 &];
+  positions = Select[Range[Length[records]],
+    records[[#, "Prescription"]] === 0 &&
+      ! TrueQ[Lookup[records[[#]], "CutQ", False]] &];
   If[positions === {}, Return[expression, Module]];
   rules = Thread[formal[[positions]] -> Lookup[records[[positions]], "UPolynomial"]];
   rational = Cancel[Together[expression]];
@@ -388,7 +391,7 @@ loopScalarUnprescribedNormalizationFactor[
 ];
 
 (* A prescribed denominator may be rescaled without changing its +/-i0
-   boundary value only by a scale proven positive on the current task domain.
+   boundary value only by a scale verified positive on the current task domain.
    When the raw scalar-product coordinate contains parameter denominators, use
    such a positive coefficient (or its negative) only if dividing by it makes
    the whole coordinate an exact polynomial in the declared variables. *)
@@ -781,7 +784,7 @@ loopScalarDenominatorPrescription[_] := 0;
 
 loopScalarDenominatorRecords[
   loopIntegrand_, loopSpec_, loopSymbolSpec_, externalRecords_List,
-  uVariables_List, task_IntegralTaskIR
+  uVariables_List, task_IntegralTaskIR, cutBases_List : {}
 ] := Module[
   {loops, loopSymbols, explicit, powered, bases, problemBasis, records, failure,
    rawUPolynomial, uPolynomial, coefficientRules, coefficients,
@@ -865,6 +868,13 @@ loopScalarDenominatorRecords[
           <|"Denominator" -> HoldForm[base]|>
         ], Module]
       ];
+      If[MemberQ[cutBases, base] && ! TrueQ[normalizationFactor === 1],
+        Return[loopScalarFailure[
+          "IBPProjectionCutShellNormalizationUnsupported",
+          <|"Denominator" -> HoldForm[base],
+            "NormalizationFactor" -> normalizationFactor|>
+        ], Module]
+      ];
       uPolynomial = Together[rawUPolynomial/normalizationFactor] // Expand;
       normalizationPositive = prescription === 0 ||
         TrueQ[normalizationFactor === 1] ||
@@ -875,7 +885,7 @@ loopScalarDenominatorRecords[
         prescription =!= 0 && normalizationPositive,
           {<|"Condition" -> "PositiveDenominatorNormalization",
               "Expression" -> normalizationFactor,
-              "ProofAssumptions" -> loopScalarParameterAssumptions[task]|>},
+              "Assumptions" -> loopScalarParameterAssumptions[task]|>},
         True,
           {<|"Condition" -> "NonzeroDenominatorNormalization",
               "Expression" -> normalizationFactor|>}
@@ -889,6 +899,7 @@ loopScalarDenominatorRecords[
         "ProblemPolynomial" -> Expand[
           uPolynomial /. Thread[uVariables -> problemBasis]
         ],
+        "CutQ" -> MemberQ[cutBases, base],
         "Prescription" -> prescription,
         "BranchConditions" -> branchConditions
       |>
@@ -911,6 +922,17 @@ loopScalarDenominatorRecords[
         "Prescriptions" -> Lookup[conflict, "Prescription"],
         "SourceBases" -> Lookup[conflict, "SourceBase"]
       |>
+    ]]
+  ];
+  conflict = SelectFirst[
+    groups,
+    Length[DeleteDuplicates[Lookup[#, "CutQ"]]] > 1 &,
+    Missing["NotFound"]
+  ];
+  If[! MissingQ[conflict],
+    Return[loopScalarFailure[
+      "IBPProjectionCutAndUncutShellConflict",
+      <|"UPolynomial" -> conflict[[1, "UPolynomial"]]|>
     ]]
   ];
   Map[
@@ -1164,7 +1186,7 @@ loopScalarParameterDimensions[parameters_List, task_IntegralTaskIR] := Module[
       ];
       If[dimension === $Failed || FailureQ[dimension],
         loopScalarFailure[
-          "IBPProjectionParameterMassDimensionUndetermined",
+          "IBPProjectionParameterMassDimensionUnavailable",
           <|"Parameter" -> parameter|>
         ],
         parameter -> dimension
@@ -1173,6 +1195,143 @@ loopScalarParameterDimensions[parameters_List, task_IntegralTaskIR] := Module[
     parameters
   ];
   If[AnyTrue[pairs, FailureQ], SelectFirst[pairs, FailureQ], Association[pairs]]
+];
+
+(* A full-dimensional cut momentum is an integration variable with an on-shell
+   distribution, not a virtual-loop variable.  Replace only the explicitly
+   matched delta-plus pair by a marked cut denominator.  This is a formal
+   reverse-unitarity family representation; its positive-energy support and
+   boundary assumptions remain part of the returned context. *)
+loopScalarFullDimensionalFamilyContext[task_IntegralTaskIR] := Module[
+  {validation, data, integration, variables, loops, virtual, cuts, basisCuts,
+   invalidRecord, unresolved, expression, terms, shells, shell, cutBases,
+   substitutions, transformed, semantics, factors, measureShells},
+  validation = ValidateIntegralTaskIR[task];
+  If[FailureQ[validation], Return[validation]];
+  data = task[[2]];
+  integration = data["Integration"];
+  variables = integration["Variables"];
+  If[variables === {} || ! AllTrue[variables,
+      MemberQ[{"Integration", "CutIntegration"}, Lookup[#, "Role", None]] &],
+    Return[loopScalarFailure[
+      "FullDimensionalIntegrationVariablesRequired",
+      <|"IntegrationVariables" -> variables|>
+    ]]
+  ];
+  invalidRecord = SelectFirst[variables,
+    Lookup[#, "Domain", None] =!= "Full" ||
+      ! SameQ[Lookup[#, "Dimension", None], integration["Dimension"]] &,
+    Missing["NotFound"]];
+  If[! MissingQ[invalidRecord],
+    Return[loopScalarFailure[
+      "FullDimensionalIntegrationDomainRequired",
+      <|"VariableRecord" -> invalidRecord|>
+    ]]
+  ];
+  loops = Lookup[variables, "Variable"];
+  virtual = Lookup[Select[variables, #["Role"] === "Integration" &], "Variable"];
+  cuts = Lookup[Select[variables, #["Role"] === "CutIntegration" &], "Variable"];
+  basisCuts = Cases[data["Cut"]["MomentumBases"]["Cut"],
+    MomentumBasisElement[_, momentum_] :> momentum, {1}];
+  If[! DuplicateFreeQ[loops] ||
+      ! AllTrue[loops, MatchQ[#, IRMomentum[_IRDummyMomentum, _IRAlgebraSpace]] &] ||
+      Sort[cuts] =!= Sort[basisCuts],
+    Return[loopScalarFailure[
+      "CovariantCutMomentumBasisMismatch",
+      <|"Variables" -> loops, "CutVariables" -> cuts,
+        "CutBasis" -> basisCuts|>
+    ]]
+  ];
+  unresolved = DeleteDuplicates@Cases[data["Expression"],
+    momentum : IRMomentum[_IRDummyMomentum, _IRAlgebraSpace] /;
+      ! MemberQ[loops, momentum] :> momentum, Infinity];
+  If[unresolved =!= {} || integration["DeclaredSubintegrals"] =!= {} ||
+      ! FreeQ[data["Expression"], _IRDeclaredIntegral],
+    Return[loopScalarFailure[
+      "CovariantFamilyUnresolvedIntegrationMomentum",
+      <|"UndeclaredMomenta" -> unresolved,
+        "DeclaredSubintegrals" -> integration["DeclaredSubintegrals"]|>
+    ]]
+  ];
+  expression = data["Expression"];
+  terms = If[MatchQ[expression, IRSum[_List]], expression[[1]], {expression}];
+  If[cuts =!= {} && MemberQ[terms, IRScalar[0]],
+    Return[loopScalarFailure["CovariantCutZeroKernelRequiresDomainHandling"]]
+  ];
+  shells = Map[
+    Function[cut,
+      With[{found = DeleteDuplicates@Cases[
+          data["Cut"]["MeasureData"],
+          IROnShellDelta[cut, mass_] :> IROnShellDelta[cut, mass],
+          Infinity]},
+        If[Length[found] === 1 && SameQ[found[[1, 2]], IRScalar[0]],
+          First[found],
+          loopScalarFailure[
+            "CovariantMasslessCutShellRequired",
+            <|"CutMomentum" -> cut, "Shells" -> found|>
+          ]
+        ]
+      ]
+    ], cuts];
+  If[AnyTrue[shells, FailureQ], Return[SelectFirst[shells, FailureQ]]];
+  If[! AllTrue[terms,
+      Function[term,
+        And @@ MapThread[
+          Function[{cut, delta},
+            Length[Cases[term, delta, {0, Infinity}]] === 1 &&
+              Length[Cases[term, IRPositiveEnergyTheta[cut], {0, Infinity}]] === 1
+          ], {cuts, shells}]
+      ]] ||
+      Length[DeleteDuplicates@Cases[expression, _IROnShellDelta, Infinity]] =!=
+        Length[cuts] ||
+      Length[DeleteDuplicates@Cases[expression, _IRPositiveEnergyTheta, Infinity]] =!=
+        Length[cuts],
+    Return[loopScalarFailure[
+      "CovariantCutDeltaPlusPlacementMismatch",
+      <|"CutMomenta" -> cuts|>
+    ]]
+  ];
+  measureShells = Cases[integration["Measure"], _IROnShellDelta, Infinity];
+  If[! ContainsAll[measureShells, shells],
+    Return[loopScalarFailure["CovariantCutMeasureMismatch"]]
+  ];
+  cutBases = MapThread[
+    IRPropagatorDenominator[#1, #2[[2]], 1, IRPolePrescription[0]] &,
+    {cuts, shells}];
+  substitutions = Join[
+    Thread[shells -> cutBases],
+    Thread[(IRPositiveEnergyTheta /@ cuts) -> (IRScalar[1] & /@ cuts)]
+  ];
+  transformed = expression /. substitutions;
+  semantics = <|
+    "Measure" -> integration["Measure"] /. substitutions,
+    "Support" -> integration["SupportFactors"] /. substitutions,
+    "SourceMomentumRouting" -> data["Transforms"]["SourceMomentumRouting"]
+  |>;
+  (* Cut denominators are already present in the expression.  Other
+     loop-dependent support and source constraints require their own exact
+     external-momentum insertion before this family can be constructed. *)
+  If[loopScalarContainsLoopQ[
+      {semantics["Support"], semantics["SourceMomentumRouting"]}, loops],
+    Return[loopScalarFailure["CovariantCutExternalConstraintRequired"]]
+  ];
+  If[! FreeQ[transformed, _IROnShellDelta | _IRPositiveEnergyTheta],
+    Return[loopScalarFailure["CovariantCutDistributionUnconverted"]]
+  ];
+  factors = loopScalarFactorLoopPart[transformed, loops];
+  If[FailureQ[factors], Return[factors]];
+  If[! loopScalarExactFactorizationQ[
+      transformed, factors["ExternalFactor"], factors["LoopIntegrand"]],
+    Return[loopScalarFailure["CovariantCutExactFactorizationFailed"]]
+  ];
+  Join[<|
+    "Loops" -> loops,
+    "VirtualMomenta" -> virtual,
+    "CutMomenta" -> cuts,
+    "CutBases" -> cutBases,
+    "CutShells" -> shells,
+    "VariableRecords" -> variables
+  |>, factors]
 ];
 
 (* Admission boundary for full-dimensional virtual-loop family projection. Every
@@ -1268,7 +1427,7 @@ loopScalarFullVirtualFamilyContext[task_IntegralTaskIR] := Module[
 ];
 
 (* The null-scale theorem remains intentionally one-loop. It reuses the general
-   admission proof but refuses to extrapolate that theorem to several loops. *)
+   admission condition but refuses to extrapolate that theorem to several loops. *)
 loopScalarFullVirtualContext[task_IntegralTaskIR] := Module[{context},
   context = loopScalarFullVirtualFamilyContext[task];
   If[FailureQ[context], Return[context]];

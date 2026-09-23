@@ -258,9 +258,9 @@ calculationPhaseSpacePoleData[data_Association] := Module[
 ];
 
 (* Build the comparison description once, before any group lookup. Constraint
-   systems are witnesses for the same explicit substitution/Jacobian, not part
-   of equality; term histories and diagnostics do not define an integral.
-   Keep one witness with each group for downstream transform evidence. *)
+   systems record the explicit substitution/Jacobian used by each group; term
+   histories and diagnostics do not define an integral. Keep one system
+   record with each group for subsequent aggregation. *)
 calculationPhaseSpaceAggregationContext[data_Association] := Module[
   {fixed,reduction,region,keys,unknown},
   keys={

@@ -114,7 +114,7 @@ rapidityContext[problemData_Association] := Module[
     ]]
   ];
   kernel = context["PhaseSpaceKernel"];
-  (* A compiled head is editable, not a certificate. Check the relation once
+  (* A compiled head is editable. Check the relation once
      at this public boundary; each cut factor then uses the same bound kernel. *)
   prescriptionData = prescription[[2]];
   expectedKernel = Lookup[prescriptionData, "PhaseSpaceKernel", Missing["NotSpecified"]] /. {

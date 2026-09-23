@@ -211,7 +211,7 @@ bareMatrixElementData[
   ];
 
   If[
-    !completedAnalyticExpressionQ[result],
+    !analyticExpressionStructureQ[result],
     Return[
       bareEvaluationFailure[
         "BareMatrixElementContainsUnevaluatedIntegral"

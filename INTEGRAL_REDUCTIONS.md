@@ -76,7 +76,7 @@ IntegralReductionValue[expression, <|
 |>]
 ```
 
-允许的字段是 `Parameters`、`Definitions`、`Conditions`、`BranchConventions`，各字段取列表；可以只写需要增加的字段。框架将其与原解析上下文合并并拒绝冲突。证明过程中使用的初始收敛带，不应直接写成亚纯延拓后结果的额外参数限制。
+允许的字段是 `Parameters`、`Definitions`、`Conditions`、`BranchConventions`，各字段取列表；可以只写需要增加的字段。 解析值必须属于当前支持的数学表达式结构，字符串、布尔状态、无定义函数和未求值积分不能成为 Value。自由标量符号须由 Parameters 中的声明或 Definitions 中的显式 `symbol -> expression` 定义引入；定义右端也须有来源。框架将其与原解析上下文合并并拒绝冲突。证明过程中使用的初始收敛带，不应直接写成亚纯延拓后结果的额外参数限制。
 
 完成明确的数学变换后若还有积分，返回：
 

@@ -1,7 +1,7 @@
 (* Exact ordinary-polynomial coordinate algorithms, independent of loop count,
    model, propagator head and backend. These routines never interpret an i0,
    distribution or integration domain. Callers retain those semantics and must
-   carry the returned branch conditions into their transformation evidence. *)
+   carry the returned branch conditions into subsequent transformations. *)
 
 ClearAll[
   polynomialCoordinateFailure,
@@ -48,8 +48,7 @@ polynomialAffineDependencyData[polynomials_List, variables_List] := Module[
   {data, rows, constants, basis, relationConstants, residuals, rank},
   If[polynomials === {},
     Return[<|"Polynomials" -> {}, "Rows" -> {}, "Constants" -> {},
-      "Rank" -> 0, "NullSpaceBasis" -> {}, "RelationConstants" -> {},
-      "RelationResiduals" -> {}|>]
+      "Rank" -> 0, "NullSpaceBasis" -> {}, "RelationConstants" -> {}|>]
   ];
   data = polynomialAffineData[polynomials, variables];
   If[FailureQ[data], Return[data]];
@@ -74,8 +73,7 @@ polynomialAffineDependencyData[polynomials_List, variables_List] := Module[
   ];
   <|"Polynomials" -> polynomials, "Rows" -> rows,
     "Constants" -> constants, "Rank" -> rank,
-    "NullSpaceBasis" -> basis, "RelationConstants" -> relationConstants,
-    "RelationResiduals" -> residuals|>
+    "NullSpaceBasis" -> basis, "RelationConstants" -> relationConstants|>
 ];
 
 polynomialAffineCoordinateMap[
@@ -115,8 +113,7 @@ polynomialAffineCoordinateMap[
   <|"Variables" -> variables, "Coordinates" -> coordinates,
     "Polynomials" -> polynomials, "Rows" -> rows, "Constants" -> constants,
     "Determinant" -> determinant, "ForwardRules" -> forward,
-    "InverseRules" -> inverse, "BranchConditions" -> conditions,
-    "ForwardResidual" -> forwardResidual, "InverseResidual" -> inverseResidual|>
+    "InverseRules" -> inverse, "BranchConditions" -> conditions|>
 ];
 
 (* Cancel the complete rational expression first. A Laurent polynomial is
@@ -153,6 +150,5 @@ polynomialLaurentDecomposition[expression_, variables_List] := Module[
   If[! SameQ[residual, 0],
     Return[polynomialCoordinateFailure["LaurentReconstructionFailed",
       <|"Residual" -> residual|>]]];
-  <|"Terms" -> terms, "Expression" -> normalized,
-    "ReconstructionResidual" -> residual|>
+  <|"Terms" -> terms, "Expression" -> normalized|>
 ];

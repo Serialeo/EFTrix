@@ -153,7 +153,7 @@ massDimensionPower[base_, exponent_, environment_Association] := Module[{dimensi
       power = massDimensionExponent[exponent];
       If[dimension === massDimensionZero,
         If[TrueQ[power > 0], massDimensionZero,
-          massDimensionFailure["UndeterminedZeroPowerMassDimension",
+          massDimensionFailure["ZeroPowerMassDimensionUnavailable",
             <|"Base" -> base, "Exponent" -> exponent|>]],
         Simplify[dimension power]]
   ]
@@ -193,7 +193,7 @@ massDimensionTensor[tensor_IRTensor, environment_Association] := Module[
         massDimensionFailure["InvalidMeasureDimension", <|"Tensor" -> tensor|>]];
       momentumDimension = massDimensionWalk[First[arguments], environment];
       If[momentumDimension === massDimensionZero,
-        massDimensionFailure["UndeterminedMeasureMassDimension", <|"Tensor" -> tensor|>]];
+        massDimensionFailure["MeasureMassDimensionUnavailable", <|"Tensor" -> tensor|>]];
       Simplify[data["Dimension"] momentumDimension],
     declared =!= None, declared,
     True, massDimensionFailure["UndeclaredTensorMassDimension", <|"Tensor" -> tensor|>]
@@ -356,7 +356,7 @@ massDimensionWalk[
   dimension = massDimensionWalk[argument, environment];
   If[dimension === massDimensionZero,
     massDimensionFailure[
-      "UndeterminedDeltaMassDimension",
+      "DeltaMassDimensionUnavailable",
       <|"Argument" -> argument|>
     ]
   ];

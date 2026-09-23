@@ -4,10 +4,11 @@
    final collection assembler for coverage checks and are discarded once the
    compact BareMatrixElementIR is built. *)
 
-ClearAll[bareEvaluationFailure,bareEvaluationSourceBinding,bareAnalyticContext,
+ClearAll[analyticExpressionScalarSymbols,bareAnalyticExpressionQ,
+  bareEvaluationFailure,bareEvaluationSourceBinding,bareAnalyticContext,
   bareMergeAnalyticContexts,bareAnalyticContextQ,ValidateBareIntegralEvaluationIR];
 
-(* Mathematical semantics survive evaluation; source objects and proof histories
+(* Mathematical semantics survive evaluation; source objects and transient calculation records
    do not. Initial convergence strips belong to the derivation, not to the
    physical parameter domain after meromorphic continuation. *)
 bareAnalyticContext[tasks_List,definitions_List,conditions_List,branches_List,
@@ -25,6 +26,32 @@ bareAnalyticContextQ[data_] := AssociationQ[data] &&
   AllTrue[data["Parameters"],MatchQ[#,_IRScalarParameter|_IRExternalVector]&] &&
   FreeQ[data,_Missing|_Failure|$Failed|$Aborted] && FreeQ[data["Conditions"],False];
 
+(* Read scalar dependencies from mathematical operands, never from names or
+   declaration metadata. Context parameters bind symbolic coefficients. *)
+analyticExpressionScalarSymbols[IRScalarParameter[_,data_Association]] :=
+  analyticExpressionScalarSymbols[data["Expression"]];
+analyticExpressionScalarSymbols[_IRMomentum | _IRExternalVector | _IRAlgebraSpace | _IRIndex |
+    _IRLightConeDirection | _IRPolePrescription] := {};
+analyticExpressionScalarSymbols[IRTensor[_,_List,arguments_List,data_Association]] :=
+  Union[Flatten[analyticExpressionScalarSymbols /@ arguments],
+    If[KeyExistsQ[data,"Definition"],analyticExpressionScalarSymbols[data["Definition"]],{}]];
+analyticExpressionScalarSymbols[IRNCProduct[_,values_List]] := Union@@(analyticExpressionScalarSymbols/@values);
+analyticExpressionScalarSymbols[IRTrace[_,body_] | IRMatrixElement[_,_List,body_]] := analyticExpressionScalarSymbols[body];
+analyticExpressionScalarSymbols[value_Symbol] := If[Context[value] === "System`", {}, {value}];
+analyticExpressionScalarSymbols[_?AtomQ] := {};
+analyticExpressionScalarSymbols[value_] := Union@@(analyticExpressionScalarSymbols /@ (List@@value));
+
+bareAnalyticExpressionQ[expression_,context_Association] := Module[{declared,definitions},
+  If[!analyticExpressionStructureQ[expression],Return[False]];
+  declared=Union@@(analyticExpressionScalarSymbols /@ context["Parameters"]);
+  definitions=context["Definitions"];
+  (* Only explicit scalar assignments introduce an additional named value. *)
+  declared=Union[declared,Cases[definitions,Rule[left_Symbol,_] :> left]];
+  ContainsAll[declared,analyticExpressionScalarSymbols[expression]] &&
+    AllTrue[definitions,MatchQ[#,Rule[_Symbol,_]] && analyticExpressionStructureQ[Last[#]] &&
+      ContainsAll[declared,analyticExpressionScalarSymbols[Last[#]]] &]
+];
+
 bareMergeAnalyticContexts[contexts_List] := Module[{merged,groups},
   merged=AssociationMap[DeleteDuplicates[Flatten[Lookup[contexts,#],1]]&,
     {"Parameters","Definitions","Conditions","BranchConventions"}];
@@ -35,7 +62,7 @@ bareMergeAnalyticContexts[contexts_List] := Module[{merged,groups},
 ];
 
 (* A content binding connects a result to this exact input; it is not a
-   mathematical proof or a stored source tree. The evaluator proves its result. *)
+   stored source tree. The evaluator computes the result. *)
 bareEvaluationSourceBinding[task_IntegralTaskIR] := <|
   "ID"->task[[1]],"Signature"->Hash[task,"SHA256"]|>;
 
@@ -73,7 +100,7 @@ ValidateBareIntegralEvaluationIR[
 
   If[
     data["BareRegulatorStatus"] =!= "Retained" ||
-      ! completedAnalyticExpressionQ[data["Expression"]],
+      ! bareAnalyticExpressionQ[data["Expression"],data["AnalyticContext"]],
     Return[
       bareEvaluationFailure[
         "CompletedBareAnalyticExpressionRequired"

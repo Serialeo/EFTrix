@@ -2731,7 +2731,7 @@ assemblyBareIntegrandForRealization[
   canonicalMeasurementExpression = canonicalScope[[1, 9]];
   canonicalScope =.;
   stateExpression =.;
-  (* The compact domain witness must use the same canonical routed momenta as
+  (* The compact integration-domain expression must use the same canonical routed momenta as
      the final expression, without retaining any pre-reduction expression tree. *)
   canonicalMomentumRules = MapThread[Rule, {
     assemblyBasisMomenta[routingData["CutMomentumBasis"],

@@ -1,70 +1,35 @@
-(* Compile and run qualified exact Laurent algebra with FORM; no integral or Clifford-specific policy. *)
+(* Compile and run exact Laurent algebra with FORM; no integral or Clifford-specific policy. *)
 ClearAll[formExactAlgebraContext,formExactAlgebraJobContext,formExactAlgebraAliasData,formExactAlgebraRender,formExactAlgebraScript,CompileFORMExactAlgebraJob,RunFORMExactAlgebra];
 
-formExactAlgebraContext[expression_, requirements_Association, backend_] := Module[
-  {validatedBackend, qualification, aliases, script},
+formExactAlgebraContext[expression_, declarations_Association, backend_] := Module[
+  {validatedBackend, input, aliases, script},
   validatedBackend = formBackendValidation[backend];
   If[FailureQ[validatedBackend], Return[validatedBackend]];
-  qualification = QualifyFORMExactAlgebraInput[expression, requirements];
-  If[FailureQ[qualification], Return[qualification]];
-  If[qualification[[2]]["Status"] =!= "Eligible",
-    Return[formBackendFailure["FORMExactAlgebraInputIneligible",
-      <|"Reasons" -> qualification[[2]]["Reasons"]|>]]];
-  aliases = formExactAlgebraAliasData[qualification];
-  script = formExactAlgebraScript[qualification, aliases];
+  input = formExactAlgebraInput[expression, declarations];
+  If[FailureQ[input], Return[input]];
+  aliases = formExactAlgebraAliasData[Join[input["Variables"], input["Parameters"]]];
+  script = formExactAlgebraScript[input["Expression"], aliases];
   If[FailureQ[script], Return[script]];
-  <|"Backend" -> validatedBackend, "Qualification" -> qualification,
-    "AliasData" -> aliases, "Script" -> script|>
+  <|"Backend" -> validatedBackend, "AliasData" -> aliases, "Script" -> script|>
 ];
 
-formExactAlgebraJobContext[data_Association] := Module[
-  {required, qualification, aliases},
-  required = {"Backend", "Qualification", "AliasData", "Script"};
-  If[
-    Sort[Keys[data]] =!= Sort[required] ||
-      ! MatchQ[data["Backend"], _FORMBackend] ||
-      ! MatchQ[data["Qualification"], _BackendInputQualificationIR] ||
-      ! AssociationQ[data["AliasData"]] ||
-      ! StringQ[data["Script"]],
-    Return[formBackendFailure[
-      "InvalidFORMExactAlgebraJobData",
-      <|"Keys" -> Keys[data]|>
-    ], Module]
-  ];
-  qualification = ValidateBackendInputQualificationIR[data["Qualification"]];
-  If[
-    FailureQ[qualification] ||
-      qualification[[2, "Status"]] =!= "Eligible",
-    Return[formBackendFailure[
-      "InvalidFORMExactAlgebraCompiledQualification"
-    ], Module]
-  ];
+formExactAlgebraJobContext[data_Association] := Module[{aliases},
+  If[Sort[Keys[data]] =!= Sort[{"Backend", "AliasData", "Script"}] ||
+      !MatchQ[data["Backend"], _FORMBackend] ||
+      !AssociationQ[data["AliasData"]] || !StringQ[data["Script"]],
+    Return[formBackendFailure["InvalidFORMExactAlgebraJobData", <|"Keys" -> Keys[data]|>]]];
   aliases = data["AliasData"];
-  If[
-    ! ContainsAll[Keys[aliases], {"Declarations", "Names", "Forward"}] ||
-      ! ListQ[aliases["Declarations"]] ||
-      ! ListQ[aliases["Names"]] ||
-      ! AssociationQ[aliases["Forward"]],
-    Return[formBackendFailure[
-      "InvalidFORMExactAlgebraCompiledAliases"
-    ], Module]
-  ];
+  If[!ContainsAll[Keys[aliases], {"Declarations", "Names", "Forward"}] ||
+      !ListQ[aliases["Declarations"]] || !ListQ[aliases["Names"]] ||
+      !AssociationQ[aliases["Forward"]],
+    Return[formBackendFailure["InvalidFORMExactAlgebraCompiledAliases"]]];
   data
 ];
 
-formExactAlgebraAliasData[qualification_BackendInputQualificationIR] := Module[
-  {requirements, declarations, names},
-  requirements = qualification[[2]]["Requirements"];
-  declarations = Join[
-    requirements["Variables"],
-    requirements["Parameters"]
-  ];
+formExactAlgebraAliasData[declarations_List] := Module[{names},
   names = "efv" <> ToString[#] & /@ Range[Length[declarations]];
-  <|
-    "Declarations" -> declarations,
-    "Names" -> names,
-    "Forward" -> AssociationThread[declarations, names]
-  |>
+  <|"Declarations" -> declarations, "Names" -> names,
+    "Forward" -> AssociationThread[declarations, names]|>
 ];
 
 formExactAlgebraRender[value_Integer, _Association] := ToString[value, InputForm];
@@ -118,12 +83,7 @@ formExactAlgebraRender[expression_, _Association] := formBackendFailure[
   <|"Expression" -> HoldForm[expression]|>
 ];
 
-formExactAlgebraScript[
-  qualification_BackendInputQualificationIR,
-  aliasData_Association
-] := Module[{domain, ordinary, rendered, symbolLine},
-  domain = qualification[[2]]["CoefficientDomain"];
-  ordinary = domain[[2]]["OrdinaryExpression"];
+formExactAlgebraScript[ordinary_, aliasData_Association] := Module[{rendered, symbolLine},
   rendered = formExactAlgebraRender[ordinary, aliasData["Forward"]];
   If[FailureQ[rendered], Return[rendered]];
   symbolLine = If[

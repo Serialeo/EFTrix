@@ -94,52 +94,19 @@ Options[EvaluateBareIntegralCollectionWithLedger] =
   Options[EvaluateBareIntegralCollection];
 
 EvaluateBareIntegralCollectionWithLedger[
-  tasks_List,
-  cuts_List,
-  bornCuts_,
-  context_Association,
-  OptionsPattern[]
+  tasks_List, graphs_GraphGenerationResult, context_Association, OptionsPattern[]
 ] := Module[{data,ledger},
-  data=bareIntegralCollectionData[
-    tasks,
-    context,
-    True,
-    OptionValue["ParallelWorkers"]
-  ];
+  data=bareIntegralCollectionData[tasks,context,True,OptionValue["ParallelWorkers"]];
   If[FailureQ[data],Return[data,Module]];
-
   ledger=bareContributionLedgerFromValidatedData[
-    data["SourceValidationData"],
-    data["EvaluationValidationData"],
-    cuts,
-    bornCuts
-  ];
-  (* The ledger owns grouped results separately from per-cut topology. A
-     diagnostic failure still cannot discard a completed compact Bare. *)
-
-  <|
-    "BareMatrixElement"->data["BareMatrixElement"],
-    "ContributionLedger"->ledger
-  |>
-];
-
-EvaluateBareIntegralCollectionWithLedger[
-  tasks_List,
-  cuts_List,
-  context_Association,
-  OptionsPattern[]
-] := EvaluateBareIntegralCollectionWithLedger[
-  tasks,
-  cuts,
-  None,
-  context,
-  "ParallelWorkers" -> OptionValue["ParallelWorkers"]
+    data["SourceValidationData"],data["EvaluationValidationData"],graphs];
+  <|"BareMatrixElement"->data["BareMatrixElement"],"ContributionLedger"->ledger|>
 ];
 
 EvaluateBareIntegralCollection[___] :=
   Failure["IntegralSourcesAndMathematicalContextRequired",<||>];
 EvaluateBareIntegralCollectionWithLedger[___] :=
-  Failure["IntegralSourcesCutsOptionalBornAndMathematicalContextRequired",<||>];
+  Failure["IntegralSourcesGraphResultAndMathematicalContextRequired",<||>];
 
 (* Controller registration retains bindings, not task bodies. Each completed
    cut projects its validated tasks before Admission dispatch. Final assembly

@@ -13,7 +13,7 @@ equivalenceSimplifyScalars[IRScalar[value_], assumptions_] :=
   IRScalar[FullSimplify[value, assumptions]];
 
 (* Evaluate support only when its argument has a strictly established sign.
-   At zero or without a sign proof the distribution stays explicit. *)
+   At zero or without a resolved sign the distribution stays explicit. *)
 equivalenceSimplifyScalars[IRTheta[argument_], assumptions_] := Module[
   {value = equivalenceSimplifyScalars[argument, assumptions]},
   If[! MatchQ[value, IRScalar[_]], Return[IRTheta[value], Module]];
@@ -53,7 +53,7 @@ equivalenceNormalizeAlgebra[expression_, assumptions_] := Module[
   reduced = ReduceAlgebraIR[simplified];
   If[FailureQ[reduced], Return[reduced, Module]];
   (* Normalize and validate without distributing unrelated sums.  Structural
-     equality of these exact normal forms is already a sufficient proof;
+     equality of these exact normal forms is already sufficient for exact equality;
      expansion is reserved for an unresolved difference, not both inputs. *)
   canonical = CanonicalizeAlgebraIR[reduced];
   If[FailureQ[canonical], Return[canonical, Module]];
@@ -85,8 +85,8 @@ AlgebraEquivalentQ[left_, right_, assumptions_ : True] := Module[
   ];
   If[FailureQ[difference], Return[difference, Module]];
   If[SameQ[difference, IRScalar[0]], Return[True, Module]];
-  (* A nonzero factored residual is not a proof of inequality. Retain the
-     exact distributive proof for unresolved cases, but only expand this
+  (* A nonzero factored residual is not enough to establish inequality. Use the
+     exact distributive identity for unresolved cases, but only expand this
      residual after identical terms have cancelled. No division, branch
      change, distribution cancellation or numerical sampling is used. *)
   expanded = Catch[algebraExpandProducts[difference], algebraFailureTag];

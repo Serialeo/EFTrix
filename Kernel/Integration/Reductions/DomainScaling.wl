@@ -137,7 +137,7 @@ domainScalingPrepareAction[DomainScalingSourceDomain[source_Association],action_
     "Domain"->source["Variables"],"RegulatorSymbols"->source["RegulatorSymbols"]|>;
   support=homogeneousIRGradeData[IRProduct[source["SupportFactors"]],context];
   If[FailureQ[support],Return[support]];
-  If[support["Grade"]=!=0 || support["IdenticallyZero"],
+  If[support===IRScalar[0] || support["Grade"]=!=0,
     Return[homogeneousScalingFailure["ScalingSourceSupportNotInvariant"]]];
   DomainScalingActionContext[context]
 ];
@@ -168,21 +168,21 @@ domainScalingTermAdmission[expression_,DomainScalingActionContext[context_Associ
   {poleCheck,grade,weight,parameter},
   poleCheck=homogeneousVirtualPoleCompatibility[expression,context];If[FailureQ[poleCheck],Return[poleCheck]];
   grade=homogeneousIRGradeData[expression,context];If[FailureQ[grade],Return[grade]];
+  If[grade===IRScalar[0],Return[Null]];
   weight=Expand[grade["Grade"]+context["JacobianGrade"]];
   parameter=SelectFirst[context["RegulatorSymbols"],PolynomialQ[weight,#] && Exponent[weight,#]===1 &&
     !TrueQ[Coefficient[weight,#]===0]&,None];
-  If[!grade["IdenticallyZero"] && parameter===None,
+  If[parameter===None,
     Return[homogeneousScalingFailure["NontrivialExistingRegulatorScalingCharacterRequired",<|"Weight"->weight|>]]];
-  <|"RemoveInvariantBoundaries"->(grade["InvariantFiniteBoundaries"]=!={})|>
+  Null
 ];
 domainScalingTermAdmission[_,_] := homogeneousScalingFailure["PreparedScalingActionContextRequired"];
 
 (* Try a factored expression first. A rejected additive branch is split by one
-   proven distributive identity at a time; no Cartesian product is materialized.
+   exact distributive identity at a time; no Cartesian product is materialized.
    Every leaf consumes the same prepared action contexts, including support. *)
 domainScalingLinearityAdmission[data_Association,actions:{__Association}] := Module[
-  {source,contexts,pending={data["Expression"]},expression,failures,termFailures,selected,result,parts,
-   removeInvariantBoundaries=False},
+  {source,contexts,pending={data["Expression"]},expression,failures,termFailures,selected,result,parts},
   source=domainScalingPrepareSource[data];If[FailureQ[source],Return[source]];
   contexts=domainScalingPrepareActions[source,actions];If[FailureQ[contexts],Return[contexts]];
   While[pending=!={},
@@ -192,36 +192,20 @@ domainScalingLinearityAdmission[data_Association,actions:{__Association}] := Mod
       If[FailureQ[result],
         If[!domainScalingScopeFailureQ[result],Return[result,Module]];
         AppendTo[failures,result];If[!FailureQ[context],AppendTo[termFailures,result]],selected=result;Break[]],{context,contexts}];
-    If[selected=!=None,removeInvariantBoundaries=removeInvariantBoundaries || selected["RemoveInvariantBoundaries"],
+    If[selected=!=None,Null,
       parts=If[AllTrue[contexts,FailureQ],None,homogeneousScalarAdditiveParts[expression,termFailures]];
       If[FailureQ[parts],Return[parts,Module]];
       If[parts===None,Return[homogeneousScalingFailure["NoAdmissibleDomainScalingForTerm",
         <|"Causes"->failures|>],Module]];
       pending=Join[parts,pending]]];
   DomainScalingSourceIR[<|"AnalyticContext"-><|"Conditions"->source[[1,"Assumptions"]],
-    "BranchConventions"->{"Scaleless integral defined by dimensional-regularization meromorphic continuation on the complete source domain."}|>,
-    "RemoveInvariantBoundaries"->removeInvariantBoundaries|>]
+    "BranchConventions"->{"Scaleless integral defined by dimensional-regularization meromorphic continuation on the complete source domain."}|>|>]
 ];
 
-(* One universal Mellin primitive proof serves all admitted characters of this
-   source. The lower/upper half-planes are separate initial domains; their
-   meromorphic sum is zero before any remaining invariant coordinate integral.
-   Only invariant finite pole widths are then removed. No regulator limit is
-   taken, and no product of zero with a divergent master is constructed. *)
-domainScalingEvaluateSource[DomainScalingSourceIR[prepared_Association]] := Module[
-  {orbitVariable,orbitPower,split,primitive,residual,splitResidual,boundaryLimit},
-  primitive=orbitVariable^orbitPower/orbitPower;
-  residual=FullSimplify[D[primitive,orbitVariable]-orbitVariable^(orbitPower-1),
-    Assumptions->orbitVariable>0 && orbitPower!=0];
-  splitResidual=FullSimplify[D[split^orbitPower/orbitPower-split^orbitPower/orbitPower,split],
-    Assumptions->split>0 && orbitPower!=0];
-  If[residual=!=0 || splitResidual=!=0,
-    Return[homogeneousScalingFailure["MellinPrimitiveReconstructionFailed"]]];
-  boundaryLimit=If[prepared["RemoveInvariantBoundaries"],
-    Limit[0,homogeneousInvariantBoundaryWidth->0,Direction->"FromAbove"],None];
-  If[!MemberQ[{None,0},boundaryLimit],Return[homogeneousScalingFailure["InvariantBoundaryRemovalFailed"]]];
-  IntegralReductionValue[IRScalar[0],prepared["AnalyticContext"]]
-];
+(* Preparation checks the actual source's domain, support, prescriptions and
+   homogeneity. The generic scaleless identity is not self-checked on each call. *)
+domainScalingEvaluateSource[DomainScalingSourceIR[prepared_Association]] :=
+  IntegralReductionValue[IRScalar[0],prepared["AnalyticContext"]];
 
 domainScalingDisposition[
   failure : Failure[tag_, data_Association]

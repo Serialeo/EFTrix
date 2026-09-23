@@ -51,7 +51,7 @@ integralExecutionSealSources[state_] := If[TrueQ[state["SourceComplete"]],
   If[state["PendingAdmissions"]===<||>,integralExecutionClose[state],{}]
 ];
 
-(* A summation contract is owned by its method. Only a proven common
+(* A summation contract is owned by its method. Only a common
    prepared representation and mathematical key can merge sources; differing
    preparation programs do not split a required cancellation class. *)
 integralExecutionRegister[state_,entry_Association,index_Integer,binding_List] := Module[

@@ -28,7 +28,7 @@ ValidateIBPSourceEvaluationIR[
       !ListQ[data["AnalyticDomain"]] ||
       !AllTrue[data["AnalyticDomain"],AssociationQ[#] &&
         Sort[Keys[#]]===Sort[{"ConvergenceDomain","KinematicConditions","AnalyticContinuation"}] &] ||
-      !completedAnalyticExpressionQ[expression] ||
+      !analyticExpressionStructureQ[expression] ||
       !FreeQ[data,_Failure|$Failed|$Aborted],
     Return[
       ibpSourceEvaluationFailure[

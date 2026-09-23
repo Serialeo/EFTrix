@@ -15,10 +15,7 @@ ClearAll[
   qgraf4BuildJob,
   qgraf4Failure,
   qgraf4JobFilePaths,
-  qgraf4CleanupJobFiles,
-  qgraf4CleanupPaths,
-  qgraf4CleanupOnAbort,
-  qgraf4WriteInputFiles,
+  qgraf4ParseOutput,
   qgraf4ParseUnsignedInteger,
   qgraf4ParsePositiveInteger,
   qgraf4ParseSignedInteger,
@@ -248,199 +245,32 @@ qgraf4JobFilePaths[
   FileNameJoin[{directory, #}] & /@ names
 ];
 
-qgraf4CleanupJobFiles[job_QGRAF4Job] := Module[{paths},
-  paths = qgraf4JobFilePaths[job];
-  If[FailureQ[paths], paths, qgraf4CleanupPaths[paths]]
-];
-
-qgraf4CleanupPaths[paths_List] := Module[{failed},
-  failed = Select[
-    paths,
-    Function[path,
-      Switch[
-        FileType[path],
-        None, False,
-        File, Check[DeleteFile[path]; FileExistsQ[path], True],
-        _, True
-      ]
-    ]
-  ];
-  If[
-    failed === {},
-    True,
-    qgraf4Failure[
-      "QGRAF4JobCleanupFailed",
-      <|"Paths" -> failed|>
-    ]
-  ]
-];
-
-qgraf4CleanupOnAbort[paths_List] := Module[{cleanup},
-  cleanup = qgraf4CleanupPaths[paths];
-  If[FailureQ[cleanup], Message[RunQGRAF4::cleanup, cleanup]];
-  Abort[]
-];
-
-qgraf4WriteInputFiles[
-  job : QGRAF4Job[_, data_Association]
-] := Module[
-  {paths, directory, files, texts, specifications, existing, created, result, cleanup, failure},
-  paths = qgraf4JobFilePaths[job];
-  If[FailureQ[paths], Return[paths]];
-  directory = Lookup[data, "Directory", Missing["NotSpecified"]];
-  files = Lookup[data, "Files", Missing["NotSpecified"]];
-  texts = Lookup[data, "Texts", Missing["NotSpecified"]];
-  If[
-    ! StringQ[directory] || ! DirectoryQ[directory] ||
-      ! AssociationQ[files] || ! AssociationQ[texts],
-    Return[qgraf4Failure[
-      "InvalidQGRAF4InputDestination",
-      <|"Directory" -> directory, "Files" -> files|>
-    ]]
-  ];
-  specifications = {
-    {"Model", "Model"},
-    {"Data", "Data"},
-    {"Style", "Style"}
-  };
-  If[
-    ! AllTrue[
-      specifications,
-      Function[spec,
-        StringQ[Lookup[files, spec[[1]], Missing["NotSpecified"]]] &&
-          StringQ[Lookup[texts, spec[[2]], Missing["NotSpecified"]]]
-      ]
-    ],
-    Return[qgraf4Failure[
-      "InvalidQGRAF4InputSpecification",
-      <|"Files" -> files, "Texts" -> texts|>
-    ]]
-  ];
-  (* Existing inputs or output are a collision, never permission to delete
-     another invocation's files or reuse an earlier backend result. *)
-  existing = Select[paths, FileExistsQ];
-  If[
-    existing =!= {},
-    Return[qgraf4Failure[
-      "QGRAF4JobFilesAlreadyExist",
-      <|"Paths" -> existing|>
-    ]]
-  ];
-  created = {};
-  failure = CheckAbort[Catch[
-    Do[
-      (* Export may fail after creating a partial file. *)
-      AppendTo[created, FileNameJoin[{directory, files[spec[[1]]]}]];
-      result = Check[
-        Export[
-          FileNameJoin[{directory, files[spec[[1]]]}],
-          texts[spec[[2]]],
-          "Text"
-        ],
-        $Failed
-      ];
-      If[
-        result === $Failed ||
-          ! FileExistsQ[FileNameJoin[{directory, files[spec[[1]]]}]],
-        cleanup = qgraf4CleanupPaths[created];
-        Throw[
-          If[
-            ! FailureQ[cleanup],
-            qgraf4Failure[
-              "QGRAF4InputWriteFailed",
-              <|
-                "FileRole" -> spec[[1]],
-                "Path" -> FileNameJoin[{directory, files[spec[[1]]]}]
-              |>
-            ],
-            qgraf4Failure[
-              "QGRAF4InputWriteAndCleanupFailed",
-              <|
-                "FileRole" -> spec[[1]],
-                "Path" -> FileNameJoin[{directory, files[spec[[1]]]}],
-                "CleanupFailure" -> cleanup
-              |>
-            ]
-          ],
-          qgraf4InputWriteFailureTag
-        ]
-      ],
-      {spec, specifications}
-    ],
-    qgraf4InputWriteFailureTag
-  ], qgraf4CleanupOnAbort[created]];
-  If[FailureQ[failure], failure, True]
-];
-
-RunQGRAF4::process =
-  "QGRAF 4 could not be started with executable `1` in directory `2`.";
-
-RunQGRAF4::output =
-  "QGRAF 4 did not generate `1`. Exit code: `2`. Standard output: `3` Standard error: `4`";
-
-RunQGRAF4::cleanup =
-  "Temporary QGRAF files could not be removed after an abort: `1`.";
-
 RunQGRAF4[job : QGRAF4Job[_, data_Association]] := Module[
-  {paths, result, outputPath, inputWrite, cleanup},
-  (* Validate the file contract before any filesystem mutation. *)
+  {paths, executable, files, texts},
   paths = qgraf4JobFilePaths[job];
   If[FailureQ[paths], Return[paths]];
-  outputPath = Last[paths];
-  inputWrite = qgraf4WriteInputFiles[job];
-  If[FailureQ[inputWrite], Return[inputWrite]];
-  CheckAbort[
-    result = Check[
-      RunProcess[
-        {Lookup[data, "Executable", Missing["NotSpecified"]], data["Files"]["Data"]},
-        ProcessDirectory -> data["Directory"]
-      ],
-      $Failed
-    ];
-    If[result === $Failed,
-      Message[
-        RunQGRAF4::process,
-        Lookup[data, "Executable", Missing["NotSpecified"]],
-        data["Directory"]
+  executable = Lookup[data, "Executable", None];
+  files = data["Files"];
+  texts = Lookup[data, "Texts", None];
+  If[!StringQ[executable] || StringTrim[executable] === "" ||
+      !AssociationQ[texts] ||
+      !AllTrue[{"Model", "Data", "Style"}, StringQ[Lookup[texts, #, None]] &],
+    Return[qgraf4Failure["InvalidQGRAF4ExecutionInput", <||>]]
+  ];
+  executionWithOwnedWorkspace[data["Directory"], "qgraf",
+    Function[{directory, write, run}, Module[{localJob, process, outputPath},
+      localJob = QGRAF4Job[job[[1]], Join[data, <|"Directory" -> directory|>]];
+      write[files["Model"], texts["Model"]];
+      write[files["Data"], texts["Data"]];
+      write[files["Style"], texts["Style"]];
+      outputPath = FileNameJoin[{directory, files["Output"]}];
+      process = executionCaptureProcess[run, {executable, files["Data"]}];
+      If[FailureQ[process], Return[process, Module]];
+      If[process["ExitCode"] =!= 0 || !FileExistsQ[outputPath],
+        Return[qgraf4Failure["QGRAF4ExecutionFailed", <|"ProcessResult" -> process|>], Module]
       ];
-      cleanup = qgraf4CleanupJobFiles[job];
-      Return[If[
-        FailureQ[cleanup],
-        qgraf4Failure[
-          "QGRAF4ProcessAndCleanupFailed",
-          <|"CleanupFailure" -> cleanup|>
-        ],
-        qgraf4Failure[
-          "QGRAF4ProcessStartFailed",
-          <|"Executable" -> Lookup[data, "Executable", Missing["NotSpecified"]]|>
-        ]
-      ]]
-    ];
-    If[
-      result["ExitCode"] =!= 0 || ! FileExistsQ[outputPath],
-      Message[
-        RunQGRAF4::output,
-        outputPath,
-        result["ExitCode"],
-        result["StandardOutput"],
-        result["StandardError"]
-      ];
-      cleanup = qgraf4CleanupJobFiles[job];
-      Return[If[
-        FailureQ[cleanup],
-        qgraf4Failure[
-          "QGRAF4ExecutionAndCleanupFailed",
-          <|"ProcessResult" -> result, "CleanupFailure" -> cleanup|>
-        ],
-        qgraf4Failure[
-          "QGRAF4ExecutionFailed",
-          <|"ProcessResult" -> result, "OutputPath" -> outputPath|>
-        ]
-      ]]
-    ];
-    result,
-    qgraf4CleanupOnAbort[paths]
-  ]
+      qgraf4ParseOutput[localJob]
+    ]]]
 ];
 
 RunQGRAF4[job_] := qgraf4Failure[
@@ -923,12 +753,12 @@ qgraf4ParsePropagator[jobData_Association, line_String] := Module[
     <|"Field" -> field, "DualField" -> dualField, "ProjectionPropagator" -> projected|>]]
 ];
 
-(* Backend-neutral reversible stripping of explicitly declared auxiliary edges.
+(* Strip explicitly declared auxiliary edges from the backend graph.
    Counts, endpoint aliases, augmented connectivity and topology are checked
    before removal. No absent/failed contribution is replaced by an empty list. *)
 qgraf4StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators_List] := Module[
   {projection, reverse, declarations, auxiliary, retained, aliases, matches,
-   endpoints, allowed, order, topology, physicalTopology, failure},
+   endpoints, allowed, order, topology, failure},
   projection = qgraf4Projection[jobData]; If[FailureQ[projection], Return[projection]];
   reverse = qgraf4ReverseProjection[jobData]; If[FailureQ[reverse], Return[reverse]];
   declarations = Lookup[reverse, "AuxiliaryPropagators", {}];
@@ -957,11 +787,7 @@ qgraf4StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators_
   If[topology["ConnectedComponentCount"] =!= 1 || topology["LoopOrder"] =!= projection["LoopOrder"],
     Return[qgraf4Failure["AugmentedQGRAFTopologyMismatch", <|"Topology" -> topology|>]]];
   retained = Select[propagators, ! KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &];
-  physicalTopology = GraphTopologyData[First /@ vertices,
-    (Lookup[#[[2]], {"TargetVertexNumber", "SourceVertexNumber"}] &) /@ retained];
-  If[FailureQ[physicalTopology], Return[physicalTopology]];
-  <|"Propagators" -> retained, "Evidence" -> <|"AuxiliaryEdges" -> auxiliary,
-    "AugmentedTopology" -> topology, "PhysicalTopology" -> physicalTopology|>|>
+  <|"Propagators" -> retained|>
 ];
 
 qgraf4ValidateDiagramReferences[
@@ -1211,8 +1037,7 @@ qgraf4ParseDiagramBlock[
       "Vertices" -> vertices,
       "Propagators" -> propagators,
       "RawLines" -> lines,
-      "QGRAFJobID" -> jobID,
-      "AuxiliaryProjection" -> auxiliaryProjection["Evidence"]
+      "QGRAFJobID" -> jobID
     |>
   ]
 ];
@@ -1364,52 +1189,26 @@ qgraf4ScanOutput[
   ]
 ];
 
-ParseQGRAF4Output[
+qgraf4ParseOutput[
   job : QGRAF4Job[_, _Association]
-] := CheckAbort[Module[
-  {records, scanResult, diagramNumbers, parseResult, cleanup},
+] := Module[
+  {records, scanResult, diagramNumbers},
   records = {};
   scanResult = qgraf4ScanOutput[
     job,
     Function[record, AppendTo[records, record]]
   ];
-  parseResult = If[
-    FailureQ[scanResult],
-    scanResult,
-    diagramNumbers = Cases[
-      records,
-      QGRAFDiagramRecord[_, data_Association] :> data["DiagramNumber"]
-    ];
-    If[
-      Length[diagramNumbers] =!= Length[records] ||
-        ! DuplicateFreeQ[diagramNumbers],
-      qgraf4Failure[
-        "DuplicateQGRAF4DiagramNumber",
-        <|"DiagramNumbers" -> diagramNumbers|>
-      ],
-      records
-    ]
+  If[FailureQ[scanResult], Return[scanResult]];
+  diagramNumbers = Cases[
+    records,
+    QGRAFDiagramRecord[_, data_Association] :> data["DiagramNumber"]
   ];
-  cleanup = qgraf4CleanupJobFiles[job];
-  Which[
-    FailureQ[parseResult] && FailureQ[cleanup],
-      qgraf4Failure[
-        "QGRAF4ParseAndCleanupFailed",
-        <|"ParseFailure" -> parseResult, "CleanupFailure" -> cleanup|>
-      ],
-    FailureQ[parseResult],
-      parseResult,
-    FailureQ[cleanup],
-      cleanup,
-    True,
-      parseResult
+  If[
+    Length[diagramNumbers] =!= Length[records] || ! DuplicateFreeQ[diagramNumbers],
+    qgraf4Failure[
+      "DuplicateQGRAF4DiagramNumber",
+      <|"DiagramNumbers" -> diagramNumbers|>
+    ],
+    records
   ]
-],
-  With[{paths = qgraf4JobFilePaths[job]},
-    If[FailureQ[paths], Abort[], qgraf4CleanupOnAbort[paths]]
-  ]
-];
-
-ParseQGRAF4Output[job_] := qgraf4Failure[
-  "InvalidQGRAF4Job", <|"Job" -> HoldForm[job]|>
 ];

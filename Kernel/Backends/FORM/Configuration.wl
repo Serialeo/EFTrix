@@ -73,6 +73,3 @@ formBackendValidation[backend_] := formBackendFailure[
 formBackendSetup[FORMBackend[_, data_Association]] :=
   If[KeyExistsQ[data, "MaxTermSize"],
     "#: MaxTermSize " <> ToString[data["MaxTermSize"], InputForm] <> "\n", ""];
-
-(* Qualifications and rendered text are inspection results, never execution
-   credentials. Each public boundary derives one local context from the input. *)

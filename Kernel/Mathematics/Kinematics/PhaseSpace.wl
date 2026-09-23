@@ -593,7 +593,7 @@ phaseSpaceLinearConstraintGroupReduce[
 ] := Module[
   {
     rows, targets, sources, role, dimension, rank, leftNullSpace,
-    compatibilityConditions, provenInconsistentQ, reducedRows, pivots,
+    compatibilityConditions, inconsistentConditionQ, reducedRows, pivots,
     freeColumns, pivotMatrix, determinant, inverse, freeVariables,
     rightHandSides, solutions, coordinateRules, jacobian, thetaFactors
   },
@@ -636,7 +636,7 @@ phaseSpaceLinearConstraintGroupReduce[
     compatibilityConditions = canonicalizeIR[
         phaseSpaceIRLinearCombination[#, targets]
       ] & /@ leftNullSpace;
-    provenInconsistentQ = AnyTrue[
+    inconsistentConditionQ = AnyTrue[
       compatibilityConditions,
       MatchQ[#, IRScalar[value_?NumberQ] /; value =!= 0] &
     ];
@@ -655,12 +655,12 @@ phaseSpaceLinearConstraintGroupReduce[
       "JacobianFactors" -> {},
       "ThetaFactors" -> {},
       "Diagnostics" -> {phaseSpaceConstraintDiagnostic[
-        If[provenInconsistentQ,
+        If[inconsistentConditionQ,
           "LinearConstraintSystemInconsistent",
           "LinearConstraintSystemRankDeficient"
         ],
-        If[provenInconsistentQ,
-          "The coupled constraints have a proven nonzero compatibility condition and were not eliminated.",
+        If[inconsistentConditionQ,
+          "The coupled constraints have an established nonzero compatibility condition and were not eliminated.",
           "The coupled constraints are not independent; their distributional Jacobian is not inferred."
         ],
         <|"CompatibilityConditions" -> compatibilityConditions|>
@@ -693,7 +693,7 @@ phaseSpaceLinearConstraintGroupReduce[
       "ThetaFactors" -> {},
       "Diagnostics" -> {phaseSpaceConstraintDiagnostic[
         "LinearConstraintJacobianUnavailable",
-        "The selected independent coordinates do not have a proven exact nonzero Jacobian."
+        "The selected independent coordinates do not have an established exact nonzero Jacobian."
       ]}
     |>]
   ];

@@ -1,5 +1,5 @@
 (* Exact zero evaluation for full-dimensional one-loop source tasks with no
-   physical loop scale.  Two proven structures are currently admitted:
+   physical loop scale.  Two exact structures are currently admitted:
    (1) a loop-independent kernel, whose full-dimensional volume integral is
        scaleless and vanishes by loop dilation plus dimensional meromorphic
        continuation; and
@@ -45,13 +45,12 @@ oneLoopNullScaleMasslessQuadraticRecordQ[
     ]
 ];
 
-oneLoopNullScaleData[task : IntegralTaskIR[taskID_, data_Association]] := Module[
+oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
   {
-    context, integration, loop, externalFactor, loopIntegrand, loopSymbol,
+    context, integration, loop, loopIntegrand, loopSymbol,
     externalData, externalRecords, uVariables, denominatorRecords, zVariables,
     scalar, usedZ, quadraticIndex, quadraticRecord, remainder, usedU,
-    externalIndex, nullRecord, nullNorm, dimension, proofUVars, proofZVars,
-    proofRules, scalarProof, nullRecordProof, proofIdentity
+    externalIndex, nullRecord, nullNorm, dimension
   },
   context = loopScalarFullVirtualContext[task];
   If[FailureQ[context],
@@ -68,43 +67,17 @@ oneLoopNullScaleData[task : IntegralTaskIR[taskID_, data_Association]] := Module
         ]]
       ];
       Return[<|
-        "SourceTask" -> task,
         "EvaluationKind" -> "OneLoopScalelessVolumeZero",
         "Expression" -> IRScalar[0],
         "BareRegulatorStatus" -> "Retained",
-        "ContributionIdentity" -> data["ContributionIdentity"],
         "CalculationTarget" -> data["CalculationTarget"],
-        "ExternalFactor" -> data["Expression"],
-        "LoopIntegrand" -> IRScalar[1],
-        "ScalarKernel" -> 1,
-        "Dimension" -> dimension,
-        "ConvergenceDomain" ->
-          "Generic complex Dimension where the full-dimensional dilation total derivative is valid before meromorphic continuation.",
         "AnalyticContinuation" ->
-          "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation.",
-        "Derivation" -> <|
-          "LoopDilationIBP" -> <|
-            "Statement" ->
-              "For a loop-independent kernel, the full-dimensional total derivative of l^mu has integral D times the scaleless volume integral. With dimensional-regularization analytic continuation there is no boundary scale, so D I(D)=0 on generic Dimension.",
-            "Coefficient" -> dimension,
-            "BoundaryTerms" ->
-              "Absent by dimensional-regularization analytic continuation on the full loop domain."
-          |>,
-          "MeromorphicContinuation" ->
-            "The identity D I(D)=0 holds on the generic dimensional domain and therefore the scaleless volume integral vanishes identically by meromorphic continuation."
-        |>,
-        "SourceMeasureMatching" ->
-          "The current IntegralTaskIR measure is already included in the expression; no measure or normalization is reapplied.",
-        "Provenance" -> <|
-          "SourceTaskID" -> taskID,
-          "Construction" -> "FullDimensionalScalelessVolumeZero"
-        |>
+          "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation."
       |>]
     ];
     Return[context]
   ];
   loop = context["Loop"];
-  externalFactor = context["ExternalFactor"];
   loopIntegrand = context["LoopIntegrand"];
   externalData = loopScalarExternalData[task, loop, loopIntegrand, {loop}];
   If[FailureQ[externalData], Return[externalData]];
@@ -193,62 +166,13 @@ oneLoopNullScaleData[task : IntegralTaskIR[taskID_, data_Association]] := Module
       <|"Dimension" -> data["Integration"]["Dimension"]|>
     ]]
   ];
-  proofUVars = Array[
-    Symbol["EFTrix`Private`NullScaleProofU" <> ToString[#]] &,
-    Length[uVariables]
-  ];
-  proofZVars = Array[
-    Symbol["EFTrix`Private`NullScaleProofZ" <> ToString[#]] &,
-    Length[zVariables]
-  ];
-  proofRules = Join[
-    Thread[uVariables -> proofUVars],
-    Thread[zVariables -> proofZVars]
-  ];
-  scalarProof = scalar /. proofRules;
-  nullRecordProof = KeyTake[nullRecord, {"Primitive", "Scale"}];
-  proofIdentity = <|
-    "LorentzNullRescaling" -> <|
-      "Statement" ->
-        "A Lorentz boost rescales a single null external direction while preserving the full-dimensional loop measure and all scalar parameters. Since no other loop-dependent external scalar product remains, the integrated derivative with respect to that null scale vanishes.",
-      "NullNorm" -> nullNorm,
-      "NullScalarProductCoordinate" -> proofUVars[[First[usedU]]]
-    |>,
-    "LoopDilationIBP" -> <|
-      "Statement" ->
-        "For a kernel (l^2 +/- i0)^(-1) h(e.l), the full-dimensional dilation total derivative equals (D-2) times the integral plus the null-scale derivative. The latter vanishes by Lorentz null rescaling.",
-      "Coefficient" -> dimension - 2,
-      "QuadraticPower" -> 1,
-      "BoundaryTerms" -> "Absent by dimensional-regularization analytic continuation on the full loop domain."
-    |>,
-    "MeromorphicContinuation" ->
-      "The identity (D-2) I(D)=0 holds on the generic dimensional convergence domain and therefore I(D)=0 identically by meromorphic continuation."
-  |>;
   <|
-    "SourceTask" -> task,
     "EvaluationKind" -> "OneLoopNullScaleZero",
     "Expression" -> IRScalar[0],
     "BareRegulatorStatus" -> "Retained",
-    "ContributionIdentity" -> data["ContributionIdentity"],
     "CalculationTarget" -> data["CalculationTarget"],
-    "ExternalFactor" -> externalFactor,
-    "LoopIntegrand" -> loopIntegrand,
-    "ScalarKernel" -> scalarProof,
-    "QuadraticCoordinate" -> proofZVars[[quadraticIndex]],
-    "NullScalarProductCoordinate" -> proofUVars[[First[usedU]]],
-    "NullExternalRecord" -> nullRecordProof,
-    "Dimension" -> dimension,
-    "ConvergenceDomain" ->
-      "Generic complex Dimension where the full-dimensional total derivatives are valid before meromorphic continuation.",
     "AnalyticContinuation" ->
-      "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation.",
-    "Derivation" -> proofIdentity,
-    "SourceMeasureMatching" ->
-      "The current IntegralTaskIR measure is already included in the expression; no measure or normalization is reapplied.",
-    "Provenance" -> <|
-      "SourceTaskID" -> taskID,
-      "Construction" -> "LorentzNullRescalingAndLoopDilationZero"
-    |>
+      "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation."
   |>
 ];
 

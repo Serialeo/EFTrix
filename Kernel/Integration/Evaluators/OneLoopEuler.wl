@@ -57,7 +57,7 @@ oneLoopEulerProjectedQuadraticData[
     externalMomenta;
   If[! AllTrue[
       shiftCoefficients,
-      ibpQualificationRationalScalarQ[#, parameters] &
+      ibpInputRationalScalarQ[#, parameters] &
     ],
     Return[oneLoopEulerFailure[
       "ProjectedQuadraticShiftUnsupported",
@@ -76,7 +76,7 @@ oneLoopEulerProjectedQuadraticData[
   shiftSquared = Expand[shift^2] /. scalarRules // Expand;
   constant = Expand[expanded /. loop -> 0];
   massSquared = Together[shiftSquared - constant/factor];
-  If[! ibpQualificationRationalScalarQ[massSquared, parameters],
+  If[! ibpInputRationalScalarQ[massSquared, parameters],
     Return[oneLoopEulerFailure[
       "ProjectedQuadraticMassUnsupported",
       <|"Denominator" -> denominator, "MassSquared" -> massSquared|>
@@ -138,7 +138,7 @@ oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
       ! ListQ[assumptions] || ! FreeQ[assumptions, _Real] ||
       ! ibpReductionExplicitQ[assumptions],
     Return[oneLoopEulerFailure["InvalidEulerRequirements"]]];
-  reasons = ibpQualificationStructureReasons[problem];
+  reasons = ibpInputStructureReasons[problem];
   If[reasons =!= {},
     Return[oneLoopEulerFailure["UnqualifiedEulerFamily", <|"Reasons" -> reasons|>]]];
   If[Length[data["LoopMomenta"]] =!= 1 || data["MomentumConservation"] =!= {},
@@ -156,8 +156,8 @@ oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
   momenta = Join[data["LoopMomenta"], data["ExternalMomenta"]];
   loop = First[data["LoopMomenta"]];
   dimension = data["Dimension"];
-  kinematicSymbols = Complement[data["Parameters"], ibpQualificationUserSymbols[dimension]];
-  assumptionSymbols = ibpQualificationUserSymbols[assumptions];
+  kinematicSymbols = Complement[data["Parameters"], ibpInputUserSymbols[dimension]];
+  assumptionSymbols = ibpInputUserSymbols[assumptions];
   If[! ContainsAll[kinematicSymbols, assumptionSymbols],
     Return[oneLoopEulerFailure["EulerAssumptionsMustBeKinematic"]]];
   assumptions = Block[{$Assumptions = True}, FullSimplify[And @@ assumptions]];
@@ -209,7 +209,7 @@ oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
     FullSimplify[scale > 0 && And @@ (Element[#, Reals] && # >= 0 & /@ masses),
       Assumptions -> assumptions]];
   If[! TrueQ[positive],
-    Return[oneLoopEulerFailure["PositiveEulerPolynomialDomainUnproven",
+    Return[oneLoopEulerFailure["PositiveEulerPolynomialDomainUnavailable",
       <|"ScaleSquared" -> scale, "MassSquares" -> masses|>]]];
   expression = boundary scale^scalePower;
   If[! ibpReductionExplicitQ[{expression, boundary}] || ! FreeQ[expression, _Real],

@@ -386,8 +386,8 @@ regionApplicationMergedConstraintStatus[sourceStatus_, postStatus_] := Which[
    SupportExpansion.  "LeadingHomogeneousTerm" is the method-of-regions domain:
    Theta[a] becomes Theta of the leading homogeneous term of a, because the
    positive power of the expansion parameter does not change its sign.  A
-   variable-free leading term proven positive leaves no restriction; one
-   proven negative is an empty domain and fails explicitly.  For a zero-bin
+   variable-free leading term established positive leaves no restriction; one
+   established negative is an empty domain and fails explicitly.  For a zero-bin
    this removes collinear kinematic bounds such as Theta[Q - n.k] whose
    argument is dominated by Q under soft scaling, so the subtraction is
    integrated over the same unbounded homogeneous region as the soft sector. *)
@@ -503,7 +503,7 @@ regionApplicationRestoreProtectedSupport[core_, protected_List] :=
 
 (* Lorentz expansion can expose basis contractions which were not literal
    subexpressions before expansion.  Reach a common coordinate normal form for
-   the kernel and all its mathematical witnesses, preserving momentum labels. *)
+   the kernel and all its mathematical data, preserving momentum labels. *)
 regionApplicationNormalizeCoordinates[expression_, data_Association] := Module[
   {rules, current = expression, next},
   rules = Join[PhaseSpacePlusProjectionRules[data], Lookup[data, "KinematicRules", {}]];

@@ -34,9 +34,6 @@ statisticsSignFromResolvedGraph[data_Association] := Module[
  If[!FreeQ[orientationRecords,_Failure],Return[FirstCase[orientationRecords,f_Failure:>f,None,Infinity]]];
  reversals=Count[Lookup[orientationRecords,"Reversed",{}],True];
  value=data["PairingCrossingFactor"]^(crossings+reversals);
- StatisticsSignIR[value,<|"CutGraphID"->data["CutGraphID"],"ConventionID"->data["ConventionID"],
-   "BranchOrder"->data["BranchOrder"],"ExternalSourceOrder"->data["ExternalSourceOrder"],
-   "Occurrences"->occurrences,"Pairings"->pairs,"CrossingCount"->crossings,
-   "ContractionOrderRecords"->orientationRecords,"ContractionReversalCount"->reversals,
-   "Derivation"->"Wick pairing crossings plus reversals relative to explicitly oriented two-point kernels"|>]
+ StatisticsSignIR[value,<|"CutGraphID"->data["CutGraphID"],
+   "ConventionID"->data["ConventionID"]|>]
 ];

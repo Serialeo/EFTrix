@@ -65,8 +65,6 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
   check=ValidateBareIntegralAssemblyResult[result];If[FailureQ[check],Return[check,Module]];
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Generated diagrams"->inputReport|>];
   data=result[[1]];tasks=data["IntegralTasks"];declarations=data["Presentation"];context=data["IntegrationContext"];
-  If[Complement[Keys[context],{"LightConeFrame","SquaredDistance"}]=!={},
-    Return[Failure["UnsupportedReportContext",<||>],Module]];
   reportInitialize[declarations,context];source=reportSource[declarations];
   geometryParameter=Lookup[context,"SquaredDistance",None];
   If[MatchQ[geometryParameter,_IRScalarParameter],reportTeX[geometryParameter[[2,"Expression"]]]];

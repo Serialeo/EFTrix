@@ -29,7 +29,7 @@ integralReductionOutcomeCheck[outcome:IntegralReductionOutcome[name_,data_Associ
   check=integralContextFieldFailure["IntegralReductionOutcome",data,"Result"];
   If[FailureQ[check],Return[check]];
   If[kind==="Value",
-    If[!completedAnalyticExpressionQ[data["Expression"]],Return[Failure["CompletedAnalyticReductionValueRequired",<||>]]],
+    If[!bareAnalyticExpressionQ[data["Expression"],data["AnalyticContext"]],Return[Failure["CompletedAnalyticReductionValueRequired",<||>]]],
     check=integralReductionRemainderCheck[data["Integral"]];If[FailureQ[check],Return[check]];
     local=integralReductionOrigin[data["Integral"]];
     If[AnyTrue[Intersection[Keys[local],{"Sources","CalculationTarget"}],local[#]=!=data[#]&],

@@ -1,10 +1,10 @@
-(* Exact scaling certificates, not tables of integral answers. For a declared
+(* Exact scaling calculation for a declared
    null plane, a common dilation plus Lorentz boost has weights (2a) on l_i.l_j
    and (a+b,a-b) on the two longitudinal projections. Its measure weight is
    L D a. Solve polynomial homogeneity constraints for (a,b); never infer a
    zero from a graph label, dimensional appearance, or a failed IBP projection.
    Scaleless DR criterion: R.N. Lee, arXiv:1310.1145, section 3. *)
-ClearAll[nullPlaneScalingFailure, nullPlaneScalingCertificate,
+ClearAll[nullPlaneScalingFailure, nullPlaneScalingCheckKernel,
   nullPlaneScalingSourceContext, nullPlaneScalingData,
   EvaluateNullPlaneScalingIntegral];
 nullPlaneScalingFailure[tag_, data_Association : <||>] := Failure[tag, data];
@@ -98,19 +98,10 @@ nullPlaneScalingSourceContext[task_IntegralTaskIR] := Module[
     Return[nullPlaneScalingFailure["ExternalSemanticsDependOnVirtualLoop",
       <|"LoopMomenta" -> loops,
         "DependentSemantics" -> Keys[Select[independent, ! TrueQ[#] &]]|>], Module]];
-  Join[factors, <|"Loops" -> loops,
-    "SourceDomainWitness" -> <|"SourceVariableRecords" -> records,
-      "VirtualVariableRecords" -> virtualRecords,
-      "SpectatorVariableRecords" -> spectators,
-      "SpectatorWeights" -> ConstantArray[0, Length[spectators]],
-      "ExactSourceFactorization" -> True,
-      "LoopKernelIndependentOfSpectators" -> True,
-      "SourceSemanticsIndependentOfLoops" -> independent,
-      "DeclaredSubintegrals" -> {},
-      "Action" -> "Transform only the full-dimensional virtual loop variables in the complete source integral. All spectator variables, their domains and source semantics are fixed; no integration order is exchanged and no spectator integral is evaluated."|>|>]
+  Join[factors, <|"Loops" -> loops|>]
 ];
 
-nullPlaneScalingCertificate[scalar_, variables_List, formal_List,
+nullPlaneScalingCheckKernel[scalar_, variables_List, formal_List,
     polynomials_List, loopCount_Integer, dimension_] := Module[
   {baseWeights, formExponents, formRows, constraints, allWeights, allVariables,
    rational, numeratorExponents, denominatorExponents, basis, generator,
@@ -152,16 +143,13 @@ nullPlaneScalingCertificate[scalar_, variables_List, formal_List,
   kernelResidual = Cancel[Together[euler[rational, allVariables, weights] - degree rational]];
   If[! AllTrue[Append[residuals, kernelResidual], # === 0 &],
     Return[nullPlaneScalingFailure["ScalingEulerReconstructionFailed"], Module]];
-  <|"GeneratorCoefficients" -> generator, "ScalarWeights" -> baseWeights.generator,
-    "DenominatorWeights" -> denominatorWeights, "KernelDegree" -> degree,
-    "MeasureDegree" -> loopCount dimension, "IBPCoefficient" -> loopCount dimension + degree,
-    "DenominatorEulerResiduals" -> residuals, "KernelEulerResidual" -> kernelResidual|>
+  Null
 ];
 
-nullPlaneScalingData[task : IntegralTaskIR[id_, data_Association]] := Module[
+nullPlaneScalingData[task : IntegralTaskIR[_, data_Association]] := Module[
   {context, loops, core, external, records, gram, assumptions, dimension,
-   loopSymbols, variables, denominators, formal, scalar, certificate,
-   proofRules, proofVariables, proofFormal, poles, ratio, sign, nonzeroPairs},
+   loopSymbols, variables, denominators, formal, scalar, kernelCheck,
+   poles, ratio, sign, nonzeroPairs},
   context = nullPlaneScalingSourceContext[task];
   If[FailureQ[context], Return[context, Module]];
   loops = context["Loops"]; core = context["LoopIntegrand"];
@@ -199,7 +187,7 @@ nullPlaneScalingData[task : IntegralTaskIR[id_, data_Association]] := Module[
   scalar = loopScalarCancelUnprescribedFactors[scalar, variables, denominators, formal];
   If[FailureQ[scalar], Return[scalar, Module]];
   poles = Lookup[denominators,"Prescription"];
-  (* Do not use this certificate to assign a value to a pinched product of
+  (* Do not assign a value to a pinched product of
      coincident poles. Other admission and boundary semantics remain those of
      the original full-domain, dimensionally regularized source task. *)
   nonzeroPairs = Subsets[Select[Range[Length[denominators]], poles[[#]] =!= 0 &],{2}];
@@ -210,33 +198,18 @@ nullPlaneScalingData[task : IntegralTaskIR[id_, data_Association]] := Module[
       If[! MemberQ[{-1,1},sign] || poles[[pair[[1]]]] sign =!= poles[[pair[[2]]]],
         Return[nullPlaneScalingFailure["CoincidentPoleScalingNotQualified"], Module]]],
     {pair,nonzeroPairs}];
-  certificate = nullPlaneScalingCertificate[scalar, variables, formal,
+  kernelCheck = nullPlaneScalingCheckKernel[scalar, variables, formal,
     Lookup[denominators,"UPolynomial"], Length[loops], dimension];
-  If[FailureQ[certificate], Return[certificate, Module]];
-  proofVariables = Table[Inactive[Subscript]["u",i],{i,Length[variables]}];
-  proofFormal = Table[Inactive[Subscript]["den",i],{i,Length[formal]}];
-  proofRules = Join[Thread[variables->proofVariables],Thread[formal->proofFormal]];
-  <|"SourceTask" -> task, "EvaluationKind" -> "NullPlaneScalingZero",
-    "Expression" -> IRScalar[0], "BareRegulatorStatus" -> "Retained",
-    "ExternalFactor" -> context["ExternalFactor"],
-    "LoopIntegrand" -> core, "Dimension" -> dimension,
-    "Derivation" -> Join[certificate,<|"SourceDomainWitness" -> context["SourceDomainWitness"],
-      "ScalarKernel" -> (scalar /. proofRules),
-      "DenominatorPolynomials" -> (Lookup[denominators,"UPolynomial"] /. proofRules),
-      "Prescriptions" -> poles, "OriginalDenominatorSources" ->
-        (Lookup[#, "SourceBases", {Lookup[#, "SourceBase", Missing["NotSpecified"]]}] & /@ denominators),
-      "NullDirections" -> Lookup[records,"Primitive"], "NullGramMatrix" -> gram,
-      "CoordinateConvention" -> "Loop-loop pairs i<=j, then (loop, first/second external null direction)",
-      "Transformation" -> "For rho>0, all virtual loops undergo dilation rho and the same null-plane boost: first/second projections scale with powers 1+b and 1-b; transverse components with power 1. Spectator coordinates are fixed. The boost has unit determinant and the complete source measure scales as rho^(L D).",
-      "PrescriptionAction" -> "Each homogeneous denominator is multiplied by the positive real factor rho^w; its original boundary-value sign is preserved. No finite i0 is discarded in a partial-fraction relation.",
-      "BoundaryTerms" -> "Scaleless dimensional-regularization scaling identity on the complete original source, not an ordinary absolutely convergent integral or a product of separately evaluated divergent integrals; UV/IR meromorphic continuation is taken according to the source prescription. No finite virtual-loop boundary scale or loop-dependent measurement/support is admitted, and no spectator boundary is moved or discarded."|>],
+  If[FailureQ[kernelCheck], Return[kernelCheck, Module]];
+  <|
+    "EvaluationKind" -> "NullPlaneScalingZero",
+    "Expression" -> IRScalar[0],
+    "BareRegulatorStatus" -> "Retained",
     "BranchConditions" -> DeleteDuplicates@Join[external["BranchConditions"],
       Flatten[Lookup[denominators,"BranchConditions"],1]],
     "AnalyticContinuation" -> "The nonzero generic-dimensional coefficient (L D + degree) times I is zero. Hence I is identically zero as a meromorphic dimensional-regularization integral, including continuation to exceptional integer dimensions; no fixed-dimension 0/0 division is made.",
-    "SourceMeasureMatching" -> "Complete source measure, support, regulator and normalization already included; none reapplied.",
-    "ContributionIdentity" -> data["ContributionIdentity"],
-    "CalculationTarget" -> data["CalculationTarget"],
-    "Provenance" -> <|"Construction" -> "ReconstructedNullPlaneDilationBoostCertificate"|>|>
+    "CalculationTarget" -> data["CalculationTarget"]
+  |>
 ];
 
 EvaluateNullPlaneScalingIntegral[task_IntegralTaskIR] := Module[{data},

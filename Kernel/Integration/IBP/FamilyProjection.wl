@@ -1,5 +1,4 @@
-(* Exact task-to-family construction. Source tasks and algebraic scratch
-   witnesses are consumed here; the result retains only reduction inputs and
+(* Exact task-to-family construction. Source tasks and algebraic scratch data are consumed here; the result retains only reduction inputs and
    the coefficients needed to reconstruct the source integral. *)
 
 ClearAll[
@@ -14,18 +13,28 @@ BuildIBPFamilyProjection[
   task : IntegralTaskIR[taskID_, data_Association]
 ] := Module[
   {
-    context, loops, externalFactor, loopIntegrand, loopSymbols,
+    validation, context, loops, externalFactor, loopIntegrand, loopSymbols,
     externalData, externalRecords, scalarRules, uVariables, denominatorRecords,
     decompositionData, rawSubfamilies,
     subfamilies, families, dimension, parameters, excludedSymbols,
     parameterDimensions, dimensionSymbols, kinematicParameters,
-    kinematicDimensions, boundary,
+    kinematicDimensions,
     problems, problemValidations, projection, projectionValidation,
-    branchConditions, externalMomenta, integralCombination, familyPolynomials
+    branchConditions, externalMomenta, integralCombination, familyPolynomials,
+    cutBases, cutMomenta
   },
-  context = loopScalarFullVirtualFamilyContext[task];
+  validation = ValidateIntegralTaskIR[task];
+  If[FailureQ[validation], Return[validation, Module]];
+  context = If[
+    AnyTrue[data["Integration"]["Variables"],
+      Lookup[#, "Role", None] === "CutIntegration" &],
+    loopScalarFullDimensionalFamilyContext[task],
+    loopScalarFullVirtualFamilyContext[task]
+  ];
   If[FailureQ[context], Return[context, Module]];
   loops = context["Loops"];
+  cutBases = Lookup[context, "CutBases", {}];
+  cutMomenta = Lookup[context, "CutMomenta", {}];
   externalFactor = context["ExternalFactor"];
   loopIntegrand = context["LoopIntegrand"];
   loopSymbols = Array[
@@ -44,7 +53,8 @@ BuildIBPFamilyProjection[
     loopScalarScalarCoordinateCount[loops, externalRecords]
   ];
   denominatorRecords = loopScalarDenominatorRecords[
-    loopIntegrand, loops, loopSymbols, externalRecords, uVariables, task
+    loopIntegrand, loops, loopSymbols, externalRecords, uVariables, task,
+    cutBases
   ];
   If[FailureQ[denominatorRecords], Return[denominatorRecords, Module]];
   decompositionData = ibpFamilyRelatedDenominatorDecomposition[
@@ -58,10 +68,8 @@ BuildIBPFamilyProjection[
   ];
   If[FailureQ[decompositionData], Return[decompositionData, Module]];
   rawSubfamilies = decompositionData["Subfamilies"];
-  (* No family is needed if the complete scalar kernel is exactly zero with
-     the prescribed denominators still independent formal objects. *)
-  If[! ListQ[rawSubfamilies] || (rawSubfamilies === {} &&
-      ! TrueQ[decompositionData["FormalScalarZero"]]),
+  (* The decomposition checks the zero-kernel boundary before returning an empty list. *)
+  If[! ListQ[rawSubfamilies],
     Return[ibpProjectionIneligible[
       "IBPProjectionNonemptySubfamilyDecompositionRequired"
     ], Module]
@@ -128,31 +136,58 @@ BuildIBPFamilyProjection[
       1
     ]
   ];
-  boundary = <|
-    "Status" -> "ProvenAbsent",
-    "Assumptions" -> Join[
-      {
-        "All declared virtual loop variables have full D-dimensional integration domains",
-        "No unresolved declared subintegrals or silently assumed spectator loops",
-        "The complete loop-loop and loop-external scalar-product coordinate space is closed",
-        "Affine polynomial denominator coordinates retain their pole prescriptions",
-        "Prescription-safe exact partial fractions are used for dependent denominators",
-        "Cut/support/regulator/measurement/source-routing semantics are independent of all virtual loops",
-        "Dimensional-regularization analytic continuation"
-      },
-      branchConditions
-    ]
-  |>;
   problems = MapIndexed[
     Function[{subfamily, index},
-      Module[{familyData, integralData, topSector, cut},
+      Module[{familyData, integralData, topSector, cut, active,
+        cutEnergyMomenta, base, position, loopPosition},
         familyData = subfamily["FamilyData"];
         integralData = subfamily["IntegralData"];
         topSector = familyData["TopSector"];
-        cut = ConstantArray[0, Length[topSector]];
+        cut = familyData["Cut"];
+        active = subfamily["ActiveDenominatorIndices"];
+        cutEnergyMomenta = ConstantArray[0, Length[cut]];
+        Do[
+          If[cut[[i]] === 1,
+            If[i > Length[active],
+              Return[ibpProjectionIneligible[
+                "IBPProjectionCutAuxiliaryLine",
+                <|"Family" -> subfamily["Family"], "Index" -> i|>
+              ], Module]
+            ];
+            base = denominatorRecords[[active[[i]], "SourceBase"]];
+            position = FirstPosition[cutBases, base, Missing["NotFound"]];
+            If[MissingQ[position],
+              Return[ibpProjectionIneligible[
+                "IBPProjectionCutSourceMismatch",
+                <|"Family" -> subfamily["Family"], "Index" -> i|>
+              ], Module]
+            ];
+            loopPosition = FirstPosition[
+              loops, cutMomenta[[First[position]]], Missing["NotFound"]
+            ];
+            If[MissingQ[loopPosition],
+              Return[ibpProjectionIneligible[
+                "IBPProjectionCutMomentumMismatch",
+                <|"Family" -> subfamily["Family"], "Index" -> i|>
+              ], Module]
+            ];
+            cutEnergyMomenta[[i]] = loopSymbols[[First[loopPosition]]]
+          ],
+          {i, Length[cut]}
+        ];
+        If[! AllTrue[integralData["Targets"],
+            Function[target,
+              And @@ MapThread[If[#1 === 1, #2 > 0, True] &,
+                {cut, target[[2]]}]
+            ]],
+          Return[ibpProjectionIneligible[
+            "IBPProjectionCutTargetNonpositivePower",
+            <|"Family" -> subfamily["Family"]|>
+          ], Module]
+        ];
         IBPReductionProblemIR[
           {taskID, "IBPFamilyProjection", First[index]},
-          <|
+          Join[<|
             "Family" -> subfamily["Family"],
             "Dimension" -> dimension,
             "Propagators" -> familyData["ProblemPolynomials"],
@@ -167,13 +202,17 @@ BuildIBPFamilyProjection[
             "Targets" -> integralData["Targets"],
             "PreferredIntegrals" -> {},
             "Parameters" -> parameters,
-            "IBPBoundaryTerms" -> boundary,
+            "BranchConditions" -> branchConditions,
             "KinematicInvariantDimensions" -> kinematicDimensions
-          |>
+          |>, If[cutMomenta === {}, <||>,
+            <|"CutEnergyMomenta" -> cutEnergyMomenta|>]]
         ]
       ]
     ],
     subfamilies
+  ];
+  If[AnyTrue[problems, FailureQ],
+    Return[SelectFirst[problems, FailureQ], Module]
   ];
   problemValidations = ValidateIBPReductionProblemIR /@ problems;
   If[AnyTrue[problemValidations, FailureQ],

@@ -189,10 +189,8 @@ BuildForwardGraphIRFromQGRAF[
         "QGRAFJobID" -> diagramData["QGRAFJobID"],
         "Incoming" -> diagramData["Incoming"],
         "Outgoing" -> diagramData["Outgoing"],
-        "RawLines" -> diagramData["RawLines"],
-        "AuxiliaryProjection" -> diagramData["AuxiliaryProjection"]
+        "RawLines" -> diagramData["RawLines"]
       |>
     |>
   ]
 ];
-

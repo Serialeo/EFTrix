@@ -83,7 +83,7 @@ ibpInventoryConstructionWorker[
 (* The worker does not echo the input chunk.  The controller already owns the
    original packet and binds each returned SourceRecord/FailureRecord back to
    that packet exactly.  Returning a second full input tree only duplicates
-   memory and WSTP payload without adding source evidence. *)
+   memory and WSTP payload without adding source data. *)
 ibpInventoryConstructionValidateResponse[response_, packet_Association] := Module[
   {meta, inventory, validated, items, item, expected, failures},
   If[FailureQ[response], Return[response, Module]];
@@ -106,7 +106,7 @@ ibpInventoryConstructionValidateResponse[response_, packet_Association] := Modul
       inventory[[2, "InputCount"]] =!= packet["InputCount"],
     Return[Failure["IBPInventoryConstructionResponseCoverageMismatch", meta], Module]
   ];
-  (* The owned worker constructed these unchanged mathematical witnesses.
+  (* The owned worker constructed these mathematical records.
      Accept checks this invocation's binding/coverage; it does not rebuild them. *)
   If[!ListQ[Lookup[inventory[[2]],"SourceRecords",None]] ||
       !ListQ[Lookup[inventory[[2]],"FailureRecords",None]] ||
@@ -168,9 +168,12 @@ ibpInventoryConstructionReport[items_List, budget_Association] := Module[
   worker = With[{workBudget = budget}, Function[packet, ibpInventoryConstructionWorker[packet, workBudget]]];
   execution = executionRunBoundedQueue[ranges, worker, workerCount, prepare, accept,
     <|"RunTimeSeconds" -> budget["RunTimeSeconds"]|>];
-  submitted = ranges[[If[FailureQ[execution], execution[[2,"SubmittedIndices"]], execution["SubmittedIndices"]]]];
-  dispatchAttempted = ranges[[If[FailureQ[execution], execution[[2,"DispatchAttemptedIndices"]], execution["DispatchAttemptedIndices"]]]];
-  unsubmitted = If[FailureQ[execution], execution[[2,"UnsubmittedIndices"]], execution["UnsubmittedIndices"]];
+  submitted = If[FailureQ[execution],
+    ranges[[execution[[2,"SubmittedIndices"]]]], ranges];
+  dispatchAttempted = If[FailureQ[execution],
+    ranges[[execution[[2,"DispatchAttemptedIndices"]]]], ranges];
+  unsubmitted = If[FailureQ[execution],
+    execution[[2,"UnsubmittedIndices"]], {}];
   peak = If[FailureQ[execution], execution[[2,"PeakInFlight"]], execution["PeakInFlight"]];
   remaining = budget["RunTimeSeconds"] - (AbsoluteTime[] - started);
   result = If[FailureQ[execution], execution,

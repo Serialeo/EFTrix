@@ -647,7 +647,6 @@ qgrafProjectionBuild[
     "PerturbativeOrderNames" -> perturbativeOrderNames,
     "TargetPerturbativeOrder" -> targetPerturbativeOrder,
     "LoopOrder" -> topologyLoopOrder,
-    "LoopOrderProof" -> topologyLoopData["ValenceIdentity"],
     "RequestedLoopOrder" -> problemData["CalculationSpecification"][[2, "LoopOrder"]],
     "ReverseProjection" -> <|
       "StableFieldAliases" -> Join[

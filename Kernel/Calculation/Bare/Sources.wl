@@ -20,7 +20,7 @@ bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
 
 (* A worker sends each exact fixed context once per cut. Local context numbers
    are scoped to that worker and cut; they are never mathematical equality
-   proofs. The controller interns exact expression keys in an Association. *)
+   checks. The controller interns exact expression keys in an Association. *)
 bareSourcePackRealization[cutIndex_,source_OnShellPhaseSpaceIR] := Module[
   {fixed,member,contexts,index,key,packet,context},
   member=calculationPhaseSpaceAggregationMember[source];

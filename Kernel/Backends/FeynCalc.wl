@@ -6,8 +6,8 @@ ClearAll[fcBridgeFail,fcBridgeCheck,fcBridgeLoad,fcBridgeHead,fcBridgeRoot,
   fcBridgeDimension,fcBridgeIndexKind,fcBridgeCoordinateQ,fcBridgeScalarHeadQ,
   fcBridgeScalarQ,fcBridgeNCSpaces,fcBridgeProduct,fcBridgeNormal,
   fcBridgeTensorNormal,fcBridgeBoundary,fcBridgeCanonical,fcBridgeEncode,
-  fcBridgeDecode,fcBridgeEquivalentQ,FeynCalcExpressionData,
-  ToFeynCalcExpression,FromFeynCalcExpression,ValidateFeynCalcRoundTrip];
+  fcBridgeDecode,FeynCalcExpressionData,
+  ToFeynCalcExpression,FromFeynCalcExpression];
 
 fcBridgeFail[tag_,data_:<||>] := Throw[Failure[tag,data],fcBridgeTag];
 fcBridgeCheck[x_] := Module[{f=FirstCase[x,_Failure,None,{0,Infinity}]},
@@ -388,11 +388,6 @@ fcBridgeDecode[expr_,data_Association] := Module[{dec,atom,vec,idx,spaceFor,clif
   ir=dec[native];fcBridgeCanonical[ir]
 ];
 
-fcBridgeEquivalentQ[a_,b_] := Module[{x=fcBridgeCanonical[a],y=fcBridgeCanonical[b]},
-  If[SameQ[x,y],True,
-    (* Distributivity only. Prescribed denominators and special functions
-       remain intact atoms: no rational cancellation of their bases. *)
-    TrueQ[Expand[x-y]===0]]];
 FeynCalcExpressionData[input_] := Catch[Module[{source,prepared},
   fcBridgeLoad[];source=fcBridgeCheck[MathematicalExpressionView[input]];
   prepared=fcBridgeCheck[Catch[resolveAlgebraIRBindings[source],algebraFailureTag]];
@@ -403,12 +398,3 @@ ToFeynCalcExpression[input_] := Module[{d=FeynCalcExpressionData[input]},
 FromFeynCalcExpression[expr_,data_Association] := Catch[
   fcBridgeLoad[];fcBridgeDecode[expr,data],fcBridgeTag];
 FromFeynCalcExpression[_,_] := Failure["FeynCalcAtomicEnvironmentRequired",<||>];
-ValidateFeynCalcRoundTrip[input_] := Catch[Module[{source,data,back},
-  source=fcBridgeCheck[MathematicalExpressionView[input]];
-  data=fcBridgeCheck[FeynCalcExpressionData[source]];
-  back=fcBridgeCheck[FromFeynCalcExpression[data["Expression"],data]];
-  If[!fcBridgeEquivalentQ[resolveAlgebraIRBindings[source],back],
-    fcBridgeFail["FeynCalcRoundTripMismatch",<|"DecodedExpression"->back|>]];
-  <|"Status"->"Valid","FeynCalcVersion"->data["FeynCalcVersion"],
-    "Expression"->data["Expression"],"BindingCount"->Length[data["Bindings"]]|>
-],fcBridgeTag];

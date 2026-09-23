@@ -1,5 +1,5 @@
 (* Read-only mathematical payloads. No backend loading, integration, series,
-   source selection or mutation. Domain/support/measure witnesses stay on the
+   source selection or mutation. Domain/support/measure data stay on the
    validated source object; no factor is multiplied into the payload again. *)
 ClearAll[mathematicalViewSpec, MathematicalExpressionView];
 mathematicalViewSpec[IRDeclaredIntegral] := {3};

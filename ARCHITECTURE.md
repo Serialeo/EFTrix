@@ -10,7 +10,7 @@ Power counting 是模型对 EFT 小参数、动量分量、场及物理结构的
 
 [SpecificationResolution.wl](Kernel/Calculation/SpecificationResolution.wl) 根据显式的 `PerturbativeOrderNames` 和 `PerturbativeOrderPerLoop` 派生内部目标。当前 SCET-II 声明 `StrongCoupling` 每 loop 增加 2，因此内部目标为 `2 LoopOrder`；这个关系不是通用层对所有 EFT 的猜测。模型若不能提供有效声明，解析失败，不要求用户补填内部 coupling order。Leading Power 的验证也不等于已经实现从任意作用量推导全部复合算符 scaling。
 
-本文对后续数学阶段使用以下固定术语，避免把不同动作混为一谈：**scalarization** 只表示在有证明的代数关系下把含向量的 denominator 改写为标量 denominator，既不删除 `IRPolePrescription`，也不执行径向积分；**reverse unitarity** 只表示把 cut 的正能量 on-shell 分布及只依赖已声明测量动量组合的测量因子改写为 cut propagator／外动量后交给 IBP 的精确表示变换，不单独执行积分；端点发散不设专门路由，见 §6.20。文中 `Qualified`／validator 成功只证明对应对象满足该入口的当前契约和 proof scope，不表示整个贡献、整个请求或物理量已经闭合。
+本文对后续数学阶段使用以下固定术语，避免把不同动作混为一谈：**scalarization** 只表示在适用的代数关系下把含向量的 denominator 改写为标量 denominator，既不删除 `IRPolePrescription`，也不执行径向积分；**reverse unitarity** 只表示把 cut 的正能量 on-shell 分布及只依赖已声明测量动量组合的测量因子改写为 cut propagator／外动量后交给 IBP 的精确表示变换，不单独执行积分；端点发散不设专门路由，见 §6.20。后端准入与 validator 只处理对应入口的输入契约，不表示整个贡献、请求或物理量已经闭合。
 
 ## 2. 当前源码根与加载入口
 
@@ -170,7 +170,7 @@ projector 入口拒绝未声明对称性的空间，并在 projector 的 trace�
 ```text
 model + source contract + CalculationRequest
     → CompileMatrixElementProblem（内部单次解析）→ CompiledMatrixElementProblem
-    → CompileQGRAF4Job → RunQGRAF4 → ParseQGRAF4Output
+    → CompileQGRAF4Job → RunQGRAF4（执行、解析并清理后返回图记录）
     → BuildForwardGraphIRFromQGRAF
     → BuildCutGraphRecords
     → RouteCutGraphMomenta
@@ -183,16 +183,11 @@ model + source contract + CalculationRequest
     → {原贡献, 带系数的 overlap/zero-bin 贡献, ...}
 对每个待积分的 OnShell 贡献：
     → BuildIntegralTaskIR[contribution, compiledProblem] → IntegralTaskIR
-任务比较／复用时：
-    → CompareIntegralTasks[leftTask, rightTask] → IntegralEquivalenceResult
 后续数学变换／后端准入前：
-    → BuildIntegralTaskTransformEvidence[task] → {TransformEvidenceIR, ...}
     → ClassifyIntegralTaskCoefficientDomain[task] → CoefficientDomainIR
-    → QualifyFiniteFieldInput[coefficient, requirements] → BackendInputQualificationIR
 对满足当前 full-virtual 多圈多项式条件的任务：
     → BuildIBPFamilyProjection[task] → IBPFamilyProjectionIR
     → IBPFamilyProjectionProblems[projection] → {IBPReductionProblemIR, ...}
-    → 对每个 problem 分别 QualifyNeatIBPIBPInput[problem, requirements]
     → 分别 CompileNeatIBPReductionJob → RunNeatIBPReduction → IBPReductionResultIR
 含 cut 粒子的任务当前没有积分路径；逐源相空间积分链已删除，reverse unitarity＋IBP 的替代实现见 §6.20 与 PLAN。
 对满足 Euler 参数多项式条件的明确 family integral：
@@ -247,7 +242,7 @@ Geometry 的 LorentzSpin 接收完整 `IRScalarParameter`，由通用 geometry �
 
 `StructureTag` 的格式明确为 `CutParticles=...;BranchLoops(T=...,AntiT=...)`；`Tags` 只含该结构标签、`HasCutParticles`／`HasBranchLoops` 和 region 标签。`SelectContributions` 仍支持结构 association 查询或上述标签；把 `Born`／R/V 字符串或 `WholeContributionClass` 查询误交给它会返回明确失败，不会返回一个看似合法的空列表。Bare 与 IntegralTask validator 按当前元数据构造器重建检查字段、总数和标签的一致性，而不只检查它是不是 Association。
 
-[Calculation/Contributions/BornClassification.wl](Kernel/Calculation/Contributions/BornClassification.wl) 提供 `ClassifyCutContributions[cuts, bornCuts]`，返回与输入逐一对应的分类记录，**不修改 cut 图，也不写入积分路由**。两个参数都必须是完整 `CutGraphIR` 列表；调用方从当前同一物理通道完整生成 Born 列表，函数不代替 Born 生成、物理通道匹配或全集完备性证明。当前适用范围是两侧连通、Born 两侧均为树图、Born 参照具有一致 multiplicity／forward loop order／coupling bookkeeping 的原始贡献。函数从 retained forward graph 和原始 cut partition 重建 canonical marking，核对全部顶点、cross edges、cut particles、分支圈数及元数据，并检查目标与 Born 的 problem／cut scheme／momentum-space context 一致。空 Born、混合不相容参照、loop-induced Born、重复身份、分区或计数篡改、非原始 region contribution 均明确失败；这些情况不能靠标签猜测处理。
+[Calculation/Contributions/BornClassification.wl](Kernel/Calculation/Contributions/BornClassification.wl) 提供 `ClassifyCutContributions[graphs, bornGraphs]`，消费两份当前 `GraphGenerationResult`，返回 `Born` 与 `Contributions` 分类表。比较 Model、SourceContract、measurement、cut-state kinematics、cut scheme 和 resolved specification；仅排除 RequestID、LoopOrder、PerturbativeOrder 这三个请求差异。各结果内部仍检查 problem 来源。Born 必须是两侧连通的树级原始贡献，具有一致的粒子 Field/Mode/Sector 多重集、multiplicity、forward loop order 和 coupling bookkeeping；零粒子 Born 仍是合法参照。相同粒子数的不同 Born 末态不能混成一个参照。分类只用于报告，不决定积分路由。高阶末态不额外要求包含 Born 粒子的字面子多重集。
 
 令 `m` 为完整 cut 粒子数，`mBorn` 为显式 Born 参照的 cut 粒子数，则本范围中 `r = m - mBorn`、`v = L_T + L_AntiT`；还必须满足 `L_forward - L_Born - C_forward + C_Born = r + v`，其中 `C` 是物理 forward graph 的连通分量数，`L=E-V+C`。这允许零粒子、两个孤立源的 vacuum Born，但不允许缺少 Born 参照。`CorrectionOrder` 记录的正是这个相对拓扑圈阶差，不重新定义耦合微扰阶数。输出 `ClassificationScope -> "WholeCutContributionRelativeToBorn"`、`WholeContributionClass`、`AdditionalFinalStateMultiplicity`、`VirtualCorrectionLoopOrder`、`BranchLoopOrders` 与 `BornReference`；标签用 r 个 R 和 v 个 V 构造，零阶为 Born，不用圈数或案例名称硬编码一张类别表。结构元数据和分类记录是两个层次。
 
@@ -321,7 +316,7 @@ Bare 顶层只接受当前 schema。当前构造器直接产生完整的必需�
 
 组装可进行指标绑定、branch conjugation、color/Dirac/Lorentz 代数、state sum、已声明的基底关系、数值系数整理与 dummy alpha-renaming。它不选择相空间坐标、不做 region expansion、不执行积分，也不依据积分 scaleless 的结论提前删除图。
 
-`Expression` 中实际归约得到的 `IRScalar[0]` 可以保留为零贡献，但对象不再独立存一份 `ProvenZero` 状态或重复的 zero witness。用户手写零或 provenance 不能充当“已执行过归约”的证书。必要积分域由紧凑的 `IntegrationDomainExpression` 独立携带，因此零分子不会迫使对象保留完整 pre-reduction 数学树；一个贡献为零更不证明总物理量已经求值。
+`Expression` 中实际归约得到的 `IRScalar[0]` 可以保留为零贡献，但对象不再独立存零状态。用户手写零或 provenance 不能替代实际归约。必要积分域由紧凑的 `IntegrationDomainExpression` 独立携带，因此零分子不会迫使对象保留完整 pre-reduction 数学树；一个贡献为零更不证明总物理量已经求值。
 
 `ValidateBareIntegrandIR` 检查当前裸动量表示，不适用于已坐标化对象；`IRPhaseSpacePlus` 等坐标不能混入 Bare 契约。
 
@@ -345,7 +340,7 @@ Bare 顶层只接受当前 schema。当前构造器直接产生完整的必需�
 
 `CutStateKinematics` 只声明等式约束：`CutStateMomentumConstraint` 在当前 cut/routing 上生成 delta 型等式，编译后的 provenance 保留约束 mode、数量和实际选中动量。框架不提供额外的相空间上界声明：soft 与 zero-bin 都在齐次区域的全空间积分，能量守恒只在 `k^+ ~ Q`（n̄-collinear 标度）起作用，不是领头幂约束。
 
-相空间坐标化会把显式 `IRTheta` 与线性约束生成的 theta 一并保存在 `SupportFactors`，并对零 numerator 从 raw witness 恢复 support，避免代数零项擦除积分域。
+相空间坐标化会把显式 `IRTheta` 与线性约束生成的 theta 一并保存在 `SupportFactors`，并对零 numerator 从当前原始支撑恢复 support，避免代数零项擦除积分域。
 
 当前相空间实现在同一次约化中从完整原始表达式、积分动量、参数和运动学规则提取一次已占用坐标名，保序去重后供各加法项及完整 cut records 的碰撞检查使用。复用范围仅限这次调用的固定源数据；改变输入后重新提取，不跨调用缓存。各项的 cut、支撑、约束和 Jacobian 判定仍分别执行，不能因共享名称集合而合并不同积分域。
 
@@ -361,7 +356,7 @@ OnShell 对象的 `Expression`、物化 `Measure`、积分变量、参数化、�
 
 `BuildZeroBinContributions[problem, source]` 生成 overlap 项，不赋最终 inclusion-exclusion 系数；`AssembleRegionSubtractions[problem, source]` 由 [RegionSubtractions.wl](Kernel/Calculation/Contributions/RegionSubtractions.wl) 对子集阶数赋予 `(-1)^|S|`，并将原贡献放在返回列表中。它不是积分器，不保证未解决的约束变成已解决，也不证明 integrated zero-bin、regulator cancellation 或重整化完成。
 
-`SupportFactors` 是当前积分域的一部分，不与被积核一起做 leading-term 替换。区域作用先对表达式、measure 与 measurement／rapidity witnesses 做同一个精确坐标正规化；从表达式和 measure 中剥离可证明共有的 support，展开核，再按区域声明的 `SupportExpansion` 变换 support 后恢复，最后执行约束换元。当前唯一接受的声明是 `"LeadingHomogeneousTerm"`（由 Physics 的 overlap 声明给出，交集区域要求各成员一致，缺失或其他值明确失败）：`theta(a)` 变为 `theta` 作用于 `a` 的领头齐次项，因为展开参数的正幂不改变符号；不含积分变量且在当前假设下可证为正的领头项给出 1，可证为负的是空积分域，明确失败，其余保留为齐次的 theta。这是 method of regions 的积分域：zero-bin 中由 collinear 约束留下的 `theta(Q-n.k)` 在 soft 标度下成为 1，与 soft 贡献在同一无界齐次区域上积分。`RegionExpansion` 记录 `SupportTreatment`、`SourceSupportFactors` 与 `ExpandedSupportFactors`。不能凭 numerator 为零丢弃域的声明。子集符号只用不改变变量身份的标量正规化；只对表达式调用会 alpha-rename 哑动量的 `CanonicalizeAlgebraIR` 是不合法的，除非同时转换变量、measure 和全部 witness。
+`SupportFactors` 是当前积分域的一部分，不与被积核一起做 leading-term 替换。区域作用先对表达式、measure 与 measurement／rapidity 因子 做同一个精确坐标正规化；从表达式和 measure 中剥离可证明共有的 support，展开核，再按区域声明的 `SupportExpansion` 变换 support 后恢复，最后执行约束换元。当前唯一接受的声明是 `"LeadingHomogeneousTerm"`（由 Physics 的 overlap 声明给出，交集区域要求各成员一致，缺失或其他值明确失败）：`theta(a)` 变为 `theta` 作用于 `a` 的领头齐次项，因为展开参数的正幂不改变符号；不含积分变量且在当前假设下可证为正的领头项给出 1，可证为负的是空积分域，明确失败，其余保留为齐次的 theta。这是 method of regions 的积分域：zero-bin 中由 collinear 约束留下的 `theta(Q-n.k)` 在 soft 标度下成为 1，与 soft 贡献在同一无界齐次区域上积分。`RegionExpansion` 记录 `SupportTreatment`、`SourceSupportFactors` 与 `ExpandedSupportFactors`。不能凭 numerator 为零丢弃域的声明。子集符号只用不改变变量身份的标量正规化；只对表达式调用会 alpha-rename 哑动量的 `CanonicalizeAlgebraIR` 是不合法的，除非同时转换变量、measure 和全部积分域数据。
 
 Math 的区域作用支持明确声明的单坐标仿射缩放：若 `c+a x` 的幂为 `p`，完整作用为 `x(lambda)=(lambda^p(c+a x)-c)/a`，不是把 `x` 错当作小量。正负有理倍数的向量共享同一缩放；冲突声明被拒绝。首项相消后只在完整形式缩放能重构成精确有理函数时，按分子分母最低幂求下一项；仅有 `LeadingRules` 而无精确余项信息时不使用这一证明。耦合仿射坐标、非不变中心和未证明非零的中心仍明确拒绝。
 
@@ -372,42 +367,30 @@ Fourier 对偶坐标的幂由 Physics 的 `DualCoordinateScalings` 显式声明�
 
 [IR/IntegralTasks.wl](Kernel/IR/IntegralTasks.wl) 定义 `IntegralTaskIR` 与 `IRDeclaredIntegral` 的当前契约；[Integration/Tasks/Construction.wl](Kernel/Integration/Tasks/Construction.wl) 的 `BuildIntegralTaskIR[onShell, compiledProblem]` 从当前 `OnShellPhaseSpaceIR` 和经重新校验的 calculation request 合成完整待求值任务。OnShell 提供当前表达式、坐标化测度／支持、cut 信息、分支 momentum basis、pole、regulator/measurement 数据和 source Fourier 路由；request 提供一般参数与 regulator 的声明、Domain／Assumptions，以及目标阶段／最终解析对象；Bare 不携带 regulator limit 或展开阶。两者的 problem identity 不一致时直接失败。
 
-任务把积分语义按 integration、parameters、cut、poles、regulators、transforms、region expansion、calculation target 和最小 contribution identity 分组；完整字段约束以 `ValidateIntegralTaskIR` 的当前实现为准。`ContributionIdentity` 只保留 `ProblemSignature`、`CutGraphSignature` 与当前 contribution metadata，用于请求覆盖和同次 ledger 关联；OnShell 的完整构造 provenance、realization 记录和顶层 diagnostics 不进入数学 task。`Expression` 是当前真正待积分的完整表达式，现有 `Measure`、support factors、rapidity factors 和 measurement/Fourier weights 是可审查的语义 witness，这些因子已包含在表达式中，task 不再保存恒定的 `IncludedInExpression` 标记；后端不得再次相乘。这样保留显式测度和支持信息，又不会把 witness 当成第二份数学因子。
+任务把积分语义按 integration、parameters、cut、poles、regulators、transforms、region expansion、calculation target 和最小 contribution identity 分组；完整字段约束以 `ValidateIntegralTaskIR` 的当前实现为准。`ContributionIdentity` 只保留 `ProblemSignature`、`CutGraphSignature` 与当前 contribution metadata，用于请求覆盖和同次 ledger 关联；OnShell 的完整构造 provenance、realization 记录和顶层 diagnostics 不进入数学 task。`Expression` 是当前真正待积分的完整表达式，现有 `Measure`、support factors、rapidity factors 和 measurement/Fourier weights 保留后续积分所需的数学语义，这些因子已包含在表达式中，task 不再保存恒定的 `IncludedInExpression` 标记；后端不得再次相乘。显式测度和支持信息不能作为第二份数学因子重复相乘。
 
 `IRDeclaredIntegral[variables, domains, integrand, properties]` 只表示表达式中显式声明、尚未求值的子积分；其 validator 要求变量、积分域、每个变量的维数和 measure 语义完整。它**不表示** IBP 选出的 master basis。当前公共 IR 中也不再保留 `IRIntegralMaster`／`IRRadialIntegralMaster` 这类会与未来 master-basis 语义冲突的声明积分名称；未来若引入 IBP master，应使用独立且可验证的表示，而不是复用 `IRDeclaredIntegral`。
 
-`BuildIntegralTaskIR` 不执行积分、不因 `Expression == IRScalar[0]` 推断 integrated scaleless zero。区域展开后的 `OnShellPhaseSpaceIR` 可以作为任务来源；当前 region 数学语义由 `RegionExpansion` 本身保留，不再复制整份上游 provenance 到 task。积分任务之间是否具有当前已证明的数学等价性由下一节的独立比较器判断。
+`BuildIntegralTaskIR` 不执行积分、不因 `Expression == IRScalar[0]` 推断 integrated scaleless zero。区域展开后的 `OnShellPhaseSpaceIR` 可以作为任务来源；当前 region 数学语义由 `RegionExpansion` 本身保留，不再复制整份上游 provenance 到 task。
 
-`BuildIntegralTaskIR` 只接受单个 OnShell 对象。source 流水线为每个当前对象建立一次显式求和描述，包含实际坐标、域、测度、cut、regulator、measurement、参数与 region 语义，然后按描述严格分组并逐项累积紧凑数学载荷，覆盖闭合后使用与 `AggregateOnShellPhaseSpaceContributions` 相同的求和实现，最后逐个构造 task。公共聚合入口逐项检查该描述；内部已分组的闭合操作直接消费现有描述，不重建投影或再次调用公共入口。约束描述比较当前约束、坐标替换和 Jacobian；`Systems` 作为对应共同变换的一份证明记录保留，诊断、term history 和 region 的上游 source identity 不参与求和分组，也不进入聚合结果。未知顶层字段拒绝，不能默默忽略新数学语义。不同数学语义不合并；重复 source identity 被拒绝。聚合只保留共同的当前 provenance 与组合后的 realization key，并重新从和式提取 pole 数据；原 realization 的 rule/slot/reduction 记录和顶层 diagnostics 在该边界释放，不再随 task 常驻。该入口把同一合法 cut 的规范相关项在 Fourier／radial 变换前组合；不同 cut 尚无可证明的公共坐标时继续作为不同 task，不按物理过程名称强行合并。
+`BuildIntegralTaskIR` 只接受单个 OnShell 对象。source 流水线为每个当前对象建立一次显式求和描述，包含实际坐标、域、测度、cut、regulator、measurement、参数与 region 语义，然后按描述严格分组并逐项累积紧凑数学载荷，覆盖闭合后使用与 `AggregateOnShellPhaseSpaceContributions` 相同的求和实现，最后逐个构造 task。公共聚合入口逐项检查该描述；内部已分组的闭合操作直接消费现有描述，不重建投影或再次调用公共入口。约束描述比较当前约束、坐标替换和 Jacobian；`Systems` 保留对应共同变换的运行数据，诊断、term history 和 region 的上游 source identity 不参与求和分组，也不进入聚合结果。未知顶层字段拒绝，不能默默忽略新数学语义。不同数学语义不合并；重复 source identity 被拒绝。聚合只保留共同的当前 provenance 与组合后的 realization key，并重新从和式提取 pole 数据；原 realization 的 rule/slot/reduction 记录和顶层 diagnostics 在该边界释放，不再随 task 常驻。该入口把同一合法 cut 的规范相关项在 Fourier／radial 变换前组合；不同 cut 尚无可证明的公共坐标时继续作为不同 task，不按物理过程名称强行合并。
 
 
-### 6.5 IntegralEquivalenceResult：非 Bool 的完整积分等价性
+### 6.5 积分任务与数学变换
 
-[Mathematics/Integrals/TaskEquivalence.wl](Kernel/Mathematics/Integrals/TaskEquivalence.wl) 提供 `CompareIntegralTasks[left, right]`。输入先分别通过 `ValidateIntegralTaskIR`；非法对象返回 `Failure`。合法比较返回 `IntegralEquivalenceResult[status, data]`，其中 `status` 是 `"ProvenEquivalent"`、`"ProvenDifferent"` 或 `"Undetermined"`。因此一般“没有证明为零／没有证明相同”不会通过 Bool `False` 被提升为“已证明不同”。底层 [Equivalence.wl](Kernel/Mathematics/Algebra/Equivalence.wl) 的 `AlgebraEquivalentQ` 仍只是代数正向证明工具；其非成功结果在积分层默认保持未定，除非存在独立的直接语义冲突或显式标量不等证据。
+`IntegralTaskIR` 是待求值积分，不附带积分等价性状态。积分变量、测度、支撑、cut、处方、regulator、measurement 和请求目标由当前任务提供；实际变换在执行处检查适用条件，保留后续计算所需的坐标规则、Jacobian、域与分支条件。不额外构造映射说明对象，也不让未执行的变换获得流水线状态。
 
-比较分两层。第一层只把积分变量按当前位置 alpha-normalize 后比较变量数、cut 粒子数、声明子积分数和分母族；这只是 topology／denominator **candidate** 过滤，匹配本身不构成等价证明，候选不匹配当前也返回 `Undetermined`。第二层才比较完整任务：积分变量的 role/domain/dimension、measure/support、参数 Domain／Assumptions、声明子积分、cut／正能量相关数据、T／AntiT pole、regulator 声明及其因子/绑定/处方、source Fourier／measurement 权重、请求目标和 region 分支，再证明完整 `Expression` 相容。
+### 6.6 系数域与后端输入准入
 
-当前比较器可证明的非平凡变量变换只有**按变量记录顺序的一一 dummy 重命名**：源和目标变量不得发生捕获／置换碰撞，role/domain/dimension 必须相同，证据显式记录 substitution、`Jacobian -> IRScalar[1]`、domain/dimension/orientation preserved。一般变量置换、momentum rerouting、constraint rewrite 或其他 Jacobian／边界问题没有当前证明时返回 `"Undetermined"`；需要扩展时按 [PLAN.md](PLAN.md) 的真实任务缺口实施。
+[IR/CoefficientDomains.wl](Kernel/IR/CoefficientDomains.wl) 定义 `CoefficientDomainIR` 的结构契约。[Mathematics/Algebra/CoefficientDomains.wl](Kernel/Mathematics/Algebra/CoefficientDomains.wl) 分类当前完整表达式；`RationalFunction` 的数值系数只允许 Integer/Rational，精确超越常数、代数扩张、分布和非整数幂分别保留其真实类别。
 
-`ContributionIdentity` 用于追踪最小来源关系，不要求两个数学相同的任务拥有同一 ID；上游 graph/rule provenance 和顶层 diagnostics 不属于积分等价性输入。`ProvenEquivalent` 的结果同时携带左右 identity 与所用 transformation evidence，因而后续可以在不丢失原贡献映射的前提下复用同一数学任务。直接的参数域／变量维数、cut 物理语义、pole、regulator factor／binding／prescription、transform kind、requested target 或 region 分支冲突会给出 `"ProvenDifferent"` witness；需要尚未支持的变换证明则给出 `"Undetermined"` reason。
-
-### 6.6 TransformEvidenceIR 与后端输入资格
-
-[IR/TransformEvidence.wl](Kernel/IR/TransformEvidence.wl) 定义 `TransformEvidenceIR`、`CoefficientDomainIR` 和 `BackendInputQualificationIR` 的当前验证契约；[Integration/Tasks/TransformEvidence.wl](Kernel/Integration/Tasks/TransformEvidence.wl) 从 `IntegralTaskIR` 中提取本次运行真实发生的变换证据。`TransformEvidenceIR` 必须显式携带 source／target representation、substitution、Jacobian、domain、orientation、branch conditions、boundary-term 状态、provenance 和 diagnostics。只有这些证明义务均不处于 `Unproven`／缺失状态时才允许 `Status -> "Qualified"`；`Unqualified` 必须说明原因，不能携带一个貌似已完成的目标表达式来绕过证明。
-
-当前可从任务中提取的 qualified evidence 及其数学范围如下。相空间的 exact linear constraint elimination 直接复用其 coordinate rules、pivot determinant、Jacobian factors 和正能量 theta；positive-energy on-shell light-cone parameterization 复用 momentum rule、`PlusDomain -> "Positive"`、`TransverseDomain -> "Full"` 与 `1/(2 p^+)` Jacobian；canonical momentum routing 只证明**当前 canonical construction** 的 basis／routing 来源，不等价于任意两个积分之间的 momentum rerouting，证据不再复制 graph/routing ID；position-space source 的 `FourierWeightDeclaration` 只证明权重已经进入当前表达式并保留实际 Fourier phase；`BuildIBPFamilyProjection` 在下述 full-virtual general-polynomial scope 内当场检查精确因子化、完整 scalar-product 坐标、分母正规化 branch 和 boundary；其结果不再保存 TransformEvidence 来源树。
-
-`TransformClassQualification` 明确区分能力边界：当前 constraint/on-shell/routing/weight declaration 与本文限定的 IBP 投影可以 qualified；一般 `MomentumRerouting`、`ReverseUnitarity`、测量／regulator 到 cut-propagator 的转换不因对象 head 存在而自动获得证明。各变换的 `Implementation` 指向当前负责源任务检查与证据组装的入口；具体计算内核位于 `Mathematics`。
-
-[Mathematics/Algebra/CoefficientDomains.wl](Kernel/Mathematics/Algebra/CoefficientDomains.wl) 提供系数分类与 `QualifyFiniteFieldInput`。`RationalFunction` 当前明确表示**声明变量／参数上的有理函数，且分子、分母多项式的数值系数只允许 Integer/Rational**；`Pi`、`E` 等精确超越常数不会被当作有理系数，精确非实复常数进入 algebraic-extension 类而不直接取得有限域资格。常数分母（例如 `1/2` 的分母 `2`）只涉及坏素数采样策略，不标记特殊运动学退化；只有依赖声明变量／参数的分母才产生 `SpecialKinematicDegeneracyRisk` 和相应排除条件。有限域策略中的 `IndependentExactSamples` 仍只是请求的检查数量，不是已经执行独立验证的证明。
-
-`CoefficientDomainIR` 与 `BackendInputQualificationIR` 这类**资格对象本身**只回答“当前数学数据是否满足某类后端的输入前提”，不执行 reverse unitarity、IBP、FiniteFlow、Fourier/Bessel 或 MB，也不缓存任何积分答案。`TransformEvidenceIR` 可以作为显式查询接口返回本次已经发生的变换说明，但不要求每个生产阶段把这些说明复制到下一阶段。§6.13 的角向 Fourier/Bessel 构造仍执行实际数学证明，完成后只保留当前积分及其解析语义。后端接入须核对其实际数学输入契约；不能把资格标签、`Undetermined` equivalence、candidate denominator match 或版本探针升级成数学许可。
+后端编译器直接检查其实际输入并生成执行数据；不生成独立准入证书，不接受布尔策略或样本数量作为执行过数学检查的依据。格式不支持时返回具体 Failure。系数域分类不执行积分或约化。
 
 ### 6.7 FORM／TFORM exact-algebra 后端
 
-[Backends/FORM/Qualification.wl](Kernel/Backends/FORM/Qualification.wl) 的 `QualifyFORMExactAlgebraInput[expression, requirements]` 为 FORM 建立独立的 `BackendInputQualificationIR["FORMExactAlgebra", ...]`。当前 scope **只接受 exact Laurent polynomial**：变量与参数必须显式声明为标量 symbol，完整表达式须属于 `RationalFunction`。当前工作树候选递归检查整数／有理数、已声明 symbol、加乘与非负整数幂；负整数幂只允许作用于已声明 symbol。资格检查和渲染直接消费该结构，不在 Wolfram 端重复 `Expand`，实际展开交给 FORM。一般多项式分母、分布、特殊函数、一般幂／指数、浮点数、未声明 symbol 或显式零分母均在资格阶段给出 `Ineligible`，不能等到 renderer 再丢结构。`QualifyFORMIntegralTaskInput[task]` 先验证 `IntegralTaskIR` 并构造当前 transform evidence，再对任务的**完整 Expression**做相同资格检查；它不会从一个 distributional/cut 积分中抽取“看起来像系数”的局部因子来绕过任务语义。
+[Backends/FORM/Input.wl](Kernel/Backends/FORM/Input.wl) 检查当前表达式是否为显式声明变量／参数上的 exact Laurent polynomial。递归检查精确数、声明 symbol、加乘与非负整数幂；负整数幂只允许作用于声明 symbol。完整表达式与分母检查在编译时执行，不在 Wolfram 端重复 Expand；实际展开交给 FORM。不支持的结构直接返回失败。
 
-[Backends/FORM/ExactAlgebra.wl](Kernel/Backends/FORM/ExactAlgebra.wl) 提供 `CompileFORMExactAlgebraJob[workID, expression, requirements, backend]` 与 `RunFORMExactAlgebra[job]`；requirements 包含 Variables 和 Parameters。Compile 在当前调用中一次完成 backend schema、数学资格、alias 与 FORM script 渲染，作业直接保存 `Backend`、`Qualification`、`AliasData` 和 `Script` 这份实际执行上下文；原始 expression/requirements 不再作为第二份 job payload 重复保留。Run 只做编译产物的当前结构检查并直接执行，不重新调用 qualification、alias 或 renderer。执行时在本次唯一子目录写入 `input.frm`，严格解析机器输出，成功／失败／中止均清理。结果只含数学结果及消费者所需执行元数据，不回传编译期 Qualification。FORM/TFORM worker、独占目录和显式可执行文件的约束不变；该入口不执行 IBP 或积分求值。
+[Backends/FORM/ExactAlgebra.wl](Kernel/Backends/FORM/ExactAlgebra.wl) 提供 `CompileFORMExactAlgebraJob[workID, expression, declarations, backend]` 与 `RunFORMExactAlgebra[job]`；declarations 包含 Variables 和 Parameters。Compile 一次检查 backend、输入数学表示并生成 alias 和 script；job 只保存 Backend、AliasData、Script。Run 做结构检查并直接执行，不重做编译。输入与输出在独占子目录中通信，成功、失败和中止均清理；返回真实数学结果和必要执行元数据。
 
 当前 FORM exact-algebra 接口按 FORM v5.0.1 的输出协议编写；本地安装的是 Homebrew 的 FORM／TFORM 5.0.2，其协议兼容性尚未经真实输入验收；当前执行与解析改造后的 FORM／TFORM 真实验收仍见 PLAN。adapter 不依赖固定安装目录，实际 executable 由当前 backend 配置显式提供。完整 OPMC distributional 任务不会仅因 FORM 可用就获得该后端资格。
 
@@ -415,37 +398,37 @@ Fourier 对偶坐标的幂由 Physics 的 `DualCoordinateScalings` 显式声明�
 
 ### 6.8 IBP family、C2 投影与 Blade＋FiniteFlow
 
-[IR/IBPReduction.wl](Kernel/IR/IBPReduction.wl) 定义后端中性的 `IBPIntegralIR`、`IBPReductionProblemIR`、`IBPReductionResultIR` 与 `IBPFamilyProjectionIR`。`IBPReductionProblemIR` 保存一个一般多项式 scalar-product family 的维数、propagators、loop/external momenta、运动学、sector、cut/prescription、targets、parameters、boundary、transform 和来源语义；具体后端再收紧自身可接受的 family。一个 当前待验收候选的 `IBPFamilyProjectionIR` 只保存 `Problems`、`ExternalFactor`、全局 `IntegralCombination` 与 `FamilyMeasure`。同一 source 可有多个独立 subfamily；仅在保留 prescribed denominator 为独立形式生成元时，完整 scalar kernel 已精确为零才允许 `Problems -> {}`、`IntegralCombination -> 0`。因子化、处方、坐标逆变换、denominator reconstruction、partial fractions 与 Laurent reconstruction 都在构造算法内验证，失败当场终止；原 task、loop integrand、坐标报表和来源证明树不进入结果。公共 validator 检查当前问题与组合 targets；getter 只读问题列表，不重算来源。族积分采用裸 Minkowski `d^D l`，task 的 measure/support/regulator/measurement 本来已在表达式中，后续不得重复乘入。真实接续与工作集验收见 PLAN。
+[IR/IBPReduction.wl](Kernel/IR/IBPReduction.wl) 定义后端中性的 `IBPIntegralIR`、`IBPReductionProblemIR`、`IBPReductionResultIR` 与 `IBPFamilyProjectionIR`。`IBPReductionProblemIR` 保存一个一般多项式 scalar-product family 的维数、propagators、loop/external momenta、运动学、sector、cut/prescription、targets、parameters、`BranchConditions` 和 cut 正能量方向；具体后端再收紧自身可接受的 family。当前待验收候选的 `IBPFamilyProjectionIR` 只保存 `Problems`、`ExternalFactor`、全局 `IntegralCombination` 与 `FamilyMeasure`。同一 source 可有多个独立 subfamily；仅在保留 prescribed denominator 为独立形式生成元时，完整 scalar kernel 已精确为零才允许 `Problems -> {}`、`IntegralCombination -> 0`。因子化、处方、坐标逆变换、denominator reconstruction、partial fractions 与 Laurent reconstruction 都在构造算法内检查，失败当场终止；原 task、loop integrand 和坐标报表不进入结果。公共 validator 检查当前问题与组合 targets；getter 只读问题列表，不重算来源。族积分采用裸 Minkowski `d^D l`，task 的 measure/support/regulator/measurement 本来已在表达式中，后续不得重复乘入。真实接续与工作集验收见 PLAN。
 
-[Integration/IBP/FamilyProjection.wl](Kernel/Integration/IBP/FamilyProjection.wl) 的 `BuildIBPFamilyProjection[task]` 现在处理**一个或多个 full-dimensional virtual loops**、无剩余 phase-space integration coordinate 的任务。所有 integration variable 都必须是同一声明维数中的 `Domain -> "Full"` virtual momentum，且不能留下 declared subintegral；cut/support/regulator/measurement/source-routing witness 必须同时对全部 loops 独立。入口先证明完整表达式精确因子化为 loop-independent `ExternalFactor` 与完整 `LoopIntegrand`，再构造 `L(L+1)/2+LE` 个独立 scalar-product coordinates：全部 `l_i·l_j` 与 `l_i·p_a` 都有显式 `CoordinateBindings`，`E=0` 的 vacuum family 也属于同一表示。二次传播子、scalar denominator 和 eikonal/linear denominator 被转成这些坐标上的 affine 多项式；denominator 搜索包括完整 loop kernel 的 level 0，因此单个传播子自身也能作为完整 kernel 被识别。正式 Laurent 分解前仍执行 exact `Cancel`，只消去可证明的普通代数公因子，不改变 denominator prescription。
+[Integration/IBP/FamilyProjection.wl](Kernel/Integration/IBP/FamilyProjection.wl) 的 `BuildIBPFamilyProjection[task]` 接受受检的全维积分变量；`Role -> "Integration"` 对应 T／AntiT 虚圈基，`Role -> "CutIntegration"` 对应 cut 基。`BuildIntegralTaskIR[materialized, problem]` 从降维前的 `CutPhaseSpaceIntegrandIR` 构造保持全维 cut 动量的任务，不反演已消去的光锥坐标；当前 Bare 源编排尚未接入这条任务构造。cut 入口逐项核对每个无质量 cut 动量的壳上 delta 与正能量 theta，把这一对实际分布转换为带 cut 标记的形式分母，并在 `CutEnergyMomenta` 逐线保存 theta 的能量方向；额外依赖内层动量的支撑或源约束明确失败。非 cut 的多圈入口仍要求 measure／support／regulator／measurement／source-routing 因子对所有虚圈独立。入口验证完整表达式精确因子化为 loop-independent `ExternalFactor` 与完整 `LoopIntegrand`，再构造 `L(L+1)/2+LE` 个独立 scalar-product coordinates。二次传播子、scalar denominator 和 eikonal/linear denominator 被转成 affine 坐标；cut 位从实际 cut 分母记录传到每个 family，不由图标签或圈数推断。cut 分母不得经普通 `Cancel` 消去；涉及 cut 分母的相关分母部分分式若缺少分布恒等式则失败。该 cut 路径目前只完成局部合成双 cut 投影检查，真实 OPMC RR 的测量分离、符号幂及全部源接续仍见 PLAN。
 
 完整因子化先比较受检规范形；未能直接证明时，只在外层可交换 scalar-component 环中重构加法／乘法恒等式，其他完整 IR 节点作为共享且不可拆的生成元。不同 pole、矩阵链、非整数幂和语义对象不会因展示相似而等同。有理公因子消去只恢复 `Prescription -> 0` 分母的实际多项式，按精确可整除性执行并重构残差；`+i0`／`-i0` 分母保持独立形式变量，不能通过普通 `Cancel` 删除处方。源分母记录与非零定义域条件仍保留。
 
 零投影也有完整来源。inventory 的成功源集合取自 `SourceRecords`，而不是仅由非空 problems 反推；每个 source 必须独立覆盖，源投影精确为零时仍保留其贡献身份并在回装时得到零。空 Laurent terms、空 family/master/result 列表采用显式逐项映射，避免把空列表误解释为 association 查询。非零源缺失 problem、重叠/缺失来源和未闭合 reduction 均失败。
 
-denominator 整体正规化仍分两类。`Prescription -> 0` 允许按 loop-independent 非零整体因子正规化，并把该因子按传播子幂精确回收到 `IntegralCombination` 系数；但若原 scalar-product coordinate 已经是声明变量／参数上的 exact polynomial，则保持 normalization factor 为 `1`，不会为了得到更“漂亮”的系数额外引入符号分母。只有需要清除参数分母才能进入 polynomial family 时，才从实际 affine coefficients 中选择能精确完成该转换的非零整体因子，并把由此需要的非零条件写入 branch evidence。对 `IRPolePrescription[±1]` 则只有当当前 `IntegralTaskIR` 的参数 Domain／Assumptions **能够证明正规化因子严格为正实数**时才允许同样的 rescaling，此时 `±i0` 的符号保持不变，并把正性证明假设写入 branch evidence。若尺度只知道非零或实、不能证明正，则不做 prescribed-denominator normalization，后端若因此看见非多项式 propagator 仍应结构化拒绝。完整 kernel 中以一般 `IRPower[base,-n]` 表示的负整数 denominator 只有在 `base` 能通过同一批已验证 denominator records 精确匹配时才映射到 family coordinate；匹配失败返回结构化错误，不把任意负幂表达式猜成传播子。
+denominator 整体正规化仍分两类。`Prescription -> 0` 允许按 loop-independent 非零整体因子正规化，并把该因子按传播子幂精确回收到 `IntegralCombination` 系数；但若原 scalar-product coordinate 已经是声明变量／参数上的 exact polynomial，则保持 normalization factor 为 `1`，不会为了得到更“漂亮”的系数额外引入符号分母。只有需要清除参数分母才能进入 polynomial family 时，才从实际 affine coefficients 中选择能精确完成该转换的非零整体因子，并把由此需要的非零条件写入 `BranchConditions`。对 `IRPolePrescription[±1]` 则只有当当前 `IntegralTaskIR` 的参数 Domain／Assumptions **能够证明正规化因子严格为正实数**时才允许同样的 rescaling，此时 `±i0` 的符号保持不变，并把正性证明假设写入 `BranchConditions`。若尺度只知道非零或实、不能证明正，则不做 prescribed-denominator normalization，后端若因此看见非多项式 propagator 仍应结构化拒绝。完整 kernel 中以一般 `IRPower[base,-n]` 表示的负整数 denominator 只有在 `base` 能通过同一批已验证 denominator records 精确匹配时才映射到 family coordinate；匹配失败返回结构化错误，不把任意负幂表达式猜成传播子。
 
 对正规化后的 active affine denominators `d_i(u)=A_i.u+b_i`，`Mathematics/IBP/FamilyCoordinates.wl` 先由 `polynomialAffineDependencyData` 求 exact dependency。若 active set 独立，则直接补齐 auxiliary coordinates；若相关，则只允许使用同时满足 `Sum[c_i A_i]=0`、`C=Sum[c_i b_i] != 0` 与 `Sum[c_i s_i]=0` 的 relation，其中 `s_i` 是该 canonical denominator 的 `Prescription` sign。归一化 `a_i=c_i/C` 后得到在同一有限 prescription 参数下成立的 `Sum[a_i d_i]=1`；算法以此递归降低一个 denominator 的负整数幂，直到每个 term 的 active denominator set 独立，再把可以共同闭合坐标的 terms 合并成 subfamily。`C` 或 relation 系数引入的符号分母成为显式非零 branch condition。只有齐次 `C=0` relation 时返回 `IBPProjectionHomogeneousDependentDenominatorRelationUnsupported`；普通非零 relation 存在但不能同时满足 prescription residual 为零时返回 `IBPProjectionPrescriptionUnsafeDenominatorRelation`，不会把普通有理恒等式当作 `±i0` 分布恒等式。
 
-每个 subfamily 都独立调用同一 `ibpFamilyCompleteCoordinates` 与 `polynomialLaurentDecomposition`，得到自己的 family、coordinate map、targets 和 integral combination；一个原 source projection 的全局 `IntegralCombination` 是这些 subfamily combinations 的精确和。若物理 denominators 尚未张成完整 scalar-product 空间，auxiliary closure 从 `l_i^2`、`(l_i-l_j)^2` 与 `(l_i-p_a)^2` 中按 exact rank 增长选择最少所需坐标，因此 loop-loop 交叉项和全部 loop-external 方向都可闭合；多项式 numerator 通过同一坐标映射进入负 propagator index，而不是按语法枚举“允许的 numerator”。当前统一使用 projection 内的 `eftrix_ibp_1`、`eftrix_ibp_2` 等局部 family 名，单／多 subfamily 的 problem ID 均为 `{taskID,"IBPFamilyProjection",index}`。family 名只区分同一 projection 的积分基底；跨问题的归约对应由完整问题证据检查保证。partial-fraction relation residual、prescription residual、coordinate-map 正反恒等式、每个 Laurent decomposition residual 与 source/subfamily reconstruction 都由这些构造算法在产生对应记录之前精确验证；projection validator 只检查当前问题、组合与 target 的契约，不保存或读取恒定 `Verification` 镜像。当前各 IBP backend 仍以**一个 `IBPReductionProblemIR` 为一个作业**；多 family projection 由调用者枚举 `IBPFamilyProjectionProblems` 分别 qualification/compile/run，不自动选 route、合并后端任务或 fallback。
+每个 subfamily 都独立调用同一 `ibpFamilyCompleteCoordinates` 与 `polynomialLaurentDecomposition`，得到自己的 family、coordinate map、targets 和 integral combination；一个原 source projection 的全局 `IntegralCombination` 是这些 subfamily combinations 的精确和。若物理 denominators 尚未张成完整 scalar-product 空间，auxiliary closure 从 `l_i^2`、`(l_i-l_j)^2` 与 `(l_i-p_a)^2` 中按 exact rank 增长选择最少所需坐标，因此 loop-loop 交叉项和全部 loop-external 方向都可闭合；多项式 numerator 通过同一坐标映射进入负 propagator index，而不是按语法枚举“允许的 numerator”。当前统一使用 projection 内的 `eftrix_ibp_1`、`eftrix_ibp_2` 等局部 family 名，单／多 subfamily 的 problem ID 均为 `{taskID,"IBPFamilyProjection",index}`。family 名只区分同一 projection 的积分基底；跨问题的归约对应由当前 problem 的实际数学字段决定。partial-fraction relation residual、prescription residual、coordinate-map 正反恒等式、每个 Laurent decomposition residual 与 source/subfamily reconstruction 都由这些构造算法在产生对应记录之前精确检查；projection validator 只检查当前问题、组合与 target 的结构契约。当前各 IBP backend 仍以**一个 `IBPReductionProblemIR` 为一个作业**；多 family projection 由调用者枚举 `IBPFamilyProjectionProblems` 分别 qualification/compile/run，不自动选 route、合并后端任务或 fallback。
 
 #### 6.8a exact family equivalence 与批量 inventory
 
-[Mathematics/IBP/FamilyEquivalence.wl](Kernel/Mathematics/IBP/FamilyEquivalence.wl) 只证明当前明确支持的 reduction-family 等价：dummy loop momentum 重命名、dummy external momentum 重命名和 propagator 重排。构造 canonical data 时通过通用字典序 successor 完整遍历允许的 loop/external permutations，对完整 family core 生成 exact canonical signature；搜索中只保留当前候选和当前最小候选，不物化阶乘规模的排列／候选表。这降低候选存储，但不改变最坏情况下的阶乘搜索时间或允许的变换集合。当前索引直接复用搜索已经生成的完整 `CanonicalString`，不再对每个置换候选生成摘要；是否同族仍由完整 signature 的精确重构与显式映射决定。一般 loop shift、GL(L) 或 affine basis transform 仍未测试，不能因相似 denominator 集合而合并，未证明时保持 `Undetermined`。
+[Mathematics/IBP/FamilyEquivalence.wl](Kernel/Mathematics/IBP/FamilyEquivalence.wl) 对 reduction family 执行 dummy loop momentum 重命名、dummy external momentum 重命名和 propagator 重排。构造 canonical data 时通过通用字典序 successor 完整遍历允许的 loop/external permutations，对完整 family core 生成 exact canonical signature；搜索中只保留当前候选和当前最小候选，不物化阶乘规模的排列／候选表。这降低候选存储，但不改变最坏情况下的阶乘搜索时间或允许的变换集合。当前索引直接复用搜索已经生成的完整 `CanonicalString`，不再对每个置换候选生成摘要。只有完整 signature 相同且能得到实际积分指标映射的 family 才合并；一般 loop shift、GL(L) 或 affine basis transform 不在当前映射算法范围内。
 
-canonicalization 的搜索结果同时保存 `LoopSourceToCanonical`、`ExternalSourceToCanonical` 与 `PropagatorSourceToCanonical` witness。后续同一计算中的 member-to-representative 比较直接使用两个已生成 witness，避免再次枚举全部 permutations；需要检查保存的 witness 时，validator 根据记录的 source-to-canonical map 重建**该一个明确候选**并要求 exact equality。因而一个被手工改写成其他合法但非最小候选的 witness 最多会阻止本可进行的去重；只有两个 family 都能由受支持的显式置换精确映射到同一 signature 时才会进入同一 proven class，不会只凭索引命中或状态标签合并。`MapIBPIntegralThroughFamilyEquivalence` 是数学变换而不是字段读取，入口仍执行上述显式 witness 验证并检查整数积分幂次；它不能仅凭 `ProvenEquivalent` 标签接受调用者手工构造或改写的映射。
+canonicalization 的搜索结果保留 `LoopSourceToCanonical`、`ExternalSourceToCanonical` 与 `PropagatorSourceToCanonical` 指标映射，供同次计算将 member 的积分和目标转到 representative 坐标；不重复枚举全部 permutations。指标映射是合并和源回装需要的操作数据。构造时核对完整 signature 和整数积分幂次；后续结构校验不重放 canonicalization。
 
-[Integration/IBP/FamilyInventory.wl](Kernel/Integration/IBP/FamilyInventory.wl) 提供 `BeginIBPFamilyInventory`、`AppendIBPFamilyInventory`、`FinalizeIBPFamilyInventory` 与 `BuildIBPFamilyInventory`。每个成功 problem 在进入 inventory 时只做一次 canonical search；class 保存一个完整 representative problem 及其 canonical witness，member 保存 compact reduction core、自己的 witness、到 representative 的 exact map 及映射后的 targets/preferred integrals。builder 在内存中维护并核对 `RepresentativeCanonical["CanonicalString"] -> class index` 的派生索引，因此增量 append 不再每批从全部 classes 重建该索引；最终 representative 把同一 proven class 的 targets 做精确并集，使后端作业数随已证明的 family classes 而不是图数增长。`IBPFamilyInventoryRepresentatives` 和 `IBPFamilyInventoryFailures` 是已经构造对象的结构化读取接口，不因 getter 再次触发全量 family 搜索；`ValidateIBPFamilyInventoryIR` 则检查记录的 witness、member mapping、merged targets 和问题记账。失败与未分类记录保留原始 `Failure` 及其 cause，而不是只保留 tag；validator 核对成功输入与失败输入恰好覆盖本次输入索引、每个输入的 problem index 完整且唯一，再检查总数，不能用相同计数掩盖遗漏或重复。这里证明的是**后端 reduction family 的等价关系**，不自动证明源 `IntegralTaskIR`、图贡献或物理矩阵元相等。member 的 compact core 与 index map 不替代源贡献。当前待验收候选中，inventory 的 `SourceRecords` 仅保留 `InputIndex`、`InputID`、`IntegralCombination`、`ExternalFactor` 与 `FamilyMeasure`；source task、完整 projection、坐标映射和构造证明树在各自消费者结束后释放。源记录校验检查当前索引覆盖、输入关联与 source combination/target 对应，不递归读取原任务。真实多图接续与资源验收仍见 [PLAN.md](PLAN.md)。
+[Integration/IBP/FamilyInventory.wl](Kernel/Integration/IBP/FamilyInventory.wl) 提供 `BeginIBPFamilyInventory`、`AppendIBPFamilyInventory`、`FinalizeIBPFamilyInventory` 与 `BuildIBPFamilyInventory`。每个成功 problem 在进入 inventory 时只做一次 canonical search；class 保存一个完整 representative problem 和合并所需的 canonical 指标，member 保存 compact reduction core、自己的 canonical 指标，以及到 representative 的实际映射。映射中只保存一份变换后的 targets/preferred integrals。builder 在内存中维护 `RepresentativeCanonical["CanonicalString"] -> class index` 索引；最终 representative 把同一族的 targets 做精确并集，减少重复后端作业。`IBPFamilyInventoryRepresentatives` 和 `IBPFamilyInventoryFailures` 只读当前对象，不重新执行 family 搜索；`ValidateIBPFamilyInventoryIR` 检查字段、映射形状、merged targets 和来源记账，不重算 canonicalization。失败与未分类记录保留原始 `Failure` 及其 cause。validator 核对成功输入与失败输入恰好覆盖本次输入索引、每个输入的 problem index 完整且唯一。member 的 compact core 与 index map 服务于源贡献回装。当前待验收候选中，inventory 的 `SourceRecords` 仅保留 `InputIndex`、`InputID`、`IntegralCombination`、`ExternalFactor` 与 `FamilyMeasure`；source task 和完整 projection 在消费者结束后释放。真实多图接续与资源验收仍见 [PLAN.md](PLAN.md)。
 
-`BeginIBPFamilyInventory[inputOffset]` 与 `BuildIBPFamilyInventory[items, inputOffset]` 的非负零基 `inputOffset` 默认为零，分块时必须传原请求中该块的绝对偏移。`MergeIBPFamilyInventories[inventories, expectedInputCount]` 先验证所有块，再按 `InputOffset` 排序，要求非空块的区间恰好覆盖 `1..expectedInputCount`；重叠、重复、首尾或中间缺块均拒绝，空请求使用 `MergeIBPFamilyInventories[{}, 0]`。合并不再根据到达顺序改写源索引，而是保留源身份、原始失败与完整证据，再证明跨块 family 映射并重建 targets 并集。单参数的到达顺序合并接口不再保留。这些独立构建／合并接口本身不启动 worker 或证明后端已完成；由调用者独立组织的块仍须证明来自同一当前请求及源码。下述 `BuildIBPFamilyInventoryReport` 在它拥有的本地执行范围内负责当前输入列表、源码与 worker 身份绑定。
+`BeginIBPFamilyInventory[inputOffset]` 与 `BuildIBPFamilyInventory[items, inputOffset]` 的非负零基 `inputOffset` 默认为零，分块时必须传原请求中该块的绝对偏移。`MergeIBPFamilyInventories[inventories, expectedInputCount]` 先验证所有块，再按 `InputOffset` 排序，要求非空块的区间恰好覆盖 `1..expectedInputCount`；重叠、重复、首尾或中间缺块均拒绝，空请求使用 `MergeIBPFamilyInventories[{}, 0]`。合并保留源索引与原始失败，按实际指标映射重建跨块 targets 并集。单参数的到达顺序合并接口不再保留。这些独立构建／合并接口本身不启动 worker 或完成后端计算；由调用者独立组织的块仍须来自同一当前请求及源码。下述 `BuildIBPFamilyInventoryReport` 在它拥有的本地执行范围内负责当前输入列表、源码与 worker 身份绑定。
 
 [Integration/IBP/SourceReconstruction.wl](Kernel/Integration/IBP/SourceReconstruction.wl) 的 `ReconstructIBPFamilySources[inventory, reductionResults]` 消费最终 inventory，返回按原输入索引排列的逐源 reduction 记录。有原始失败或未分类 problem 时拒绝整体完成。共享的 `ibpSourceEvaluationReductionRecord` 检查当前完整问题的内容签名、ID、targets 完整覆盖、规则与 masters 的 family/幂次和 RHS master closure；随后按已验证置换的逆映射将代表规则及 masters 映回 source family，只对该源的组合替换并乘其外部因子。返回记录只保留来源索引/ID、测度、`SourceReducedExpression` 与显式 `RemainingMasters`，不保存映射过程、源 projection 或重复的原组合。非空 masters 不代表解析积分完成。内容签名只绑定本次输入，不能替代资格、映射与精确闭合检查；真实 backend 接续的剩余验收见 PLAN。
 
 当前真实 OPMC 一圈 virtual 任务仍可生成 `{l^2, l^2+l·e_2, l·e_1}` 这类 general-polynomial family，也可在 `Q>0` 已由请求证明时把 `(e·l)/Q±i0` 正规化为 polynomial coordinate 并将对应 `Q` 幂精确移回积分系数；若 fresh 输入出现相关／过完备 affine denominators，则在上述受检条件满足时拆为独立 subfamilies。含 `Plus`／`Transverse` phase-space 坐标的任务被结构化拒绝；full-virtual 投影不执行 reverse unitarity。
 
-[Backends/IBP/Qualification.wl](Kernel/Backends/IBP/Qualification.wl) 对当前明确的 polynomial family、完整边界条件、cut、处方与后端系数域检查准入。Dimension、每条 ScalarProducts 和 NumericRules 分量分别分类，不能依靠跨字段代数抵消隐藏奇点。真实任务先显式经 `BuildIBPFamilyProjection` 完成因子化与族构造，再将实际 family 交给 `QualifyBladeIBPInput` 或 `QualifyKiraIBPInput`；不存在 task 准入 wrapper 隐藏投影或固定返回无资格。
+[Backends/IBP/Input.wl](Kernel/Backends/IBP/Input.wl) 检查当前多项式 family 的维数、propagator、外动量关系、scalar products、numeric rules、cut 与处方。每个字段分别检查，不依靠跨字段代数抵消隐藏奇点。投影明确发生在 `BuildIBPFamilyProjection`，各后端编译器接收实际 family，并返回执行数据或具体失败。
 
-[Backends/IBP/Blade.wl](Kernel/Backends/IBP/Blade.wl) 提供 `CompileBladeReductionJob[workID, problem, finiteFieldRequirements, backend]` 和 `RunBladeReduction[job]`。Compile 一次完成问题资格、alias 和 Blade script 生成；alias 只服务于编译，不进入最终 job。作业直接保存 `Backend`、包含当前完整 Problem 的 `Qualification` 与已经生成的 `Script`。Run 对这份编译产物做结构检查后直接写脚本并执行，不再从 Problem 重新 qualification 或 render。Run 使用显式 PackageRoot、WolframKernel、JobDirectory 和 NThreads，强制 `ReadCacheQ -> False`。子进程只加载 Blade，以独立通信 head 表示积分与参数；控制端恢复当前 IR 并严格检查结果。无需 EFTrix 源码根或在子进程加载框架。脚本、结果和本次 cache 均位于执行器独占的子目录，并在同一生命周期内清理；主积分仍未求值。当前通信改造未经过真实 Blade 验收，见 PLAN。
+[Backends/IBP/Blade.wl](Kernel/Backends/IBP/Blade.wl) 提供 `CompileBladeReductionJob[workID, problem, backend]` 和 `RunBladeReduction[job]`。编译时检查实际问题并生成 script；job 保存 Backend、Problem、Script。运行时消费现成脚本，使用显式 PackageRoot、WolframKernel、JobDirectory 和 NThreads，并设置 `ReadCacheQ -> False`。输入、结果和本次工具 cache 位于执行器独占子目录，结束时清理。返回值逐目标检查覆盖、masters 和精确系数，不计算 master 积分；真实 Blade 验收见 PLAN。
 
 Blade/FiniteFlow 的已验证版本基线使用 **FiniteFlow 2.0** commit `bd359ef5f844c8aca97c0d320a566b71bf117eb5` 与 Blade commit `acf7c6a537a3c2bf70cae0e2e976f539e11faf8a`。具体依赖与 executable/package root 由运行环境显式提供，不写入通用算法；adapter 不修改全局 `init.m`、shell profile 或系统库路径。
 
@@ -453,9 +436,9 @@ Blade/FiniteFlow 的已验证版本基线使用 **FiniteFlow 2.0** commit `bd359
 
 当前源码身份由本地仓库的 Git 工作树统一确定；backend adapter 的运行核验必须加载同一源码根。
 
-IBP 投影的数学部分现在分属 `Mathematics/Integrals/LoopScalarization.wl`、`FamilyCoordinates.wl` 与 `PolynomialCoordinates.wl`。projection 使用 `loopScalarFullVirtualFamilyContext`：要求非空 virtual integration-variable 列表，所有变量均为 `Domain -> "Full"`、与任务总维数一致，未留下 declared subintegral，且 measure／support／cut／regulator／measurement／source routing 同时对全部 loops 独立；只有完整因子化恒等式也成立才继续。`OneLoopNullScale.wl` 仍通过严格的 `loopScalarFullVirtualContext` 单圈包装进入自身定理，因此多圈 family 支持不会把一圈 null-scale 结论外推到多圈。不能仅由 momentum head 推断全空间边界条件，也不能把另一个 loop 无条件视作 spectator。
+IBP 投影的数学部分分属 `Mathematics/Integrals/LoopScalarization.wl`、`FamilyCoordinates.wl` 与 `PolynomialCoordinates.wl`。含 cut 的任务使用 `loopScalarFullDimensionalFamilyContext`，要求 cut／虚积分动量与各自 basis 一致、变量均为完整 D 维全空间。投影将 cut 线的正能量方向记入 `CutEnergyMomenta`，Kira 以 `cut_propagators` 执行反幺正的形式幂次规则，不要求把 cut 分布的边界状态声明为不存在。纯虚任务仍使用 `loopScalarFullVirtualFamilyContext`；`OneLoopNullScale.wl` 继续通过严格的单圈包装进入自身定理。两种入口都不把未声明动量或 declared subintegral 当成 spectator，也不从动量 head 猜测边界条件。cut 路径是当前工作树中的未验收候选，完成条件见 PLAN。
 
-多项式坐标内核不依赖圈数：它证明 `z = A.u + c` 的 affine 性、正反代入恒等式，并将 `Det[A] != 0` 及原系数分母非零条件加入 projection evidence。source scalarization 的坐标顺序由显式 loop-loop pair 与 loop-external binding 决定，维数固定为 `L(L+1)/2+LE`；family completion 只按 exact affine rank 选择 auxiliary denominator，并继续复用受检相关-denominator partial fraction/subfamily 分解。族表达式先整体 `Together`／`Cancel`，再要求分母为单个坐标 monomial，以 `CoefficientRules` 提取指数向量；每一项 `c z^m` 对应 `c IBPIntegralIR[family,-m]`，最后精确重构差必须为零。多项式 numerator 的次数及坐标数不由语法分支枚举。该算法不消去或推断 `i0`；pole 的辨认、正尺度正规化及同族资格仍由外层受检 scalarization 负责。当前 full-virtual scope 不覆盖 mixed virtual／phase-space integration，也不把 declared subintegral 自动提升为 spectator。
+多项式坐标内核不依赖圈数：它检查 `z = A.u + c` 的 affine 性、正反代入恒等式，并将 `Det[A] != 0` 及原系数分母非零条件保留为 branch conditions。source scalarization 的坐标顺序由显式 loop-loop pair 与 loop-external binding 决定，维数固定为 `L(L+1)/2+LE`；family completion 只按 exact affine rank 选择 auxiliary denominator。族表达式先整体 `Together`／`Cancel`，但 cut 分母作为独立形式变量保留；cut target 的幂次必须为正。每一项 `c z^m` 对应 `c IBPIntegralIR[family,-m]`，最后精确重构差必须为零。多项式 numerator 的次数及坐标数不由语法分支枚举；符号传播子指数尚未表示。该算法不消去或推断 `i0`；pole 的辨认、正尺度正规化及同族资格仍由外层受检 scalarization 负责。
 
 `Mathematics/IBP/ReductionResults.wl` 的 `ibpReductionExpressionQ` 与 `ibpValidateReductionRules` 统一检查精确有理系数、master 线性结构、完整 targets 和已声明 masters 的闭合；Blade、Kira、NeatIBP 只在各自协议边界解析并适配到规则列表。当前未验收候选修正了循环内失败被末尾成功覆盖的问题。Kira 在传播子归一化恢复前后分别检查对应输入，不能合并这两次校验。真实后端接续验收见 PLAN。
 
@@ -480,9 +463,9 @@ settings 的 `ParallelWorkers` 指定并发容量；`ControllerThreads`、`Worke
 
 任一当前任务失败、超时或中止后停止新提交，向本次 active worker 的 WSTP link 发送 abort 信号，让 backend 自己的 `CheckAbort`／`WithCleanup` 释放 owned 子进程和目录；在有限清理窗口中保留取消回包，再只关闭本次 kernels。默认清理窗口为 10 秒，信号、回收和关闭各有有限等待边界，不是 `WaitAll` 排空。原始 cause、取消回包中的失败、未确认工作、剩余 kernels 及设置恢复失败均进入失败诊断。worker 丢失或清理无回包时明确标记外部资源清理未确认，不能据关闭 kernel 宣称其外部资源已清空。
 
-当前执行器使用 WSTP 传递当前 packet，worker 不回传输入块或来源任务树。响应带有本次输入内容签名，controller 与仍在途的原 packet 匹配，再核对 source/failure 的绝对索引、ID 和完整覆盖；已消费 packet 随即释放。签名用于传输身份检查，不是数学证明。inventory 的外层诊断 ID 为 `{"IBPFamilyInventory", InputOffset, InputCount}`；family 分类仍由完整 canonical signature 和精确 witness 决定。不设置发送包／返回对象字节上限。当前待验收紧凑表示的真实 family 接续和工作集验收见 [PLAN.md](PLAN.md)。
+当前执行器使用 WSTP 传递当前 packet，worker 不回传输入块或来源任务树。响应带有本次输入内容签名，controller 与仍在途的原 packet 匹配，再核对 source/failure 的绝对索引、ID 和完整覆盖；已消费 packet 随即释放。签名用于传输身份检查，不是数学证明。inventory 的外层诊断 ID 为 `{"IBPFamilyInventory", InputOffset, InputCount}`；family 分类仍由完整 canonical signature 和实际指标映射决定。不设置发送包／返回对象字节上限。当前待验收紧凑表示的真实 family 接续和工作集验收见 [PLAN.md](PLAN.md)。
 
-worker 对整块调用内部增量累积与 finalize，不逐项穿过公开 Append 的全量校验；controller 接受阶段只检查当前输入关联、覆盖及响应结构。控制器将已接受且未改写的 inventory 块直接交给私有合并实现，避免再次重建未变的 canonical candidate/witness。公有 `MergeIBPFamilyInventories` 对外来输入仍逐块验证；共享合并实现继续检查完整区间、精确 family 映射、目标并集及最终来源重建。复用只由同一次调用中的局部控制流保证，不引入可编辑的验证标志、跨调用缓存或跳过校验的公共选项。
+worker 对整块调用内部增量累积与 finalize，不逐项穿过公开 Append 的全量校验；controller 接受阶段只检查当前输入关联、覆盖及响应结构。控制器将已接受且未改写的 inventory 块直接交给私有合并实现，避免再次重建未变的 canonical candidate。公有 `MergeIBPFamilyInventories` 对外来输入仍逐块验证；共享合并实现继续检查完整区间、精确 family 映射、目标并集及最终来源重建。复用只由同一次调用中的局部控制流保证，不引入可编辑的验证标志、跨调用缓存或跳过校验的公共选项。
 
 包加载时仅在内存记录 loader 和实际 implementation 文件的 SHA-256／加载期间 source stamp，包含当前未提交文件。并行调用只在入口检查当前 controller 所加载的代码，再对新建 worker 初始化一次；逐任务、逐 chunk 和调度循环不再扫描源码或检查旧 kernel 状态。源码更新后的新请求须重新加载；运行期间不支持修改核心定义或输入依赖。输入/结果的精确 source-content matching 仍是数学覆盖检查，不随源码巡检一起删除。
 
@@ -492,25 +475,25 @@ worker 对整块调用内部增量累积与 finalize，不逐项穿过公开 App
 
 ### 6.9 Kira direct-family 接口
 
-`QualifyKiraIBPInput[problem, finiteFieldRequirements]` 与 `CompileKiraReductionJob[workID, problem, finiteFieldRequirements, backend]` 消费原始标量 family。Compile 一次完成资格、二次传播子正规化、alias 和 Kira 配置文本渲染，并把 `Backend`、`Qualification`、`AliasData`、`Files` 作为实际 job 数据；Problem 已在 qualification 中，不再额外保存一份原始 Problem/Requirements。Run 只消费这份编译数据，不重新 qualification、alias 或 render。
+`CompileKiraReductionJob[workID, problem, backend]` 消费原始标量 family，编译时检查输入、正规化传播子并生成 alias 与配置文本。job 保存 Backend、Problem、PropagatorData、AliasData、Files；PropagatorData 是恢复原分母归一化所需的实际数学数据。Run 消费这份数据，不重新正规化或渲染。
 
-传播子先按精确二次型重建 `a (q^2 - m^2)`；资格与渲染共享同一正规形，不依赖是否写成展开多项式。当前允许的整体因子 a 是保持标准 +i0 的正有理数；结果按目标与主积分的传播子指数同时还原整体因子，不能漏乘。未能重建的结构在资格阶段明确失败。
+传播子优先按精确二次型重建 `a (q^2 - m^2)`，当前允许的整体因子 a 是正有理数；结果按目标与主积分的传播子指数同时还原。不能重建为该形式的线性 loop 多项式以 Kira 一般传播子语法保留原表达式。cut shell 只接受正二次型，`cut_propagators` 使用一基编号；cut 线在问题中保留独立的零处方，未切顶层线仍要求标准 `+i0`。这些表示的数学适用范围由资格检查收紧，未支持的结构在资格阶段失败。
 
-Kira 对本身就是 master 的请求积分不输出约化规则，只把它列入 master 表；adapter 只对这类目标补上恒等规则 `t -> t`，其余缺失目标仍按 target 覆盖失败处理。当前 Kira 路径保留完整符号尺度，不输出 `symbol_to_replace_by_one`，也不从 NumericRules 猜测尺度归一化。NumericRules 不代表物理尺度替换。cut、非标准 pole、非独立外动量和 preferred masters 等当前 direct scope 限制仍明确报告；`SourceTask` 只有在存在来源匹配的 qualified `IBPFamilyProjection` 时才通过公共结构门，之后仍必须满足 Kira 自己的二次传播子等限制。当前 direct-family 原生接口保留完整符号尺度、二次型与正有理整体因子还原；执行器依据真实退出状态、当前结构化输出、target/master coverage 和精确系数接受结果，不依赖日志中的 FireFly 文案。新的共享目录与进程生命周期仍须真实 Kira 验收，见 PLAN。若原始计算／解析失败后清理也失败，返回的 `Failure` 同时保留原始失败与 `CleanupFailure`／未清理路径；general-polynomial/eikonal family 不通过扩张这个 renderer 来处理，而走下一节的 NeatIBP 方程链。
+Kira 对本身就是 master 的请求积分不输出约化规则，只把它列入 master 表；adapter 从 Kira 3.1 的 `results/<family>/masters` 读取 master 列表，仅对这些已列明的目标补恒等规则，其余缺失目标按覆盖失败处理。双 cut 合成族的 master-only 作业和非平凡 cut 指数约化已实际返回结构化 `IBPReductionResultIR`，不能据此推断 OPMC RR 已可约化。当前 Kira 路径保留完整符号尺度，不输出 `symbol_to_replace_by_one`，也不从 NumericRules 猜测尺度归一化。混合未切线 `±i0`、符号传播子指数、非独立外动量和 preferred masters 等仍明确拒绝；`SourceTask` 仍需来源匹配的 qualified `IBPFamilyProjection`。执行器依据真实退出状态、当前输出、target/master coverage 和精确系数接受结果；失败与中止遵守独占工作区清理契约。真实 OPMC RR 与一般线性族验收见 PLAN。
 
 ### 6.10 NeatIBP→Kira user-defined-system 接口
 
-[Backends/IBP/NeatIBP.wl](Kernel/Backends/IBP/NeatIBP.wl) 提供 `CompileNeatIBPReductionJob` 与 `RunNeatIBPReduction`。输入必须先是合法 `IBPReductionProblemIR` 或 `IBPFamilyProjectionIR`；adapter 不读取 `IntegralTaskIR` 来猜 family。`QualifyNeatIBPIBPInput` 要求 propagator 数等于 `L(L+1)/2+LE` 的完整 scalar-product 坐标、propagators 为精确多项式、外动量已独立化、boundary 与 transform evidence 已 qualified，并把 physical `Cut -> 1` 与 NeatIBP spanning cuts 严格分开。Compile 一次完成 qualification、alias 以及 `kinematics.txt`／`targetIntegrals.txt`／`config.txt` 的渲染，job 保存 `Backend`、`Qualification`、`AliasData`、`Files`；Run 直接消费，不重新生成这些内容。NeatIBP 使用自己的形式维数 `d` 生成方程；源任务的 Dimension 不作为有限域运动学采样变量，exact reduction 解析回 EFTrix 后才把 `d` 替换回 problem Dimension。
+[Backends/IBP/NeatIBP.wl](Kernel/Backends/IBP/NeatIBP.wl) 提供 `CompileNeatIBPReductionJob[workID, problemOrProjection, backend]` 与 `RunNeatIBPReduction[job]`。输入须是完整多项式 scalar-product family，propagator 数为 `L(L+1)/2+LE`，外动量关系已消去。当前 adapter 不接受 physical cut family。编译时检查实际输入并生成 alias、kinematics、targets 和 config；job 保存 Backend、Problem、AliasData、Files。运动学采样点由当前系数逐项选取，保留 NumericRules，避开当前分母及非零系数在给定有限域中的零点；不保存资格或验证样本摘要。搜索逐点执行、遇可用点停止，最坏可能遍历整个有限域直积，尚不宣称大参数空间的可扩展性。形式维数 d 的采样分母按实际模数选择为更大的素数，保证该分母在当前域可逆；d 只在 exact reduction 解析后替换为源 Dimension。
 
 NeatIBP 后端的已验证版本基线为 commit `ac1c6c74e64b2a104124d8c7d37f7a9afa388f63`（上游 v1.1.0.6），配合 SpaSM commit `59135cc0e65e75f6a01520681f3887b9cf6cae51`、Singular `Release-4-4-1p5` 与 Kira 3.1／external FireFly。NeatIBP 1.1.0.6 要求 `MathKernelLimit >= 2`，EFTrix backend 因此要求显式至少 2；adapter 不默认启用额外并行或 spanning-cut 策略。
 
-adapter 在编译时渲染 `kinematics.txt`、`targetIntegrals.txt`、`config.txt`，运行时写入本次独占子目录，调用 NeatIBP 官方 Kira interface 产生 user-defined equations，再由现有 Kira 3.1／FireFly 解方程；Kira 不需要重新解析原始 linear/eikonal propagator。当前锁定的 SparseRREF LibraryLink 对 SpaSM 符号存在先加载依赖，因此 `SpaSMLibrary` 必须指向实际锁定的 `libspasm.so`，`RunNeatIBPReduction` 对主 `run.sh` 与后续独立 `CheckIBP.wl` 两个 child process 都用 `/usr/bin/env LD_PRELOAD=<SpaSMLibrary>` 做**仅该子进程**的预载；不修改调用者环境、shell profile、`init.m` 或系统库路径。运行成功后还单独调用上游 `CheckIBP.wl`，只有出现 `All targets are reduced to MIs.` 才解析结果。结果复用 `IBPReductionResultIR`，master 与 reduction coefficient 严格解析回原 family／parameter／Dimension；一次 nonzero massless bubble 验收精确复现 `I(1,2)=(-1+2 eps)/s I(1,1)`。
+adapter 在独占目录中调用 NeatIBP 的 run.sh，由其生成 user-defined equations 并交 Kira／FireFly 求解。SpaSMLibrary 通过该子进程的 LD_PRELOAD 显式传入。执行器检查真实退出码和本次输出文件，再严格解析 family、parameters、Dimension、target/master coverage 和精确系数；不额外启动检查脚本，不以 stdout 中的成功文案为准入门槛。
 
 当前工作树中的 NeatIBP 执行路径使用 `executionWithOwnedWorkspace`；`JobDirectory` 是已存在、可供并发调用共享的父目录，每次运行分配唯一 `eftrix-neatibp-*` 子目录。输入、NeatIBP／Singular／Kira／FireFly 输出（包括 `KiraIO/results/kira.db`）都由该子目录承载；成功、失败和中止时只清理本次子目录，保留父目录。写入、关闭、启动、读取和退出状态由 Execution 统一处理；清理失败返回 `BackendResultCleanupFailed` 并保留计算结果或原始失败，中止清理失败返回 `BackendAbortCleanupFailed`。该候选尚待真实 NeatIBP reduction 与后代进程中止验收，见 PLAN。当前 Execution 不能保证脱离进程组后代的清理：有限 Linux 注入中 `setsid` 后代在超时和 consumer 失败后存活；这不是原生 NeatIBP 故障复现，也不能由直接 shell 退出推断完整清理。这条链只完成 IBP reduction，不计算 master integral，也不把 spanning cuts 解释成物理 cut。
 
 ### 6.12 一圈 Euler 型解析积分与精确边界组件
 
-[Integration/Evaluators/OneLoopEuler.wl](Kernel/Integration/Evaluators/OneLoopEuler.wl) 的 `EvaluateOneLoopEulerIntegral[problem, integral, requirements]` 消费当前 `IBPReductionProblemIR` 与明确的 `IBPIntegralIR`；它不选择 master basis，不调用 reduction，也不按模型、图号或 family 名称选答案。公共 family/source-evidence 检查仍必须通过；目前只处理一个完整 virtual loop、一个或两个正整数指标的二次传播子、无 numerator、无 physical cut、统一 `+i0` 且外动量已独立化的情况。二次型正规化复用现有 IBP parser，完整保留正有理整体因子及 loop 系数所导致的质量／shift 变化。
+[Integration/Evaluators/OneLoopEuler.wl](Kernel/Integration/Evaluators/OneLoopEuler.wl) 的 `EvaluateOneLoopEulerIntegral[problem, integral, requirements]` 消费当前 `IBPReductionProblemIR` 与明确的 `IBPIntegralIR`；它不选择 master basis，不调用 reduction，也不按模型、图号或 family 名称选答案。公共 family 输入检查仍必须通过；目前只处理一个完整 virtual loop、一个或两个正整数指标的二次传播子、无 numerator、无 physical cut、统一 `+i0` 且外动量已独立化的情况。二次型正规化复用现有 IBP parser，完整保留正有理整体因子及 loop 系数所导致的质量／shift 变化。
 
 算法从正规化分母构造 Feynman 参数多项式。对显式 `a((l+q)^2-m^2)` 先复用当前 rank-one 二次型重建；若 family 来自 `IBPFamilyProjection`、外动量 scalar products 已经代入一般多项式坐标，则按 `l^2` 与 `l.e_i` 的精确系数、问题中的 `ScalarProducts` 规则和正有理整体因子重新恢复 shift 与质量，并验证重建残差严格为零。单分母要求正质量平方；双分母要求精确分解为 `F(x)=C x^u (1-x)^v`，其中 `C>0`，质量平方非负。非此形状、未决分支、eikonal、混合 pole 或 cut 返回明确失败。令 `A=a+b`、`lambda=D/2-A`，则 Schwinger 积分提供 `Gamma[-lambda]`，参数积分提供 `Beta[a+u lambda,b+v lambda]`；指数与分母正规化因子共同给出完整系数。Euler 恒等式及最初收敛条件依据 NIST DLMF §5.12.1，结果同时携带 `Re[D]>0`、`Re[-lambda]>0` 及两个 Euler 参数实部为正的域，再说明维数的亚纯延拓与正尺度主支。这里的直接规则只是解析边界组件，不代替更广主积分算法。
 
@@ -528,7 +511,7 @@ adapter 在编译时渲染 `kinematics.txt`、`targetIntegrals.txt`、`config.tx
 
 当前 `IntegralScaling.wl` 的受检 spectator 扩展使用独立的 `nullPlaneScalingSourceContext`，允许剩余 `Positive`、一维 `Plus` 坐标及 `Full`、`D-2` 维 `Transverse` 坐标，但必须从原 task 证明表达式精确因子化，且完整 virtual kernel 不含任何这些 spectator variables。所有 virtual variables 仍须为同一 `D` 维全空间动量；declared subintegrals 和未声明 dummy momentum 仍被拒绝。原 measure、support、cut、regulator、measurement、source routing，以及 spectator 域、on-shell chart、constraint、参数、展开和 region 数学语义都必须对 virtual loops 独立。坐标编码后的 scalar kernel 和 denominator polynomials 必须完全不含原 active loop momenta；隐藏在 `IRScalar` 等系数节点中的残留动量返回 `IncompleteNullPlaneScalingCoordinates`，不能被 Euler 算法当成零权重常数。这些条件由 evaluator 在构造当场证明；最终 evaluation 只带当前输入的内容关联和解析结果，结构 validator 不重建来源树或重跑缩放证明。该扩展已在此严格分离范围内通过数学拒绝条件、有限处方重构和真实 RV 输入验证；`loopScalarFullVirtualFamilyContext`、IBP projection 和严格单圈 null-scale 的输入范围保持不变。
 
-正缩放保持整个积分域和每个 boundary-value pole 的符号。处方分母不会进入普通有理约分；相反处方的重合 proportional poles 被拒绝，不用缩放规则给 pinch 赋值。若核的权重为 `w`，则完整原积分满足 `(L D+w) I=0`；generic dimensional regularization 下无尺度积分的亚纯零延拓给出结果，不在 `L D+w=0` 的整数维数先做除法。有 phase-space spectators 时只变换 virtual loops，保持 spectator 坐标和域不动；没有先求值 spectator 积分、交换积分次序或把两个分别发散的积分相乘。这个论证不是普通绝对收敛积分，也不是先删 `i0` 的部分分式。数学依据为 R. N. Lee, *LiteRed 1.4*, arXiv:1310.1145 §3 的线性 loop 变换与无尺度判据；这里对源声明的 null plane 直接生成并重构证书，没有调用 LiteRed 或复制其归约引擎。
+正缩放保持整个积分域和每个 boundary-value pole 的符号。处方分母不会进入普通有理约分；相反处方的重合 proportional poles 被拒绝，不用缩放规则给 pinch 赋值。若核的权重为 `w`，则完整原积分满足 `(L D+w) I=0`；generic dimensional regularization 下无尺度积分的亚纯零延拓给出结果，不在 `L D+w=0` 的整数维数先做除法。有 phase-space spectators 时只变换 virtual loops，保持 spectator 坐标和域不动；没有先求值 spectator 积分、交换积分次序或把两个分别发散的积分相乘。这个论证不是普通绝对收敛积分，也不是先删 `i0` 的部分分式。数学依据为 R. N. Lee, *LiteRed 1.4*, arXiv:1310.1145 §3 的线性 loop 变换与无尺度判据；这里直接按源声明的 null plane 计算线性变换的作用，没有调用 LiteRed 或复制其归约引擎。
 
 不能建立非平凡生成元、存在质量/外部尺度破坏齐次性、核不在当前有理 scope、virtual kernel 耦合 spectator 或源语义依赖 loop 时明确失败。该能力不会放宽 `IBPProjectionPrescriptionUnsafeDenominatorRelation` 检查；适合既有 IBP family 的任务继续交给第三方后端。full-virtual 和上述受检 spectator 扩展均已进入本地基线；有限尺度证明不表示全部 RV 为零，也不表示 RR／RV 或完整请求解析闭合，剩余工作以 PLAN 为准。
 
@@ -536,7 +519,7 @@ adapter 在编译时渲染 `kinematics.txt`、`targetIntegrals.txt`、`config.tx
 
 [Integration/IBP/SourceEvaluation.wl](Kernel/Integration/IBP/SourceEvaluation.wl) 提供 `AssembleIBPSourceEvaluation[projection, reductionResults, evaluations]`。projection 的每个问题必须恰好有一个 reduction，ID 与完整问题的内容签名必须匹配；无 master 的结果同样检查。所有 targets 必须由规则覆盖或本身为已声明 master，规则 RHS 只能含该结果的 masters。每个实际 master 恰好对应一个 `FamilyIntegralEvaluationIR`，并匹配问题内容、积分幂次与 `FamilyMeasure`，防止同 ID 的不同被积核混用。结果仅保存 `SourceIntegratedExpression` 与去重后的 `AnalyticDomain`；尺度系数报表、归一化镜像和来源树不保留。缺失、重复、处方/内容不匹配、错误测度或未闭合 RHS 均返回 Failure。当前待验收表示的真实多图验收见 PLAN。
 
-当前 family integral convention 固定为裸 `MinkowskiDMeasure`。projection 已把源任务 `Measure` 作为完整表达式的一部分精确吸收到外部因子／积分系数，因此 master 解析值只替换对应 family integral，`AssembleIBPSourceEvaluation` 明确禁止再次乘 `SourceMeasureWitness`。入口先将各 problem 的 reduction rules 一起作用于 projection 的全局 `IntegralCombination`，再代入全部 master 解析值；成功结果 `IBPSourceEvaluationIR` 只保存乘回 projection `ExternalFactor` 的 `SourceIntegratedExpression` 与去重后的 `AnalyticDomain`；完整 reduction 和 master 输入在当场匹配与闭合证明后消费。若所有 reductions 都 `Masters -> {}`，则只允许空 evaluations；只要所有 subfamily targets 精确闭合且 substitution 后没有任何 `IBPIntegralIR`，同一入口可形成 master-free 的解析闭合，而不会伪造不存在的 boundary constant。完整 substitution 与 closure 只在 `AssembleIBPSourceEvaluation` 构造时执行；`ValidateIBPSourceEvaluationIR` 后续只检查当前两个字段、解析域条目结构与无残留积分，不再次调用 assembler 或重建已经完成的 substitution。
+当前 family integral convention 固定为裸 `MinkowskiDMeasure`。projection 已把源任务 `Measure` 作为完整表达式的一部分精确吸收到外部因子／积分系数，因此 master 解析值只替换对应 family integral，`AssembleIBPSourceEvaluation` 明确禁止再次乘源任务的测度。入口先将各 problem 的 reduction rules 一起作用于 projection 的全局 `IntegralCombination`，再代入全部 master 解析值；成功结果 `IBPSourceEvaluationIR` 只保存乘回 projection `ExternalFactor` 的 `SourceIntegratedExpression` 与去重后的 `AnalyticDomain`；完整 reduction 和 master 输入在当场匹配与闭合检查后消费。若所有 reductions 都 `Masters -> {}`，则只允许空 evaluations；只要所有 subfamily targets 精确闭合且 substitution 后没有任何 `IBPIntegralIR`，同一入口可形成 master-free 的解析闭合，而不会伪造不存在的 boundary constant。完整 substitution 与 closure 只在 `AssembleIBPSourceEvaluation` 构造时执行；`ValidateIBPSourceEvaluationIR` 后续只检查当前两个字段、解析域条目结构与无残留积分，不再次调用 assembler 或重建已经完成的 substitution。
 
 ### 6.18 显式约化流水线与数学内核所有权
 
@@ -548,7 +531,7 @@ projection = RunIntegralPipeline[task, {
 }];
 ```
 
-成功直接返回实际的最终 IR，不添加“积分全部完成”包装。首次运行失败返回 `IntegralPipelineStageFailed`，保留 `Cause`、`StepIndex`、`Operation`、`LastValidResult`、`ExecutedOperations`；类型／数量不匹配在执行前失败。不会过滤失败项、调用任意 callback、尝试替代路线、运行后端或写入缓存。IBP projection 之后的后端 qualification／执行和 master 求值／回装仍显式使用 §6.8–6.14 的各自契约。
+成功直接返回实际的最终 IR，不添加“积分全部完成”包装。首次运行失败返回 `IntegralPipelineStageFailed`，保留 `Cause`、`StepIndex`、`Operation`、`LastValidResult`、`ExecutedOperations`；类型／数量不匹配在执行前失败。不会过滤失败项、调用任意 callback、尝试替代路线、运行后端或写入缓存。IBP projection 之后的后端输入检查／执行和 master 求值／回装仍显式使用 §6.8–6.14 的各自契约。
 
 数学内核有固定所有权：`Integrals/PolynomialCoordinates.wl` 与 `IBP/FamilyCoordinates.wl` 处理精确坐标代数；`Integrals/HomogeneousScaling.wl` 处理完整积分域上的齐次缩放；`Integrals/LoopScalarization.wl` 处理虚圈核的标量化。对应 Reduction 文件负责源、正则化定义、变量、测度和证据回装。正则化参数展开不属于这些数学任务。
 
@@ -570,13 +553,13 @@ projection = RunIntegralPipeline[task, {
 - `Kind -> NullPlaneBoost, Basis -> basis`：全部真实 cut 的正 plus 坐标和全部 full virtual momenta 同时作同一 null-plane boost，横向坐标保持不变；虚积分 Jacobian 为 1，正 plus 坐标 Jacobian 由变量表计算。
 - `Kind -> NullAnisotropicScaling, Basis -> basis, FixedDirection -> direction`：纯虚动量沿指定 null 方向的投影不变，共轭投影乘 `rho^2`，横向乘 `rho`。该作用是正 dilation 与 proper Lorentz boost 的组合，每个 full vector 的 Jacobian 为 `rho^D`。
 
-当前工作树候选将原始任务边界与项级数学判定分开，真实请求的剩余验收见 [PLAN.md](PLAN.md)。`domainScalingPrepareSource` 按源准备变量、维数、假设与 regulator；每个唯一 action 构造一次 `DomainScalingActionContext`，同一基的 null Gram 资格证明共享，chart 覆盖与 support 不在逐项循环中重建。`domainScalingTermAdmission` 只接受已准备的 action context，没有原始 source/action 重建入口；逐项仍检查完整处方相容性、齐次阶及 regulator 对 scaling character 的非平凡仿射依赖；成功的逐项证明只累计是否需要移除不变边界，不保留随项数增长的权重、参数或 character 记录。
+当前工作树候选将原始任务边界与项级数学判定分开，真实请求的剩余验收见 [PLAN.md](PLAN.md)。`domainScalingPrepareSource` 按源准备变量、维数、假设与 regulator；每个唯一 action 构造一次 `DomainScalingActionContext`，同一基的 null Gram 检查共享，chart 覆盖与 support 不在逐项循环中重建。`domainScalingTermAdmission` 只接受已准备的 action context，没有原始 source/action 重建入口；逐项仍检查完整处方相容性、齐次阶及 regulator 对 scaling character 的非平凡仿射依赖；通过后不累积自证摘要或边界移除标志。
 
 数学层先在因式形式上递归证明整个核的齐次性。只有尚未获准的外层可交换加法分支才作一次局部分配；分母、Fourier 函数及向量参数保持不透明。独立多项式重构按选定的一个位置编码，其余加法因子（包括与被选因子完全相同的其他 occurrence）作为不透明共同因子，证明本身不触发全乘积展开。不同 action 可证明不同加法分支，但所有分支都必须成功；未解决的分支或真实错误立即传播。高度混合且不能共享齐次作用的输入仍可能需要组合数量的分支，该方法不承诺任意核的多项式复杂度。
 
-单个 action 与 action 列表使用同一源级路径，结果为 `LinearityOfDomainScaling`。源完成准入后只保留唯一 scaling characters、来源绑定、目标和一次合并的解析上下文；公共 Mellin 原函数与分界点独立性证明每个源执行一次，最终 Bare 对象也只装配一次。后续结构检查不重新执行缩放求值。
+单个 action 与 action 列表使用同一源级路径。当前源的域、支撑、处方、完整核的齐次阶及 regulator character 均在准备阶段检查；准备结果仅保留解析上下文。求值应用无尺度积分的亚纯恒等式并返回解析零，不再逐源演算无关的 Mellin 原函数、分界点恒等式或 `Limit[0,...]`。后续结构检查不重做求值。
 
-只有当前请求中已有 regulator 对缩放特征提供非零仿射依赖时，才使用完整 scaling orbit 的 Mellin 端点局部亚纯延拓。正半轴在任意正分界点分成两段，分别从各自收敛半平面求原函数、延拓并求和；程序验证原函数导数和分界点独立性。不声称两个端点有共同普通收敛域，不形成 `0 × 未求值主积分`，也不通过给有限区间补一个无穷尾部来强行齐次化。该 convention 与已有 scalar-moment endpoint-local 延拓一致。
+只有当前请求已有 regulator 对缩放特征提供非零仿射依赖时，才应用完整 scaling orbit 的 Mellin 亚纯延拓恒等式。其数学定义是在正半轴两段各自的初始收敛半平面求原函数、延拓后求和；这不是共同绝对收敛域，也不构造 `0 × 未求值主积分`。有限 eikonal 宽度的实际分母及齐次阶仍逐项检查，不执行 Bare regulator limit。
 
 普通 virtual pole 检查按实际可同时相乘的因子判断，不把不同加法项的 poles 当成乘积。重合、相反处方的虚分母失败，包括相差正 spectator 因子的情形。原有因果边界值定义仍是输入前提；本检查不是一般 Landau singularity 求解器。
 
@@ -604,7 +587,7 @@ Bare 计算路径本身只负责当前积分及其证明；正则化参数的极
 
 `Presentation/GraphGenerationReports.wl` 的 `WriteGraphGenerationReport[path,result]` 只消费已有产物，输出独立 HTML，内含生成条件、逐图 cut 分类和编号拓扑表。场符号与名称从模型声明读取，在报告前部集中列出一次。顶点表展示局部顶点号、插入／相互作用类型及带编号的各条腿；传播子表以 `(vertex, leg)` 指定两个端点，并链接到对应腿。两端的场分别读取原边的显式 SourceField／TargetField，核对其与顶点场多重集一致，保证自环、ghost／antighost 和重边的端点可区分。编号仅用于已有拓扑的展示，不执行源发射分配。当前报告不绘图，不包含布局、传播线生成或 SVG 实现。独立绘图工具及其产物交接接口尚未实现，见 PLAN；报告只应展示该工具环节实际提供的图像。对称因子简写为 S；拓扑 cycle rank 不进入报告。报告仅投影物理标签与可读表行编号，不输出内部函数、IR 头、source IDs、job、模型配置后缀、对称性／EFT 缩放为零的行、原始后端文本或程序树；字符串经 HTML 转义。普通生图对象显示同样只给可读阶段摘要。报告与机器产物分别请求，不因显示生成任何文件。
 
-当前待验收的组装交接候选由 `IR/BareIntegralAssemblyResults.wl` 定义 `BareIntegralAssemblyResult`，由 `Calculation/Bare/AssemblyResults.wl` 在完整 source 队列成功关闭后构造。它保存一份 `IntegralTasks`、原样明确的 `IntegrationContext`、请求摘要、逐图紧凑拓扑、逐 cut 的积分编号对应及紧凑 `Classification`；普通对象不保存 compiled problem、规则库、source/phase-space 中间树或调度状态。`BuildBareIntegralSources` 使用生图结果中已有的 cuts 组装被积函数，并复制必要的 `Presentation` 声明。它不重新生图或构造 cut。所有生成图均列入摘要，没有 cut 的图不被隐去。每个已构造 cut 必须有完整 task 列表，任务身份不重复，problem/cut binding 与 metadata 在生产交接当场核对；读取验证结构与对应关系，不重建物理图。源码签名与内部 cut 对应签名只用于机器校验，报告不显示它们。显式 `RetainCutGraphs` 仍可为已有积分 ledger 保留 cuts，不是报告的必要条件。
+当前待验收的组装交接候选由 `IR/BareIntegralAssemblyResults.wl` 定义 `BareIntegralAssemblyResult`，由 `Calculation/Bare/AssemblyResults.wl` 在完整 source 队列成功关闭后构造。它保存一份 `IntegralTasks`、原样明确的 `IntegrationContext`、请求摘要、逐图紧凑拓扑、逐 cut 的积分编号对应及紧凑 `Classification`；普通对象不保存 compiled problem、规则库、source/phase-space 中间树或调度状态。`BuildBareIntegralSources` 使用生图结果中已有的 cuts 组装被积函数，并复制必要的 `Presentation` 声明。它不重新生图或构造 cut。所有生成图均列入摘要，没有 cut 的图不被隐去。每个已构造 cut 必须有完整 task 列表，任务身份不重复，problem/cut binding 与 metadata 在生产交接当场核对；读取验证结构与对应关系，不重建物理图。源码签名与内部 cut 对应签名只用于机器校验，报告不显示它们。显式 `RetainCutGraphs` 可保留 cuts 供直接检查，不是报告的必要条件；求值 ledger 消费原 GraphGenerationResult。
 
 `BuildBareIntegralSources[graphs,context,options]` 返回该阶段对象；`context` 显式携带后继需要的几何和参数定义，可以是无需附加定义时的空 Association，不是算法选择。`WriteBareIntegralAssemblyResult[path,result]`／`ReadBareIntegralAssemblyResult[path]` 使用共享文件契约。`BareIntegralAssemblyTasks[result]` 只读当前任务集合，供数学开发接口使用；`EvaluateBareIntegralCollection[result]` 消费现有 tasks/context，由数学准入与集合执行继续到完整 integrated Bare，不重编译、生图或组装。请求数学上下文在下一次求值边界准备一次，报告／读写不调用准备或求值器。空组装集合可以记录“没有形成待积分贡献”，不推导物理零；完整 Bare 仍要求非空来源。
 
@@ -626,7 +609,7 @@ Bare 计算路径本身只负责当前积分及其证明；正则化参数的极
 
 `Integration/Reductions/ZeroVariable.wl` 提供 `EvaluateZeroVariableIntegral`；`Calculation/Bare/Assembly.wl` 单独负责 `AssembleBareMatrixElement[tasks,evaluations]` 与最终 Bare 边界。前者只处理没有积分变量、未解分布、support 或 cut 的明确标量任务，并原样返回 exact scalar bare contribution，不执行任何 regulator expansion。后者消费明确的完整 source-task 列表和对应解析结果。终端收集调用 `bareSourceCollectionData` 校验输入并建立内容绑定，再由 `bareEvaluationValidationData` 校验当前解析结果，供 matrix assembly 与可选 ledger 复用。task 构造、积分流水线和队列仍各自执行必要的边界检查，终端再检查 Bare 来源去重、覆盖、共同目标与内容签名；不得称为全链仅校验一次。独立约化阶段的全 Value 可通过上一节的 `AssembleBareMatrixElementResult` 进入同一数学装配。终端边界要求 identity 不重不漏、完整源内容完全一致、全部积分已完成、所有结果都明确保留 regulator 依赖，并要求属于同一源物理问题、同一微扰阶，且共同 `CalculationTarget` 为 `Bare`、`Renormalization -> None`。区域减除后的 source、未求值积分、截断级数、未执行极限或浮点生产系数不能通过该边界；数学核心始终为紧凑 `BareMatrixElementIR`。
 
-这个边界不负责选择积分算法或猜测缺失图；它在终端 assembly 路径中检查所给任务集合与解析结果的完整对应。source task 与紧凑来源绑定只服务于本次调用，成功后不进入最终 Bare；evaluation 不保存 source chain 或推导 witness。终端 coverage/content matching 作为当前控制流中的检查，不形成额外 verification token；它按 source identity 排序比较输入内容签名与结果来源绑定，不为每个 source 线性搜索 evaluation 列表。该局部比较方式不消除上游队列自己的来源检查。当前工作树候选的 `BareMatrixElementIR["IntegratedBareMatrixElement",data]` 保留 `Expression`、`AnalyticContext`、`BareRegulatorStatus` 和 `CalculationTarget`。`AnalyticContext` 保存去重后的参数声明、参数定义、仍然适用的条件与分支约定；Laplace 路径保留横向平方距离的定义、正实距离分支和特殊函数延拓约定，初始收敛带不冒充延拓后的物理参数域。assembly 合并同次已得的解析上下文，冲突的同名参数定义返回失败；不恢复 source tree。`ValidateBareMatrixElementIR` 仅检查当前终态结构和表达式中没有残留积分／级数／极限，不调用 assembly 或 evaluator。不同积分路径的真实输入交接验收仍见 [PLAN.md](PLAN.md)。
+这个边界不负责选择积分算法或猜测缺失图；它在终端 assembly 路径中检查所给任务集合与解析结果的完整对应。source task 与紧凑来源绑定只服务于本次调用，成功后不进入最终 Bare；evaluation 不保存 source chain。终端 coverage/content matching 作为当前控制流中的检查，不形成额外状态字段；它按 source identity 排序比较输入内容签名与结果来源绑定，不为每个 source 线性搜索 evaluation 列表。该局部比较方式不消除上游队列自己的来源检查。当前工作树候选的 `BareMatrixElementIR["IntegratedBareMatrixElement",data]` 保留 `Expression`、`AnalyticContext`、`BareRegulatorStatus` 和 `CalculationTarget`。`AnalyticContext` 保存去重后的参数声明、参数定义、仍然适用的条件与分支约定；Laplace 路径保留横向平方距离的定义、正实距离分支和特殊函数延拓约定，初始收敛带不冒充延拓后的物理参数域。assembly 合并同次已得的解析上下文，冲突的同名参数定义返回失败；不恢复 source tree。`ValidateBareMatrixElementIR` 仅检查当前终态结构和表达式中没有残留积分／级数／极限，不调用 assembly 或 evaluator。不同积分路径的真实输入交接验收仍见 [PLAN.md](PLAN.md)。
 
 `Calculation/Bare/Requests.wl` 定义 `BuildBareIntegralSources[graphs,context]` 和 `CalculateBareMatrixElement[declaration,qgraf,context]`，负责请求选项、共享队列、源与数学工作的交接及终态返回。`graphs` 是已完成的 `GraphGenerationResult`，可来自本次生图或显式读取；`Sources.wl` 的 `barePrepareSourceRequest` 直接使用产物中的物理定义构造 cuts 与源上下文，不重编译模型、不运行 QGRAF；`bareSourceWork` 只执行 Prepare／Realization／Aggregate。数学准入及积分由 Integration 消费紧凑输入。`BuildBareIntegralSources` 请求完整未积分 source collection；完整 `CalculateBareMatrixElement` 先调用同一生图入口，再交给 source／integration 队列。当前工作树候选在图／cut 枚举后使用同一动态 scheduler：每个 cut 准备一次 routing、measurement、kinematics 与组装 context；完成后按游标生成最多一轮 worker 容量的 realization 描述，接收一个再生成下一个；可消费并释放中间对象的后继优先于未准备 cut，执行组装→regulator→phase-space 连续工作单元，及时释放 Bare 表示。单个 cut 的多个 realization 可以使用空闲 worker，不再由 cut 大小锁定一名 worker，也不嵌套启动 pool。当前未验收的传输收缩候选在 worker 内消费完整 OnShell，回传表达式、身份与必要来源信息；每个 worker/cut 在当前 source 驻留段首次发送固定上下文，后续用该 worker/cut 内的局部编号引用。worker 函数不捕获请求 shared；派发层按 Prepare／Realization／Aggregate 安装该阶段需要的上下文，相同阶段复用。进入 Admission／Integral 时释放物理 shared、cut 和 aggregation context，controller 同步清除该 worker 的局部编号映射；若随后恢复 source 工作，再按需安装。该交错生命周期和传输代价仍待真实多图请求验收，见 PLAN。controller 和 worker 对首次收到的显式数学描述使用完整表达式键索引，不逐个扫描既有上下文，也不把哈希碰撞当作数学相等；每个相容组只保存一份固定数据、约束变换证明及共同 provenance，逐项保留表达式及覆盖身份，不保存完整 OnShell 列表。不同 worker 的局部编号不充当数学相容性证明。完整 cut 的 realization 全部接收并逐索引核对后，才发送紧凑分组执行最终精确求和、重新提取和式 poles 并构造 IntegralTaskIR；组及成员按原 realization 索引恢复确定顺序。部分组只是内部累积状态，不能成为积分任务。该候选的真实请求与峰值工作集验收见 PLAN。源上下文在需要的 worker 阶段按需安装，cut 完成后由下一 packet 携带释放指令移除，或在队列 cleanup 时清空。
 
@@ -684,15 +667,15 @@ DefineIntegralReduction["MyMathematicalReduction", <|
 
 #### 6.21a 逐图 Bare 诊断 ledger
 
-最终 `BareMatrixElementIR` 不保存流水线证据树。`Diagnostics/BareContributionLedger.wl` 的 `BuildBareContributionLedger[tasks,evaluations,cuts,bornCuts]` 仅消费本次已经产生的对象，返回 `<|"Contributions"->records,"IntegralGroups"->groups|>`。两张表都是 `List[Association]`，支持原生 `Dataset`、`Select` 与 `GroupBy`。
+最终 `BareMatrixElementIR` 不保存流水线证据树。`Diagnostics/BareContributionLedger.wl` 的 `BuildBareContributionLedger[tasks,evaluations,graphs]` 仅消费本次已经产生的对象，返回 `<|"Contributions"->records,"IntegralGroups"->groups|>`。两张表都是 `List[Association]`，支持原生 `Dataset`、`Select` 与 `GroupBy`。
 
-一条 contribution 对应一个 diagram/cut/subtraction region，保存 `ContributionNumber`、可读 Feynman/cut 拓扑、`TaskIntegrals` 及 `IntegralGroupNumbers`。图号从同次 `CutGraphIR` 的 forward graph provenance 读取；积分任务只提供 cut 关联，不重复携带图号。Born-relative R/V 分类来自显式 Born cuts；额外实粒子的 mode/sector 是与 Born 的多重集差。`UncutLines` 保存全部未切线，`VirtualLoopBasisLines` 保存独立 T/AntiT loop-basis edge，两者不能混淆。realization 间只比较分支／代表边集合，不比较张量规范化可以合法置换的哑动量名字。没有 Born 参照时相关分类保持 Missing。subtraction region 独立于数学积分分组。
+一条 contribution 对应一个 diagram/cut/subtraction region，保存 `ContributionNumber`、可读 Feynman/cut 拓扑、`TaskIntegrals` 及 `IntegralGroupNumbers`。图号从同次 `CutGraphIR` 的 forward graph provenance 读取；积分任务只提供 cut 关联，不重复携带图号。Born-relative R/V 分类读取 GraphGenerationResult 的已有分类，Born 粒子多重集是该分类携带的实际物理数据。仅在可以作多重集差时，ledger 标出额外粒子的 mode/sector；该诊断要求不参与积分或 R/V 分类。`UncutLines` 保存全部未切线，`VirtualLoopBasisLines` 保存独立 T/AntiT loop-basis edge，两者不能混淆。realization 间只比较分支／代表边集合，不比较张量规范化可以合法置换的哑动量名字。没有 Born 参照时相关分类保持 Missing。subtraction region 独立于数学积分分组。
 
-一个 `IntegralGroups` 条目对应一个实际完成的 analytic evaluation。`SourceContributions` 用 `ContributionNumber` 和该行内的 `TaskIndices` 明确列出成员；`IntegralResult` 与 `AnalyticContext` 各保存一次。表行序号用于可读关联，不保留随机 source ID、source tree、evaluation witness 或祖先表示。跨图求值本身合法，不因无法逐图分拆就丢掉所有诊断；逐图表也不复制或分摊组结果。
+一个 `IntegralGroups` 条目对应一个实际完成的 analytic evaluation。`SourceContributions` 用 `ContributionNumber` 和该行内的 `TaskIndices` 明确列出成员；`IntegralResult` 与 `AnalyticContext` 各保存一次。表行序号用于可读关联，不保留随机 source ID、source tree、祖先表示。跨图求值本身合法，不因无法逐图分拆就丢掉所有诊断；逐图表也不复制或分摊组结果。
 
 `SumBareContributionResults[ledger, contributionNumbers]` 只对已得解析表达式作精确求和，每个积分组累加一次。选择必须包含触及分组的全部 contribution；缺成员时返回 `ContributionSelectionSplitsIntegratedGroup` 并列出需要的行号。省略 selection 时求整个 ledger 的和；这个操作不执行积分、不补做单图求值。
 
-`EvaluateBareIntegralCollectionWithLedger` 与普通 Bare 入口使用相同数学分组，返回 `BareMatrixElement` 和 `ContributionLedger`。source/evaluation 的 coverage/content matching 在同次装配时完成，ledger 复用已经准备的数据；独立 builder 入口做一次当前对象校验。瞬时索引在构造后释放，不是跨请求缓存。真正的诊断构造失败保留为 `ContributionLedger` Failure，已完成 Bare 仍可返回。当前仅在内存构造；磁盘保存仍需明确请求。更广输入、region 分离与独立物理验收范围见 PLAN。
+`EvaluateBareIntegralCollectionWithLedger[tasks,graphs,context]` 与普通 Bare 入口使用相同数学分组，返回 `BareMatrixElement` 和 `ContributionLedger`。source/evaluation 的 coverage/content matching 在同次装配时完成，ledger 读取当前图阶段的 cuts 与分类并复用已经准备的数据；独立 builder 入口做一次当前对象校验。瞬时索引在构造后释放，不是跨请求缓存。真正的诊断构造失败保留为 `ContributionLedger` Failure，已完成 Bare 仍可返回。当前仅在内存构造；磁盘保存仍需明确请求。更广输入、region 分离与独立物理验收范围见 PLAN。
 
 ### 6.22 `PrincipalPart`：用户侧展开之后的 Laurent 小操作
 
@@ -714,15 +697,15 @@ EFTrix 不负责从完整 `BareMatrixElementIR` 自动生成 Laurent/Taylor/asym
 
 `MathematicalExpressionView[object]` 对当前可验证的 integral/reduction/evaluation containers 给出唯一数学 payload：`BareIntegrandIR`／`IntegralTaskIR` 给出完整表达式；analytic evaluation、IBP projection/master evaluation 与完整 `BareMatrixElementIR` 分别给出其当前权威数学表达式。view 只检查提取路径所需的局部结构并读取 payload，缺字段返回 Failure；不会调用阶段 validator 或沿来源链递归审计。需要的域与分支留在相应数学对象中，view 不重复乘任何因子。
 
-公共互操作入口是 `FeynCalcExpressionData`、`ToFeynCalcExpression`、`FromFeynCalcExpression` 与 `ValidateFeynCalcRoundTrip`。forward conversion 先解析 EFTrix algebra bindings 与 index signature，再把 Lorentz scalar products/linear momenta、indices、metrics、Dirac gamma/slash/chains/traces、fundamental/adjoint color tensors、ordered products、IBP `GLI` 和带 causal sign/power 的 generic denominators 转为 当前运行环境中的 FeynCalc 的 native internal heads。复合 momentum 保持线性分解；`+/-i0` 的 sign 和 denominator power 不被丢弃。未知 production algebra role 明确失败，不能作为 opaque scalar 混过去。
+公共互操作入口是 `FeynCalcExpressionData`、`ToFeynCalcExpression`、`FromFeynCalcExpression`。forward conversion 先解析 EFTrix algebra bindings 与 index signature，再把 Lorentz scalar products/linear momenta、indices、metrics、Dirac gamma/slash/chains/traces、fundamental/adjoint color tensors、ordered products、IBP `GLI` 和带 causal sign/power 的 generic denominators 转为 当前运行环境中的 FeynCalc 的 native internal heads。复合 momentum 保持线性分解；`+/-i0` 的 sign 和 denominator power 不被丢弃。未知 production algebra role 明确失败，不能作为 opaque scalar 混过去。
 
-inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExpressionData` 只记录 atomic vector/index/coordinate identities、参与的 algebra spaces 与 FeynCalc version；`FromFeynCalcExpression` 从调用方实际提供的 native FeynCalc tree 重新解析加法、乘法、momentum linearity、Pair、Dirac/color words、GLI 与 generic denominators。修改 FeynCalc 侧的系数、denominator power 或 causal sign 会得到相应修改后的 EFTrix 数学表达式，因此 round trip 是实际的双向解析检查，而不是成功标签。
+inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExpressionData` 只记录 atomic vector/index/coordinate identities、参与的 algebra spaces 与 FeynCalc version；`FromFeynCalcExpression` 从调用方实际提供的 native FeynCalc tree 重新解析加法、乘法、momentum linearity、Pair、Dirac/color words、GLI 与 generic denominators。修改 FeynCalc 侧的系数、denominator power 或 causal sign 会得到相应修改后的 EFTrix 数学表达式，两个方向各自解析调用者提供的当前表达式。
 
 嵌入的 transverse 几何读取 algebra-space 声明：例如当前 SCET-II transverse space 的 `EuclideanNormFactor -> -1` 使其 scalar product 映为 parent Lorentz `Pair` 的负号，`IRTransverseRadius` 映为 `Sqrt[-Pair[...]]`；这一规则来自空间 metadata，不由过程名决定。bridge 优先使用 `FeynCalcDimension`，没有时才回退到通用 dimension 声明。
 
 普通 Wolfram scalar analytic heads（Gamma/Beta、trigonometric、Bessel、ordinary hypergeometric、Meijer-G 等）作为 scalar coefficient 原样进入 FeynCalc。bridge 没有“未知 head 自动冻结成 scalar”的回退。
 
-`ValidateFeynCalcRoundTrip` 的一致性条件是：数学 payload 本身先通过当前 object validator；forward expression 能由 FCI 接受；reverse parser 能从 native tree 重建；最后 canonical mathematical content 与原 payload 精确一致，或只差显式分配律。证明不会对 causal denominator base 做 Together/Cancel，也不会执行 regulator expansion。EFTrix IR 始终是权威表示；后续框架 reduction 继续消费 canonical EFTrix expression，用户侧展开也应从这个受检数学 payload 出发，而不是把 FeynCalc 改写后的副本当成第二份权威来源。
+转换入口只做调用者请求的方向转换并返回数学对象；不存在独立的往返自检入口或 Valid 摘要。EFTrix IR 保持权威表示，转换不执行 regulator 展开或积分。
 
 表达式互操作覆盖的对象包括 multi-subfamily IBP projection 与完整 Bare 表达式；当前紧凑契约变更后的完整互操作复核仍见 PLAN。表示一致性不等于 OPMC 物理积分已经闭合。用户侧后续展开不属于 EFTrix 的互操作验收对象；框架只负责当前权威 Bare／reduction／evaluation 数学 payload 的受检转换。
 
@@ -734,20 +717,11 @@ inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExp
 
 增广 loop 数从完整有限顶点集的 valence/coupling 线性恒等式推导：bulk 使用 degree-2，source 使用物理 degree；coupling budget 与源数须给出唯一非负整数。线性关系不存在或预算未消去解的歧义时拒绝。它不是把用户 LoopOrder 当成 QGRAF topology loops，也不由 Born 的最小粒子数猜测。当前 scope 仍为两个标签源，不宣称任意多算符插入。
 
-公开接口为 `CompileQGRAF4Job[workID, compiledProblem, backend]`、`RunQGRAF4[job]`、`ParseQGRAF4Output[job]`。`backend` 使用 `QGRAFBackend["4.0", <|"Executable" -> executable, "JobDirectory" -> directory|>]`；路径由调用者提供，本机配置见 AGENT，不写入通用算法。
+公开接口为 `CompileQGRAF4Job[workID, compiledProblem, backend]`、`RunQGRAF4[job]`。`backend` 使用 `QGRAFBackend["4.0", <|"Executable" -> executable, "JobDirectory" -> directory|>]`；路径由调用者提供，本机配置见 AGENT，不写入通用算法。
 
 当前对接 QGRAF 4.0.6（第 4 版输入规范）。控制文件 `qgraf4.dat` 作为命令行参数传入（QGRAF 4 没有默认控制文件名）；model 文件先声明 vertex function（`v`、`r` 为一般函数，进入 `vsum` 的微扰阶别名为 integer 函数），不声明未使用的常量；入射与出射外腿使用互不相同的动量标识（`q`／`qaux` 与 `qo`／`qauxo`），这些标识只进入 provenance，动量路由由 EFTrix 重新构造；超过 120 字符的语句只在分隔符后以反斜杠续行。QGRAF 4 在输入错误时也以退出码 0 结束，因此是否成功以输出文件存在及机器协议头尾完整为准。
 
-每个 job 使用固定文件名 `qgraf4.dat`、`qgraf4.model`、`qgraf4.sty`、`qgraf4.out`。目录必须是本次获授权、已建立的独占通信目录，不能拿用户既有目录或另一个正在运行的 job 来测试清理。
-
-| 操作 | 当前行为与调用者职责 |
-| --- | --- |
-| 编译 job | 生成文本和 projection，不代表已经执行 QGRAF。 |
-| 执行前 | 先验证文件布局，再检查目录和输入；已有任何固定通信文件均报冲突，不覆盖、删除或复用陈旧输出。 |
-| `RunQGRAF4` 成功 | 返回进程结果，输入/输出暂留给随后的解析；调用者必须继续 Parse，不能把此返回值当成图记录或最终结果。 |
-| 执行失败/中止 | 写入失败不得启动后端；部分写入、启动/退出错误及中止路径尝试清理本次文件，清理失败须报告。不能终止其他任务。 |
-| `ParseQGRAF4Output` | 完整验证后返回图记录列表，随后清理固定通信文件；正常失败及解析中止也执行清理。该入口消费的是当前 job 的通信文件，不能用来反复读取先前作业结果。 |
-| 目录清理 | 程序不递归删除调用者目录。调用者在文件清理结束后，只删除本任务自行建立且已空的目录；系统强制终止造成的残留须核实后报告。 |
+JobDirectory 是调用者显式指定、已经存在的父目录。编译只生成文本和 projection；`RunQGRAF4` 每次创建独占的 `eftrix-qgraf-*` 子目录，在其中使用固定通信文件名。写入、执行、真实退出状态检查、输出解析和清理处于同一生命周期；成功直接返回图记录列表。失败和中止也清理本次子目录，清理失败向上传播。父目录与其他调用的文件不被删除，不保留独立读旧输出的 parser 入口。
 
 机器协议头尾是 `EFTrixQGRAF4|4.0` 与 `ENDEFTrixQGRAF4`。解析逐记录执行，保留空记录以便拒绝非法空白；检查数字完整性、有理数分母、字段数、别名、block 闭合、引用和重复 diagram ID。尾后内容、截断或垃圾不能成为成功的空列表/前缀列表。
 
@@ -770,7 +744,7 @@ inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExp
 | `NotRequired` | 在当前明确输入下该步骤不需要。 | 缺少算法可以伪装成不需要。 |
 | 程序检查通过 | 被执行的程序路径和反例通过检查。 | Ward/RG 恒等式或最终物理量正确。 |
 
-`ConstraintReduction` 中的 `Accepted`、`NotRequired` 与 `Unreduced` 由约束约化步骤显式写入；聚合比较约束语义，region 检查约束状态，IntegralTask 保留残余约束并检查其数学结构。transform-evidence 的约化状态缺失时失败或保留 unqualified evidence，不将缺失状态解释为约束已解决。
+`ConstraintReduction` 中的 `Accepted`、`NotRequired` 与 `Unreduced` 由约束约化步骤显式写入；聚合比较约束语义，region 检查约束状态，IntegralTask 保留残余约束并检查其数学结构。残余约束必须按当前对象的实际字段处理，缺失字段不能解释为约束已解决。
 
 ## 9. 当前程序性验证范围与尚未完成项
 
@@ -778,8 +752,8 @@ inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExp
 
 当前程序性覆盖可分为三类：
 
-1. **生产对象构造与契约**：代表性 OPMC 输入从 request resolve／compile、QGRAF、forward graph、physical cut、momentum routing、measurement／kinematics、`BareIntegrandIR`、rapidity materialization、`OnShellPhaseSpaceIR` 到 `IntegralTaskIR`；同时覆盖相关量纲／索引／measure 约束、QGRAF parser、失败传播和通信资源生命周期。`CompareIntegralTasks`、transform evidence 及 coefficient/backend-input qualification 的程序边界也在当前覆盖中。
-2. **full-virtual polynomial-family 路径**：满足 §6.8 的 full-dimensional 条件时，可从含一个或多个 virtual loops 的当前 `IntegralTaskIR` 构造 `IBPFamilyProjectionIR`；完整 scalar-product 空间按 `L(L+1)/2+LE` 构造，缺失方向由 exact-rank auxiliary closure 补齐，独立 denominator 保持单 family，相关／过完备 affine denominator 只有在非零常数 relation 与 prescription residual 都被精确证明时才拆成多个独立 subfamilies。projection validator 会从 source task 重算 loop context、coordinate bindings、denominator records、relation、coordinate map、Laurent decomposition 和全局组合；程序性覆盖包含多 loop-loop／loop-external coordinates、不可约 numerator、`E=0` vacuum 与拒绝 unresolved subintegral。该链已从当前真实 OPMC 二圈 request/source 构造合法 full-virtual family，并在当前源码身份下通过 NeatIBP→Kira exact reduction；当前已验收的 VV family 为 master-free。各 `IBPReductionProblemIR` 仍分别进入 direct Kira 或 NeatIBP→Kira scope，§6.14 要求全部 reduction results 完整覆盖后才能统一回装 masters。满足 §6.12 单 massless quadratic × 单 null scalar-product 条件的 source task 仍只在严格单圈入口下由 `EvaluateOneLoopNullScaleIntegral` 返回零 `BareIntegralEvaluationIR`。Euler 解析、null-scale zero 与 master／normalization 衔接各有独立构造条件，彼此不外推。只有 `Plus`／`Transverse` phase-space coordinates 的 real-emission 任务不会因此自动取得 IBP projection 或 null-scale 资格，当前也不执行 reverse unitarity。
+1. **生产对象构造与契约**：代表性 OPMC 输入从 request resolve／compile、QGRAF、forward graph、physical cut、momentum routing、measurement／kinematics、`BareIntegrandIR`、rapidity materialization、`OnShellPhaseSpaceIR` 到 `IntegralTaskIR`；同时覆盖相关量纲／索引／measure 约束、QGRAF parser、失败传播和通信资源生命周期。系数域及后端输入准入接口仍按其实际输入检查格式。
+2. **full-virtual polynomial-family 路径**：满足 §6.8 的 full-dimensional 条件时，可从含一个或多个 virtual loops 的当前 `IntegralTaskIR` 构造 `IBPFamilyProjectionIR`；完整 scalar-product 空间按 `L(L+1)/2+LE` 构造，缺失方向由 exact-rank auxiliary closure 补齐，独立 denominator 保持单 family，相关／过完备 affine denominator 只有在非零常数 relation 与 prescription residual 都被精确证明时才拆成多个独立 subfamilies。projection 构造时检查 loop context、coordinate bindings、denominator records、relation、coordinate map、Laurent decomposition 和全局组合；validator 只检查当前对象的结构与目标覆盖；程序性覆盖包含多 loop-loop／loop-external coordinates、不可约 numerator、`E=0` vacuum 与拒绝 unresolved subintegral。该链已从当前真实 OPMC 二圈 request/source 构造合法 full-virtual family，并在当前源码身份下通过 NeatIBP→Kira exact reduction；当前已验收的 VV family 为 master-free。各 `IBPReductionProblemIR` 仍分别进入 direct Kira 或 NeatIBP→Kira scope，§6.14 要求全部 reduction results 完整覆盖后才能统一回装 masters。满足 §6.12 单 massless quadratic × 单 null scalar-product 条件的 source task 仍只在严格单圈入口下由 `EvaluateOneLoopNullScaleIntegral` 返回零 `BareIntegralEvaluationIR`。Euler 解析、null-scale zero 与 master／normalization 衔接各有独立构造条件，彼此不外推。只有 `Plus`／`Transverse` phase-space coordinates 的 real-emission 任务不会因此自动取得 IBP projection 或 null-scale 资格，当前也不执行 reverse unitarity。
 3. **cut 贡献**：逐源相空间解析链已删除，当前没有积分路径；reverse unitarity＋IBP 替代方案尚未实施，见 §6.20 与 PLAN。
 
 独立物理检验与上述程序性范围严格分开。一般运动学、颜色、重数与多圈规范恒等式、integrated overlap、跨贡献 regulator cancellation 以及最终物理量验证按 [PLAN.md](PLAN.md) 的未完成范围推进；程序 validator、后端 reduction 或文档更新均不能替代这些物理检验。

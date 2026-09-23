@@ -1,6 +1,6 @@
 (* Backend-neutral IBP reduction problem/result contracts.  A problem is an
    explicitly declared loop-integral family plus reduction targets.  It is not
-   an IntegralTaskIR-to-IBP transformation proof, and a reduction result is not
+   an IntegralTaskIR-to-IBP transformation, and a reduction result is not
    an evaluated master integral. *)
 
 ClearAll[
@@ -11,7 +11,7 @@ ClearAll[
   ibpProblemRequiredKeys,
   ibpProblemOptionalKeys,
   ibpProblemRuleListQ,
-  ibpProblemBoundaryDataQ,
+  ibpProblemCutEnergyMomentumQ,
   ibpProblemValidation,
   ValidateIBPReductionProblemIR,
   ibpResultRequiredKeys,
@@ -69,24 +69,42 @@ ibpProblemRequiredKeys = {
   "Prescription",
   "Targets",
   "PreferredIntegrals",
-  "Parameters",
-  "IBPBoundaryTerms"
+  "Parameters"
 };
 
 (* Optional metadata shared by backends without forcing every backend to use it. *)
+(* For a cut line, CutEnergyMomenta[[i]] is the momentum q in
+   theta(q^0) delta(Propagators[[i]]). An uncut line has entry 0.
+   Kira uses Cut for formal IBP; master evaluation uses this support. *)
 ibpProblemOptionalKeys = {
-  "KinematicInvariantDimensions"
+  "KinematicInvariantDimensions",
+  "CutEnergyMomenta",
+  "BranchConditions"
 };
 
 ibpProblemRuleListQ[value_] := ListQ[value] && AllTrue[value, MatchQ[#, _Rule] &];
 
-ibpProblemBoundaryDataQ[value_Association] :=
-  And @@ (KeyExistsQ[value, #] & /@ {"Status", "Assumptions"}) &&
-    MemberQ[{"ProvenAbsent", "AccountedFor", "Unproven"}, value["Status"]] &&
-    ListQ[value["Assumptions"]] &&
-    ibpReductionExplicitQ[value];
-
-ibpProblemBoundaryDataQ[_] := False;
+ibpProblemCutEnergyMomentumQ[
+  momentum_, loopMomenta_List, externalMomenta_List, parameters_List
+] := Module[{variables, symbols, rules},
+  variables = Join[loopMomenta, externalMomenta];
+  If[! ibpReductionExplicitQ[momentum] ||
+      ! FreeQ[HoldComplete[momentum], _Real] ||
+      ! PolynomialQ[momentum, variables] ||
+      FreeQ[momentum, Alternatives @@ loopMomenta],
+    Return[False, Module]
+  ];
+  symbols = DeleteDuplicates@Cases[
+    HoldComplete[momentum],
+    symbol_Symbol /; Context[Unevaluated[symbol]] =!= "System`" :>
+      Unevaluated[symbol],
+    Infinity
+  ];
+  rules = Quiet@Check[CoefficientRules[Expand[momentum], variables], $Failed];
+  ContainsAll[Join[variables, parameters], symbols] &&
+    ListQ[rules] && rules =!= {} &&
+    Max[Total /@ rules[[All, 1]]] <= 1
+];
 
 ibpProblemValidation[id_, data_Association] := Module[
   {
@@ -102,7 +120,8 @@ ibpProblemValidation[id_, data_Association] := Module[
     targets,
     preferred,
     parameters,
-    kinematicInvariantDimensions
+    kinematicInvariantDimensions,
+    cutEnergyMomenta
   },
   missing = Select[ibpProblemRequiredKeys, ! KeyExistsQ[data, #] &];
   If[missing =!= {},
@@ -136,6 +155,7 @@ ibpProblemValidation[id_, data_Association] := Module[
     "KinematicInvariantDimensions",
     <||>
   ];
+  cutEnergyMomenta = Lookup[data, "CutEnergyMomenta", {}];
   If[
     ! StringQ[family] || StringTrim[family] === "" ||
       ! ListQ[propagators] || propagators === {} ||
@@ -150,6 +170,23 @@ ibpProblemValidation[id_, data_Association] := Module[
       ! AllTrue[topSector, MemberQ[{0, 1}, #] &] ||
       ! ListQ[cut] || Length[cut] =!= Length[propagators] ||
       ! AllTrue[cut, MemberQ[{0, 1}, #] &] ||
+      (MemberQ[cut, 1] &&
+        (! ListQ[cutEnergyMomenta] ||
+          Length[cutEnergyMomenta] =!= Length[propagators] ||
+          ! And @@ MapThread[
+            Function[{flag, momentum},
+              If[flag === 0,
+                momentum === 0,
+                ibpProblemCutEnergyMomentumQ[
+                  momentum, loopMomenta, externalMomenta, parameters
+                ]
+              ]
+            ],
+            {cut, cutEnergyMomenta}
+          ])) ||
+      (cut === ConstantArray[0, Length[cut]] &&
+        cutEnergyMomenta =!= {} &&
+        cutEnergyMomenta =!= ConstantArray[0, Length[cut]]) ||
       ! ListQ[prescription] || Length[prescription] =!= Length[propagators] ||
       ! AllTrue[prescription, MemberQ[{-1, 0, 1}, #] &] ||
       ! ListQ[targets] || targets === {} ||
@@ -157,7 +194,8 @@ ibpProblemValidation[id_, data_Association] := Module[
       ! AssociationQ[kinematicInvariantDimensions] ||
       ! ContainsAll[parameters, Keys[kinematicInvariantDimensions]] ||
       ! AllTrue[Values[kinematicInvariantDimensions], IntegerQ] ||
-      ! ibpProblemBoundaryDataQ[data["IBPBoundaryTerms"]] ||
+      ! ListQ[Lookup[data, "BranchConditions", {}]] ||
+      ! ibpReductionExplicitQ[Lookup[data, "BranchConditions", {}]] ||
       ! ibpReductionExplicitQ[data["Dimension"]],
     Return[ibpReductionFailure[
       "InvalidIBPReductionProblemData",

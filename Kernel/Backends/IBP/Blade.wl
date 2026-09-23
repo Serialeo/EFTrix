@@ -1,5 +1,5 @@
-(* Blade + FiniteFlow IBP backend. Compile qualifies and renders a direct
-   scalar family once; Run consumes that compiled script and qualification
+(* Blade + FiniteFlow IBP backend. Compile checks and renders a direct
+   scalar family once; Run consumes that compiled script and problem
    without reconstructing the backend context. No IntegralTaskIR-to-family
    mapping is implied. *)
 
@@ -48,47 +48,26 @@ bladeBackendValidation[backend_] := bladeBackendFailure[
   <|"Backend" -> HoldForm[backend]|>
 ];
 
-bladeReductionContext[problem_IBPReductionProblemIR, requirements_Association, backend_] := Module[
-  {validatedBackend, qualification, aliases, script},
+bladeReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
+  {validatedBackend, checked, reasons, aliases, script},
   validatedBackend = bladeBackendValidation[backend];
   If[FailureQ[validatedBackend], Return[validatedBackend]];
-  qualification = QualifyBladeIBPInput[problem, requirements];
-  If[FailureQ[qualification], Return[qualification]];
-  If[qualification[[2]]["Status"] =!= "Eligible",
-    Return[bladeBackendFailure["BladeIBPInputIneligible",
-      <|"Reasons" -> qualification[[2]]["Reasons"]|>]]];
+  checked = ValidateIBPReductionProblemIR[problem];
+  If[FailureQ[checked], Return[checked]];
+  reasons = ibpInputStructureReasons[problem];
+  If[reasons =!= {}, Return[bladeBackendFailure["UnsupportedBladeIBPInput", <|"Reasons" -> reasons|>]]];
   aliases = bladeAliasData[problem];
-  script = bladeBuildScript[qualification, backend, aliases];
+  script = bladeBuildScript[problem, backend, aliases];
   If[FailureQ[script], Return[script]];
-  <|"Backend" -> validatedBackend, "Qualification" -> qualification,
-    "Script" -> script|>
+  <|"Backend" -> validatedBackend, "Problem" -> problem, "Script" -> script|>
 ];
 
-bladeReductionJobContext[data_Association] := Module[{required, qualification},
-  required = {"Backend", "Qualification", "Script"};
-  If[
-    Sort[Keys[data]] =!= Sort[required] ||
-      ! MatchQ[data["Backend"], _BladeBackend] ||
-      ! MatchQ[data["Qualification"], _BackendInputQualificationIR] ||
-      ! StringQ[data["Script"]],
-    Return[bladeBackendFailure[
-      "InvalidBladeReductionJobData",
-      <|"Keys" -> Keys[data]|>
-    ], Module]
-  ];
-  qualification = ValidateBackendInputQualificationIR[data["Qualification"]];
-  If[
-    FailureQ[qualification] ||
-      qualification[[2, "Status"]] =!= "Eligible" ||
-      ! MatchQ[
-        qualification[[2, "Requirements", "Problem"]],
-        _IBPReductionProblemIR
-      ],
-    Return[bladeBackendFailure[
-      "InvalidBladeCompiledQualification"
-    ], Module]
-  ];
-  data
+bladeReductionJobContext[data_Association] := Module[{checked},
+  If[Sort[Keys[data]] =!= Sort[{"Backend", "Problem", "Script"}] ||
+      !MatchQ[data["Backend"], _BladeBackend] || !StringQ[data["Script"]],
+    Return[bladeBackendFailure["InvalidBladeReductionJobData", <|"Keys" -> Keys[data]|>]]];
+  checked = ValidateIBPReductionProblemIR[data["Problem"]];
+  If[FailureQ[checked], checked, data]
 ];
 
 bladeAliasData[
@@ -142,12 +121,11 @@ bladeRenderIntegral[
 ];
 
 bladeBuildScript[
-  qualification_BackendInputQualificationIR,
+  problem_IBPReductionProblemIR,
   backend_BladeBackend,
   aliasData_Association
 ] := Module[
   {
-    problem,
     problemData,
     backendData,
     family,
@@ -157,7 +135,6 @@ bladeBuildScript[
     parameterPlaceholderRules,
     lines
   },
-  problem = qualification[[2]]["Requirements"]["Problem"];
   problemData = problem[[2]];
   backendData = backend[[2]];
   family = problemData["Family"];
@@ -237,9 +214,9 @@ bladeResultPayloadValidation[
 ];
 
 CompileBladeReductionJob[
-  workID_, problem_IBPReductionProblemIR, requirements_Association, backend_BladeBackend
+  workID_, problem_IBPReductionProblemIR, backend_BladeBackend
 ] := Module[{context},
-  context = bladeReductionContext[problem, requirements, backend];
+  context = bladeReductionContext[problem, backend];
   If[FailureQ[context], Return[context]];
   BladeReductionJob[workID, context]
 ];
@@ -252,7 +229,7 @@ RunBladeReduction[job:BladeReductionJob[workID_,data_Association]] := Module[
   {context,backend,backendData,problem,problemData},
   context=bladeReductionJobContext[data];If[FailureQ[context],Return[context]];
   backend=context["Backend"];backendData=backend[[2]];
-  problem=context["Qualification"][[2,"Requirements","Problem"]];problemData=problem[[2]];
+  problem=context["Problem"];problemData=problem[[2]];
   If[!FileExistsQ[backendData["WolframKernel"]] ||
       !FileExistsQ[FileNameJoin[{backendData["PackageRoot"],"Blade.wl"}]],
     Return[bladeBackendFailure["BladeBackendFilesUnavailable"]]];

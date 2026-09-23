@@ -1,4 +1,4 @@
-(* Reconstruct every source after one reduction per proven family class.
+(* Reconstruct every source after one reduction per equivalent family class.
    Only the integral basis and the representative's reduction coefficients are
    relabelled. A source keeps its own combination, external factor, measure
    convention. This is reduction-level
@@ -34,7 +34,7 @@ ibpFamilySourceBackMap[expression_, member_Association, class_Association] := Mo
   (expression /. Thread[integrals -> mapped]) /. inverseRules
 ];
 
-(* Called only after the inventory, source projections, class witnesses and
+(* Called only after the inventory, source projections, class mappings and
    representative reductions have been checked by the public entrypoint. *)
 ibpFamilySourceReconstruction[
   source_Association, indexedMembers_Association,
@@ -114,7 +114,7 @@ ReconstructIBPFamilySources[
     If[FailureQ[validated], Return[validated, Module]];
     If[! FreeQ[reduction[[2, "Results"]],
           _Failure | $Failed | _Missing | _Real | Indeterminate | _DirectedInfinity],
-      Return[ibpFamilyInventoryFailure["IBPFamilySourceInvalidReductionEvidence",
+      Return[ibpFamilyInventoryFailure["IBPFamilySourceInvalidReductionResult",
         <|"ReductionID" -> reduction[[1]]|>], Module]
     ],
     {reduction, reductions}

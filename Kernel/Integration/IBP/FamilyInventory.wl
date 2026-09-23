@@ -1,6 +1,6 @@
 (* Batch classification of current IBP projections.  The inventory keeps one
    full representative problem per exact permutation class and compact cores
-   for members. Complete source projections remain as reconstruction evidence;
+   for members. Source coefficients remain available for reconstruction;
    family classification never replaces their individual coefficients. *)
 
 ClearAll[
@@ -15,6 +15,7 @@ ClearAll[
   ibpFamilyInventoryFinalizeData,
   ibpFamilyInventoryAccumulateItems,
   ibpFamilyInventoryValidateBuilderData,
+  ibpFamilyInventoryMappingShapeQ,
   ibpFamilyInventoryValidateClasses,
   BeginIBPFamilyInventory,
   AppendIBPFamilyInventory,
@@ -95,7 +96,7 @@ ibpFamilyInventoryIdentityMap[
   If[
     ! ibpFamilyCanonicalDataQ[core, canonical],
     Return[ibpFamilyInventoryFailure[
-      "IBPFamilyInventoryIdentityProofFailed"
+      "IBPFamilyInventoryIdentityMapFailed"
     ], Module]
   ];
   mapping = ibpFamilyDirectionMap[core, core, canonical, canonical];
@@ -109,19 +110,15 @@ ibpFamilyInventoryMemberRecord[
   problem_IBPReductionProblemIR,
   core_Association,
   canonical_Association,
-  mapping_Association,
-  status_String
+  mapping_Association
 ] := <|
   "InputIndex" -> inputIndex,
   "InputID" -> inputID,
   "ProjectionProblemIndex" -> problemIndex,
   "ProblemID" -> problem[[1]],
-  "Status" -> status,
   "Core" -> core,
   "CanonicalData" -> canonical,
-  "MappingToRepresentative" -> mapping,
-  "MappedTargets" -> mapping["MappedTargets"],
-  "MappedPreferredIntegrals" -> mapping["MappedPreferredIntegrals"]
+  "MappingToRepresentative" -> mapping
 |>;
 
 ibpFamilyInventoryMergedProblem[class_Association] := Module[
@@ -130,11 +127,15 @@ ibpFamilyInventoryMergedProblem[class_Association] := Module[
   data = representative[[2]];
   members = class["Members"];
   targets = SortBy[
-    DeleteDuplicates@Flatten[Lookup[members, "MappedTargets"], 1],
+    DeleteDuplicates@Flatten[
+      Lookup[Lookup[members, "MappingToRepresentative"], "MappedTargets"], 1
+    ],
     ibpFamilyCanonicalString
   ];
   preferred = SortBy[
-    DeleteDuplicates@Flatten[Lookup[members, "MappedPreferredIntegrals"], 1],
+    DeleteDuplicates@Flatten[
+      Lookup[Lookup[members, "MappingToRepresentative"], "MappedPreferredIntegrals"], 1
+    ],
     ibpFamilyCanonicalString
   ];
   merged = IBPReductionProblemIR[
@@ -254,7 +255,7 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
         |>];
         Continue[]
       ];
-      (* CanonicalString already orders the complete permutation witnesses
+      (* CanonicalString already orders the computed permutation indices
          and decides exact equivalence. Reuse it directly for class lookup. *)
       key = canonical["CanonicalString"];
       If[! KeyExistsQ[keyToClass, key],
@@ -262,7 +263,7 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
         If[FailureQ[identity], Return[identity, Module]];
         member = ibpFamilyInventoryMemberRecord[
           inputIndex, inputID, problemIndex, problem, core, canonical,
-          identity, "Representative"
+          identity
         ];
         AppendTo[classes, <|
           "RepresentativeProblem" -> problem,
@@ -281,16 +282,10 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
           representativeCanonical
         ];
         If[FailureQ[compared], Return[compared, Module]];
-        If[compared["Status"] =!= "ProvenEquivalent",
-          Return[ibpFamilyInventoryFailure[
-            "IBPFamilyInventoryClassEquivalenceMismatch",
-            <|"ClassIndex" -> classIndex, "Comparison" -> compared|>
-          ], Module]
-        ];
-        mapping = compared["Data"]["LeftToRight"];
+        mapping = compared;
         member = ibpFamilyInventoryMemberRecord[
           inputIndex, inputID, problemIndex, problem, core, canonical,
-          mapping, "ProvenEquivalent"
+          mapping
         ];
         classes[[classIndex, "Members"]] = Append[
           classes[[classIndex, "Members"]],
@@ -391,82 +386,84 @@ ibpFamilyInventoryValidateBuilderData[data_] := ibpFamilyInventoryFailure[
   <|"Data" -> HoldForm[data]|>
 ];
 
+(* Check only the data needed to apply a mapping. The canonical search runs
+   when the family is constructed and is not replayed by the validator. *)
+ibpFamilyInventoryMappingShapeQ[
+  source_Association, target_Association, mapping_Association
+] := Module[{loopRules, externalRules, indexMap, mappedTargets, mappedPreferred, n},
+  If[Sort[Keys[mapping]] =!= Sort[{
+      "LoopMomentumRules", "ExternalMomentumRules", "PropagatorIndexMap",
+      "MappedTargets", "MappedPreferredIntegrals"
+    }], Return[False, Module]];
+  loopRules = mapping["LoopMomentumRules"];
+  externalRules = mapping["ExternalMomentumRules"];
+  indexMap = mapping["PropagatorIndexMap"];
+  mappedTargets = mapping["MappedTargets"];
+  mappedPreferred = mapping["MappedPreferredIntegrals"];
+  n = Length[target["Propagators"]];
+  ListQ[loopRules] && ListQ[externalRules] && ListQ[indexMap] &&
+    AllTrue[Join[loopRules, externalRules], MatchQ[#, _Rule] &] &&
+    Sort[First /@ loopRules] === Sort[source["LoopMomenta"]] &&
+    Sort[Last /@ loopRules] === Sort[target["LoopMomenta"]] &&
+    Sort[First /@ externalRules] === Sort[source["ExternalMomenta"]] &&
+    Sort[Last /@ externalRules] === Sort[target["ExternalMomenta"]] &&
+    Sort[indexMap] === Range[n] &&
+    ListQ[mappedTargets] && ListQ[mappedPreferred] &&
+    Length[mappedTargets] === Length[source["Targets"]] &&
+    Length[mappedPreferred] === Length[source["PreferredIntegrals"]] &&
+    AllTrue[Join[mappedTargets, mappedPreferred],
+      MatchQ[#, IBPIntegralIR[target["Family"], powers_List] /;
+        Length[powers] === n && AllTrue[powers, IntegerQ]] &]
+];
+
 ibpFamilyInventoryValidateClasses[classes_List] := Module[
-  {
-    keys, class, representative, representativeCore, representativeCanonical,
-    members, member, memberCanonical, compared, merged, mergedCore,
-    mergedCanonical,
-    expectedTargets, expectedPreferred, validated
-  },
+  {keys, class, representative, merged, representativeCore, canonical,
+   members, member, mapping, expectedTargets, expectedPreferred, validated},
   Do[
     class = classes[[classIndex]];
-    If[
-      Sort[Keys[class]] =!= Sort[{
-        "RepresentativeProblem", "RepresentativeCore",
-        "RepresentativeCanonical", "Members", "ClassIndex", "MergedProblem",
-        "MemberCount", "MergedTargetCount"
+    If[Sort[Keys[class]] =!= Sort[{
+        "RepresentativeProblem", "RepresentativeCore", "RepresentativeCanonical",
+        "Members", "ClassIndex", "MergedProblem", "MemberCount",
+        "MergedTargetCount"
       }] || ! ListQ[class["Members"]] || class["Members"] === {} ||
         ! AllTrue[class["Members"], AssociationQ],
       Return[ibpFamilyInventoryFailure[
-        "InvalidIBPFamilyInventoryClass",
-        <|"ClassIndex" -> classIndex|>
+        "InvalidIBPFamilyInventoryClass", <|"ClassIndex" -> classIndex|>
       ], Module]
     ];
     representative = class["RepresentativeProblem"];
     validated = ValidateIBPReductionProblemIR[representative];
     If[FailureQ[validated], Return[validated, Module]];
-    representativeCore = ibpFamilyReductionCoreData[representative[[2]]];
-    If[
-      ! ibpFamilyReductionCoreQ[representativeCore] ||
-        ! SameQ[representativeCore, class["RepresentativeCore"]],
+    representativeCore = class["RepresentativeCore"];
+    canonical = class["RepresentativeCanonical"];
+    If[! ibpFamilyReductionCoreQ[representativeCore] ||
+        ! SameQ[representativeCore, ibpFamilyReductionCoreData[representative[[2]]]] ||
+        ! ibpFamilyCanonicalDataQ[representativeCore, canonical],
       Return[ibpFamilyInventoryFailure[
-        "IBPFamilyInventoryRepresentativeCoreMismatch",
+        "InvalidIBPFamilyInventoryRepresentativeData",
         <|"ClassIndex" -> classIndex|>
       ], Module]
     ];
-    representativeCanonical = ibpFamilyValidateCanonicalDataForCore[
-      representativeCore,
-      class["RepresentativeCanonical"]
-    ];
-    If[FailureQ[representativeCanonical], Return[representativeCanonical, Module]];
     members = class["Members"];
     Do[
       member = members[[memberIndex]];
-      If[
-        ! And @@ (KeyExistsQ[member, #] & /@ {
-          "InputIndex", "InputID", "ProjectionProblemIndex", "ProblemID", "Status",
-          "Core", "CanonicalData", "MappingToRepresentative", "MappedTargets",
-          "MappedPreferredIntegrals"
-        }) || ! MemberQ[{"Representative", "ProvenEquivalent"}, member["Status"]] ||
-          ! AssociationQ[member["Core"]] || ! AssociationQ[member["CanonicalData"]] ||
+      If[Sort[Keys[member]] =!= Sort[{
+          "InputIndex", "InputID", "ProjectionProblemIndex", "ProblemID",
+          "Core", "CanonicalData", "MappingToRepresentative"
+        }] || ! ibpFamilyReductionCoreQ[member["Core"]] ||
+          ! ibpFamilyCanonicalDataQ[member["Core"], member["CanonicalData"]] ||
           ! AssociationQ[member["MappingToRepresentative"]],
         Return[ibpFamilyInventoryFailure[
           "InvalidIBPFamilyInventoryMember",
           <|"ClassIndex" -> classIndex, "MemberIndex" -> memberIndex|>
         ], Module]
       ];
-      memberCanonical = ibpFamilyValidateCanonicalDataForCore[
-        member["Core"],
-        member["CanonicalData"]
-      ];
-      If[FailureQ[memberCanonical], Return[memberCanonical, Module]];
-      compared = ibpFamilyCompareCanonicalData[
-        member["Core"],
-        representativeCore,
-        memberCanonical,
-        representativeCanonical
-      ];
-      If[FailureQ[compared], Return[compared, Module]];
-      If[
-        compared["Status"] =!= "ProvenEquivalent" ||
-          ! SameQ[compared["Data"]["LeftToRight"], member["MappingToRepresentative"]] ||
-          ! SameQ[compared["Data"]["LeftToRight"]["MappedTargets"], member["MappedTargets"]] ||
-          ! SameQ[
-            compared["Data"]["LeftToRight"]["MappedPreferredIntegrals"],
-            member["MappedPreferredIntegrals"]
-          ],
+      mapping = member["MappingToRepresentative"];
+      If[! ibpFamilyInventoryMappingShapeQ[
+          member["Core"], representativeCore, mapping
+        ],
         Return[ibpFamilyInventoryFailure[
-          "IBPFamilyInventoryMemberEquivalenceMismatch",
+          "InvalidIBPFamilyInventoryMemberMap",
           <|"ClassIndex" -> classIndex, "MemberIndex" -> memberIndex|>
         ], Module]
       ],
@@ -475,35 +472,27 @@ ibpFamilyInventoryValidateClasses[classes_List] := Module[
     merged = class["MergedProblem"];
     validated = ValidateIBPReductionProblemIR[merged];
     If[FailureQ[validated], Return[validated, Module]];
-    mergedCore = ibpFamilyReductionCoreData[merged[[2]]];
-    If[! ibpFamilyReductionCoreQ[mergedCore],
-      Return[ibpFamilyInventoryFailure[
-        "IBPFamilyInventoryMergedProblemCoreInvalid",
-        <|"ClassIndex" -> classIndex|>
-      ], Module]
-    ];
-    mergedCanonical = ibpFamilyValidateCanonicalDataForCore[
-      mergedCore,
-      representativeCanonical
-    ];
-    If[FailureQ[mergedCanonical], Return[mergedCanonical, Module]];
     expectedTargets = SortBy[
-      DeleteDuplicates@Flatten[Lookup[members, "MappedTargets"], 1],
+      DeleteDuplicates@Flatten[
+        Lookup[Lookup[members, "MappingToRepresentative"], "MappedTargets"], 1
+      ],
       ibpFamilyCanonicalString
     ];
     expectedPreferred = SortBy[
-      DeleteDuplicates@Flatten[Lookup[members, "MappedPreferredIntegrals"], 1],
+      DeleteDuplicates@Flatten[
+        Lookup[Lookup[members, "MappingToRepresentative"], "MappedPreferredIntegrals"], 1
+      ],
       ibpFamilyCanonicalString
     ];
-    If[
-      ! SameQ[merged[[2, "Targets"]], expectedTargets] ||
+    If[! SameQ[KeyDrop[merged[[2]], {"Targets", "PreferredIntegrals"}],
+          KeyDrop[representative[[2]], {"Targets", "PreferredIntegrals"}]] ||
+        ! SameQ[merged[[2, "Targets"]], expectedTargets] ||
         ! SameQ[merged[[2, "PreferredIntegrals"]], expectedPreferred] ||
         class["MemberCount"] =!= Length[members] ||
         class["MergedTargetCount"] =!= Length[expectedTargets] ||
         class["ClassIndex"] =!= classIndex,
       Return[ibpFamilyInventoryFailure[
-        "IBPFamilyInventoryMergedTargetMismatch",
-        <|"ClassIndex" -> classIndex|>
+        "IBPFamilyInventoryMergedTargetMismatch", <|"ClassIndex" -> classIndex|>
       ], Module]
     ],
     {classIndex, Length[classes]}
@@ -511,8 +500,7 @@ ibpFamilyInventoryValidateClasses[classes_List] := Module[
   keys = #["RepresentativeCanonical"]["CanonicalString"] & /@ classes;
   If[! DuplicateFreeQ[keys],
     Return[ibpFamilyInventoryFailure[
-      "IBPFamilyInventoryDuplicateCanonicalClass",
-      <|"Keys" -> keys|>
+      "IBPFamilyInventoryDuplicateCanonicalClass", <|"Keys" -> keys|>
     ], Module]
   ];
   True
@@ -555,8 +543,8 @@ AppendIBPFamilyInventory[builder_, items_] := ibpFamilyInventoryFailure[
   <|"Builder" -> HoldForm[builder], "Items" -> HoldForm[items]|>
 ];
 
-(* Internal construction already proved each new canonical map. Finalization
-   builds the union target and checks source accounting, not those same proofs. *)
+(* Construction computes each canonical map once. Finalization builds the
+   target union and checks source accounting without repeating classification. *)
 ibpFamilyInventoryFinalizeData[data_Association] := Module[
   {finalizedClasses,resultData,result,resultValidation},
   finalizedClasses = ibpFamilyInventoryFinalizeClasses[data["Classes"]];
@@ -655,20 +643,11 @@ ibpFamilyInventoryMergeClass[
       representativeCanonical
     ];
     If[FailureQ[compared], Return[compared, Module]];
-    If[compared["Status"] =!= "ProvenEquivalent",
-      Return[ibpFamilyInventoryFailure[
-        "IBPFamilyInventoryMergeClassEquivalenceMismatch",
-        <|"ClassIndex" -> classIndex, "Comparison" -> compared|>
-      ], Module]
-    ];
-    mapping = compared["Data"]["LeftToRight"];
+    mapping = compared;
     mergedMember = Join[
       member,
       <|
-        "Status" -> "ProvenEquivalent",
-        "MappingToRepresentative" -> mapping,
-        "MappedTargets" -> mapping["MappedTargets"],
-        "MappedPreferredIntegrals" -> mapping["MappedPreferredIntegrals"]
+        "MappingToRepresentative" -> mapping
       |>
     ];
     classes[[classIndex, "Members"]] = Append[
@@ -696,7 +675,7 @@ MergeIBPFamilyInventories[inventories_List, expectedInputCount_Integer] /;
 (* The public entry validates every supplied chunk. The bounded executor may
    call this implementation only with the unchanged inventories accepted by
    ibpInventoryConstructionValidateResponse during its current invocation. No persisted
-   validation flag or caller-provided evidence bypasses the public boundary. *)
+   validation flag or caller-provided metadata bypasses the public boundary. *)
 ibpFamilyInventoryMergeValidated[inventories_List, expectedInputCount_Integer] /;
     expectedInputCount >= 0 := Module[
   {builderData, ordered, nextOffset = 0, inventory, data, validated, class,

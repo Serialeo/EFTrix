@@ -29,7 +29,7 @@ ibpSourceEvaluationReductionRecord[
     ], Module]
   ];
   If[reductionData["ProblemSignature"] =!= Hash[problem,"SHA256"],
-    Return[ibpSourceEvaluationFailure["IBPReductionProblemEvidenceMismatch",
+    Return[ibpSourceEvaluationFailure["IBPReductionProblemMismatch",
       <|"ProblemID"->problemID,"ReductionID"->reduction[[1]]|>],Module]];
   family = problemData["Family"];
   masters = DeleteDuplicates[reductionData["Masters"]];

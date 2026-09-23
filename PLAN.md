@@ -2,11 +2,15 @@
 
 ## 0. 当前实施起点
 
-开发基线是本地仓库的 `main`，全部计算在本地运行；已提交恢复入口为 Git `HEAD`（`git log -1` 确认），提交身份不代表物理验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
+开发基线是本地仓库的 `main`，全部计算在本地运行；已提交恢复入口为 Git `HEAD`，提交身份不代表物理验收。下述候选随源码提交，仍须按各自范围验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
 
 **已提交 `aaa7836`（已实施，仅做了加载检查）：** 删除逐源 cut 相空间积分链。删除的有：正光锥 chart、单横向 Fourier／Bessel、`t=r^2` 径向 Hankel、单标量 endpoint 标准化、端点收敛分析与证书、scalar moments 与公共 chart、单实／双实 Laplace、两体角积分、unit-endpoint 分解、`IRKampeDeFeriet`、null-eikonal 虚圈 Euler、coupled-transverse 表示，以及它们的 IR、公开入口、报告格式、FeynCalc 桥接项、变换资格类别和框架内部 `Endpoint` 上下文符号。请求级 `LightConeFrame`／`SquaredDistance` 构造器保留，移入 `Integration/Representations/RequestGeometry.wl`。fresh kernel 加载主包、SCET-II 模型和 EEC 问题声明，没有消息，源码身份校验通过；当前只剩 `DomainScaling` 与 `ZeroVariable` 两个约化模块。
 
-**删除后的能力状态：** 含 cut 粒子的任务没有积分路径，准入返回 `IntegrationMethodUnavailable`，不置零。EEC 一圈／二圈与 OPMC 的 Bare 请求因此都不能闭合。这是按原则六先删除错误实现的预期状态，不为恢复旧输出重建逐源链。先前 EEC 实测及其 Bare 表达式不作为新实现的对照基准。
+**当前能力状态：** 含 cut 粒子的完整请求仍没有完成解析积分的生产路径，准入返回 `IntegrationMethodUnavailable`，不置零。EEC 一圈／二圈与 OPMC 的 Bare 请求尚不能闭合。先前 EEC 实测及其 Bare 表达式不作为新实现的对照基准。
+
+**当前待验收候选：** 从降维前的 `CutPhaseSpaceIntegrandIR` 可建立带独立 `CutIntegration` 角色的全维任务；IBP 投影从实际无质量 cut delta／正能量对构造 cut 分母，cut 位随分母记录进入 family，不再固定为零。每条 cut 线的正能量方向保存在 `CutEnergyMomenta`，Kira 的 `cut_propagators` 处理反幺正的形式幂次规则；不以自造的边界状态阻止 Kira。Kira 3.1 adapter 已能渲染 cut／线性分母并读取当前 `masters` 文件；独立双 cut 合成投影、master-only 协议及非平凡 cut 指数的原生约化已做一次性检查，工作区已清理。这只检查局部程序链，真实 OPMC RR 的测量分离、区域约束、符号快度幂、实际 cut family 和全部来源接续尚未实施／验收。不要将该候选当作稳定能力或物理结果。
+
+**当前接口整改的待验收范围：** 后端编译直接消费问题与操作参数；IBP Compile 入口为三参数，QGRAF Run 在独占子目录中执行、解析、清理并返回 records；Born 分类接收两份 GraphGenerationResult，ledger 读取图阶段已有分类。解析结果使用表达式结构检查，不靠证书或后端成功文案判断数学完成。仍需真实工具输入的 FORM／Blade／NeatIBP 执行、QGRAF 并发及中止清理、跨 RequestID 的真实 Born／高阶通道，以及扩展解析表示的来源参数和类型覆盖验收；这些均不构成完整 Bare 或物理检验通过。其余既有候选保持各自下述验收边界。
 
 **用户决定（2026-09-22）：** 端点发散不再做专门路由，也不打补丁，统一用下面第 1 节的 reverse unitarity＋IBP 方案。master 的微分方程由 Kira 导出，交 Libra 求解。
 
@@ -29,33 +33,33 @@
 - 从当前任务的**实际测量／regulator 表达式**确定它依赖的 cut 动量线性组合 `q_j`，不读测量名称。EEC 的源复位移 `exp[i K.y]`（`y=b_perp+i tau(n+nbar)`）只依赖总 cut 动量 `K=sum k_i`。
 - 插入 `1 = Integral d^D K delta^D(K - sum k_i)`，把 `K` 变为外动量；测量因子只留在外层 `K` 积分中。
 - **准入条件：** 所有非整数幂、指数、theta 及其他非有理因子只依赖 `q_j`；内层核是 cut 动量与 loop 动量的标量积多项式分母之积（整数幂）。不满足时逐条给出 `NotApplicable` 原因，不猜测、不置零。已知不满足的输入：未观测 cut 粒子上的逐粒子非整数幂，例如 OPMC 未观测 gluon 的 Becher–Bell 因子（见 1.7）。依赖单个被测粒子动量的测量按 1.7 的一粒子单举形式处理。
-- `IntegralTaskIR` 已把 `delta^+(k^2)` 消去为光锥坐标（`k^+`、`k_perp`，Jacobian `1/(2k^+)`）。R1 必须用 `OnShellParameterization` 证据中的动量规则精确恢复协变形式 `d^D k delta^+(k^2)`，并逐项核对 Jacobian 与正能量域；若无法精确恢复，改在 OnShell 参数化之前分支。二选一需先核对现有数据流后决定，不能两条路径并存。
+- 当前待验收候选选择在 `CutPhaseSpaceIntegrandIR` 降维之前建立协变任务，保留原 `d^D k delta^+(k^2)` 数据，不反演已消去的坐标。下一步须把本次 materialized 对象接入 Bare 源的 RR 聚合与区域展开，证明逐源身份和约束没有丢失；当前 `BuildIntegralTaskIR[materialized,problem]` 只是显式入口，尚未被请求级编排调用。
 
 ### 1.2 R2 reverse unitarity 族构造
 
-- `delta^+(k_i^2)` 写成 cut propagator `1/k_i^2`，标记为 cut。`theta(k^0)` 由 cut 语义承载：IBP 边界项只在 `k=0` 的零测度集上，维数正规化下为零；这一条写入 `IBPBoundaryTerms` 的假设。
+- `delta^+(k_i^2)=theta(k_i^0) delta(k_i^2)` 映射为有 cut 标记的形式 propagator；`CutEnergyMomenta` 逐线保存 theta 的能量参数。Kira 处理 cut 幂次与非正幂为零的反幺正代数，后续 master 的边界值仍必须按记录的正能量支撑和原测度约定求取；当前不宣称任意 regulator 下的零动量边界项自动为零。
 - `delta^D(K-sum k)` 消去一个 cut 动量，或改写为 cut 线性传播子，两者择一并记录。
 - eikonal 分母 `1/(n.k +- i0)` 成为线性传播子，处方逐条保留；虚 loop 传播子原样进入族。
 - 外动量 `K,n,nbar`，标量积 `n^2=nbar^2=0`、`n.nbar` 由 light-cone frame 给出；不变量 `K^2, n.K, nbar.K`。数值不设为 1，尺度保持符号。
-- 复用 `LoopScalarization`／`FamilyCoordinates` 的完整标量积闭合、辅助传播子补齐和受处方保护的精确部分分式；这些现有算法当前只接受 full-virtual 族，需扩展到 cut 与线性传播子。
-- `IBPReductionProblemIR` 已有 `Cut` 字段。新增的变换资格类别 `ReverseUnitarity` 在实现并通过检查后才设为 Qualified。
+- 当前待验收候选已使 `LoopScalarization`／`FamilyCoordinates` 从实际 cut 分母传递 cut 位，阻止 cut 分母的普通代数消去与未经证明的相关分母部分分式。仍需用真实 RR 输入验证完整重构、共同外动量插入、处方与 cut 边界条件；符号非整数分母幂尚无表示。
+- `IBPReductionProblemIR` 已有 `Cut` 字段。后续直接在实际 cut 族构造与 Kira 输入处检查数学条件，并以真实 RR 输入核对接续；不为 reverse unitarity 另设资格状态。
 
 ### 1.3 R3 跨源合并同类项
 
 - 先用 `FamilyEquivalence`（loop／外动量置换、传播子重排）把全部源的族映射到代表族，再把系数按相同族积分 `IBPIntegralIR` 精确求和。合并后的目标集合与线性组合是交给 Kira 的唯一输入。
-- 映射必须保持 cut 标记、处方和 `K` 的身份。映射不成立时记 `Undetermined`，分属不同族，不强行合并。
+- 映射必须保持 cut 标记、处方和 `K` 的身份。没有当前算法支持的映射时，各族分别保留，不强行合并。
 - 请求级集合在全部源准入后才封闭（沿用现有共同求和协议），不把成员前缀当成完整组。
 
 ### 1.4 R4 Kira reduction（cut＋线性传播子）
 
-当前 adapter 只接受无 cut 的二次传播子族（`KiraCutFamilyNotSupportedInCurrentAdapter`）。需要：
+当前待验收 adapter 候选已能渲染受检的 cut 二次壳和线性一般传播子，并完成双 cut 合成族的一次非平凡目标约化。继续完成：
 
-- 渲染线性／双线性传播子与 `cut_propagators`，并按当前 Kira 版本的 YAML 语法核对；
+- 在真实 OPMC RR 线性分母和 cut 族上核对 Kira 约化、归一化及 master closure；
 - 外动量 `K,n,nbar` 的 kinematics、`n.nbar` 与不变量的量纲；
 - 扩展正规化还原：线性传播子的整体因子与处方，以及 cut 传播子的归一化约定；
 - 结果解析与现有 `ReductionResults` 的 target/master closure 检查。
 
-接受结果只依据真实退出状态、结构化输出和精确系数。本地 toolchain 已安装 Kira 3.1（FireFly＋FLINT，带修正 Apple arm64 上 `long double` 模乘错误的本地补丁）与 Fermat 7.9b；一圈无质量泡泡的无 cut 族已经 adapter 实际约化并通过独立 IBP 恒等式核对。cut／线性传播子的渲染与结果核对仍待实施。
+接受结果只依据真实退出状态、结构化输出和精确系数。本地 toolchain 已安装 Kira 3.1 与 Fermat 7.9b。双 cut 合成族已完成 master-only 协议和一个非平凡指数的原生约化检查；这不检验 OPMC 物理量。Kira 3 的 `symbolic_ibp` 可为符号传播子指数提供候选表示，但当前 IR、job renderer、系数解析与求值契约都没有实现，须在真实符号快度幂进入 RR 族前统一设计。
 
 ### 1.5 R5 master 求值：Kira 导出微分方程，Libra 求解
 
@@ -92,7 +96,7 @@
 
 - **满足准入**：collinear 约束和源 Fourier 因子只依赖 `P_c`、`K_s` 两个总动量，作为外动量插入即可。有限支撑删除后，soft 与 zero-bin 在条件 1 实施后由缩放证明为零，不进入 reverse unitarity 族；主要计算量在 n̄-collinear 贡献。
 - **测量需要一粒子单举形式**：探测器依赖被测粒子动量 `p_r` 本身，所以 `p_r` 也必须成为外动量。插入 `d^D p_r delta^+(p_r^2)`，被测粒子不进入族积分；族在固定 `p_r` 下对其余未观测粒子积分，外层再对 `p_r` 积分。于是族的外动量为 `P_c, K_s, p_r, n, nbar`，其中 `p_r` 属于 `P_c` 或 `K_s` 之一，由 cut 的粒子归属精确确定。R1 须把"测量依赖的线性组合"推广为"总动量与单个被测粒子动量"两类，仍从实际测量表达式判定，不读测量名称。
-- **阻塞项**：未观测 cut gluon 的 Becher–Bell 因子是线性传播子 `n.k_g` 的符号非整数指数 `-eta`，不满足整数指数。可选方向：(a) 使用支持符号传播子指数的 IBP 后端，须先实测确认 Kira 或其他候选后端的实际支持情况，不凭记忆断言；(b) 改用只依赖测量组合的快度正则化，这是物理声明的改变，只能由用户决定；(c) 把每个 gluon 的 `n.k_g` 也设为外变量，但这会使族退化为逐粒子积分，失去合并同类项的意义，不作为一般方案。决定之前 OPMC cut 贡献保持未实现；EEC 不受此影响，先行。
+- **阻塞项**：未观测 cut gluon 的 Becher–Bell 因子是线性传播子 `n.k_g` 的符号非整数指数 `-eta`，不满足当前 IR 的整数指数契约。Kira 3 已提供 `symbolic_ibp`，但当前 IR、job 渲染、系数解析和 master 求值尚未接入，也未实测其与当前 cut 族的组合；下一步按实际 OPMC 因子建立符号基准指数与整数偏移的表示并做本机 Kira 检查。改变快度正则化属于物理声明变更，不能由程序自行代换。完成前 OPMC cut 贡献保持未实现。
 - **纯虚贡献**不需要外动量插入，继续走现有 full-virtual 族与 IBP 路径，使用同一 Kira 后端。**RV 贡献**的虚 loop 与 cut 动量在同一族中约化，不先对虚圈单独积分。
 
 ### 1.8 实施顺序与验收
@@ -134,7 +138,7 @@
 
 ## 5. 按需扩展
 
-只有真实请求需要时才实施：subleading-power EFT；其他 EFT 模型、Glauber、一般 `n_f`；更一般 multiplicity／运动学；当前 proof scope 外的 integral equivalence 或 momentum rerouting；支持符号指数的 IBP 后端；其他外部解析后端。接入新后端先定义：IR 到目标表示的精确变换；domain／branch／prescription／boundary／normalization 证据；输入资格；精确结果解析与来源回装；失败与临时通信清理。
+只有真实请求需要时才实施：subleading-power EFT；其他 EFT 模型、Glauber、一般 `n_f`；更一般 multiplicity／运动学；当前算法范围外的 integral equivalence 或 momentum rerouting；支持符号指数的 IBP 后端；其他外部解析后端。接入新后端先定义：IR 到目标表示的精确变换及所需 domain／branch／prescription／boundary／normalization 条件；输入准入；精确结果解析与来源回装；失败与临时通信清理。
 
 ## 6. 完成标准
 

@@ -60,7 +60,7 @@ executionSendWork[kernel_, index_Integer, item_] := With[{i = index, packet = it
    return packet. This lets backend CheckAbort/WithCleanup run and exposes a
    cleanup Failure. Abort[kernel] would flush that packet. No WaitAll drain. *)
 executionCleanupWorkers[owned_List, active_List, seconds_] := Module[
-  {pending = active, issues = {}, cancellations = {}, value, started = AbsoluteTime[], closed, remaining},
+  {pending = active, issues = {}, cancellations = {}, value, started = AbsoluteTime[], closed, remaining, cleanupFailures},
   pending = Select[pending, Function[entry,
     If[MemberQ[Kernels[], entry["Kernel"]], True,
       AppendTo[issues, <|"Stage" -> "WorkerUnavailable",
@@ -82,6 +82,12 @@ executionCleanupWorkers[owned_List, active_List, seconds_] := Module[
         value = Check[Parallel`Developer`ReceiveIfReady[entry["Kernel"]], $Failed];
         If[value === Parallel`Developer`$NotReady || value === $Failed, True,
           AppendTo[cancellations, <|"Work" -> KeyDrop[entry, "Kernel"], "Result" -> value|>];
+          cleanupFailures = Cases[value, failure : Failure[
+            "BackendCleanupFailed" | "BackendAbortCleanupFailed" | "BackendResultCleanupFailed" |
+              "ExecutionSessionCleanupFailed" | "WorkerStageCleanupFailed" | "ParallelCleanupIncomplete",
+            _Association] :> failure, {0, Infinity}];
+          If[cleanupFailures =!= {}, AppendTo[issues, <|"Stage" -> "WorkerResourceCleanup",
+            "Work" -> KeyDrop[entry, "Kernel"], "Failures" -> cleanupFailures|>]];
           False
         ]
       ]

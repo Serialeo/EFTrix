@@ -171,7 +171,7 @@ integralCompileReduction[name_String,spec_Association] := Module[
 IntegralReductionNotApplicable[reason_String] := IntegralReductionNotApplicable[reason,<||>];
 
 (* The rule matches structure only. Its explicit When predicate has the same
-   error semantics as Prepare; the matcher must never hide a failed proof.
+   error semantics as Prepare; the matcher must never hide a failed applicability check.
    The RHS is held until execution and is never rematched or pre-evaluated. *)
 integralCompileReductionRule[name_String,rule_RuleDelayed] := Module[{left,right},
   left=Extract[rule,1,HoldComplete];right=Extract[rule,2,HoldComplete];

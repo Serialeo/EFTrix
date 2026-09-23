@@ -1,5 +1,5 @@
-(* Qualification for the exact-algebra scope supported by this FORM adapter. *)
-ClearAll[formExactAlgebraOrdinaryQ,formExactAlgebraQualificationReasons,QualifyFORMExactAlgebraInput,QualifyFORMIntegralTaskInput];
+(* Exact Laurent input preparation for the FORM adapter. *)
+ClearAll[formExactAlgebraOrdinaryQ,formExactAlgebraInputReasons,formExactAlgebraInput];
 
 formExactAlgebraOrdinaryQ[expression_, declarations_List] := Which[
   IntegerQ[expression] || MatchQ[expression, _Rational],
@@ -16,7 +16,7 @@ formExactAlgebraOrdinaryQ[expression_, declarations_List] := Which[
     False
 ];
 
-formExactAlgebraQualificationReasons[
+formExactAlgebraInputReasons[
   domain_CoefficientDomainIR,
   declarations_List,
   denominator_
@@ -58,7 +58,7 @@ formExactAlgebraQualificationReasons[
   reasons
 ];
 
-QualifyFORMExactAlgebraInput[
+formExactAlgebraInput[
   expression_,
   requirements_Association
 ] := Module[
@@ -72,16 +72,14 @@ QualifyFORMExactAlgebraInput[
     domainData,
     ordinary,
     denominator,
-    reasons,
-    object,
-    validation
+    reasons
   },
   required = {"Variables", "Parameters"};
   missing = Select[required, ! KeyExistsQ[requirements, #] &];
-  If[missing =!= {},
+  If[missing =!= {} || Complement[Keys[requirements], required] =!= {},
     Return[coefficientDomainFailure[
-      "IncompleteFORMExactAlgebraQualificationRequirements",
-      <|"MissingKeys" -> missing|>
+      "IncompleteFORMExactAlgebraInputDeclarations",
+      <|"MissingKeys" -> missing, "UnknownKeys" -> Complement[Keys[requirements], required]|>
     ]]
   ];
   variables = requirements["Variables"];
@@ -104,102 +102,21 @@ QualifyFORMExactAlgebraInput[
     Quiet@Check[Denominator[Together[ordinary]], Missing["Unavailable"]],
     Missing["NotRational"]
   ];
-  reasons = formExactAlgebraQualificationReasons[
+  reasons = formExactAlgebraInputReasons[
     domain,
     declarations,
     denominator
   ];
-  object = BackendInputQualificationIR[
-    "FORMExactAlgebra",
-    <|
-      "Status" -> If[reasons === {}, "Eligible", "Ineligible"],
-      "CoefficientDomain" -> domain,
-      "Denominator" -> denominator,
-      "SpecialKinematicDegeneracyRisk" ->
-        coefficientDomainSpecialKinematicRiskQ[denominator, declarations],
-      "Requirements" -> <|
-        "Variables" -> variables,
-        "Parameters" -> parameters,
-        "Representation" -> "ExactLaurentPolynomial"
-      |>,
-      "Reasons" -> reasons
-    |>
-  ];
-  validation = ValidateBackendInputQualificationIR[object];
-  If[FailureQ[validation], validation, object]
+  If[reasons =!= {}, Return[coefficientDomainFailure[
+    "UnsupportedFORMExactAlgebraInput", <|"Reasons" -> reasons|>]]];
+  <|"Expression" -> ordinary, "Variables" -> variables, "Parameters" -> parameters|>
 ];
 
-QualifyFORMExactAlgebraInput[expression_, requirements_] :=
+formExactAlgebraInput[expression_, requirements_] :=
   coefficientDomainFailure[
-    "InvalidFORMExactAlgebraQualificationInput",
+    "InvalidFORMExactAlgebraInput",
     <|
       "Expression" -> HoldForm[expression],
       "Requirements" -> HoldForm[requirements]
     |>
   ];
-
-QualifyFORMIntegralTaskInput[
-  task : IntegralTaskIR[_, data_Association]
-] := Module[
-  {
-    validated,
-    evidence,
-    unqualifiedEvidence,
-    qualification,
-    qualificationData,
-    requirements,
-    object,
-    validation
-  },
-  validated = ValidateIntegralTaskIR[task];
-  If[FailureQ[validated], Return[validated]];
-  evidence = BuildIntegralTaskTransformEvidence[task];
-  If[FailureQ[evidence], Return[evidence]];
-  unqualifiedEvidence = Select[
-    evidence,
-    MatchQ[#, TransformEvidenceIR[_, evidenceData_Association] /;
-      evidenceData["Status"] =!= "Qualified"] &
-  ];
-  requirements = <|
-    "Variables" -> integralTaskCoefficientVariables[task],
-    "Parameters" -> integralTaskCoefficientParameters[task]
-  |>;
-  qualification = QualifyFORMExactAlgebraInput[
-    data["Expression"],
-    requirements
-  ];
-  If[FailureQ[qualification], Return[qualification]];
-  qualificationData = qualification[[2]];
-  If[unqualifiedEvidence =!= {},
-    qualificationData = Join[
-      qualificationData,
-      <|
-        "Status" -> "Ineligible",
-        "Reasons" -> Append[
-          qualificationData["Reasons"],
-          <|
-            "Code" -> "UnqualifiedIntegralTransformEvidence",
-            "EvidenceIDs" -> (#[[1]] & /@ unqualifiedEvidence)
-          |>
-        ]
-      |>
-    ]
-  ];
-  object = BackendInputQualificationIR[
-    "FORMExactAlgebra",
-    Join[
-      qualificationData,
-      <|"Requirements" -> Join[
-        qualificationData["Requirements"],
-        <|"TransformEvidence" -> evidence|>
-      ]|>
-    ]
-  ];
-  validation = ValidateBackendInputQualificationIR[object];
-  If[FailureQ[validation], validation, object]
-];
-
-QualifyFORMIntegralTaskInput[task_] := coefficientDomainFailure[
-  "InvalidFORMIntegralTaskQualificationInput",
-  <|"Task" -> HoldForm[task]|>
-];
