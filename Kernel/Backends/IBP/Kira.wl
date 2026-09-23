@@ -23,6 +23,7 @@ ClearAll[
   kiraOutputPayload,
   kiraParseOutputExpression,
   kiraParseMasters,
+  kiraCompleteMasterTargets,
   CompileKiraReductionJob,
   RunKiraReduction
 ];
@@ -428,6 +429,15 @@ kiraParseMasters[
   ]
 ];
 
+(* Kira writes no reduction rule for a requested integral that is itself a
+   master; it appears only in the master list. Such a target reduces to
+   itself. Every other target must still carry an explicit Kira rule. *)
+kiraCompleteMasterTargets[rules_List, masters_List, targets_List] := Join[
+  rules,
+  (# -> #) & /@ Select[targets,
+    MemberQ[masters, #] && ! MemberQ[First /@ rules, #] &]
+];
+
 (* For D_i = a_i d_i, I_D(n) = Product[a_i^-n_i] I_d(n).
    Convert both sides of every returned rule back to the original family. *)
 kiraRestorePropagatorNormalization[rules_List, qualification_BackendInputQualificationIR] := Module[
@@ -479,6 +489,8 @@ RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
     If[FailureQ[parsedRules],Return[parsedRules,Module]];
     masters=kiraParseMasters[masterText,context["AliasData"],problem];masterText=.;
     If[FailureQ[masters],Return[masters,Module]];
+    If[!ListQ[parsedRules],Return[kiraBackendFailure["KiraResultRulesInvalid"],Module]];
+    parsedRules=kiraCompleteMasterTargets[parsedRules,masters,problem[[2,"Targets"]]];
     payload=ibpValidateReductionRules[parsedRules,masters,problem];
     If[FailureQ[payload],Return[payload,Module]];
     parsedRules=kiraRestorePropagatorNormalization[payload["Results"],qualification];

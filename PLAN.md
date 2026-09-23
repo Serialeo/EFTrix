@@ -55,7 +55,7 @@
 - 扩展正规化还原：线性传播子的整体因子与处方，以及 cut 传播子的归一化约定；
 - 结果解析与现有 `ReductionResults` 的 target/master closure 检查。
 
-接受结果只依据真实退出状态、结构化输出和精确系数。本地尚未安装 Kira（及 FireFly／Fermat），R4 之前须先在本地安装并在 `Config/local.env` 中配置。
+接受结果只依据真实退出状态、结构化输出和精确系数。本地 toolchain 已安装 Kira 3.1（FireFly＋FLINT，带修正 Apple arm64 上 `long double` 模乘错误的本地补丁）与 Fermat 7.9b；一圈无质量泡泡的无 cut 族已经 adapter 实际约化并通过独立 IBP 恒等式核对。cut／线性传播子的渲染与结果核对仍待实施。
 
 ### 1.5 R5 master 求值：Kira 导出微分方程，Libra 求解
 

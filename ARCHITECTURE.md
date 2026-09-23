@@ -499,7 +499,7 @@ worker 对整块调用内部增量累积与 finalize，不逐项穿过公开 App
 
 传播子先按精确二次型重建 `a (q^2 - m^2)`；资格与渲染共享同一正规形，不依赖是否写成展开多项式。当前允许的整体因子 a 是保持标准 +i0 的正有理数；结果按目标与主积分的传播子指数同时还原整体因子，不能漏乘。未能重建的结构在资格阶段明确失败。
 
-当前 Kira 路径保留完整符号尺度，不输出 `symbol_to_replace_by_one`，也不从 NumericRules 猜测尺度归一化。NumericRules 不代表物理尺度替换。cut、非标准 pole、非独立外动量和 preferred masters 等当前 direct scope 限制仍明确报告；`SourceTask` 只有在存在来源匹配的 qualified `IBPFamilyProjection` 时才通过公共结构门，之后仍必须满足 Kira 自己的二次传播子等限制。当前 direct-family 原生接口保留完整符号尺度、二次型与正有理整体因子还原；执行器依据真实退出状态、当前结构化输出、target/master coverage 和精确系数接受结果，不依赖日志中的 FireFly 文案。新的共享目录与进程生命周期仍须真实 Kira 验收，见 PLAN。若原始计算／解析失败后清理也失败，返回的 `Failure` 同时保留原始失败与 `CleanupFailure`／未清理路径；general-polynomial/eikonal family 不通过扩张这个 renderer 来处理，而走下一节的 NeatIBP 方程链。
+Kira 对本身就是 master 的请求积分不输出约化规则，只把它列入 master 表；adapter 只对这类目标补上恒等规则 `t -> t`，其余缺失目标仍按 target 覆盖失败处理。当前 Kira 路径保留完整符号尺度，不输出 `symbol_to_replace_by_one`，也不从 NumericRules 猜测尺度归一化。NumericRules 不代表物理尺度替换。cut、非标准 pole、非独立外动量和 preferred masters 等当前 direct scope 限制仍明确报告；`SourceTask` 只有在存在来源匹配的 qualified `IBPFamilyProjection` 时才通过公共结构门，之后仍必须满足 Kira 自己的二次传播子等限制。当前 direct-family 原生接口保留完整符号尺度、二次型与正有理整体因子还原；执行器依据真实退出状态、当前结构化输出、target/master coverage 和精确系数接受结果，不依赖日志中的 FireFly 文案。新的共享目录与进程生命周期仍须真实 Kira 验收，见 PLAN。若原始计算／解析失败后清理也失败，返回的 `Failure` 同时保留原始失败与 `CleanupFailure`／未清理路径；general-polynomial/eikonal family 不通过扩张这个 renderer 来处理，而走下一节的 NeatIBP 方程链。
 
 ### 6.10 NeatIBP→Kira user-defined-system 接口
 
