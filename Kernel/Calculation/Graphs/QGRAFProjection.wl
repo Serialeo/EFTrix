@@ -1,4 +1,4 @@
-(* EFT/Calculation-side projection into the backend-neutral QGRAF 3.6 contract.
+(* EFT/Calculation-side projection into the backend-neutral QGRAF 4 contract.
    This file may understand compiled EFT structures.  Backends/QGRAF.wl must not. *)
 
 ClearAll[
@@ -37,7 +37,7 @@ ClearAll[
   qgrafProjectionPropagatorAliasKey,
   qgrafProjectionTopologyLoopOrder,
   qgrafProjectionBuild,
-  CompileQGRAF36Job
+  CompileQGRAF4Job
 ];
 
 qgrafProjectionStableKey[expr_] := ToString[
@@ -352,13 +352,13 @@ qgrafProjectionCompileExternalDeclarations[
     <|
       "StableFieldID" -> sourceScaffolding["AntiT"]["StableSourceFieldID"],
       "QGRAFProcessFieldAlias" -> sourceScaffolding["T"]["SourceAlias"],
-      "MomentumLabel" -> "q",
+      "MomentumLabel" -> "qo",
       "RetainOutput" -> True
     |>,
     <|
       "StableFieldID" -> sourceScaffolding["AntiT"]["AuxiliaryFieldID"],
       "QGRAFProcessFieldAlias" -> sourceScaffolding["T"]["AuxiliaryAlias"],
-      "MomentumLabel" -> "qaux",
+      "MomentumLabel" -> "qauxo",
       "RetainOutput" -> False
     |>
   }
@@ -664,10 +664,10 @@ qgrafProjectionBuild[
   |>
 ];
 
-CompileQGRAF36Job[
+CompileQGRAF4Job[
   workID_,
   problem_CompiledMatrixElementProblem,
-  backend : QGRAFBackend["3.6", _Association]
+  backend : QGRAFBackend["4.0", _Association]
 ] := Module[{projection = qgrafProjectionBuild[problem]},
-  If[FailureQ[projection], projection, qgraf36BuildJob[workID, projection, backend]]
+  If[FailureQ[projection], projection, qgraf4BuildJob[workID, projection, backend]]
 ];

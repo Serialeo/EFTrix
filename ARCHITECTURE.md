@@ -86,7 +86,7 @@ Get[FileNameJoin[{projectRoot, "Kernel", "EFTrix", "Physics", "SCETII.wl"}]];
 | `Integration/` | 积分任务、参数化表示、具体 evaluator、IBP 族处理，以及显式步骤组合。变换对象的算法条件由其所属模块负责。 | 完整物理请求编排、按图号分派答案或失败后擅自换路线。 |
 | `Execution/` | 有界任务队列、串并行执行边界，以及调用所拥有的外部进程与通信目录生命周期。 | 识别 Euler、Laplace、物理通道或决定积分数学。 |
 | `Diagnostics/` | 消费同次输入和已得到的结果，构造逐贡献诊断。 | 重新积分、选择积分分组或产生独立科研结果。 |
-| `Backends/QGRAF.wl` | QGRAF 3.6 协议渲染、执行、结构解析和通信资源处理。 | 模型选择、贡献物理完备性或最终计算成功判定。 |
+| `Backends/QGRAF.wl` | QGRAF 4 协议渲染、执行、结构解析和通信资源处理。 | 模型选择、贡献物理完备性或最终计算成功判定。 |
 | `Presentation/` | 已物化数学表达式的只读视图和公开对象摘要显示。 | 校验整棵来源树、求值或保存另一套结果。 |
 | `Examples/OPMC/` | current-soft 物理问题及 detector 参数声明。 | 通用算法实现、永久程序测试或运行结果存档。 |
 
@@ -173,7 +173,7 @@ projector 入口拒绝未声明对称性的空间，并在 projector 的 trace�
 ```text
 model + source contract + CalculationRequest
     → CompileMatrixElementProblem（内部单次解析）→ CompiledMatrixElementProblem
-    → CompileQGRAF36Job → RunQGRAF36 → ParseQGRAF36Output
+    → CompileQGRAF4Job → RunQGRAF4 → ParseQGRAF4Output
     → BuildForwardGraphIRFromQGRAF
     → BuildCutGraphRecords
     → RouteCutGraphMomenta
@@ -735,20 +735,22 @@ inverse conversion 不保存或返回 source expression 的副本。`FeynCalcExp
 
 增广 loop 数从完整有限顶点集的 valence/coupling 线性恒等式推导：bulk 使用 degree-2，source 使用物理 degree；coupling budget 与源数须给出唯一非负整数。线性关系不存在或预算未消去解的歧义时拒绝。它不是把用户 LoopOrder 当成 QGRAF topology loops，也不由 Born 的最小粒子数猜测。当前 scope 仍为两个标签源，不宣称任意多算符插入。
 
-公开接口为 `CompileQGRAF36Job[workID, compiledProblem, backend]`、`RunQGRAF36[job]`、`ParseQGRAF36Output[job]`。`backend` 使用 `QGRAFBackend["3.6", <|"Executable" -> executable, "JobDirectory" -> directory|>]`；路径由调用者提供，本机配置见 AGENT，不写入通用算法。
+公开接口为 `CompileQGRAF4Job[workID, compiledProblem, backend]`、`RunQGRAF4[job]`、`ParseQGRAF4Output[job]`。`backend` 使用 `QGRAFBackend["4.0", <|"Executable" -> executable, "JobDirectory" -> directory|>]`；路径由调用者提供，本机配置见 AGENT，不写入通用算法。
 
-每个 job 使用固定文件名 `qgraf.dat`、`qgraf36.model`、`qgraf36.sty`、`qgraf36.out`。目录必须是本次获授权、已建立的独占通信目录，不能拿用户既有目录或另一个正在运行的 job 来测试清理。
+当前对接 QGRAF 4.0.6（第 4 版输入规范）。控制文件 `qgraf4.dat` 作为命令行参数传入（QGRAF 4 没有默认控制文件名）；model 文件先声明 vertex function（`v`、`r` 为一般函数，进入 `vsum` 的微扰阶别名为 integer 函数），不声明未使用的常量；入射与出射外腿使用互不相同的动量标识（`q`／`qaux` 与 `qo`／`qauxo`），这些标识只进入 provenance，动量路由由 EFTrix 重新构造；超过 120 字符的语句只在分隔符后以反斜杠续行。QGRAF 4 在输入错误时也以退出码 0 结束，因此是否成功以输出文件存在及机器协议头尾完整为准。
+
+每个 job 使用固定文件名 `qgraf4.dat`、`qgraf4.model`、`qgraf4.sty`、`qgraf4.out`。目录必须是本次获授权、已建立的独占通信目录，不能拿用户既有目录或另一个正在运行的 job 来测试清理。
 
 | 操作 | 当前行为与调用者职责 |
 | --- | --- |
 | 编译 job | 生成文本和 projection，不代表已经执行 QGRAF。 |
 | 执行前 | 先验证文件布局，再检查目录和输入；已有任何固定通信文件均报冲突，不覆盖、删除或复用陈旧输出。 |
-| `RunQGRAF36` 成功 | 返回进程结果，输入/输出暂留给随后的解析；调用者必须继续 Parse，不能把此返回值当成图记录或最终结果。 |
+| `RunQGRAF4` 成功 | 返回进程结果，输入/输出暂留给随后的解析；调用者必须继续 Parse，不能把此返回值当成图记录或最终结果。 |
 | 执行失败/中止 | 写入失败不得启动后端；部分写入、启动/退出错误及中止路径尝试清理本次文件，清理失败须报告。不能终止其他任务。 |
-| `ParseQGRAF36Output` | 完整验证后返回图记录列表，随后清理固定通信文件；正常失败及解析中止也执行清理。该入口消费的是当前 job 的通信文件，不能用来反复读取先前作业结果。 |
+| `ParseQGRAF4Output` | 完整验证后返回图记录列表，随后清理固定通信文件；正常失败及解析中止也执行清理。该入口消费的是当前 job 的通信文件，不能用来反复读取先前作业结果。 |
 | 目录清理 | 程序不递归删除调用者目录。调用者在文件清理结束后，只删除本任务自行建立且已空的目录；系统强制终止造成的残留须核实后报告。 |
 
-机器协议头尾是 `EFTrixQGRAF36|3.6` 与 `ENDEFTrixQGRAF36`。解析逐记录执行，保留空记录以便拒绝非法空白；检查数字完整性、有理数分母、字段数、别名、block 闭合、引用和重复 diagram ID。尾后内容、截断或垃圾不能成为成功的空列表/前缀列表。
+机器协议头尾是 `EFTrixQGRAF4|4.0` 与 `ENDEFTrixQGRAF4`。解析逐记录执行，保留空记录以便拒绝非法空白；检查数字完整性、有理数分母、字段数、别名、block 闭合、引用和重复 diagram ID。尾后内容、截断或垃圾不能成为成功的空列表/前缀列表。
 
 合法零图输出只有在头尾和结构均有效时才返回 `{}`；这只表示该后端任务生成零图，不证明整个计算为零。不可读文件或解析失败返回失败，清理失败不能被成功结果覆盖。
 

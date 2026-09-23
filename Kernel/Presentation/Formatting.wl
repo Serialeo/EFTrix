@@ -355,11 +355,11 @@ EFTrix`CompiledMeasurementIR /: Format[
   }
 ];
 
-EFTrix`QGRAF36Job /: MakeBoxes[
-  object : EFTrix`QGRAF36Job[_, _Association],
+EFTrix`QGRAF4Job /: MakeBoxes[
+  object : EFTrix`QGRAF4Job[_, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`QGRAF36Job,
+  EFTrix`QGRAF4Job,
   object,
   {
     {"Stage", "QGRAF job prepared"},
@@ -369,11 +369,11 @@ EFTrix`QGRAF36Job /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`QGRAF36Job /: Format[
-  object : EFTrix`QGRAF36Job[_, _Association],
+EFTrix`QGRAF4Job /: Format[
+  object : EFTrix`QGRAF4Job[_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`QGRAF36Job,
+  EFTrix`QGRAF4Job,
   {{"Stage", "qgraf-job-prepared"}}
 ];
 

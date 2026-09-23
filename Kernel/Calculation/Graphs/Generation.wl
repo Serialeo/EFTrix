@@ -37,9 +37,9 @@ GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPa
   compiled=check[compileMatrixElementProblemWithContext[declaration["Model"],
     declaration["SourceContract"],declaration["Request"]],"Compile"];
   problem=compiled["Problem"];
-  job=check[CompileQGRAF36Job[problem[[1]],problem,qgraf],"GraphJob"];
-  check[RunQGRAF36[job],"GraphExecution"];
-  records=check[ParseQGRAF36Output[job],"GraphParsingAndCommunicationCleanup"];
+  job=check[CompileQGRAF4Job[problem[[1]],problem,qgraf],"GraphJob"];
+  check[RunQGRAF4[job],"GraphExecution"];
+  records=check[ParseQGRAF4Output[job],"GraphParsingAndCommunicationCleanup"];
   graphs=MapIndexed[check[BuildForwardGraphIRFromQGRAF[{problem[[1]],First[#2]},problem,#1],
     "ForwardGraph"]&,records];
   cuts=check[Flatten[BuildCutGraphRecords[problem,#,declaration["CutScheme"]]&/@graphs,1],"PhysicalCuts"];

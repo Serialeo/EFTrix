@@ -1,56 +1,57 @@
-(* Backend-neutral QGRAF 3.6 rendering, execution and parsing.
+(* Backend-neutral QGRAF 4 rendering, execution and parsing.
    EFT-specific topology compilation belongs in Calculation/Graphs/QGRAFProjection.wl. *)
 
 ClearAll[
-  qgraf36StableKey,
-  qgraf36Alias,
-  qgraf36RenderPropagator,
-  qgraf36RenderProperty,
-  qgraf36RenderTopologyVertex,
-  qgraf36RenderExternalDeclaration,
-  qgraf36RenderModel,
-  qgraf36RenderDataFile,
-  qgraf36RenderMachineStyle,
-  qgraf36BuildJob,
-  qgraf36Failure,
-  qgraf36JobFilePaths,
-  qgraf36CleanupJobFiles,
-  qgraf36CleanupPaths,
-  qgraf36CleanupOnAbort,
-  qgraf36WriteInputFiles,
-  qgraf36ParseUnsignedInteger,
-  qgraf36ParsePositiveInteger,
-  qgraf36ParseSignedInteger,
-  qgraf36ParseRational,
-  qgraf36OutputLines,
-  qgraf36Projection,
-  qgraf36ReverseProjection,
-  qgraf36StableField,
-  qgraf36ExternalDeclaration,
-  qgraf36RetainExternalAliasQ,
-  qgraf36SuppressRayAliasQ,
-  qgraf36ProjectedVertex,
-  qgraf36PropagatorAliasKey,
-  qgraf36ProjectedPropagator,
-  qgraf36RequireParts,
-  qgraf36ParseExternal,
-  qgraf36ParseRay,
-  qgraf36ParseVertex,
-  qgraf36ParsePropagator,
-  qgraf36ValidateDiagramReferences,
-  qgraf36StripAuxiliaryPropagators,
-  qgraf36ParseDiagramBlock,
-  qgraf36ScanOutput
+  qgraf4StableKey,
+  qgraf4Alias,
+  qgraf4RenderPropagator,
+  qgraf4RenderProperty,
+  qgraf4RenderTopologyVertex,
+  qgraf4RenderExternalDeclaration,
+  qgraf4RenderModel,
+  qgraf4WrapStatement,
+  qgraf4RenderDataFile,
+  qgraf4RenderMachineStyle,
+  qgraf4BuildJob,
+  qgraf4Failure,
+  qgraf4JobFilePaths,
+  qgraf4CleanupJobFiles,
+  qgraf4CleanupPaths,
+  qgraf4CleanupOnAbort,
+  qgraf4WriteInputFiles,
+  qgraf4ParseUnsignedInteger,
+  qgraf4ParsePositiveInteger,
+  qgraf4ParseSignedInteger,
+  qgraf4ParseRational,
+  qgraf4OutputLines,
+  qgraf4Projection,
+  qgraf4ReverseProjection,
+  qgraf4StableField,
+  qgraf4ExternalDeclaration,
+  qgraf4RetainExternalAliasQ,
+  qgraf4SuppressRayAliasQ,
+  qgraf4ProjectedVertex,
+  qgraf4PropagatorAliasKey,
+  qgraf4ProjectedPropagator,
+  qgraf4RequireParts,
+  qgraf4ParseExternal,
+  qgraf4ParseRay,
+  qgraf4ParseVertex,
+  qgraf4ParsePropagator,
+  qgraf4ValidateDiagramReferences,
+  qgraf4StripAuxiliaryPropagators,
+  qgraf4ParseDiagramBlock,
+  qgraf4ScanOutput
 ];
 
-qgraf36StableKey[expr_] := ToString[
+qgraf4StableKey[expr_] := ToString[
   FullForm[expr],
   InputForm
 ];
 
-qgraf36Alias[table_Association, id_] := table["Forward"][id];
+qgraf4Alias[table_Association, id_] := table["Forward"][id];
 
-qgraf36RenderPropagator[projected_Association] :=
+qgraf4RenderPropagator[projected_Association] :=
   "[" <> StringRiffle[
     Join[
       projected["FieldAliases"],
@@ -60,31 +61,51 @@ qgraf36RenderPropagator[projected_Association] :=
     ", "
   ] <> "]";
 
-qgraf36RenderProperty[{name_String, value_String}] :=
+qgraf4RenderProperty[{name_String, value_String}] :=
   name <> "='" <> value <> "'";
 
-qgraf36RenderTopologyVertex[projected_Association] :=
+qgraf4RenderTopologyVertex[projected_Association] :=
   "[" <> StringRiffle[projected["FieldAliases"], ", "] <>
     "; " <> StringRiffle[
-      qgraf36RenderProperty /@ projected["PropertyAssignments"],
+      qgraf4RenderProperty /@ projected["PropertyAssignments"],
       ", "
     ] <> "]";
 
-qgraf36RenderExternalDeclaration[declaration_Association] :=
+qgraf4RenderExternalDeclaration[declaration_Association] :=
   declaration["QGRAFProcessFieldAlias"] <> "[" <>
     declaration["MomentumLabel"] <> "]";
 
-qgraf36RenderModel[
+(* QGRAF 4 limits input lines to 120 characters; a statement continues with a
+   trailing backslash. Breaks fall only after separators, never inside an
+   identifier or encoded string. *)
+qgraf4WrapStatement[statement_String] := Module[{pieces, lines = {}, current = ""},
+  If[StringLength[statement] <= 120, Return[statement]];
+  pieces = StringSplit[statement, x : (", " | "; ") :> x];
+  Scan[Function[piece,
+    If[current =!= "" && StringLength[current] + StringLength[piece] > 116,
+      AppendTo[lines, current]; current = "  " <> piece,
+      current = current <> piece]], pieces];
+  AppendTo[lines, current];
+  StringRiffle[StringTrim[#, Whitespace ~~ EndOfString] & /@ lines, " \\\n"]
+];
+
+(* Vertex functions are declared before use; order functions enter vsum and
+   are therefore integer functions. *)
+qgraf4RenderModel[
   projection_Association
-] := Module[{propagatorLines, topologyLines},
-  propagatorLines = qgraf36RenderPropagator /@
-    projection["QGRAFPropagators"];
-  topologyLines = qgraf36RenderTopologyVertex /@
-    projection["QGRAFVertices"];
+] := Module[{propagatorLines, topologyLines, orderAliases},
+  propagatorLines = qgraf4WrapStatement /@ (qgraf4RenderPropagator /@
+    projection["QGRAFPropagators"]);
+  topologyLines = qgraf4WrapStatement /@ (qgraf4RenderTopologyVertex /@
+    projection["QGRAFVertices"]);
+  orderAliases = qgraf4Alias[projection["Aliases"]["PerturbativeOrders"], #] & /@
+    projection["PerturbativeOrderNames"];
   StringRiffle[
     Join[
       {
-        "[ model = 'EFTrix finite QGRAF 3.6 model' ]",
+        "% EFTrix finite QGRAF 4 model",
+        "[ v_function :: v, r ]",
+        qgraf4WrapStatement["[ integer v_function :: " <> StringRiffle[orderAliases, ", "] <> " ]"],
         "",
         "% Propagators"
       },
@@ -97,7 +118,7 @@ qgraf36RenderModel[
   ]
 ];
 
-qgraf36RenderDataFile[
+qgraf4RenderDataFile[
   projection_Association,
   files_Association
 ] := StringRiffle[
@@ -106,23 +127,23 @@ qgraf36RenderDataFile[
       "output= '" <> files["Output"] <> "';",
       "style= '" <> files["Style"] <> "';",
       "model= '" <> files["Model"] <> "';",
-      "in= " <> StringRiffle[
-        qgraf36RenderExternalDeclaration /@
+      qgraf4WrapStatement["in= " <> StringRiffle[
+        qgraf4RenderExternalDeclaration /@
           projection["ExternalDeclarations"]["In"],
         ", "
-      ] <> ";",
-      "out= " <> StringRiffle[
-        qgraf36RenderExternalDeclaration /@
+      ] <> ";"],
+      qgraf4WrapStatement["out= " <> StringRiffle[
+        qgraf4RenderExternalDeclaration /@
           projection["ExternalDeclarations"]["Out"],
         ", "
-      ] <> ";",
+      ] <> ";"],
       "loops= " <> ToString[projection["LoopOrder"]] <> ";",
       "loop_momentum= qgk;",
       "options=;"
     },
     Map[
       "true = vsum[" <>
-        qgraf36Alias[projection["Aliases"]["PerturbativeOrders"], #] <> ", " <>
+        qgraf4Alias[projection["Aliases"]["PerturbativeOrders"], #] <> ", " <>
         ToString[projection["TargetPerturbativeOrder"][#]] <> ", " <>
         ToString[projection["TargetPerturbativeOrder"][#]] <> "];" &,
       projection["PerturbativeOrderNames"]
@@ -132,18 +153,18 @@ qgraf36RenderDataFile[
   "\n"
 ];
 
-qgraf36RenderMachineStyle[
+qgraf4RenderMachineStyle[
   projection_Association
 ] := Module[{orderColumns},
   orderColumns = StringJoin[
-    ("|[" <> qgraf36Alias[
+    ("|[" <> qgraf4Alias[
         projection["Aliases"]["PerturbativeOrders"],
         #
       ] <> "]") & /@ projection["PerturbativeOrderNames"]
   ];
   StringJoin[
     "<prologue>\n",
-    "EFTrixQGRAF36|3.6\n",
+    "EFTrixQGRAF4|4.0\n",
     "<diagram>\n",
     "DIAGRAM|<diagram_index>|<sign>1|<symmetry_factor>\n",
     "<in_loop>",
@@ -167,31 +188,31 @@ qgraf36RenderMachineStyle[
     "<end>",
     "ENDDIAGRAM\n",
     "<epilogue>\n",
-    "ENDEFTrixQGRAF36\n",
+    "ENDEFTrixQGRAF4\n",
     "<exit>\n"
   ]
 ];
 
-qgraf36BuildJob[
+qgraf4BuildJob[
   workID_,
   projection_Association,
-  QGRAFBackend["3.6", backendData_Association]
+  QGRAFBackend["4.0", backendData_Association]
 ] := Module[{files, texts},
   files = <|
-    "Data" -> "qgraf.dat",
-    "Model" -> "qgraf36.model",
-    "Style" -> "qgraf36.sty",
-    "Output" -> "qgraf36.out"
+    "Data" -> "qgraf4.dat",
+    "Model" -> "qgraf4.model",
+    "Style" -> "qgraf4.sty",
+    "Output" -> "qgraf4.out"
   |>;
   texts = <|
-    "Model" -> qgraf36RenderModel[projection],
-    "Data" -> qgraf36RenderDataFile[projection, files],
-    "Style" -> qgraf36RenderMachineStyle[projection]
+    "Model" -> qgraf4RenderModel[projection],
+    "Data" -> qgraf4RenderDataFile[projection, files],
+    "Style" -> qgraf4RenderMachineStyle[projection]
   |>;
-  QGRAF36Job[
+  QGRAF4Job[
     workID,
     <|
-      "Dialect" -> "3.6",
+      "Dialect" -> "4.0",
       "Executable" -> backendData["Executable"],
       "Directory" -> backendData["JobDirectory"],
       "Files" -> files,
@@ -202,24 +223,24 @@ qgraf36BuildJob[
   ]
 ];
 
-qgraf36Failure[tag_String, data_Association : <||>] := Failure[tag, data];
+qgraf4Failure[tag_String, data_Association : <||>] := Failure[tag, data];
 
-qgraf36JobFilePaths[
-  QGRAF36Job[_, data_Association]
+qgraf4JobFilePaths[
+  QGRAF4Job[_, data_Association]
 ] := Module[{directory, files, expectedFiles, names},
   directory = Lookup[data, "Directory", Missing["NotSpecified"]];
   files = Lookup[data, "Files", Missing["NotSpecified"]];
   expectedFiles = <|
-    "Data" -> "qgraf.dat",
-    "Model" -> "qgraf36.model",
-    "Style" -> "qgraf36.sty",
-    "Output" -> "qgraf36.out"
+    "Data" -> "qgraf4.dat",
+    "Model" -> "qgraf4.model",
+    "Style" -> "qgraf4.sty",
+    "Output" -> "qgraf4.out"
   |>;
   If[
     ! StringQ[directory] || StringTrim[directory] === "" || ! AssociationQ[files] ||
       ! SameQ[KeySort[files], KeySort[expectedFiles]],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36JobFiles",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4JobFiles",
       <|"Directory" -> directory, "Files" -> files|>
     ]]
   ];
@@ -227,12 +248,12 @@ qgraf36JobFilePaths[
   FileNameJoin[{directory, #}] & /@ names
 ];
 
-qgraf36CleanupJobFiles[job_QGRAF36Job] := Module[{paths},
-  paths = qgraf36JobFilePaths[job];
-  If[FailureQ[paths], paths, qgraf36CleanupPaths[paths]]
+qgraf4CleanupJobFiles[job_QGRAF4Job] := Module[{paths},
+  paths = qgraf4JobFilePaths[job];
+  If[FailureQ[paths], paths, qgraf4CleanupPaths[paths]]
 ];
 
-qgraf36CleanupPaths[paths_List] := Module[{failed},
+qgraf4CleanupPaths[paths_List] := Module[{failed},
   failed = Select[
     paths,
     Function[path,
@@ -247,24 +268,24 @@ qgraf36CleanupPaths[paths_List] := Module[{failed},
   If[
     failed === {},
     True,
-    qgraf36Failure[
-      "QGRAF36JobCleanupFailed",
+    qgraf4Failure[
+      "QGRAF4JobCleanupFailed",
       <|"Paths" -> failed|>
     ]
   ]
 ];
 
-qgraf36CleanupOnAbort[paths_List] := Module[{cleanup},
-  cleanup = qgraf36CleanupPaths[paths];
-  If[FailureQ[cleanup], Message[RunQGRAF36::cleanup, cleanup]];
+qgraf4CleanupOnAbort[paths_List] := Module[{cleanup},
+  cleanup = qgraf4CleanupPaths[paths];
+  If[FailureQ[cleanup], Message[RunQGRAF4::cleanup, cleanup]];
   Abort[]
 ];
 
-qgraf36WriteInputFiles[
-  job : QGRAF36Job[_, data_Association]
+qgraf4WriteInputFiles[
+  job : QGRAF4Job[_, data_Association]
 ] := Module[
   {paths, directory, files, texts, specifications, existing, created, result, cleanup, failure},
-  paths = qgraf36JobFilePaths[job];
+  paths = qgraf4JobFilePaths[job];
   If[FailureQ[paths], Return[paths]];
   directory = Lookup[data, "Directory", Missing["NotSpecified"]];
   files = Lookup[data, "Files", Missing["NotSpecified"]];
@@ -272,8 +293,8 @@ qgraf36WriteInputFiles[
   If[
     ! StringQ[directory] || ! DirectoryQ[directory] ||
       ! AssociationQ[files] || ! AssociationQ[texts],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36InputDestination",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4InputDestination",
       <|"Directory" -> directory, "Files" -> files|>
     ]]
   ];
@@ -290,8 +311,8 @@ qgraf36WriteInputFiles[
           StringQ[Lookup[texts, spec[[2]], Missing["NotSpecified"]]]
       ]
     ],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36InputSpecification",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4InputSpecification",
       <|"Files" -> files, "Texts" -> texts|>
     ]]
   ];
@@ -300,8 +321,8 @@ qgraf36WriteInputFiles[
   existing = Select[paths, FileExistsQ];
   If[
     existing =!= {},
-    Return[qgraf36Failure[
-      "QGRAF36JobFilesAlreadyExist",
+    Return[qgraf4Failure[
+      "QGRAF4JobFilesAlreadyExist",
       <|"Paths" -> existing|>
     ]]
   ];
@@ -321,19 +342,19 @@ qgraf36WriteInputFiles[
       If[
         result === $Failed ||
           ! FileExistsQ[FileNameJoin[{directory, files[spec[[1]]]}]],
-        cleanup = qgraf36CleanupPaths[created];
+        cleanup = qgraf4CleanupPaths[created];
         Throw[
           If[
             ! FailureQ[cleanup],
-            qgraf36Failure[
-              "QGRAF36InputWriteFailed",
+            qgraf4Failure[
+              "QGRAF4InputWriteFailed",
               <|
                 "FileRole" -> spec[[1]],
                 "Path" -> FileNameJoin[{directory, files[spec[[1]]]}]
               |>
             ],
-            qgraf36Failure[
-              "QGRAF36InputWriteAndCleanupFailed",
+            qgraf4Failure[
+              "QGRAF4InputWriteAndCleanupFailed",
               <|
                 "FileRole" -> spec[[1]],
                 "Path" -> FileNameJoin[{directory, files[spec[[1]]]}],
@@ -341,56 +362,56 @@ qgraf36WriteInputFiles[
               |>
             ]
           ],
-          qgraf36InputWriteFailureTag
+          qgraf4InputWriteFailureTag
         ]
       ],
       {spec, specifications}
     ],
-    qgraf36InputWriteFailureTag
-  ], qgraf36CleanupOnAbort[created]];
+    qgraf4InputWriteFailureTag
+  ], qgraf4CleanupOnAbort[created]];
   If[FailureQ[failure], failure, True]
 ];
 
-RunQGRAF36::process =
-  "QGRAF 3.6 could not be started with executable `1` in directory `2`.";
+RunQGRAF4::process =
+  "QGRAF 4 could not be started with executable `1` in directory `2`.";
 
-RunQGRAF36::output =
-  "QGRAF 3.6 did not generate `1`. Exit code: `2`. Standard output: `3` Standard error: `4`";
+RunQGRAF4::output =
+  "QGRAF 4 did not generate `1`. Exit code: `2`. Standard output: `3` Standard error: `4`";
 
-RunQGRAF36::cleanup =
+RunQGRAF4::cleanup =
   "Temporary QGRAF files could not be removed after an abort: `1`.";
 
-RunQGRAF36[job : QGRAF36Job[_, data_Association]] := Module[
+RunQGRAF4[job : QGRAF4Job[_, data_Association]] := Module[
   {paths, result, outputPath, inputWrite, cleanup},
   (* Validate the file contract before any filesystem mutation. *)
-  paths = qgraf36JobFilePaths[job];
+  paths = qgraf4JobFilePaths[job];
   If[FailureQ[paths], Return[paths]];
   outputPath = Last[paths];
-  inputWrite = qgraf36WriteInputFiles[job];
+  inputWrite = qgraf4WriteInputFiles[job];
   If[FailureQ[inputWrite], Return[inputWrite]];
   CheckAbort[
     result = Check[
       RunProcess[
-        {Lookup[data, "Executable", Missing["NotSpecified"]]},
+        {Lookup[data, "Executable", Missing["NotSpecified"]], data["Files"]["Data"]},
         ProcessDirectory -> data["Directory"]
       ],
       $Failed
     ];
     If[result === $Failed,
       Message[
-        RunQGRAF36::process,
+        RunQGRAF4::process,
         Lookup[data, "Executable", Missing["NotSpecified"]],
         data["Directory"]
       ];
-      cleanup = qgraf36CleanupJobFiles[job];
+      cleanup = qgraf4CleanupJobFiles[job];
       Return[If[
         FailureQ[cleanup],
-        qgraf36Failure[
-          "QGRAF36ProcessAndCleanupFailed",
+        qgraf4Failure[
+          "QGRAF4ProcessAndCleanupFailed",
           <|"CleanupFailure" -> cleanup|>
         ],
-        qgraf36Failure[
-          "QGRAF36ProcessStartFailed",
+        qgraf4Failure[
+          "QGRAF4ProcessStartFailed",
           <|"Executable" -> Lookup[data, "Executable", Missing["NotSpecified"]]|>
         ]
       ]]
@@ -398,75 +419,75 @@ RunQGRAF36[job : QGRAF36Job[_, data_Association]] := Module[
     If[
       result["ExitCode"] =!= 0 || ! FileExistsQ[outputPath],
       Message[
-        RunQGRAF36::output,
+        RunQGRAF4::output,
         outputPath,
         result["ExitCode"],
         result["StandardOutput"],
         result["StandardError"]
       ];
-      cleanup = qgraf36CleanupJobFiles[job];
+      cleanup = qgraf4CleanupJobFiles[job];
       Return[If[
         FailureQ[cleanup],
-        qgraf36Failure[
-          "QGRAF36ExecutionAndCleanupFailed",
+        qgraf4Failure[
+          "QGRAF4ExecutionAndCleanupFailed",
           <|"ProcessResult" -> result, "CleanupFailure" -> cleanup|>
         ],
-        qgraf36Failure[
-          "QGRAF36ExecutionFailed",
+        qgraf4Failure[
+          "QGRAF4ExecutionFailed",
           <|"ProcessResult" -> result, "OutputPath" -> outputPath|>
         ]
       ]]
     ];
     result,
-    qgraf36CleanupOnAbort[paths]
+    qgraf4CleanupOnAbort[paths]
   ]
 ];
 
-RunQGRAF36[job_] := qgraf36Failure[
-  "InvalidQGRAF36Job", <|"Job" -> HoldForm[job]|>
+RunQGRAF4[job_] := qgraf4Failure[
+  "InvalidQGRAF4Job", <|"Job" -> HoldForm[job]|>
 ];
 
-qgraf36ParseUnsignedInteger[text_String] := If[
+qgraf4ParseUnsignedInteger[text_String] := If[
   StringMatchQ[text, RegularExpression["[0-9]+"]],
   FromDigits[text],
-  qgraf36Failure["InvalidQGRAF36UnsignedInteger", <|"Text" -> text|>]
+  qgraf4Failure["InvalidQGRAF4UnsignedInteger", <|"Text" -> text|>]
 ];
 
-qgraf36ParsePositiveInteger[text_String] := Module[{value},
-  value = qgraf36ParseUnsignedInteger[text];
+qgraf4ParsePositiveInteger[text_String] := Module[{value},
+  value = qgraf4ParseUnsignedInteger[text];
   If[
     FailureQ[value] || ! Positive[value],
     If[
       FailureQ[value],
       value,
-      qgraf36Failure["InvalidQGRAF36PositiveInteger", <|"Text" -> text|>]
+      qgraf4Failure["InvalidQGRAF4PositiveInteger", <|"Text" -> text|>]
     ],
     value
   ]
 ];
 
-qgraf36ParseSignedInteger[text_String] := If[
+qgraf4ParseSignedInteger[text_String] := If[
   StringMatchQ[text, RegularExpression["[+-]?[0-9]+"]],
   Which[
     StringStartsQ[text, "-"], -FromDigits[StringDrop[text, 1]],
     StringStartsQ[text, "+"], FromDigits[StringDrop[text, 1]],
     True, FromDigits[text]
   ],
-  qgraf36Failure["InvalidQGRAF36SignedInteger", <|"Text" -> text|>]
+  qgraf4Failure["InvalidQGRAF4SignedInteger", <|"Text" -> text|>]
 ];
 
-qgraf36ParseRational[text_String] := Module[
+qgraf4ParseRational[text_String] := Module[
   {parts, numerator, denominator},
   If[! StringMatchQ[text, RegularExpression["[+-]?[0-9]+(/[0-9]+)?"]],
-    Return[qgraf36Failure["InvalidQGRAF36Rational", <|"Text" -> text|>]]
+    Return[qgraf4Failure["InvalidQGRAF4Rational", <|"Text" -> text|>]]
   ];
   parts = StringSplit[text, "/"];
   Which[
     Length[parts] === 1,
-      qgraf36ParseSignedInteger[First[parts]],
+      qgraf4ParseSignedInteger[First[parts]],
     Length[parts] === 2,
-      numerator = qgraf36ParseSignedInteger[parts[[1]]];
-      denominator = qgraf36ParsePositiveInteger[parts[[2]]];
+      numerator = qgraf4ParseSignedInteger[parts[[1]]];
+      denominator = qgraf4ParsePositiveInteger[parts[[2]]];
       If[
         FailureQ[numerator],
         numerator,
@@ -477,67 +498,67 @@ qgraf36ParseRational[text_String] := Module[
         ]
       ],
     True,
-      qgraf36Failure["InvalidQGRAF36Rational", <|"Text" -> text|>]
+      qgraf4Failure["InvalidQGRAF4Rational", <|"Text" -> text|>]
   ]
 ];
 
-qgraf36OutputLines[text_String] := StringSplit[
+qgraf4OutputLines[text_String] := StringSplit[
   text,
   {"\r\n", "\n", "\r"}
 ];
 
-qgraf36Projection[data_Association] := Module[{projection},
+qgraf4Projection[data_Association] := Module[{projection},
   projection = Lookup[data, "Projection", Missing["NotSpecified"]];
   If[
     AssociationQ[projection],
     projection,
-    qgraf36Failure[
-      "InvalidQGRAF36Projection",
+    qgraf4Failure[
+      "InvalidQGRAF4Projection",
       <|"Projection" -> projection|>
     ]
   ]
 ];
 
-qgraf36ReverseProjection[data_Association] := Module[
+qgraf4ReverseProjection[data_Association] := Module[
   {projection, reverse},
-  projection = qgraf36Projection[data];
+  projection = qgraf4Projection[data];
   If[FailureQ[projection], Return[projection]];
   reverse = Lookup[projection, "ReverseProjection", Missing["NotSpecified"]];
   If[
     AssociationQ[reverse],
     reverse,
-    qgraf36Failure[
-      "InvalidQGRAF36ReverseProjection",
+    qgraf4Failure[
+      "InvalidQGRAF4ReverseProjection",
       <|"ReverseProjection" -> reverse|>
     ]
   ]
 ];
 
-qgraf36StableField[data_Association, alias_String] := Module[
+qgraf4StableField[data_Association, alias_String] := Module[
   {reverse, aliases, field},
-  reverse = qgraf36ReverseProjection[data];
+  reverse = qgraf4ReverseProjection[data];
   If[FailureQ[reverse], Return[reverse]];
   aliases = Lookup[reverse, "StableFieldAliases", Missing["NotSpecified"]];
   If[! AssociationQ[aliases],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36StableFieldAliases",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4StableFieldAliases",
       <|"Aliases" -> aliases|>
     ]]
   ];
   field = Lookup[aliases, alias, Missing["NotFound"]];
   If[
     MissingQ[field],
-    qgraf36Failure["UnknownQGRAF36FieldAlias", <|"Alias" -> alias|>],
+    qgraf4Failure["UnknownQGRAF4FieldAlias", <|"Alias" -> alias|>],
     field
   ]
 ];
 
-qgraf36ExternalDeclaration[
+qgraf4ExternalDeclaration[
   data_Association,
   direction_,
   alias_String
 ] := Module[{reverse, byDirection, declarations, declaration},
-  reverse = qgraf36ReverseProjection[data];
+  reverse = qgraf4ReverseProjection[data];
   If[FailureQ[reverse], Return[reverse]];
   byDirection = Lookup[
     reverse,
@@ -550,8 +571,8 @@ qgraf36ExternalDeclaration[
     Missing["NotFound"]
   ];
   If[! AssociationQ[declarations],
-    Return[qgraf36Failure[
-      "UnknownQGRAF36ExternalDirection",
+    Return[qgraf4Failure[
+      "UnknownQGRAF4ExternalDirection",
       <|"Direction" -> direction|>
     ]]
   ];
@@ -559,78 +580,78 @@ qgraf36ExternalDeclaration[
   If[
     AssociationQ[declaration],
     declaration,
-    qgraf36Failure[
-      "UnknownQGRAF36ExternalAlias",
+    qgraf4Failure[
+      "UnknownQGRAF4ExternalAlias",
       <|"Direction" -> direction, "Alias" -> alias|>
     ]
   ]
 ];
 
-qgraf36RetainExternalAliasQ[
+qgraf4RetainExternalAliasQ[
   data_Association,
   direction_,
   alias_String
 ] := Module[{declaration, retain},
-  declaration = qgraf36ExternalDeclaration[data, direction, alias];
+  declaration = qgraf4ExternalDeclaration[data, direction, alias];
   If[FailureQ[declaration], Return[declaration]];
   retain = Lookup[declaration, "RetainOutput", True];
   If[
     BooleanQ[retain],
     retain,
-    qgraf36Failure[
-      "InvalidQGRAF36ExternalRetention",
+    qgraf4Failure[
+      "InvalidQGRAF4ExternalRetention",
       <|"Direction" -> direction, "Alias" -> alias, "RetainOutput" -> retain|>
     ]
   ]
 ];
 
-qgraf36SuppressRayAliasQ[
+qgraf4SuppressRayAliasQ[
   data_Association,
   alias_String
 ] := Module[{reverse, aliases},
-  reverse = qgraf36ReverseProjection[data];
+  reverse = qgraf4ReverseProjection[data];
   If[FailureQ[reverse], Return[reverse]];
   aliases = Lookup[reverse, "SuppressedRayAliases", Missing["NotSpecified"]];
   If[
     ListQ[aliases],
     MemberQ[aliases, alias],
-    qgraf36Failure[
-      "InvalidQGRAF36SuppressedRayAliases",
+    qgraf4Failure[
+      "InvalidQGRAF4SuppressedRayAliases",
       <|"Aliases" -> aliases|>
     ]
   ]
 ];
 
-qgraf36ProjectedVertex[
+qgraf4ProjectedVertex[
   data_Association,
   alias_String
 ] := Module[{reverse, table, record},
-  reverse = qgraf36ReverseProjection[data];
+  reverse = qgraf4ReverseProjection[data];
   If[FailureQ[reverse], Return[reverse]];
   table = Lookup[reverse, "VertexAliasToRecord", Missing["NotSpecified"]];
   If[! AssociationQ[table],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36VertexAliasTable",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4VertexAliasTable",
       <|"Table" -> table|>
     ]]
   ];
   record = Lookup[table, alias, Missing["NotFound"]];
   If[
     MissingQ[record],
-    qgraf36Failure["UnknownQGRAF36VertexAlias", <|"Alias" -> alias|>],
+    qgraf4Failure["UnknownQGRAF4VertexAlias", <|"Alias" -> alias|>],
     record
   ]
 ];
 
-qgraf36PropagatorAliasKey[aliases_List] :=
-  qgraf36StableKey[Sort[aliases]];
+qgraf4PropagatorAliasKey[aliases_List] :=
+  qgraf4StableKey[Sort[aliases]];
 
-qgraf36ProjectedPropagator[
+qgraf4ProjectedPropagator[
   data_Association,
   fieldAlias_String,
   dualFieldAlias_String
 ] := Module[{reverse, table, key, record},
-  reverse = qgraf36ReverseProjection[data];
+  reverse = qgraf4ReverseProjection[data];
   If[FailureQ[reverse], Return[reverse]];
   table = Lookup[
     reverse,
@@ -638,24 +659,24 @@ qgraf36ProjectedPropagator[
     Missing["NotSpecified"]
   ];
   If[! AssociationQ[table],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36PropagatorAliasTable",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4PropagatorAliasTable",
       <|"Table" -> table|>
     ]]
   ];
-  key = qgraf36PropagatorAliasKey[{fieldAlias, dualFieldAlias}];
+  key = qgraf4PropagatorAliasKey[{fieldAlias, dualFieldAlias}];
   record = Lookup[table, key, Missing["NotFound"]];
   If[
     MissingQ[record],
-    qgraf36Failure[
-      "UnknownQGRAF36PropagatorAliasPair",
+    qgraf4Failure[
+      "UnknownQGRAF4PropagatorAliasPair",
       <|"FieldAlias" -> fieldAlias, "DualFieldAlias" -> dualFieldAlias|>
     ],
     record
   ]
 ];
 
-qgraf36RequireParts[
+qgraf4RequireParts[
   line_String,
   expected_Integer,
   recordKind_String
@@ -665,8 +686,8 @@ qgraf36RequireParts[
     StringCount[line, "|"] === expected - 1 &&
       Length[parts] === expected && AllTrue[parts, # =!= "" &],
     parts,
-    qgraf36Failure[
-      "InvalidQGRAF36RecordFields",
+    qgraf4Failure[
+      "InvalidQGRAF4RecordFields",
       <|
         "RecordKind" -> recordKind,
         "ExpectedFieldCount" -> expected,
@@ -677,34 +698,34 @@ qgraf36RequireParts[
   ]
 ];
 
-qgraf36ParseExternal[
+qgraf4ParseExternal[
   jobData_Association,
   direction_,
   line_String
 ] := Module[
   {parts, index, fieldIndex, vertexNumber, declaration, retain, fieldID, expectedMomentum},
-  parts = qgraf36RequireParts[line, 6, direction];
+  parts = qgraf4RequireParts[line, 6, direction];
   If[FailureQ[parts], Return[parts]];
   If[
     ! SameQ[parts[[1]], If[direction === "In", "IN", "OUT"]],
-    Return[qgraf36Failure[
-      "QGRAF36ExternalDirectionMismatch",
+    Return[qgraf4Failure[
+      "QGRAF4ExternalDirectionMismatch",
       <|"Direction" -> direction, "Line" -> line|>
     ]]
   ];
-  index = qgraf36ParsePositiveInteger[parts[[2]]];
+  index = qgraf4ParsePositiveInteger[parts[[2]]];
   If[FailureQ[index], Return[index]];
-  fieldIndex = qgraf36ParseSignedInteger[parts[[4]]];
+  fieldIndex = qgraf4ParseSignedInteger[parts[[4]]];
   If[FailureQ[fieldIndex], Return[fieldIndex]];
-  vertexNumber = qgraf36ParsePositiveInteger[parts[[6]]];
+  vertexNumber = qgraf4ParsePositiveInteger[parts[[6]]];
   If[FailureQ[vertexNumber], Return[vertexNumber]];
-  declaration = qgraf36ExternalDeclaration[jobData, direction, parts[[3]]];
+  declaration = qgraf4ExternalDeclaration[jobData, direction, parts[[3]]];
   If[FailureQ[declaration], Return[declaration]];
   expectedMomentum = Lookup[declaration, "MomentumLabel", Missing["NotSpecified"]];
   If[
     ! StringQ[expectedMomentum] || ! SameQ[parts[[5]], expectedMomentum],
-    Return[qgraf36Failure[
-      "QGRAF36ExternalMomentumLabelMismatch",
+    Return[qgraf4Failure[
+      "QGRAF4ExternalMomentumLabelMismatch",
       <|
         "Direction" -> direction,
         "Alias" -> parts[[3]],
@@ -715,12 +736,12 @@ qgraf36ParseExternal[
   ];
   fieldID = Lookup[declaration, "StableFieldID", Missing["NotSpecified"]];
   If[MissingQ[fieldID],
-    Return[qgraf36Failure[
-      "QGRAF36ExternalStableFieldRequired",
+    Return[qgraf4Failure[
+      "QGRAF4ExternalStableFieldRequired",
       <|"Direction" -> direction, "Alias" -> parts[[3]]|>
     ]]
   ];
-  retain = qgraf36RetainExternalAliasQ[jobData, direction, parts[[3]]];
+  retain = qgraf4RetainExternalAliasQ[jobData, direction, parts[[3]]];
   If[FailureQ[retain], Return[retain]];
   If[
     ! retain,
@@ -738,29 +759,29 @@ qgraf36ParseExternal[
   ]
 ];
 
-qgraf36ParseRay[
+qgraf4ParseRay[
   jobData_Association,
   line_String
 ] := Module[
   {parts, vertexNumber, fieldIndex, fieldID, suppressed},
-  parts = qgraf36RequireParts[line, 5, "RAY"];
+  parts = qgraf4RequireParts[line, 5, "RAY"];
   If[FailureQ[parts], Return[parts]];
   If[parts[[1]] =!= "RAY",
-    Return[qgraf36Failure["InvalidQGRAF36RayRecord", <|"Line" -> line|>]]
+    Return[qgraf4Failure["InvalidQGRAF4RayRecord", <|"Line" -> line|>]]
   ];
-  vertexNumber = qgraf36ParsePositiveInteger[parts[[2]]];
+  vertexNumber = qgraf4ParsePositiveInteger[parts[[2]]];
   If[FailureQ[vertexNumber], Return[vertexNumber]];
-  fieldIndex = qgraf36ParseSignedInteger[parts[[4]]];
+  fieldIndex = qgraf4ParseSignedInteger[parts[[4]]];
   If[FailureQ[fieldIndex], Return[fieldIndex]];
   If[parts[[5]] === "",
-    Return[qgraf36Failure["QGRAF36RayMomentumLabelRequired", <|"Line" -> line|>]]
+    Return[qgraf4Failure["QGRAF4RayMomentumLabelRequired", <|"Line" -> line|>]]
   ];
-  suppressed = qgraf36SuppressRayAliasQ[jobData, parts[[3]]];
+  suppressed = qgraf4SuppressRayAliasQ[jobData, parts[[3]]];
   If[FailureQ[suppressed], Return[suppressed]];
   If[
     suppressed,
     None,
-    fieldID = qgraf36StableField[jobData, parts[[3]]];
+    fieldID = qgraf4StableField[jobData, parts[[3]]];
     If[FailureQ[fieldID], Return[fieldID]];
     QGRAFRayRecord[
       {vertexNumber, fieldIndex},
@@ -774,7 +795,7 @@ qgraf36ParseRay[
   ]
 ];
 
-qgraf36ParseVertex[
+qgraf4ParseVertex[
   jobData_Association,
   line_String
 ] := Module[
@@ -791,25 +812,25 @@ qgraf36ParseVertex[
     expectedRole,
     expectedOrder
   },
-  projection = qgraf36Projection[jobData];
+  projection = qgraf4Projection[jobData];
   If[FailureQ[projection], Return[projection]];
   names = Lookup[projection, "PerturbativeOrderNames", Missing["NotSpecified"]];
   If[! MatchQ[names, {___String}],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36PerturbativeOrderNames",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4PerturbativeOrderNames",
       <|"Names" -> names|>
     ]]
   ];
-  parts = qgraf36RequireParts[line, 4 + Length[names], "VERTEX"];
+  parts = qgraf4RequireParts[line, 4 + Length[names], "VERTEX"];
   If[FailureQ[parts], Return[parts]];
   If[parts[[1]] =!= "VERTEX",
-    Return[qgraf36Failure["InvalidQGRAF36VertexRecord", <|"Line" -> line|>]]
+    Return[qgraf4Failure["InvalidQGRAF4VertexRecord", <|"Line" -> line|>]]
   ];
-  vertexNumber = qgraf36ParsePositiveInteger[parts[[2]]];
+  vertexNumber = qgraf4ParsePositiveInteger[parts[[2]]];
   If[FailureQ[vertexNumber], Return[vertexNumber]];
-  projectedVertex = qgraf36ProjectedVertex[jobData, parts[[3]]];
+  projectedVertex = qgraf4ProjectedVertex[jobData, parts[[3]]];
   If[FailureQ[projectedVertex], Return[projectedVertex]];
-  rawValues = qgraf36ParseSignedInteger /@ Drop[parts, 4];
+  rawValues = qgraf4ParseSignedInteger /@ Drop[parts, 4];
   failure = SelectFirst[rawValues, FailureQ, None];
   If[FailureQ[failure], Return[failure]];
   rawOrder = AssociationThread[names, rawValues];
@@ -829,8 +850,8 @@ qgraf36ParseVertex[
   ];
   If[
     ! StringQ[expectedRole] || ! SameQ[parts[[4]], expectedRole],
-    Return[qgraf36Failure[
-      "QGRAF36VertexRolePropertyMismatch",
+    Return[qgraf4Failure[
+      "QGRAF4VertexRolePropertyMismatch",
       <|
         "VertexAlias" -> parts[[3]],
         "ExpectedRoleProperty" -> expectedRole,
@@ -846,8 +867,8 @@ qgraf36ParseVertex[
   If[
     ! AssociationQ[expectedOrder] ||
       ! SameQ[KeySort[rawOrder], KeySort[expectedOrder]],
-    Return[qgraf36Failure[
-      "QGRAF36VertexPerturbativeOrderMismatch",
+    Return[qgraf4Failure[
+      "QGRAF4VertexPerturbativeOrderMismatch",
       <|
         "VertexAlias" -> parts[[3]],
         "ExpectedOrder" -> expectedOrder,
@@ -868,34 +889,34 @@ qgraf36ParseVertex[
   ]
 ];
 
-qgraf36ParsePropagator[jobData_Association, line_String] := Module[
+qgraf4ParsePropagator[jobData_Association, line_String] := Module[
   {parts, number, fieldAlias, dualAlias, fieldIndex, dualIndex, target, source,
    reverse, declarations, auxiliary, field, dualField, projected, data},
-  parts = qgraf36RequireParts[line, 10, "PROP"];
+  parts = qgraf4RequireParts[line, 10, "PROP"];
   If[FailureQ[parts], Return[parts]];
-  If[parts[[1]] =!= "PROP", Return[qgraf36Failure["InvalidQGRAF36PropagatorRecord", <|"Line" -> line|>]]];
+  If[parts[[1]] =!= "PROP", Return[qgraf4Failure["InvalidQGRAF4PropagatorRecord", <|"Line" -> line|>]]];
   {number, fieldIndex, dualIndex, target, source} = {
-    qgraf36ParsePositiveInteger[parts[[2]]], qgraf36ParseSignedInteger[parts[[4]]],
-    qgraf36ParseSignedInteger[parts[[7]]], qgraf36ParsePositiveInteger[parts[[9]]],
-    qgraf36ParsePositiveInteger[parts[[10]]]};
+    qgraf4ParsePositiveInteger[parts[[2]]], qgraf4ParseSignedInteger[parts[[4]]],
+    qgraf4ParseSignedInteger[parts[[7]]], qgraf4ParsePositiveInteger[parts[[9]]],
+    qgraf4ParsePositiveInteger[parts[[10]]]};
   If[! FreeQ[{number, fieldIndex, dualIndex, target, source}, _Failure],
     Return[FirstCase[{number, fieldIndex, dualIndex, target, source}, f_Failure :> f]]];
   {fieldAlias, dualAlias} = parts[[{3, 6}]];
-  reverse = qgraf36ReverseProjection[jobData]; If[FailureQ[reverse], Return[reverse]];
+  reverse = qgraf4ReverseProjection[jobData]; If[FailureQ[reverse], Return[reverse]];
   declarations = Lookup[reverse, "AuxiliaryPropagators", {}];
   If[! ListQ[declarations] || ! AllTrue[declarations, AssociationQ],
-    Return[qgraf36Failure["InvalidAuxiliaryPropagatorDeclarations"]]];
+    Return[qgraf4Failure["InvalidAuxiliaryPropagatorDeclarations"]]];
   auxiliary = Select[declarations, Sort[Lookup[#, "FieldAliases", {}]] === Sort[{fieldAlias, dualAlias}] &];
-  If[Length[auxiliary] > 1, Return[qgraf36Failure["AmbiguousAuxiliaryPropagator"]]];
+  If[Length[auxiliary] > 1, Return[qgraf4Failure["AmbiguousAuxiliaryPropagator"]]];
   data = <|"PropagatorNumber" -> number, "FieldIndex" -> fieldIndex,
     "DualFieldIndex" -> dualIndex, "MomentumLabel" -> parts[[5]],
     "DualMomentumLabel" -> parts[[8]], "TargetVertexNumber" -> target,
     "SourceVertexNumber" -> source|>;
   If[auxiliary =!= {}, Return[QGRAFPropagatorRecord[number, Join[data,
     <|"AuxiliaryFieldAliases" -> {fieldAlias, dualAlias}|>]]]];
-  field = qgraf36StableField[jobData, fieldAlias];
-  dualField = qgraf36StableField[jobData, dualAlias];
-  projected = qgraf36ProjectedPropagator[jobData, fieldAlias, dualAlias];
+  field = qgraf4StableField[jobData, fieldAlias];
+  dualField = qgraf4StableField[jobData, dualAlias];
+  projected = qgraf4ProjectedPropagator[jobData, fieldAlias, dualAlias];
   If[! FreeQ[{field, dualField, projected}, _Failure],
     Return[FirstCase[{field, dualField, projected}, f_Failure :> f]]];
   QGRAFPropagatorRecord[number, Join[data,
@@ -905,11 +926,11 @@ qgraf36ParsePropagator[jobData_Association, line_String] := Module[
 (* Backend-neutral reversible stripping of explicitly declared auxiliary edges.
    Counts, endpoint aliases, augmented connectivity and topology are checked
    before removal. No absent/failed contribution is replaced by an empty list. *)
-qgraf36StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators_List] := Module[
+qgraf4StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators_List] := Module[
   {projection, reverse, declarations, auxiliary, retained, aliases, matches,
    endpoints, allowed, order, topology, physicalTopology, failure},
-  projection = qgraf36Projection[jobData]; If[FailureQ[projection], Return[projection]];
-  reverse = qgraf36ReverseProjection[jobData]; If[FailureQ[reverse], Return[reverse]];
+  projection = qgraf4Projection[jobData]; If[FailureQ[projection], Return[projection]];
+  reverse = qgraf4ReverseProjection[jobData]; If[FailureQ[reverse], Return[reverse]];
   declarations = Lookup[reverse, "AuxiliaryPropagators", {}];
   auxiliary = Select[propagators, KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &];
   aliases = Association[(#[[1]] -> #[[2, "ProjectionVertexAlias"]]) & /@ vertices];
@@ -917,16 +938,16 @@ qgraf36StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators
     If[! MatchQ[Lookup[decl, "FieldAliases", None], {_String, _String}] ||
         ! IntegerQ[Lookup[decl, "Multiplicity", None]] || decl["Multiplicity"] < 1 ||
         ! MatchQ[Lookup[decl, "EndpointVertexAliases", None], {{__String}, {__String}}],
-      Throw[qgraf36Failure["InvalidAuxiliaryPropagatorDeclaration", <|"Declaration" -> decl|>]]];
+      Throw[qgraf4Failure["InvalidAuxiliaryPropagatorDeclaration", <|"Declaration" -> decl|>]]];
     matches = Select[auxiliary, Sort[#[[2, "AuxiliaryFieldAliases"]]] === Sort[decl["FieldAliases"]] &];
-    If[Length[matches] =!= decl["Multiplicity"], Throw[qgraf36Failure["AuxiliaryPropagatorMultiplicityMismatch"]]];
+    If[Length[matches] =!= decl["Multiplicity"], Throw[qgraf4Failure["AuxiliaryPropagatorMultiplicityMismatch"]]];
     Do[
       endpoints = Lookup[edge[[2]], {"TargetVertexNumber", "SourceVertexNumber"}];
       order = Select[Permutations[{1, 2}], edge[[2, "AuxiliaryFieldAliases"]][[#]] === decl["FieldAliases"] &];
       allowed = decl["EndpointVertexAliases"];
       If[! DuplicateFreeQ[endpoints] || ! AnyTrue[order,
           And @@ MapThread[MemberQ, {allowed, Lookup[aliases, endpoints[[#]]]}] &],
-        Throw[qgraf36Failure["AuxiliaryPropagatorEndpointMismatch"]]],
+        Throw[qgraf4Failure["AuxiliaryPropagatorEndpointMismatch"]]],
       {edge, matches}],
     {decl, declarations}]; True];
   If[FailureQ[failure], Return[failure]];
@@ -934,7 +955,7 @@ qgraf36StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators
     (Lookup[#[[2]], {"TargetVertexNumber", "SourceVertexNumber"}] &) /@ propagators];
   If[FailureQ[topology], Return[topology]];
   If[topology["ConnectedComponentCount"] =!= 1 || topology["LoopOrder"] =!= projection["LoopOrder"],
-    Return[qgraf36Failure["AugmentedQGRAFTopologyMismatch", <|"Topology" -> topology|>]]];
+    Return[qgraf4Failure["AugmentedQGRAFTopologyMismatch", <|"Topology" -> topology|>]]];
   retained = Select[propagators, ! KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &];
   physicalTopology = GraphTopologyData[First /@ vertices,
     (Lookup[#[[2]], {"TargetVertexNumber", "SourceVertexNumber"}] &) /@ retained];
@@ -943,7 +964,7 @@ qgraf36StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators
     "AugmentedTopology" -> topology, "PhysicalTopology" -> physicalTopology|>|>
 ];
 
-qgraf36ValidateDiagramReferences[
+qgraf4ValidateDiagramReferences[
   incoming_List,
   outgoing_List,
   vertices_List,
@@ -966,8 +987,8 @@ qgraf36ValidateDiagramReferences[
       ! DuplicateFreeQ[propagatorNumbers] ||
       ! DuplicateFreeQ[externalIDs] ||
       ! DuplicateFreeQ[rayIDs],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36DiagramIdentifiers",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4DiagramIdentifiers",
       <|
         "VertexNumbers" -> vertexNumbers,
         "PropagatorNumbers" -> propagatorNumbers,
@@ -988,8 +1009,8 @@ qgraf36ValidateDiagramReferences[
   If[
     ! ContainsAll[vertexNumbers, externalRefs] ||
       ! ContainsAll[vertexNumbers, propagatorRefs],
-    qgraf36Failure[
-      "InvalidQGRAF36DiagramVertexReference",
+    qgraf4Failure[
+      "InvalidQGRAF4DiagramVertexReference",
       <|
         "VertexNumbers" -> vertexNumbers,
         "ExternalReferences" -> externalRefs,
@@ -1000,8 +1021,8 @@ qgraf36ValidateDiagramReferences[
   ]
 ];
 
-qgraf36ParseDiagramBlock[
-  QGRAF36Job[jobID_, jobData_Association],
+qgraf4ParseDiagramBlock[
+  QGRAF4Job[jobID_, jobData_Association],
   block_String
 ] := Module[
   {
@@ -1024,27 +1045,27 @@ qgraf36ParseDiagramBlock[
     referenceValidation,
     auxiliaryProjection
   },
-  lines = qgraf36OutputLines[block];
+  lines = qgraf4OutputLines[block];
   If[lines === {},
-    Return[qgraf36Failure["EmptyQGRAF36DiagramBlock", <||>]]
+    Return[qgraf4Failure["EmptyQGRAF4DiagramBlock", <||>]]
   ];
-  header = qgraf36RequireParts[First[lines], 3, "DIAGRAM"];
+  header = qgraf4RequireParts[First[lines], 3, "DIAGRAM"];
   If[FailureQ[header], Return[header]];
-  diagramNumber = qgraf36ParsePositiveInteger[header[[1]]];
+  diagramNumber = qgraf4ParsePositiveInteger[header[[1]]];
   If[FailureQ[diagramNumber], Return[diagramNumber]];
-  rawSign = qgraf36ParseRational[header[[2]]];
+  rawSign = qgraf4ParseRational[header[[2]]];
   If[FailureQ[rawSign], Return[rawSign]];
   If[! MemberQ[{-1, 1}, rawSign],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36DiagramSign",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4DiagramSign",
       <|"DiagramNumber" -> diagramNumber, "RawSign" -> rawSign|>
     ]]
   ];
-  combinatorialFactor = qgraf36ParseRational[header[[3]]];
+  combinatorialFactor = qgraf4ParseRational[header[[3]]];
   If[FailureQ[combinatorialFactor], Return[combinatorialFactor]];
   If[! Positive[combinatorialFactor],
-    Return[qgraf36Failure[
-      "InvalidQGRAF36CombinatorialFactor",
+    Return[qgraf4Failure[
+      "InvalidQGRAF4CombinatorialFactor",
       <|"DiagramNumber" -> diagramNumber, "Factor" -> combinatorialFactor|>
     ]]
   ];
@@ -1060,77 +1081,77 @@ qgraf36ParseDiagramBlock[
       Which[
         StringStartsQ[line, "IN|"],
           If[phase =!= "External" || activeVertex =!= None,
-            Throw[qgraf36Failure[
-              "InvalidQGRAF36ExternalRecordOrder",
+            Throw[qgraf4Failure[
+              "InvalidQGRAF4ExternalRecordOrder",
               <|"DiagramNumber" -> diagramNumber, "Line" -> line|>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
-          parsed = qgraf36ParseExternal[jobData, "In", line];
-          If[FailureQ[parsed], Throw[parsed, qgraf36DiagramFailureTag]];
+          parsed = qgraf4ParseExternal[jobData, "In", line];
+          If[FailureQ[parsed], Throw[parsed, qgraf4DiagramFailureTag]];
           If[parsed =!= None, AppendTo[incoming, parsed]],
         StringStartsQ[line, "OUT|"],
           If[phase =!= "External" || activeVertex =!= None,
-            Throw[qgraf36Failure[
-              "InvalidQGRAF36ExternalRecordOrder",
+            Throw[qgraf4Failure[
+              "InvalidQGRAF4ExternalRecordOrder",
               <|"DiagramNumber" -> diagramNumber, "Line" -> line|>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
-          parsed = qgraf36ParseExternal[jobData, "Out", line];
-          If[FailureQ[parsed], Throw[parsed, qgraf36DiagramFailureTag]];
+          parsed = qgraf4ParseExternal[jobData, "Out", line];
+          If[FailureQ[parsed], Throw[parsed, qgraf4DiagramFailureTag]];
           If[parsed =!= None, AppendTo[outgoing, parsed]],
         StringStartsQ[line, "VERTEX|"],
           If[activeVertex =!= None || phase === "Propagators",
-            Throw[qgraf36Failure[
-              "InvalidQGRAF36VertexRecordOrder",
+            Throw[qgraf4Failure[
+              "InvalidQGRAF4VertexRecordOrder",
               <|"DiagramNumber" -> diagramNumber, "Line" -> line|>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
-          parsed = qgraf36ParseVertex[jobData, line];
-          If[FailureQ[parsed], Throw[parsed, qgraf36DiagramFailureTag]];
+          parsed = qgraf4ParseVertex[jobData, line];
+          If[FailureQ[parsed], Throw[parsed, qgraf4DiagramFailureTag]];
           activeVertex = parsed;
           vertexRays = {};
           phase = "Vertices",
         StringStartsQ[line, "RAY|"],
           If[activeVertex === None,
-            Throw[qgraf36Failure[
-              "QGRAF36RayOutsideVertex",
+            Throw[qgraf4Failure[
+              "QGRAF4RayOutsideVertex",
               <|"DiagramNumber" -> diagramNumber, "Line" -> line|>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
-          parsed = qgraf36ParseRay[jobData, line];
-          If[FailureQ[parsed], Throw[parsed, qgraf36DiagramFailureTag]];
+          parsed = qgraf4ParseRay[jobData, line];
+          If[FailureQ[parsed], Throw[parsed, qgraf4DiagramFailureTag]];
           If[
             parsed =!= None && parsed[[2]]["VertexNumber"] =!= activeVertex[[1]],
-            Throw[qgraf36Failure[
-              "QGRAF36RayVertexMismatch",
+            Throw[qgraf4Failure[
+              "QGRAF4RayVertexMismatch",
               <|
                 "DiagramNumber" -> diagramNumber,
                 "ActiveVertex" -> activeVertex[[1]],
                 "Line" -> line
               |>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
           If[parsed =!= None, AppendTo[vertexRays, parsed]],
         StringStartsQ[line, "ENDVERTEX|"],
           If[activeVertex === None,
-            Throw[qgraf36Failure[
-              "QGRAF36VertexEndWithoutStart",
+            Throw[qgraf4Failure[
+              "QGRAF4VertexEndWithoutStart",
               <|"DiagramNumber" -> diagramNumber, "Line" -> line|>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
-          parts = qgraf36RequireParts[line, 2, "ENDVERTEX"];
-          If[FailureQ[parts], Throw[parts, qgraf36DiagramFailureTag]];
-          endVertexNumber = qgraf36ParsePositiveInteger[parts[[2]]];
-          If[FailureQ[endVertexNumber], Throw[endVertexNumber, qgraf36DiagramFailureTag]];
+          parts = qgraf4RequireParts[line, 2, "ENDVERTEX"];
+          If[FailureQ[parts], Throw[parts, qgraf4DiagramFailureTag]];
+          endVertexNumber = qgraf4ParsePositiveInteger[parts[[2]]];
+          If[FailureQ[endVertexNumber], Throw[endVertexNumber, qgraf4DiagramFailureTag]];
           If[endVertexNumber =!= activeVertex[[1]],
-            Throw[qgraf36Failure[
-              "QGRAF36VertexEndMismatch",
+            Throw[qgraf4Failure[
+              "QGRAF4VertexEndMismatch",
               <|
                 "DiagramNumber" -> diagramNumber,
                 "ActiveVertex" -> activeVertex[[1]],
                 "EndVertex" -> endVertexNumber
               |>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
           AppendTo[
             vertices,
@@ -1143,40 +1164,40 @@ qgraf36ParseDiagramBlock[
           vertexRays = {},
         StringStartsQ[line, "PROP|"],
           If[activeVertex =!= None,
-            Throw[qgraf36Failure[
-              "QGRAF36PropagatorInsideVertex",
+            Throw[qgraf4Failure[
+              "QGRAF4PropagatorInsideVertex",
               <|"DiagramNumber" -> diagramNumber, "Line" -> line|>
-            ], qgraf36DiagramFailureTag]
+            ], qgraf4DiagramFailureTag]
           ];
           phase = "Propagators";
-          parsed = qgraf36ParsePropagator[jobData, line];
-          If[FailureQ[parsed], Throw[parsed, qgraf36DiagramFailureTag]];
+          parsed = qgraf4ParsePropagator[jobData, line];
+          If[FailureQ[parsed], Throw[parsed, qgraf4DiagramFailureTag]];
           AppendTo[propagators, parsed],
         True,
-          Throw[qgraf36Failure[
-            "UnknownQGRAF36DiagramRecord",
+          Throw[qgraf4Failure[
+            "UnknownQGRAF4DiagramRecord",
             <|"DiagramNumber" -> diagramNumber, "Line" -> line|>
-          ], qgraf36DiagramFailureTag]
+          ], qgraf4DiagramFailureTag]
       ],
       {line, Rest[lines]}
     ],
-    qgraf36DiagramFailureTag
+    qgraf4DiagramFailureTag
   ];
   If[FailureQ[failure], Return[failure]];
   If[activeVertex =!= None,
-    Return[qgraf36Failure[
-      "UnterminatedQGRAF36Vertex",
+    Return[qgraf4Failure[
+      "UnterminatedQGRAF4Vertex",
       <|"DiagramNumber" -> diagramNumber, "VertexNumber" -> activeVertex[[1]]|>
     ]]
   ];
-  referenceValidation = qgraf36ValidateDiagramReferences[
+  referenceValidation = qgraf4ValidateDiagramReferences[
     incoming,
     outgoing,
     vertices,
     propagators
   ];
   If[FailureQ[referenceValidation], Return[referenceValidation]];
-  auxiliaryProjection = qgraf36StripAuxiliaryPropagators[jobData, vertices, propagators];
+  auxiliaryProjection = qgraf4StripAuxiliaryPropagators[jobData, vertices, propagators];
   If[FailureQ[auxiliaryProjection], Return[auxiliaryProjection]];
   propagators = auxiliaryProjection["Propagators"];
   QGRAFDiagramRecord[
@@ -1196,24 +1217,24 @@ qgraf36ParseDiagramBlock[
   ]
 ];
 
-qgraf36ScanOutput[
-  job : QGRAF36Job[_, _Association],
+qgraf4ScanOutput[
+  job : QGRAF4Job[_, _Association],
   consumer_
 ] := Module[
   {paths, outputPath, stream, line, lineNumber, state, block, result, record, closeResult},
-  paths = qgraf36JobFilePaths[job];
+  paths = qgraf4JobFilePaths[job];
   If[FailureQ[paths], Return[paths]];
   outputPath = Last[paths];
   If[FileType[outputPath] =!= File,
-    Return[qgraf36Failure[
-      "QGRAF36OutputFileUnavailable",
+    Return[qgraf4Failure[
+      "QGRAF4OutputFileUnavailable",
       <|"OutputPath" -> outputPath|>
     ]]
   ];
   stream = Check[OpenRead[outputPath], $Failed];
   If[stream === $Failed,
-    Return[qgraf36Failure[
-      "QGRAF36OutputOpenFailed",
+    Return[qgraf4Failure[
+      "QGRAF4OutputOpenFailed",
       <|"OutputPath" -> outputPath|>
     ]]
   ];
@@ -1227,32 +1248,32 @@ qgraf36ScanOutput[
       While[line =!= EndOfFile,
         lineNumber++;
         If[! StringQ[line],
-          Throw[qgraf36Failure[
-            "QGRAF36OutputReadFailed",
+          Throw[qgraf4Failure[
+            "QGRAF4OutputReadFailed",
             <|"OutputPath" -> outputPath, "LineNumber" -> lineNumber|>
-          ], qgraf36ScanFailureTag]
+          ], qgraf4ScanFailureTag]
         ];
         If[line === "" || line =!= StringTrim[line],
           Throw[
-            qgraf36Failure[
-              "UnexpectedQGRAF36Whitespace",
+            qgraf4Failure[
+              "UnexpectedQGRAF4Whitespace",
               <|"LineNumber" -> lineNumber, "Line" -> line|>
             ],
-            qgraf36ScanFailureTag
+            qgraf4ScanFailureTag
           ]
         ];
         Switch[
           state,
           "Header",
             If[
-              line === "EFTrixQGRAF36|3.6",
+              line === "EFTrixQGRAF4|4.0",
               state = "Body",
               Throw[
-                qgraf36Failure[
-                  "QGRAF36HeaderRequired",
+                qgraf4Failure[
+                  "QGRAF4HeaderRequired",
                   <|"LineNumber" -> lineNumber, "Line" -> line|>
                 ],
-                qgraf36ScanFailureTag
+                qgraf4ScanFailureTag
               ]
             ],
           "Body",
@@ -1261,41 +1282,41 @@ qgraf36ScanOutput[
               Which[
                 StringStartsQ[line, "DIAGRAM|"],
                   block = {StringDrop[line, StringLength["DIAGRAM|"]]},
-                line === "ENDEFTrixQGRAF36",
+                line === "ENDEFTrixQGRAF4",
                   state = "Done",
                 True,
                   Throw[
-                    qgraf36Failure[
-                      "UnexpectedQGRAF36TopLevelRecord",
+                    qgraf4Failure[
+                      "UnexpectedQGRAF4TopLevelRecord",
                       <|"LineNumber" -> lineNumber, "Line" -> line|>
                     ],
-                    qgraf36ScanFailureTag
+                    qgraf4ScanFailureTag
                   ]
               ],
               Which[
                 StringStartsQ[line, "DIAGRAM|"],
                   Throw[
-                    qgraf36Failure[
-                      "NestedQGRAF36Diagram",
+                    qgraf4Failure[
+                      "NestedQGRAF4Diagram",
                       <|"LineNumber" -> lineNumber, "Line" -> line|>
                     ],
-                    qgraf36ScanFailureTag
+                    qgraf4ScanFailureTag
                   ],
-                line === "ENDEFTrixQGRAF36",
+                line === "ENDEFTrixQGRAF4",
                   Throw[
-                    qgraf36Failure[
-                      "UnterminatedQGRAF36Diagram",
+                    qgraf4Failure[
+                      "UnterminatedQGRAF4Diagram",
                       <|"LineNumber" -> lineNumber, "Block" -> block|>
                     ],
-                    qgraf36ScanFailureTag
+                    qgraf4ScanFailureTag
                   ],
                 line === "ENDDIAGRAM",
-                  record = qgraf36ParseDiagramBlock[
+                  record = qgraf4ParseDiagramBlock[
                     job,
                     StringRiffle[block, "\n"]
                   ];
                   If[FailureQ[record],
-                    Throw[record, qgraf36ScanFailureTag]
+                    Throw[record, qgraf4ScanFailureTag]
                   ];
                   consumer[record];
                   block = {},
@@ -1305,29 +1326,29 @@ qgraf36ScanOutput[
             ],
           "Done",
             Throw[
-              qgraf36Failure[
-                "QGRAF36TrailingContent",
+              qgraf4Failure[
+                "QGRAF4TrailingContent",
                 <|"LineNumber" -> lineNumber, "Line" -> line|>
               ],
-              qgraf36ScanFailureTag
+              qgraf4ScanFailureTag
             ]
         ];
         line = Read[stream, Record, RecordSeparators -> {"\r\n", "\n"}, NullRecords -> True]
       ];
       Which[
         state === "Header",
-          qgraf36Failure["QGRAF36HeaderRequired", <|"OutputPath" -> outputPath|>],
+          qgraf4Failure["QGRAF4HeaderRequired", <|"OutputPath" -> outputPath|>],
         block =!= {},
-          qgraf36Failure[
-            "UnterminatedQGRAF36Diagram",
+          qgraf4Failure[
+            "UnterminatedQGRAF4Diagram",
             <|"OutputPath" -> outputPath, "Block" -> block|>
           ],
         state =!= "Done",
-          qgraf36Failure["QGRAF36FooterRequired", <|"OutputPath" -> outputPath|>],
+          qgraf4Failure["QGRAF4FooterRequired", <|"OutputPath" -> outputPath|>],
         True,
           True
       ],
-      qgraf36ScanFailureTag
+      qgraf4ScanFailureTag
     ],
     Check[Close[stream], Null];
     Abort[]
@@ -1335,20 +1356,20 @@ qgraf36ScanOutput[
   closeResult = Check[Close[stream], $Failed];
   If[
     closeResult === $Failed && ! FailureQ[result],
-    qgraf36Failure[
-      "QGRAF36OutputStreamCloseFailed",
+    qgraf4Failure[
+      "QGRAF4OutputStreamCloseFailed",
       <|"OutputPath" -> outputPath|>
     ],
     result
   ]
 ];
 
-ParseQGRAF36Output[
-  job : QGRAF36Job[_, _Association]
+ParseQGRAF4Output[
+  job : QGRAF4Job[_, _Association]
 ] := CheckAbort[Module[
   {records, scanResult, diagramNumbers, parseResult, cleanup},
   records = {};
-  scanResult = qgraf36ScanOutput[
+  scanResult = qgraf4ScanOutput[
     job,
     Function[record, AppendTo[records, record]]
   ];
@@ -1362,18 +1383,18 @@ ParseQGRAF36Output[
     If[
       Length[diagramNumbers] =!= Length[records] ||
         ! DuplicateFreeQ[diagramNumbers],
-      qgraf36Failure[
-        "DuplicateQGRAF36DiagramNumber",
+      qgraf4Failure[
+        "DuplicateQGRAF4DiagramNumber",
         <|"DiagramNumbers" -> diagramNumbers|>
       ],
       records
     ]
   ];
-  cleanup = qgraf36CleanupJobFiles[job];
+  cleanup = qgraf4CleanupJobFiles[job];
   Which[
     FailureQ[parseResult] && FailureQ[cleanup],
-      qgraf36Failure[
-        "QGRAF36ParseAndCleanupFailed",
+      qgraf4Failure[
+        "QGRAF4ParseAndCleanupFailed",
         <|"ParseFailure" -> parseResult, "CleanupFailure" -> cleanup|>
       ],
     FailureQ[parseResult],
@@ -1384,11 +1405,11 @@ ParseQGRAF36Output[
       parseResult
   ]
 ],
-  With[{paths = qgraf36JobFilePaths[job]},
-    If[FailureQ[paths], Abort[], qgraf36CleanupOnAbort[paths]]
+  With[{paths = qgraf4JobFilePaths[job]},
+    If[FailureQ[paths], Abort[], qgraf4CleanupOnAbort[paths]]
   ]
 ];
 
-ParseQGRAF36Output[job_] := qgraf36Failure[
-  "InvalidQGRAF36Job", <|"Job" -> HoldForm[job]|>
+ParseQGRAF4Output[job_] := qgraf4Failure[
+  "InvalidQGRAF4Job", <|"Job" -> HoldForm[job]|>
 ];

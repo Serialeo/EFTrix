@@ -106,7 +106,7 @@ Examples 可以包含物理问题定义、当前计算调用和真正的物理�
 
 EFTrix 在本地开发机上运行，当前仓库工作树是唯一权威源码 checkout。源码仓库只维护当前代码、Example 和文档；不以其他机器或另一份 checkout 的内容覆盖本地基线。
 
-QGRAF、FORM、Blade、Kira、NeatIBP 及其他第三方工具都位于源码仓库之外。生产入口必须从当前运行环境或显式 backend 对象取得 executable/package root、job directory 和资源设置；通用数学代码不得硬编码机器路径。本地工具路径只写在不纳入版本控制的 `Config/local.env`（`EFTRIX_QGRAF`、`EFTRIX_FORM`、`EFTRIX_TFORM`、`EFTRIX_KIRA` 等），由 `Runtime/` 入口读取；调用时仍须显式传入相应 backend 对象，并检查真实退出状态和输出。
+QGRAF、FORM、Blade、Kira、NeatIBP 及其他第三方工具都位于源码仓库之外。生产入口必须从当前运行环境或显式 backend 对象取得 executable/package root、job directory 和资源设置；通用数学代码不得硬编码机器路径。全部第三方组件安装在仓库之外的同一个 toolchain 目录（`bin/` 放可执行文件，`src/` 放源码包与构建目录），其 `env.sh` 按自身位置导出 `EFTRIX_QGRAF`、`EFTRIX_FORM`、`EFTRIX_TFORM`、`EFTRIX_KIRA` 等路径，便于整体复制到同平台的其他机器；不纳入版本控制的 `Config/local.env` 只 `source` 该文件并给出本机 Wolfram kernel，由 `Runtime/` 入口读取；调用时仍须显式传入相应 backend 对象，并检查真实退出状态和输出。
 
 外部程序的通信目录必须是本次任务独占的一次性目录。成功、失败和中止路径按 backend 契约清理本次文件；不得读取先前 job 的输出替代当前执行，也不得因某工具安装在另一个软件包目录中就启用未声明的计算后端。
 

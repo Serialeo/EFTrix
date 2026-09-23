@@ -36,7 +36,7 @@ EECBackToBackSoftCalculation[___] := Failure["EECRequestAndExplicitExecutionRequ
    scratch=CreateDirectory[];
    WithCleanup[
      result=EECBackToBackSoftCalculation[EECSoftRequest[2],<|
-       "QGRAFBackend"->QGRAFBackend["3.6",<|"Executable"->qgrafExecutable,
+       "QGRAFBackend"->QGRAFBackend["4.0",<|"Executable"->qgrafExecutable,
          "JobDirectory"->scratch|>],
        "CliffordBackend"->formBackend,"ParallelWorkers"->workers,
        "SquaredDistance"->IRScalarParameter["EEC.bSquared",<|
