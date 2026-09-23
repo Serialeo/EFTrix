@@ -54,13 +54,6 @@ transformClassQualification[kind_String] := Switch[
       "Scope" -> "ExactFullVirtualPolynomialFamilyProjection",
       "Implementation" -> "Integration/IBP/FamilyProjection.wl"
     |>,
-  "PositivePhaseSpaceCompactification",
-    <|
-      "Class" -> kind,
-      "Status" -> "Qualified",
-      "Scope" -> "PositiveLightConeMobiusChartsWithUnchangedTransverseIntegration",
-      "Implementation" -> "Integration/Representations/PhaseSpaceParameterizations.wl"
-    |>,
   "MomentumRerouting",
     <|
       "Class" -> kind,
@@ -74,27 +67,6 @@ transformClassQualification[kind_String] := Switch[
       "Status" -> "Unqualified",
       "Reason" ->
         "No reverse-unitarity transform is implemented in the current source."
-    |>,
-  "FourierBesselTransform",
-    <|
-      "Class" -> kind,
-      "Status" -> "Qualified",
-      "Scope" -> "SingleScalarFullTransverseVectorWithDeclaredEuclideanMetricAndLinearRealFourierPhase",
-      "Implementation" -> "Integration/Evaluators/TransverseFourier.wl"
-    |>,
-  "RadialBesselTransform",
-    <|
-      "Class" -> kind,
-      "Status" -> "Qualified",
-      "Scope" -> "SingleNonNegativeRadialHankelIntegralWithPositiveAffineQuadraticOrProvenHomogeneousMasslessDenominatorsAndControlledPoleResolution",
-      "Implementation" -> "Integration/Evaluators/RadialBessel.wl"
-    |>,
-  "ScalarEndpointSupportParameterization",
-    <|
-      "Class" -> kind,
-      "Status" -> "Qualified",
-      "Scope" -> "SingleFiniteOpenScalarSupportIntervalMappedAffinelyToOpenUnitInterval",
-      "Implementation" -> "Integration/Representations/ScalarEndpointParameterizations.wl"
     |>,
   "MellinBarnes",
     <|

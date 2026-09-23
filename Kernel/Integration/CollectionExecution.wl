@@ -190,7 +190,6 @@ integralExecuteCollection[inputs_List,context_Association,workers_Integer,target
   {state=integralExecutionState[target],units=<||>,expected=<||>,nextID=0,nextItems={},
    workBindings=<||>,packets,add,prepare,accept,enqueue,run,preparedContext,worker},
   preparedContext=integralPrepareContext[context];If[FailureQ[preparedContext],Return[preparedContext]];
-  preparedContext=Append[preparedContext,"Endpoint"->Unique["scalarEndpoint$"]];
   If[inputs==={},
     Return[Failure["NonemptyMatchedIntegralInputsRequired",<||>]]];
   add[records_List] := Module[{ids=Range[nextID+1,nextID+Length[records]]},

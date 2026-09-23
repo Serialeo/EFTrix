@@ -153,9 +153,6 @@ integralCompileReduction[name_String,spec_Association] := Module[
   priority=Lookup[spec,"Priority",100];
   If[!IntegerQ[priority],Return[integralReductionDefinitionFailure[name,"IntegerPriorityRequired"]]];
   contexts=Lookup[spec,"Context",<||>];
-  If[AssociationQ[contexts] && KeyExistsQ[contexts,"Endpoint"],
-    Return[integralReductionDefinitionFailure[name,"ReservedIntegrationContextField",
-      <|"Field"->"Endpoint"|>]]];
   If[!AssociationQ[contexts] || !AllTrue[Keys[contexts],StringQ] ||
       !AllTrue[Values[contexts],MatchQ[#,_Symbol]&] ||
       !AllTrue[Intersection[Keys[contexts],Keys[$integralContextFields]],
@@ -245,7 +242,6 @@ ExplainIntegralReduction[input_,target_Symbol,context_Association:<||>] := Modul
   If[MemberQ[{BareIntegralEvaluationIR,BareMatrixElementIR},Head[input]],
     Return[Failure["UnevaluatedMathematicalIntegralRequired",<||>]]];
   prepared=integralPrepareContext[context];If[FailureQ[prepared],Return[prepared]];
-  prepared=Append[prepared,"Endpoint"->Unique["scalarEndpoint$"]];
   facts=integralReductionStructure[input];If[FailureQ[facts],Return[facts]];
   keys=integralReductionKeys[Head[input],facts];
   If[FailureQ[keys],Return[keys]];

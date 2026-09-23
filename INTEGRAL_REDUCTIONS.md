@@ -36,7 +36,7 @@ DefineIntegralReduction["MyReduction", <|
 
 `myReductionPrepare[integral, context]` 检查适用条件并准备计算需要的数学量，可以返回关联表或自己的数学对象。`myReductionEvaluate[prepared]` 消费这个准备结果，执行解析计算。两个函数及其专用数学辅助函数都写在同一个文件中；通用数学函数可复用框架已有实现。使用模块专属的函数名，避免与其他模块的定义冲突。
 
-默认输入是当前源积分的数学关联表。`Expression` 已包含本次构造的测量、测度、支撑和 regulator 因子，不能再重复相乘；`Integration` 描述变量、域、测度与尚未消去的子积分。参数声明、约束、假设及解析上下文同样来自当前输入。需要处理已有的特定数学表示时，显式声明 `Input -> representationHead`，例如单实模块使用 `CutLaplaceContextIR`。作者需要理解自己处理的数学表示，无须了解此前如何调度到这里。
+默认输入是当前源积分的数学关联表。`Expression` 已包含本次构造的测量、测度、支撑和 regulator 因子，不能再重复相乘；`Integration` 描述变量、域、测度与尚未消去的子积分。参数声明、约束、假设及解析上下文同样来自当前输入。需要处理已有的特定数学表示时，显式声明 `Input -> representationHead`。作者需要理解自己处理的数学表示，无须了解此前如何调度到这里。
 
 可选的 `Prepared -> head` 要求准备结果有这个 head。普通模块可以省略它，直接返回数学关联表。
 
@@ -129,14 +129,12 @@ IntegralReductionNotApplicable["原因", <|"具体条件" -> condition|>]
 
 声明 `Context -> <|"MyGeometry" -> prepareMyGeometry|>` 可添加请求上下文字段。同名字段必须指向同一个构造器；公共字段的含义和构造器由同一数学所有者定义。只有调用者实际提供该字段时，框架才在请求入口执行一次 `prepareMyGeometry[rawFieldValue]`，然后把准备结果传给各源的 `Prepare` 和后继模块；声明字段不等于自动补入默认值。缺少定理必需的合法上下文时，由 `Prepare` 明确说明不适用。构造或原始字段中的嵌套错误立即终止，各源仍须证明依赖自身域与假设的条件。构造器不读取源对象或当前 worker 状态，逐项函数只消费准备结果。
 
-`Endpoint` 是框架内部生成的坐标字段，模块不能将其声明为公共 `Context` 字段；编译时会明确拒绝这个名称。
-
-可选 `Structure` 只提供廉价的必要条件。例如 `CutLaplaceContextIR` 支持当前 cut 和剩余完整积分变量数量；这些数量约束数学公式的输入范围，不是 RR/RV 或图的微扰圈阶。已有表示的可用字段见 [ARCHITECTURE.md](ARCHITECTURE.md)。不使用结构索引时可以省略该字段，全部适用性仍由数学准入决定。`Priority` 只排列重叠候选，不能跳过条件证明。
+可选 `Structure` 只提供廉价的必要条件。例如源数学 `Association` 支持 `CutCount` 与 `LoopCount`；这些数量约束数学公式的输入范围，不是 RR/RV 或图的微扰圈阶。已有表示的可用字段见 [ARCHITECTURE.md](ARCHITECTURE.md)。不使用结构索引时可以省略该字段，全部适用性仍由数学准入决定。`Priority` 只排列重叠候选，不能跳过条件证明。
 
 简单恒等式可以用 `Rule` 替代 `Prepare`／`Evaluate`：左端匹配 `{integral, preparedContext}`，右端返回数学值或剩余积分。可选 `When -> predicate` 必须返回 `True`、`False` 或 `Failure`。右端只在选中后执行一次；数学条件写在 `When` 中，不使用规则内 `/;` 或左端 `?`。需要复用证明或正规形时使用 `Prepare`。
 
 `DescribeIntegralReduction[]` 查看已加载声明。`ExplainIntegralReduction[task, context]` 对当前未完成积分执行准入检查，说明结构排除、条件不满足或错误；它不执行选中的积分算法，也不是已完成计算的 accessor。
 
-现有参考文件包括 [SingleCutLaplace.wl](Kernel/Integration/Reductions/SingleCutLaplace.wl) 的数学准备和结果、[NullEikonalEuler.wl](Kernel/Integration/Reductions/NullEikonalEuler.wl) 的剩余积分，以及 [TwoCutLaplace.wl](Kernel/Integration/Reductions/TwoCutLaplace.wl) 的完整共同求和。
+现有参考文件包括 [ZeroVariable.wl](Kernel/Integration/Reductions/ZeroVariable.wl) 的数学准备和结果，以及 [DomainScaling.wl](Kernel/Integration/Reductions/DomainScaling.wl) 的请求上下文与缩放准入。
 
-跨模块的数学坐标必须作为输入的一部分显式交接。例如 `TwoCutAngularIntegralIR[data]` 的 `Coordinates` 包含 `TotalPlus`、`TotalProduct`、`Fractions -> {u,v}` 和 `InvariantRatio`。端点模块从这些字段读取坐标，不引用生产模块的私有坐标符号；核、条件和坐标一致重命名后仍表示同一个数学问题。
+跨模块的数学坐标必须作为输入的一部分显式交接：后继模块从数学表示的显式字段读取坐标，不引用生产模块的私有坐标符号；核、条件和坐标一致重命名后仍表示同一个数学问题。

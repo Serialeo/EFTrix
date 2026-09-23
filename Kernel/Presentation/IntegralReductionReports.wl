@@ -2,7 +2,7 @@
    executed here; source bindings are used only for the readable integral map. Graph and cut
    interpretation belongs to the explicitly linked upstream report. *)
 ClearAll[reductionReportHTML,reductionReportRemainder,reductionReportIndices,
-  reductionReportIntegralLabel,reductionReportCutCoordinate,WriteBareIntegralReductionReport];
+  reductionReportIntegralLabel,WriteBareIntegralReductionReport];
 
 reductionReportIndices[outcome_,index_Association] :=
   Sort[Lookup[index,reportKey[#["ID"]]]&/@outcome[[2,"Sources"]]];
@@ -23,68 +23,6 @@ reductionReportRemainder[input_Association] := Block[{$reportLocalNames=<||>,$re
     "\\;\\left["<>reportTeX[expression]<>"\\right]"
 ]];
 
-reductionReportCutCoordinate[lcPlus[i_],_] := "q_{"<>ToString[i]<>"}";
-reductionReportCutCoordinate[lcGram[i_,j_],_] := If[i===j,
-  "|\\boldsymbol k_{"<>ToString[i]<>"}|^2",
-  "\\boldsymbol k_{"<>ToString[i]<>"}\\!\\cdot\\!\\boldsymbol k_{"<>ToString[j]<>"}"];
-reductionReportCutCoordinate[lcFourier[i_,j_],data_] :=
-  "\\boldsymbol x_{"<>ToString[i]<>"}\\!\\cdot\\!\\boldsymbol k_{"<>ToString[j]<>"}";
-reductionReportCutCoordinate[lcLoopSquare[i_],_] := "\\ell_{"<>ToString[i]<>"}^2";
-reductionReportCutCoordinate[lcLoopPlus[i_],frame_] := reportTeX[frame["ProjectionDirection"]]<>"\\!\\cdot\\!\\ell_{"<>ToString[i]<>"}";
-reductionReportCutCoordinate[lcLoopMinus[i_],frame_] := reportTeX[frame["ConjugateDirection"]]<>"\\!\\cdot\\!\\ell_{"<>ToString[i]<>"}";
-reductionReportCutCoordinate[lcLoopPair[i_,j_],_] := "\\ell_{"<>ToString[i]<>"}\\!\\cdot\\!\\ell_{"<>ToString[j]<>"}";
-reductionReportCutCoordinate[lcLoopCut[i_,j_],_] := "\\ell_{"<>ToString[i]<>"}\\!\\cdot\\!k_{"<>ToString[j]<>"}";
-reductionReportCutCoordinate[lcLoopPosition[i_,j_],_] := "\\ell_{"<>ToString[i]<>"}\\!\\cdot\\!x_{"<>ToString[j]<>"}";
-reportTeX[lcDen[b_,s_,w_]] := reportBoundary[b,1,IRPolePrescription[s],w];
-reportTeX[x:(_lcPlus|_lcGram|_lcFourier|_lcLoopSquare|_lcLoopPlus|_lcLoopMinus|_lcLoopPair|_lcLoopCut|_lcLoopPosition)] :=
-  reportLocalName[x,"x"];
-
-reductionReportRemainder[CutLaplaceContextIR[context_Association]] := Block[
-  {$reportLocalNames=<||>,$reportLocalCounts=<||>},Module[
-  {data=context["Data"],frame=context["Frame"],dim=reportTeX[context["Dimension"]],measure,definitions={},n,nb,norm},
-  Do[AssociateTo[$reportLocalNames,reportKey[c]->reductionReportCutCoordinate[c,frame]],{c,data["Coordinates"]}];
-  measure=StringJoin[Table["\\int_0^\\infty\\!\\mathrm d q_{"<>ToString[i]<>"}"<>
-    "\\int_{\\mathbb R^{"<>dim<>"-2}}\\!\\mathrm d^{"<>dim<>"-2}\\boldsymbol k_{"<>ToString[i]<>"}",{i,data["CutCount"]}]]<>
-    StringJoin[Table["\\int\\!\\mathrm d^{"<>dim<>"}\\ell_{"<>ToString[i]<>"}",{i,data["LoopCount"]}]];
-  If[data["LoopCount"]>0,
-    n=reportTeX[frame["ProjectionDirection"]];nb=reportTeX[frame["ConjugateDirection"]];norm=reportTeX[frame["Normalization"]];
-    definitions=Table["k_{"<>ToString[i]<>"}=\\frac{q_{"<>ToString[i]<>"}}{"<>norm<>"}"<>nb<>
-      "+\\frac{|\\boldsymbol k_{"<>ToString[i]<>"}|^2}{2q_{"<>ToString[i]<>"}}"<>n<>"+k_{"<>ToString[i]<>"\\perp}",
-      {i,data["CutCount"]}]];
-  definitions=Join[definitions,MapIndexed["\\boldsymbol x_{"<>ToString[First[#2]]<>"}="<>reportTeX[#1]&,
-    data["Positions"]]];
-  "\\begin{gathered}"<>measure<>"\\;\\left["<>reportTeX[data["Kernel"]data["Character"]]<>"\\right]"<>
-    If[definitions==={},"","\\\\[6pt]"<>StringRiffle[definitions,",\\qquad "]]<>
-    "\\end{gathered}"
-]];
-
-reductionReportRemainder[TwoCutAngularIntegralIR[data_Association]] := Block[
-  {$reportLocalNames=<||>,$reportLocalCounts=<||>},Module[
-  {c=data["Coordinates"],context=data["Context"],character=data["Character"],volume=data["PhaseSpaceVolume"],
-   dim,coefficient,angular,exponent},
-  AssociateTo[$reportLocalNames,reportKey[c["InvariantRatio"]]->"y"];
-  (* The angular representation uses total plus P, W=2K+K-/(n.nbar),
-     and Euclidean total transverse k. Its Lorentz Jacobian is dP dW/(2P). *)
-  dim=reportTeX[context["Dimension"]];
-  coefficient=reportTeX[volume["Coefficient"]/(2(2Pi)^context["Dimension"])];
-  angular=reportTeX[data["Angular"]["Expression"]];
-  exponent="-\\left("<>reportTeX[First[character["Rates"]]]<>"\\right)P"<>
-    "-\\frac{"<>reportTeX[Last[character["Rates"]]]<>"\\,W}{P}"<>
-    "+i\\left("<>reportTeX[character["FourierCoefficient"]]<>"\\right)\\boldsymbol x\\!\\cdot\\!\\boldsymbol k";
-  "\\begin{gathered}"<>coefficient<>
-    "\\int_0^\\infty\\!\\frac{\\mathrm dP}{P}\\int_0^\\infty\\!\\mathrm dW"<>
-    "\\int_{|\\boldsymbol k|^2<W}\\!\\mathrm d^{"<>dim<>"-2}\\boldsymbol k\\;"<>
-    "W^{"<>reportTeX[data["InvariantPower"]]<>"}\\left(W-|\\boldsymbol k|^2\\right)^{"<>
-      reportTeX[volume["InvariantPower"]]<>"}\\mathcal A(y)\\,e^{"<>exponent<>"}"<>
-    "\\\\[6pt]\\mathcal A(y)="<>angular<>
-    "\\\\[6pt]y=1-\\frac{|\\boldsymbol k|^2}{W},\\qquad |\\boldsymbol x|^2="<>reportTeX[context["SquaredDistance"]]<>
-    "\\end{gathered}"
-]];
-
-reductionReportRemainder[ScalarEndpointCollectionIR[_,data_Association]] :=
-  StringRiffle[Block[{$reportLocalNames=<||>,$reportLocalCounts=<||>},
-    AssociateTo[$reportLocalNames,reportKey[#[[2,"Parameter"]]]->"x"];
-    reportTeX[#[[2,"Integral"]]]]&/@data["Integrals"]," + "];
 reductionReportRemainder[_] := Throw[Failure["UnsupportedRemainingIntegralNotation",<||>],reportTag];
 
 reductionReportHTML[result_BareIntegralReductionResult,inputReport_:None,overviewReport_:None] := Catch[Block[

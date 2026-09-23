@@ -132,7 +132,7 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
     ];
     KeyDropFrom[expected,index];KeyDropFrom[workerKeys,index];KeyDropFrom[workBindings,index];Null]];
   enqueue=Function[{index,value},With[{ready=nextItems},nextItems={};ready]];
-  worker=With[{sharedContext=If[streaming,Append[integration,"Endpoint"->Unique["scalarEndpoint$"]],None]},
+  worker=With[{sharedContext=If[streaming,integration,None]},
     Function[packet,bareRequestWork[packet,sharedContext]]];
   run=Block[{$bareSourceContexts=<||>,$bareSourceAggregationContexts=<||>,$bareSourceShared=<||>},executionRunBoundedQueue[Range[Length[cuts]],worker,workers,
     prepare,accept,<|"UseWorkers"->(workers>1),"BindPacket"->bind,"Enqueue"->enqueue,"EnqueuePosition"->"Front",

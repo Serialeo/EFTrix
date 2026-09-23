@@ -4,10 +4,7 @@
 ClearAll[mathematicalViewSpec, MathematicalExpressionView];
 mathematicalViewSpec[IRDeclaredIntegral] := {3};
 mathematicalViewSpec[IntegralTaskIR | BareIntegrandIR | CutPhaseSpaceIntegrandIR |
-    RadialBesselReductionIR | LightConeScalarKernelIR | LoopIntegratedCutKernelIR |
     FamilyIntegralEvaluationIR | BareIntegralEvaluationIR | BareMatrixElementIR] := {2,"Expression"};
-mathematicalViewSpec[PhaseSpaceParameterizationIR | TransverseFourierReductionIR |
-    CoupledTransverseRepresentationIR | ScalarEndpointParameterizationIR] := {2,"Integral",3};
 mathematicalViewSpec[IBPFamilyProjectionIR] := {2,"IntegralCombination"};
 mathematicalViewSpec[IBPSourceEvaluationIR] := {2,"SourceIntegratedExpression"};
 mathematicalViewSpec[_] := None;

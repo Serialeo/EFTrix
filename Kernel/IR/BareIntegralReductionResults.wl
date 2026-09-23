@@ -10,23 +10,6 @@ integralReductionRemainderCheck[input_Association] := Module[{facts},
     Return[Failure["ExplicitRemainingIntegralRequired",<||>]]];
   facts=integralReductionStructure[input];If[FailureQ[facts],facts,True]
 ];
-integralReductionRemainderCheck[CutLaplaceContextIR[data_Association]] :=
-  If[ContainsAll[Keys[data],{"Data","SquaredDistance","Assumptions","Dimension","DimensionSymbol","Frame"}] &&
-      AssociationQ[data["Data"]] && ContainsAll[Keys[data["Data"]],
-        {"Kernel","Character","CharacterArgument","CutCount","LoopCount","Coordinates","SupportFactors"}],
-    True,Failure["ExplicitRemainingCutIntegralRequired",<||>]];
-integralReductionRemainderCheck[input_TwoCutAngularIntegralIR] := ValidateTwoCutAngularIntegralIR[input];
-integralReductionRemainderCheck[input_ScalarEndpointCollectionIR] := Module[{data=input[[2]],checks,origin},
-  If[!ContainsAll[Keys[data],{"Integrals","Requirements"}] ||
-      !MatchQ[data["Integrals"],{__ScalarEndpointParameterizationIR}],
-    Return[Failure["ExplicitRemainingEndpointCollectionRequired",<||>]]];
-  checks=ValidateScalarEndpointParameterizationIR/@data["Integrals"];
-  checks=SelectFirst[checks,FailureQ,None];If[FailureQ[checks],Return[checks]];
-  origin=integralReductionMergeOrigins[integralReductionOrigin/@data["Integrals"]];
-  If[FailureQ[origin],Return[origin]];
-  If[!AllTrue[{"Sources","CalculationTarget","AnalyticContext"},Lookup[data,#,None]===origin[#]&],
-    Failure["RemainingEndpointCollectionCoverageMismatch",<||>],True]
-];
 integralReductionRemainderCheck[_] := Failure["UnsupportedRemainingIntegralRepresentation",<||>];
 
 integralReductionOutcomeCheck[outcome:IntegralReductionOutcome[name_,data_Association]] := Module[

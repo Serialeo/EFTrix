@@ -42,6 +42,6 @@ RunIntegralPipeline[input_,steps_List,context_Association:<||>] := Module[{contr
   contracts=integralPipelineContracts[Head[input],steps];
   If[FailureQ[contracts],Return[contracts]];
   prepared=integralPrepareContext[context];If[FailureQ[prepared],Return[prepared]];
-  integralPipelineRun[input,steps,contracts,Append[prepared,"Endpoint"->Unique["scalarEndpoint$"]]]
+  integralPipelineRun[input,steps,contracts,prepared]
 ];
 RunIntegralPipeline[___] := Failure["InputAndExplicitPipelineStepsRequired",<||>];
