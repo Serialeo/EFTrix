@@ -24,13 +24,13 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
   workBindings=Map[KeyTake[#,{"Stage","CutIndex","RealizationIndex"}]&,units];
   add[records_List] := Module[{ids=Range[nextID+1,nextID+Length[records]]},
     AssociateTo[workBindings,AssociationThread[ids,
-      KeyTake[#,{"Stage","CutIndex","RealizationIndex","SourceIndices","Kind","Group"}]&/@records]];
+      KeyTake[#,{"Stage","CutIndex","RealizationIndex","SourceIndices","Kind"}]&/@records]];
     AssociateTo[units,AssociationThread[ids,records]];nextID+=Length[records];nextItems=Join[nextItems,ids]];
   addIntegral[packets_List] := add[Join[#,<|"Stage"->"Integral","CutIndex"->0|>]&/@packets];
   prepare=Function[{index,id},Module[{packet=units[id]},
     KeyDropFrom[units,id];AssociateTo[expected,index->KeyTake[packet,
-      {"Stage","CutIndex","RealizationIndex","SourceIndices","Kind","Group"}]];
-    KeyDrop[packet,{"SourceIndices","Group"}]]];
+      {"Stage","CutIndex","RealizationIndex","SourceIndices","Kind"}]];
+    KeyDrop[packet,{"SourceIndices"}]]];
   bind=Function[{index,packet,kernel},Module[{key=ToString[kernel,InputForm],sent,release,p=packet,c=packet["CutIndex"],stage=packet["Stage"],payload},
     sent=Lookup[known,key,{}];
     If[MemberQ[{"Admission","Integral"},stage],
@@ -127,7 +127,7 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
           AssociateTo[cutTasks,c->value]],
       "Admission"|"Integral",
         ready=integralExecutionAccept[stream[["Execution"]],
-          KeyTake[binding,{"Kind","Group","SourceIndices"}],value];
+          KeyTake[binding,{"Kind","SourceIndices"}],value];
         If[FailureQ[ready],Return[ready,Module]];addIntegral[ready]
     ];
     KeyDropFrom[expected,index];KeyDropFrom[workerKeys,index];KeyDropFrom[workBindings,index];Null]];

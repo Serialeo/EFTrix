@@ -48,12 +48,11 @@ DefineIntegralReduction["MyReduction", <|
 | `Input` | 输入表示的 head，默认 `Association` |
 | `Target` | 输出目标的 head，默认 `BareIntegralEvaluationIR` |
 | `Prepared` | 可选的准备结果 head；只与 `Prepare` 一起使用 |
-| `Summation` | 可选的共同域键函数；只用于准备／求值形式和默认 Bare 目标 |
 | `Context` | 字符串字段名到构造器符号的关联表，默认空关联表 |
 | `Structure` | 必要结构条件的关联表或非空关联表列表，默认无额外结构条件 |
 | `Priority` | 整数，默认 `100`；同优先级按模块名排序 |
 
-不声明 `Plan`、操作列表、来源 getter、worker 配置或完成状态。`Rule` 与 `Prepare`／`Evaluate`／`Prepared`／`Summation` 不能混用，`When` 只用于 `Rule`。
+不声明 `Plan`、操作列表、来源 getter、worker 配置或完成状态。`Rule` 与 `Prepare`／`Evaluate`／`Prepared` 不能混用，`When` 只用于 `Rule`。
 
 ## 返回值
 
@@ -82,7 +81,7 @@ IntegralReductionValue[expression, <|
 IntegralReductionRemainder[remainingIntegral]
 ```
 
-框架根据这个实际剩余积分重新检查适用模块，沿用来源和已准备的请求上下文。剩余积分必须明确表达变换后的核、域、支撑与处方；新的局部数学表示不需要手写来源读取接口。它也可以使用第二个参数增加解析语义。`Prepare` 可以在完成受检表示转换后返回剩余积分，让框架继续准入；此时后继声明的共同求和要求也会交给集合调度器。
+框架根据这个实际剩余积分重新检查适用模块，沿用来源和已准备的请求上下文。剩余积分必须明确表达变换后的核、域、支撑与处方；新的局部数学表示不需要手写来源读取接口。它也可以使用第二个参数增加解析语义。`Prepare` 可以在完成受检表示转换后返回剩余积分，让框架继续准入。
 
 同一接续链中重复出现完全相同的准入状态或准备工作时，框架返回 `IntegralReductionCycle`，不重复执行该工作。这个检查只识别精确循环，不代替模块对数学变换进展的论证。进入框架的单来源表示适配器时，来源、目标和新增解析语义由当前继承上下文补齐；作者无需把这些记录复制到余项中。
 
@@ -101,21 +100,8 @@ IntegralReductionRemainder[remainingIntegral]
 | `Prepare[input, preparedContext]` | 已准备数学量、受检变换后的 `IntegralReductionRemainder`、`None` 或 `Failure` |
 | `When[input, preparedContext]` | `True`、`False` 或 `Failure`；其他结果均为错误 |
 | `Evaluate[prepared]` 或规则右端 | `IntegralReductionValue`、`IntegralReductionRemainder` 或 `Failure` |
-| `Summation[prepared]` | 可精确比较的共同数学域键或 `Failure` |
 
 形式判断只属于准入；开始执行后不能返回 `None` 请求换算法。需要重用的正规形在 `Prepare` 中计算一次，`Evaluate` 消费它们，不重新准入或重建公共上下文。余项应保留真实的尚待计算对象，不能只返回一个状态标签。
-
-## 共同求和
-
-若必须先合并完整数学类才能积分，在声明中增加：
-
-```wl
-"Summation" -> myReductionCommonDomain
-```
-
-`myReductionCommonDomain[prepared]` 返回由实际域、参数、坐标和处方决定的共同数学键。框架在每个源准入时计算一次；成员全部到齐后，`myReductionEvaluate[preparedList]` 接收完整列表并执行一次集合求值。作者证明这些成员可以共同计算，并处理合并后的数学表达式；框架负责收集、完整性、来源对应与并行调度。
-
-共同域必须在准入时可以确定。当前接口支持局部剩余积分接续，以及已闭合组内的后继约化；求值后才发现需要与其他源重新共同分组时，尚不能自动重新收集，将明确失败。不要改用目前到达的前缀成员来计算；这项集合接续能力的待办记录在 PLAN 中。
 
 ## 公共上下文与候选筛选
 
@@ -125,6 +111,6 @@ IntegralReductionRemainder[remainingIntegral]
 
 简单恒等式可以用 `Rule` 替代 `Prepare`／`Evaluate`：左端匹配 `{integral, preparedContext}`，右端返回数学值或剩余积分。可选 `When -> predicate` 必须返回 `True`、`False` 或 `Failure`。右端只在选中后执行一次；数学条件写在 `When` 中，不使用规则内 `/;` 或左端 `?`。需要复用证明或正规形时使用 `Prepare`。
 
-现有参考文件：[ZeroVariable.wl](Kernel/Integration/Reductions/ZeroVariable.wl)（准备与结果）、[ZeroIntegrand.wl](Kernel/Integration/Reductions/ZeroIntegrand.wl)（`Rule`／`When`）、[IBPReduction.wl](Kernel/Integration/Reductions/IBPReduction.wl)（请求上下文字段与外部后端）、[LightConePhaseSpace.wl](Kernel/Integration/Reductions/LightConePhaseSpace.wl)（共同求和）。
+现有参考文件：[ZeroVariable.wl](Kernel/Integration/Reductions/ZeroVariable.wl)（准备与结果）、[ZeroIntegrand.wl](Kernel/Integration/Reductions/ZeroIntegrand.wl)（`Rule`／`When`）、[IBPReduction.wl](Kernel/Integration/Reductions/IBPReduction.wl)（请求上下文字段与外部后端）。
 
 跨模块的数学坐标必须作为输入的一部分显式交接：后继模块从数学表示的显式字段读取坐标，不引用生产模块的私有坐标符号；核、条件和坐标一致重命名后仍表示同一个数学问题。

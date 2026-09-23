@@ -109,21 +109,20 @@ integralCompileReduction[name_String,spec_Association] := Module[
   If[name==="" || KeyExistsQ[$integralReductionModules,name],
     Return[integralReductionDefinitionFailure[name,"UniqueNonemptyNameRequired"]]];
   required={"Input","Target"};
-  allowed=Join[required,{"Structure","Priority","Context","Prepare","Prepared","Evaluate","Summation","Rule","When"}];
+  allowed=Join[required,{"Structure","Priority","Context","Prepare","Prepared","Evaluate","Rule","When"}];
   If[!ContainsAll[Keys[spec],required] || Complement[Keys[spec],allowed]=!={} ||
       !MatchQ[Lookup[spec,"Input",None],_Symbol] || !MatchQ[Lookup[spec,"Target",None],_Symbol],
     Return[integralReductionDefinitionFailure[name,"InputAndTargetRequired"]]];
   forms=Boole[KeyExistsQ[spec,#]]&/@{"Rule","Prepare"};
   If[Total[forms]=!=1 ||
       (KeyExistsQ[spec,"Rule"] && !MatchQ[spec["Rule"],_RuleDelayed]) ||
-      (!KeyExistsQ[spec,"Prepare"] && Intersection[Keys[spec],{"Prepared","Evaluate","Summation"}]=!={}),
+      (!KeyExistsQ[spec,"Prepare"] && Intersection[Keys[spec],{"Prepared","Evaluate"}]=!={}),
     Return[integralReductionDefinitionFailure[name,"OnePreparationContractOrDelayedRuleRequired"]]];
   If[KeyExistsQ[spec,"Prepare"] &&
       (!KeyExistsQ[spec,"Evaluate"] ||
         !AllTrue[Lookup[spec,{"Prepare","Evaluate"}],MatchQ[#,_Symbol]&] ||
-        (KeyExistsQ[spec,"Prepared"] && !MatchQ[spec["Prepared"],_Symbol]) ||
-        (KeyExistsQ[spec,"Summation"] && (!MatchQ[spec["Summation"],_Symbol] || spec["Target"]=!=BareIntegralEvaluationIR))),
-    Return[integralReductionDefinitionFailure[name,"MathematicalPreparationEvaluationOrSummationRequired"]]];
+        (KeyExistsQ[spec,"Prepared"] && !MatchQ[spec["Prepared"],_Symbol])),
+    Return[integralReductionDefinitionFailure[name,"MathematicalPreparationAndEvaluationRequired"]]];
   If[KeyExistsQ[spec,"When"] && (!KeyExistsQ[spec,"Rule"] || !MatchQ[spec["When"],_Symbol]),
     Return[integralReductionDefinitionFailure[name,"RulePredicateSymbolRequired"]]];
   If[KeyExistsQ[spec,"Rule"],
@@ -168,7 +167,7 @@ integralCompileReductionRule[name_String,rule_RuleDelayed] := Module[{left,right
 integralEvaluateReductionRule[IntegralReductionRuleMatch[_String,body_HoldComplete]] := ReleaseHold[body];
 
 integralModuleAdmission[name_String][input_,context_Association,origin_Association,target_Symbol] := Module[
-  {definition,prepared,condition,key=None,work,failure},
+  {definition,prepared,condition,work,failure},
   definition=$integralReductionModules[name];
   If[KeyExistsQ[definition,"Rule"],
     prepared=Replace[{input,context},definition["PreparedRule"]];
@@ -192,16 +191,6 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
       integralReductionSelectRemainder[prepared,target,context,origin]]]];
   If[KeyExistsQ[definition,"Prepared"] && Head[prepared]=!=definition["Prepared"],Return[Failure["IntegralReductionPreparationTypeMismatch",
     <|"Method"->name,"Expected"->definition["Prepared"],"Actual"->Head[prepared]|>]]];
-  If[KeyExistsQ[definition,"Summation"],
-    key=definition["Summation"][prepared];
-    failure=integralReductionCheckFailure[name,key,"SummationDomain"];
-    If[FailureQ[failure],Return[failure]];
-    key=IntegralReductionGroup[Lookup[definition,"Prepared",All],definition["Summation"],key]];
-  work=IntegralReductionWork[name,prepared,origin,key];
-  If[key===None,
-    <|"Input"->work,"Steps"->{IntegralPipelineStep[integralExecuteReduction,{target}]},"Summation"->None|>,
-    <|"Input"->work,"Steps"->{},"Summation"-><|
-      "Key"->key,"PreparedHead"->IntegralReductionWork,"PreparedKey"->integralReductionWorkKey,
-      "Sources"->integralReductionWorkSources,
-      "Steps"->{IntegralPipelineStep[integralExecuteReductionGroup,{definition["Evaluate"],target}]}|>|>]
+  work=IntegralReductionWork[name,prepared,origin];
+  <|"Input"->work,"Steps"->{IntegralPipelineStep[integralExecuteReduction,{target}]}|>
 ];

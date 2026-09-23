@@ -7,7 +7,6 @@ integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module
     "Integration"->KeyTake[data["Integration"],{"Variables","SupportFactors","DeclaredSubintegrals",
       "OnShellParameterization","Dimension","Measure"}],
     "CutCount"->Length[data["Cut"]["Particles"]],
-    "CutEdgeFields"->Association[#[[2,"EdgeID"]]->#[[2,"Field"]]&/@data["Cut"]["Particles"]],
     "ResidualConstraints"->data["Cut"]["ConstraintReduction"]["ResidualConstraints"],
     "ConstraintReduction"->data["Cut"]["ConstraintReduction"],
     "MomentumBases"->data["Cut"]["MomentumBases"],

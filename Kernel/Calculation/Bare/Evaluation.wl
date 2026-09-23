@@ -1,13 +1,13 @@
 (* Bare target validation, complete-source coverage, assembly and optional
    same-invocation diagnostics. Integration derives the internal operation plan
-   and its mathematical grouping; Execution owns worker scheduling. *)
+   from mathematical structure; Execution owns worker scheduling. *)
 ClearAll[bareIntegralCollectionData,EvaluateBareIntegralCollection,
   EvaluateBareIntegralCollectionWithLedger];
 
 bareIntegralCollectionData[
   tasks_List,
   context_Association,
-  retainEvaluationDataQ_:False,
+  retainSourceDataQ_:False,
   requestedWorkers_:1
 ] := Catch[Module[
   {
@@ -28,7 +28,7 @@ bareIntegralCollectionData[
   ];
 
   sourceData=check[
-    bareSourceCollectionData[tasks,retainEvaluationDataQ],
+    bareSourceCollectionData[tasks,retainSourceDataQ],
     "SourceValidation"
   ];
   workers=check[
@@ -59,11 +59,10 @@ bareIntegralCollectionData[
   ];
 
   If[
-    TrueQ[retainEvaluationDataQ],
+    TrueQ[retainSourceDataQ],
     <|
       "BareMatrixElement"->bare,
-      "SourceValidationData"->sourceData,
-      "EvaluationValidationData"->evaluationData
+      "SourceValidationData"->sourceData
     |>,
     bare
   ]
@@ -99,7 +98,7 @@ EvaluateBareIntegralCollectionWithLedger[
   data=bareIntegralCollectionData[tasks,context,True,OptionValue["ParallelWorkers"]];
   If[FailureQ[data],Return[data,Module]];
   ledger=bareContributionLedgerFromValidatedData[
-    data["SourceValidationData"],data["EvaluationValidationData"],graphs];
+    data["SourceValidationData"],graphs];
   <|"BareMatrixElement"->data["BareMatrixElement"],"ContributionLedger"->ledger|>
 ];
 

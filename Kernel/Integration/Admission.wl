@@ -74,8 +74,7 @@ integralMethodCandidates[head_Symbol,target_Symbol,keys_List] := Module[{key,buc
   AssociateTo[$integralMethodCandidates,key->entries];entries
 ];
 integralMethodPlanQ[plan_Association] :=
-  Sort[Keys[plan]]===Sort[{"Input","Steps","Summation"}] && ListQ[plan["Steps"]] &&
-  (plan["Summation"]===None || AssociationQ[plan["Summation"]]);
+  Sort[Keys[plan]]===Sort[{"Input","Steps"}] && ListQ[plan["Steps"]];
 integralMethodPlanQ[_] := False;
 
 integralSelectMethod[input_,target_Symbol,context_Association] :=
@@ -121,8 +120,6 @@ integralEvaluateMethod[input_,target_Symbol,context_Association,origin_Associati
   If[plan===None,Return[If[target===IntegralReductionOutcome,
     integralReductionOutcome[IntegralReductionRemainder[input],origin,None],
     Failure["NoIntegralMethod",<|"InputHead"->Head[input]|>]]]];
-  If[plan["Summation"]=!=None,
-    Return[Failure["CompleteIntegralCollectionRequired",<|"InputHead"->Head[input]|>]]];
   If[plan["Steps"]==={},Return[If[Head[plan["Input"]]===target,plan["Input"],
     Failure["IntegralMethodTargetMismatch",<|"TargetHead"->target|>]]]];
   contracts=integralPipelineContracts[Head[plan["Input"]],plan["Steps"]];

@@ -20,7 +20,7 @@ integralReductionOutcome[___] := Failure["IntegralReductionValueOrRemainderRequi
    already obtained integral is a pure operation, not a second evaluation. *)
 integralReductionOutcomePlan[result_IntegralReductionRemainder,origin_Association,name_] :=
   <|"Input"->IntegralReductionEmission[result,origin,name],
-    "Steps"->{IntegralPipelineStep[integralEmitReductionOutcome,{}]},"Summation"->None|>;
+    "Steps"->{IntegralPipelineStep[integralEmitReductionOutcome,{}]}|>;
 integralPipelineContract[integralEmitReductionOutcome] = {{IntegralReductionEmission},IntegralReductionOutcome,0};
 integralPipelineApply[integralEmitReductionOutcome,
     IntegralReductionEmission[result_,origin_Association,name_],{},_Association] :=

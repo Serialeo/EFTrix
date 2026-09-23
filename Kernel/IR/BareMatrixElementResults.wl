@@ -1,5 +1,5 @@
 (* The mathematical result stays compact. Report context contains only declared
-   notation, the requested order and readable input groups, never source trees. *)
+   notation and the requested order, never source trees. *)
 ClearAll[bareResultPresentationQ,bareResultReportContextQ,
   ValidateBareMatrixElementResult,BareMatrixElementValue];
 
@@ -11,18 +11,13 @@ bareResultPresentationQ[d_Association] :=
   ListQ[d["Symbols"]] && AllTrue[d["Symbols"],irPresentationSymbolQ];
 bareResultPresentationQ[_] := False;
 
-bareResultReportContextQ[c_Association] := Module[{groups,numbers},
-  If[Sort[Keys[c]]=!=Sort[{"LoopOrder","EFTPower","Presentation","IntegralCount","IntegralGroups"}] ||
+bareResultReportContextQ[c_Association] := Module[{},
+  If[Sort[Keys[c]]=!=Sort[{"LoopOrder","EFTPower","Presentation","IntegralCount"}] ||
       !IntegerQ[c["LoopOrder"]] || c["LoopOrder"]<0 ||
       !IntegerQ[c["IntegralCount"]] || c["IntegralCount"]<1 ||
       !(c["EFTPower"]===None || NumberQ[c["EFTPower"]]) ||
       !bareResultPresentationQ[c["Presentation"]],Return[False]];
-  groups=c["IntegralGroups"];
-  If[!ListQ[groups] || groups==={} ||
-      !AllTrue[groups,ListQ[#] && #=!={} && VectorQ[#,IntegerQ] && Min[#]>0 && OrderedQ[#]&],
-    Return[False]];
-  numbers=Flatten[groups];
-  Sort[numbers]===Range[c["IntegralCount"]] && OrderedQ[First/@groups]
+  True
 ];
 bareResultReportContextQ[_] := False;
 

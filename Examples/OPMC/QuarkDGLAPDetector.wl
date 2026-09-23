@@ -33,23 +33,30 @@ OPMCImpactParameter = ValidateIRExternalVector@IRExternalVector[
   |>
 ];
 
+(* The Q-normalized detector sums xi^(2-D-JL) exp[-i b_E.q_E],
+   xi=(n.p)/Q and q_E=Q p_E/(n.p). The inherited Lorentz transverse dot
+   product is minus the Euclidean one, giving the +i phase below. *)
 OPMCQuarkDGLAPDetector[lorentzSpinParameter_] :=
-  LightRayDetector[
-    "OPMC.QuarkDGLAP",
-    <|
-      "Dimension" -> IRScalar[SCETIILorentzSpace[[2, "Dimension"]]],
-      "LorentzSpace" -> SCETIILorentzSpace,
-      "TransverseSpace" -> SCETIITransverseSpace,
-      "LightConeDirection" -> SCETIINVector,
-      "HardScale" -> OPMCHardScale,
-      "LorentzSpin" -> lorentzSpinParameter,
-      (* The manuscript phase uses a Euclidean transverse dot product.
-         b_perp.p in the inherited Lorentz metric is minus that product. *)
-      "FourierSign" -> 1,
-      "Position" -> OPMCImpactParameter
-    |>,
-    MeasurementMember[
-      ParticleQuantumNumber[CandidateParticle, "FermionNumber"],
-      {-1, 1}
-    ]
-  ];
+  MeasurementOperator["OPMC.QuarkDGLAP", <|
+    "Expression" -> ReduceOver[
+      ParticlesWhere[MeasurementMember[
+        ParticleQuantumNumber[CandidateParticle, "FermionNumber"], {-1, 1}]],
+      CandidateParticle,
+      MeasurementSum,
+      IRProduct[{
+        IRPower[
+          IRProduct[{
+            IRScalarProduct[SCETIILorentzSpace, SCETIINVector,
+              ParticleMomentum[CandidateParticle]],
+            IRPower[IRScalarParameterExpression[OPMCHardScale], IRScalar[-1]]}],
+          IRSum[{IRScalar[2 - SCETIIDimension],
+            IRProduct[{IRScalar[-1], IRScalarParameterExpression[lorentzSpinParameter]}]}]],
+        IRExp[IRProduct[{
+          IRScalar[I], IRScalarParameterExpression[OPMCHardScale],
+          IRScalarProduct[SCETIILorentzSpace, OPMCImpactParameter,
+            ParticleMomentum[CandidateParticle]],
+          IRPower[IRScalarProduct[SCETIILorentzSpace, SCETIINVector,
+            ParticleMomentum[CandidateParticle]], IRScalar[-1]]}]]}]],
+    "Parameters" -> <|"HardScale" -> OPMCHardScale,
+      "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>
+  |>];
