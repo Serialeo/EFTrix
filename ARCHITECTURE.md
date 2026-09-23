@@ -1,6 +1,6 @@
 # EFTrix — 当前架构、接口与能力边界
 
-本文只描述 `/workspace/EFTrix` 当前工作树中实际存在的实现、接口与能力边界。项目原则以 [AGENTS.md](AGENTS.md) 为唯一入口；仍未完成的实现、物理验收与按需扩展统一见 [PLAN.md](PLAN.md)。文档更新本身不等于重新运行程序或物理检验。
+本文只描述当前本地仓库工作树中实际存在的实现、接口与能力边界。项目原则以 [AGENTS.md](AGENTS.md) 为唯一入口；仍未完成的实现、物理验收与按需扩展统一见 [PLAN.md](PLAN.md)。文档更新本身不等于重新运行程序或物理检验。
 
 ## 1. 定位与术语
 
@@ -14,12 +14,12 @@ Power counting 是模型对 EFT 小参数、动量分量、场及物理结构的
 
 ## 2. 当前源码根与加载入口
 
-EFTrix 节点上的 `/workspace/EFTrix` 是唯一权威源码 checkout。版本由 [PacletInfo.wl](PacletInfo.wl) 和 [Kernel/EFTrix.wl](Kernel/EFTrix.wl) 声明为 `0.2.0`。框架 context 是 ``EFTrix` ``，模型 context 是 ``EFTrix`Physics`SCETII` ``。主包不自动选择 SCET-II 模型；模型入口依赖框架入口。
+EFTrix 在本地运行，当前仓库工作树是唯一权威源码 checkout。版本由 [PacletInfo.wl](PacletInfo.wl) 和 [Kernel/EFTrix.wl](Kernel/EFTrix.wl) 声明为 `0.2.0`。框架 context 是 ``EFTrix` ``，模型 context 是 ``EFTrix`Physics`SCETII` ``。主包不自动选择 SCET-II 模型；模型入口依赖框架入口。
 
 当前源码只保留现行目录所有权：
 
 ```text
-/workspace/EFTrix/
+EFTrix/
 ├── Examples/{EEC,OPMC}/          # 物理声明与物理检验
 ├── Kernel/
 │   ├── EFTrix.wl                # 公共符号与显式加载表
@@ -67,7 +67,7 @@ SCET-II 模型入口只加载模型规则、rapidity binding/application 与区�
 实现由 `Kernel/EFTrix.wl` 和模型入口的显式加载表接入，不靠目录扫描。核对当前源码时从新的 Wolfram kernel 显式加载：
 
 ```wl
-projectRoot = "/workspace/EFTrix";
+projectRoot = (* 本地仓库根目录 *);
 Get[FileNameJoin[{projectRoot, "Kernel", "EFTrix.wl"}]];
 Get[FileNameJoin[{projectRoot, "Kernel", "EFTrix", "Physics", "SCETII.wl"}]];
 ```
@@ -410,9 +410,9 @@ Fourier 对偶坐标的幂由 Physics 的 `DualCoordinateScalings` 显式声明�
 
 [Backends/FORM/ExactAlgebra.wl](Kernel/Backends/FORM/ExactAlgebra.wl) 提供 `CompileFORMExactAlgebraJob[workID, expression, requirements, backend]` 与 `RunFORMExactAlgebra[job]`；requirements 包含 Variables 和 Parameters。Compile 在当前调用中一次完成 backend schema、数学资格、alias 与 FORM script 渲染，作业直接保存 `Backend`、`Qualification`、`AliasData` 和 `Script` 这份实际执行上下文；原始 expression/requirements 不再作为第二份 job payload 重复保留。Run 只做编译产物的当前结构检查并直接执行，不重新调用 qualification、alias 或 renderer。执行时在本次唯一子目录写入 `input.frm`，严格解析机器输出，成功／失败／中止均清理。结果只含数学结果及消费者所需执行元数据，不回传编译期 Qualification。FORM/TFORM worker、独占目录和显式可执行文件的约束不变；该入口不执行 IBP 或积分求值。
 
-当前 FORM exact-algebra 接口面向 **FORM v5.0.1**（release commit `7913cfb4559660cefedf1f8b04a06e8677f3477c`）；当前执行与解析改造后的 FORM／TFORM 真实验收仍见 PLAN。adapter 不依赖固定安装目录，实际 executable 由当前 backend 配置显式提供。完整 OPMC distributional 任务不会仅因 FORM 可用就获得该后端资格。
+当前 FORM exact-algebra 接口按 FORM v5.0.1 的输出协议编写；本地安装的是 Homebrew 的 FORM／TFORM 5.0.2，其协议兼容性尚未经真实输入验收；当前执行与解析改造后的 FORM／TFORM 真实验收仍见 PLAN。adapter 不依赖固定安装目录，实际 executable 由当前 backend 配置显式提供。完整 OPMC distributional 任务不会仅因 FORM 可用就获得该后端资格。
 
-所有 native backend 执行都必须与当前 `/workspace/EFTrix` 源码身份一致；外部二进制存在本身不允许加载其他源码根或跳过当前资格检查。
+所有 native backend 执行都必须与当前仓库的源码身份一致；外部二进制存在本身不允许加载其他源码根或跳过当前资格检查。
 
 ### 6.8 IBP family、C2 投影与 Blade＋FiniteFlow
 
@@ -452,7 +452,7 @@ Blade/FiniteFlow 的已验证版本基线使用 **FiniteFlow 2.0** commit `bd359
 
 当前 adapter 的独立数学验收应覆盖 FiniteFlow 的精确有理函数与符号矩阵运算，以及 Blade 一圈 massless bubble 的直接 family reduction 与独立 IBP 恒等式对照；当前通信实现的完整待验收范围见 PLAN，已有版本基线不代表本轮改造已验收。
 
-当前源码身份由 `/workspace/EFTrix` 的 Git 工作树统一确定；backend adapter 的运行核验必须加载同一源码根。
+当前源码身份由本地仓库的 Git 工作树统一确定；backend adapter 的运行核验必须加载同一源码根。
 
 IBP 投影的数学部分现在分属 `Mathematics/Integrals/LoopScalarization.wl`、`FamilyCoordinates.wl` 与 `PolynomialCoordinates.wl`。projection 使用 `loopScalarFullVirtualFamilyContext`：要求非空 virtual integration-variable 列表，所有变量均为 `Domain -> "Full"`、与任务总维数一致，未留下 declared subintegral，且 measure／support／cut／regulator／measurement／source routing 同时对全部 loops 独立；只有完整因子化恒等式也成立才继续。`OneLoopNullScale.wl` 仍通过严格的 `loopScalarFullVirtualContext` 单圈包装进入自身定理，因此多圈 family 支持不会把一圈 null-scale 结论外推到多圈。不能仅由 momentum head 推断全空间边界条件，也不能把另一个 loop 无条件视作 spectator。
 

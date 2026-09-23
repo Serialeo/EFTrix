@@ -2,7 +2,7 @@
 
 ## 0. 当前实施起点
 
-开发基线是 `/workspace/EFTrix` 的 `main`；已提交恢复入口为 Git `HEAD`（`git log -1` 确认），提交身份不代表物理验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
+开发基线是本地仓库的 `main`，全部计算在本地运行；已提交恢复入口为 Git `HEAD`（`git log -1` 确认），提交身份不代表物理验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
 
 **已提交 `aaa7836`（已实施，仅做了加载检查）：** 删除逐源 cut 相空间积分链。删除的有：正光锥 chart、单横向 Fourier／Bessel、`t=r^2` 径向 Hankel、单标量 endpoint 标准化、端点收敛分析与证书、scalar moments 与公共 chart、单实／双实 Laplace、两体角积分、unit-endpoint 分解、`IRKampeDeFeriet`、null-eikonal 虚圈 Euler、coupled-transverse 表示，以及它们的 IR、公开入口、报告格式、FeynCalc 桥接项、变换资格类别和框架内部 `Endpoint` 上下文符号。请求级 `LightConeFrame`／`SquaredDistance` 构造器保留，移入 `Integration/Representations/RequestGeometry.wl`。fresh kernel 加载主包、SCET-II 模型和 EEC 问题声明，没有消息，源码身份校验通过；当前只剩 `DomainScaling` 与 `ZeroVariable` 两个约化模块。
 
@@ -55,7 +55,7 @@
 - 扩展正规化还原：线性传播子的整体因子与处方，以及 cut 传播子的归一化约定；
 - 结果解析与现有 `ReductionResults` 的 target/master closure 检查。
 
-接受结果只依据真实退出状态、结构化输出和精确系数。开发机（macOS）没有 Kira，原生执行在 `/workspace/EFTrix` 节点上验收。
+接受结果只依据真实退出状态、结构化输出和精确系数。本地尚未安装 Kira（及 FireFly／Fermat），R4 之前须先在本地安装并在 `Config/local.env` 中配置。
 
 ### 1.5 R5 master 求值：Kira 导出微分方程，Libra 求解
 
@@ -99,7 +99,7 @@
 
 1. R1＋R2：先在 EEC 一圈（单 cut）上构造族，核对协变恢复与族的精确重构（族积分线性组合 × 外层因子精确还原原任务）。
 2. R3：EEC 二圈全部 cut 源的合并，核对合并前后精确一致、来源覆盖完整。
-3. R4：Kira cut／线性传播子 adapter，在节点上做原生 reduction，并做 target/master closure 检查。
+3. R4：Kira cut／线性传播子 adapter，在本地做原生 reduction，并做 target/master closure 检查。
 4. R5：Libra 接入与 master 求解；边界条件单独证明。
 5. R6：外层积分、回装与 Bare 装配；在 fresh 计算中执行第 4 节的物理检验。
 

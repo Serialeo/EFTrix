@@ -104,9 +104,9 @@ Examples 可以包含物理问题定义、当前计算调用和真正的物理�
 
 ## 当前开发基线与外部工具配置
 
-EFTrix 节点的 `/workspace/EFTrix` 是当前唯一权威源码 checkout。源码仓库只维护当前代码、Example 和文档。其他节点使用当前已提交源码进行交互或测试，但不得以另一份 checkout 的内容覆盖开发机基线。
+EFTrix 在本地开发机上运行，当前仓库工作树是唯一权威源码 checkout。源码仓库只维护当前代码、Example 和文档；不以其他机器或另一份 checkout 的内容覆盖本地基线。
 
-QGRAF、FORM、Blade、Kira、NeatIBP 及其他第三方工具都位于源码仓库之外。生产入口必须从当前运行环境或显式 backend 对象取得 executable/package root、job directory 和资源设置；通用数学代码不得硬编码机器路径。当前开发节点的 QGRAF 3.6 可执行文件由运行环境提供为 `/opt/eftrix/bin/qgraf`，调用时仍须显式传入 `QGRAFBackend` 并检查真实退出状态和输出。
+QGRAF、FORM、Blade、Kira、NeatIBP 及其他第三方工具都位于源码仓库之外。生产入口必须从当前运行环境或显式 backend 对象取得 executable/package root、job directory 和资源设置；通用数学代码不得硬编码机器路径。本地工具路径只写在不纳入版本控制的 `Config/local.env`（`EFTRIX_QGRAF`、`EFTRIX_FORM`、`EFTRIX_TFORM`、`EFTRIX_KIRA` 等），由 `Runtime/` 入口读取；调用时仍须显式传入相应 backend 对象，并检查真实退出状态和输出。
 
 外部程序的通信目录必须是本次任务独占的一次性目录。成功、失败和中止路径按 backend 契约清理本次文件；不得读取先前 job 的输出替代当前执行，也不得因某工具安装在另一个软件包目录中就启用未声明的计算后端。
 
