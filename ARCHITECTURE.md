@@ -298,6 +298,8 @@ AssembleBareIntegrand[
 
 以上是当前工作树的接口。已有源的后续重新验收按 PLAN 执行，不把先前实现的检查结论当作当前物理结果。
 
+每个 realization 的表达式、cut measure、cut 粒子、动量基与映射及测量作为同一个耦合作用域一起 alpha-rename。哑动量按首次出现编号，作用域中先放 cut／T／AntiT 动量基、edge 与 source 映射，再放表达式，因此编号由该 cut 的动量路由决定，同一 cut 的全部 realization 共享，与代数约简（Wolfram 或 FORM）返回的表达式形式无关；相同积分因而得到相同标签并在精确键分组时合并。pole prescription 列表（`All`、`T`、`AntiT`）是集合，以排序后的规范形式保存。
+
 ### 5.1 当前计算字段
 
 当前待验收瘦身候选只构造 measured `Expression`；当因子化条件成立时，在局部复用其确实需要的 matrix 约简，不独立生成或传播无消费者的 `MatrixElementExpression`。source builder 一次解析请求和快度上下文，worker 共享当前准备数据，逐 realization 不重建 resolver。真实多图与工作集剩余验收见 PLAN。

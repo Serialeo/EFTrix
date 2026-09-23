@@ -2066,28 +2066,35 @@ assemblyStateSums[expression_, cutContributions_List] := Fold[
   Select[cutContributions, #1["ResolvedState"] &]
 ];
 
+(* Dummy momenta are numbered by first occurrence in the coupled scope. The
+   routing bases and maps come first, so the labels are fixed by the cut
+   graph's momentum routing, shared by every realization of that cut and
+   independent of the form in which the algebra reduction returned the
+   expression. Equal integrals then carry equal labels and group exactly. *)
 assemblyCanonicalScope[
   expression_,
   cutMeasureData_List,
   cutParticles_List,
   measurementExpression_,
   routingData_Association
-] := CanonicalizeAlgebraIR[
+] := Replace[CanonicalizeAlgebraIR[
   IRBoundExpression[
     {
-      expression,
-      cutMeasureData,
-      cutParticles,
       routingData["CutMomentumBasis"],
       routingData["TLoopMomentumBasis"],
       routingData["AntiTLoopMomentumBasis"],
       routingData["EdgeMomentumMap"],
       routingData["SourceMomentumMap"],
-      measurementExpression
+      cutMeasureData,
+      cutParticles,
+      measurementExpression,
+      expression
     },
     {}
   ]
-];
+], IRBoundExpression[{cut_, t_, antiT_, edges_, sources_, measure_, particles_,
+    measurement_, body_}, bound_] :> IRBoundExpression[
+  {body, measure, particles, cut, t, antiT, edges, sources, measurement}, bound]];
 
 assemblyWeightExpression[
   diagramFactor_,

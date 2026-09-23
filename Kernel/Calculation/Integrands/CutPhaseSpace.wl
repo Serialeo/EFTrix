@@ -225,13 +225,14 @@ calculationPhaseSpaceBranchPolePrescriptions[
       {1}
     ]
   ];
-  DeleteDuplicates[poles]
+  (* A set of prescriptions: canonical order, independent of appearance. *)
+  Union[poles]
 ];
 
 calculationPhaseSpacePoleData[data_Association] := Module[
   {expression, allPoles, branchMomenta, records},
   expression = data["Expression"];
-  allPoles = DeleteDuplicates@Cases[
+  allPoles = Union@Cases[
     {
       expression,
       data["Measure"]
