@@ -74,7 +74,7 @@
 
 ### 1.7 OPMC 的测量结构与 R1 准入
 
-依据 `Examples/OPMC/QuarkDGLAPProblem.wl`、`QuarkDGLAPDetector.wl`、`Physics/SCETII/Cuts.wl`、`Mathematics/Kinematics/CutStateConstraints.wl` 与 `OPMC_Research.tex`（Phase-space boundaries and soft integrals 段）核对的当前声明：
+依据 OPMC 问题声明、`Physics/SCETII/Cuts.wl` 与 `Mathematics/Kinematics/CutStateConstraints.wl` 核对的当前声明：
 
 - **cut 粒子**：n̄-collinear quark／antiquark／gluon 与 soft quark／antiquark／gluon。
 - **n̄-collinear 约束**：`delta(Q - sum_{nbar-coll} n.p)` 与 `delta^{D-2}(sum_{nbar-coll} p_perp)`。它们只依赖总 collinear 动量 `P_c`，固定 `n.P_c=Q`、`P_c,perp=0`，剩下 `nbar.P_c`（等价地 `P_c^2`）自由。

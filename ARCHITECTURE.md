@@ -20,7 +20,6 @@ EFTrix 在本地运行，当前仓库工作树是唯一权威源码 checkout。�
 
 ```text
 EFTrix/
-├── Examples/{EEC,OPMC}/          # 物理声明与物理检验
 ├── Kernel/
 │   ├── EFTrix.wl                # 公共符号与显式加载表
 │   ├── EFTrix/Physics/SCETII.wl  # 可选模型入口
@@ -87,7 +86,6 @@ Get[FileNameJoin[{projectRoot, "Kernel", "EFTrix", "Physics", "SCETII.wl"}]];
 | `Diagnostics/` | 消费同次输入和已得到的结果，构造逐贡献诊断。 | 重新积分、选择积分分组或产生独立科研结果。 |
 | `Backends/QGRAF.wl` | QGRAF 4 协议渲染、执行、结构解析和通信资源处理。 | 模型选择、贡献物理完备性或最终计算成功判定。 |
 | `Presentation/` | 已物化数学表达式的只读视图和公开对象摘要显示。 | 校验整棵来源树、求值或保存另一套结果。 |
-| `Examples/OPMC/` | current-soft 物理问题及 detector 参数声明。 | 通用算法实现、永久程序测试或运行结果存档。 |
 
 命名按输出对象和实际动作对齐：`Compile*` 物化声明，`Build*` 构造表示，`Reduce*` 执行明确变换，`Evaluate*`／`Integrate*` 执行其名称限定的数学求值，`Assemble*` 组合当前已有对象，`RunIntegralPipeline` 只执行调用者显式声明的步骤。普通读取与报表不使用求值动词。Euler、Laplace、Fourier、IBP 等名称留在对应算法、族处理及后端中，完整 Bare 编排以目标命名。
 
@@ -678,7 +676,7 @@ DefineIntegralReduction["MyMathematicalReduction", <|
 
 `Integration/Tasks/MathematicalInput.wl` 从本次已校验 task 提取表达式、Integration 子字段、cut 数、约束约化和动量基、已物化 measurement 因子、完整 `Parameters`／`Regulators` 字段、source routing、region、target、来源绑定、假设及 `AnalyticContext`。它不嵌入完整 task，但仍传递上述嵌套记录；删除祖先对象头不代表已逐字段最小化。统一请求在 producer 完整验证 task 后，controller 只提取一次 binding 并检查共同 Bare 边界，在 Admission packet 入队前投影为数学输入，不重新验证或哈希完整 task。公开 collection 仍验证外部传入的 task。collection 和统一请求路径将登记时建立的来源绑定传给该提取函数；独立公共数学入口可另行建立绑定，不能把局部复用概括为所有入口都不再计算签名。`Integration/CollectionExecution.wl` 组织独立求值、表示准备和完整组求和；worker 的共享函数捕获一次已准备的请求上下文，由已有阶段安装／释放机制管理；不捕获完整调度规格，每包只携带当前数学输入、操作／参数及执行契约，上下文不随逐项 packet 重传。source 成员清单、组编号和覆盖状态留在 controller，scheduler 的工作索引用于回包对应。共同求和组的成员在准入后各自准备，准备与后续准入交错；全部 source 枚举完成且准入完毕才封闭成员集合，各组只等待自己尚未完成的准备；完整组求和随后进入通用 Execution 队列，不能按图号或 ledger key 拆组。该调度候选尚需新的真实请求验收，不能沿用改造前的 EEC 运行结论；同次逐图 ledger 及高负载工作集验收见 PLAN。
 
-数学 worker 返回解析结果和紧凑 `Sources` 内容关联，控制端用同一份输入检查重复、遗漏、target 与内容匹配；ledger 只消费这些同次对象。普通入口直接返回紧凑 `BareMatrixElementIR`；仅报表入口保留构造 ledger 所需的临时数据。当前 failure 停止续派并触发共享清理，失败诊断保留未完成工作索引到 source indices 的轻量对应和已完成范围。collection 不生成图、不读取过程名或 R/V 标签、不操作 regulator 极限/展开，框架 API 不以具体积分算法命名。真实请求覆盖、并发与工作集验收见 [PLAN.md](PLAN.md)。`Examples/EEC/BackToBackSoftCalculation.wl` 直接调用 `CalculateBareMatrixElement`。execution 对象的 `ParallelWorkers` 是 source／准入／积分共队列的统一并发上限（默认 1），`CliffordBackend` 显式配置 Clifford 后端；请求由一个 `WithExecutionSession` 包围，可选 `ThreadPolicy` 只设置 `ControllerThreads`／`WorkerThreads`。
+数学 worker 返回解析结果和紧凑 `Sources` 内容关联，控制端用同一份输入检查重复、遗漏、target 与内容匹配；ledger 只消费这些同次对象。普通入口直接返回紧凑 `BareMatrixElementIR`；仅报表入口保留构造 ledger 所需的临时数据。当前 failure 停止续派并触发共享清理，失败诊断保留未完成工作索引到 source indices 的轻量对应和已完成范围。collection 不生成图、不读取过程名或 R/V 标签、不操作 regulator 极限/展开，框架 API 不以具体积分算法命名。真实请求覆盖、并发与工作集验收见 [PLAN.md](PLAN.md)。execution 对象的 `ParallelWorkers` 是 source／准入／积分共队列的统一并发上限（默认 1），`CliffordBackend` 显式配置 Clifford 后端；请求由一个 `WithExecutionSession` 包围，可选 `ThreadPolicy` 只设置 `ControllerThreads`／`WorkerThreads`。
 
 当前待验收候选按源域索取积分上下文：零变量任务接受空 context；纯虚 dilation 不要求 frame 或横向距离，显式提供 frame 时才准备相应 null-scaling 候选；积分步骤检查各自需要的 frame/距离。collection 使用消费式队列，将待处理表示逐项移交 worker 并清除 controller 队列项；scheduler 只持有未派发队列和未确认工作，成功进度用计数表示；仅失败时物化完整索引诊断。普通消费队列不保留 Results 或历史空槽，只有 Map 收集保序结果。source 和 integration controller 在成功消费后删除对应 work binding；必要源对象保留到 coverage/同次诊断消费。剩余真实输入与资源验收见 PLAN。
 

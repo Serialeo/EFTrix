@@ -5,11 +5,11 @@ eftrix_runtime_directory="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 source "$eftrix_runtime_directory/eftrix-env.sh"
 
 if [[ ! -x "$EFTRIX_WOLFRAM_KERNEL" ]]; then
-    printf 'eftrix-kernel：未找到可执行的 WolframKernel：%s\n请将 WolframKernel 加入 PATH，或在 Config/local.env 中设置 EFTRIX_WOLFRAM_KERNEL 的完整路径。\n' "$EFTRIX_WOLFRAM_KERNEL" >&2
+    printf 'eftrix-kernel: no executable WolframKernel found: %s\nAdd WolframKernel to PATH, or set the full path in EFTRIX_WOLFRAM_KERNEL in Config/local.env.\n' "$EFTRIX_WOLFRAM_KERNEL" >&2
     exit 127
 fi
 if [[ ! -f "$EFTRIX_SOURCE_ROOT/Kernel/EFTrix.wl" ]]; then
-    printf 'eftrix-kernel：找不到 EFTrix 源码：%s/Kernel/EFTrix.wl\n请检查项目目录，或设置 EFTRIX_SOURCE_ROOT。\n' "$EFTRIX_SOURCE_ROOT" >&2
+    printf 'eftrix-kernel: EFTrix source not found: %s/Kernel/EFTrix.wl\nCheck the project directory, or set EFTRIX_SOURCE_ROOT.\n' "$EFTRIX_SOURCE_ROOT" >&2
     exit 66
 fi
 
