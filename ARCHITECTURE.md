@@ -56,8 +56,7 @@ EFTrix/
 ├── AGENTS.md
 ├── ARCHITECTURE.md
 ├── PLAN.md
-├── PacletInfo.wl
-└── README.md
+└── PacletInfo.wl
 ```
 
 当前 Runtime 配置候选仅要求 `EFTRIX_SOURCE_ROOT` 与可执行的 `EFTRIX_WOLFRAM_KERNEL`（未显式设置 kernel 时通过 PATH 查找）；可选工具和 package root 只收录明确配置的路径。环境入口不从 `Toolchain`、软件根或具体版本目录猜测安装位置，不自动加载可选 Wolfram 包，也不合成全局 native library 路径；已有显式路径和 loader 设置保留。所选 backend 在自己的构造／编译边界检查实际依赖与版本要求；原生依赖接续验收见 PLAN。
