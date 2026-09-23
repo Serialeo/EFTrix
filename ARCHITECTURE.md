@@ -344,9 +344,9 @@ Bare 顶层只接受当前 schema。当前构造器直接产生完整的必需�
 
 [IR/CutPhaseSpaceIntegrands.wl](Kernel/IR/CutPhaseSpaceIntegrands.wl) 定义物化阶段的紧凑字段和局部 validator；[Calculation/Integrands/CutPhaseSpace.wl](Kernel/Calculation/Integrands/CutPhaseSpace.wl) 负责阶段连接；[Mathematics/Kinematics/PhaseSpace.wl](Kernel/Mathematics/Kinematics/PhaseSpace.wl) 负责支持的 on-shell 参数化、线性约束消元、Jacobian 和支持条件。物化对象只保留 phase-space/OnShell 真正使用的数学、cut、routing、参数和最小来源字段，不携带 Bare-only 的规则选择、图权重、极化和归约 provenance。缺少所需基底或约束尚未化简时，结果可保留 `Unreduced` 与诊断；约束状态由 `ConstraintReduction` 携带。无 cut／无约束时由数学生产者显式构造 `NotRequired` reduction；已有 cut basis 却找不到 cut record 不作为空问题通过。
 
-`CutStateKinematics` 现在把等式约束与 phase-space support 分开声明。`CutStateMomentumConstraint` 仍生成 delta 型等式；`CutStatePhaseSpaceSupport[mode,data]` 只接受 light-cone projection，`data` 明确给出 `Selection`、`Aggregation -> "Sum"|"Each"` 与 `UpperBound`，并在当前 cut/routing 上物化为 `IRTheta[UpperBound-projection]`。support 与 rapidity prescription 是两个独立契约：support 改变积分域，不授予、选择或修改任何 regulator。编译后的 provenance 保留 support 的 mode、聚合方式、上界、实际选中动量和 theta 表达式。
+`CutStateKinematics` 只声明等式约束：`CutStateMomentumConstraint` 在当前 cut/routing 上生成 delta 型等式，编译后的 provenance 保留约束 mode、数量和实际选中动量。框架不提供额外的相空间上界声明：soft 与 zero-bin 都在齐次区域的全空间积分，能量守恒只在 `k^+ ~ Q`（n̄-collinear 标度）起作用，不是领头幂约束。
 
-相空间坐标化会把显式 `IRTheta` 与线性约束生成的 theta 一并保存在 `SupportFactors`，并对零 numerator 从 raw witness 恢复 support，避免代数零项擦除积分域。OPMC 当前默认 `PhaseSpaceSupport` 是 Soft cut 粒子总 `n·p` 的上界 `Q`；一圈 soft cut 因此得到 `theta(Q-k_s^+)`，经 `q=Qt/(1-t)` 紧致化后精确化为 `0<t<1/2`。
+相空间坐标化会把显式 `IRTheta` 与线性约束生成的 theta 一并保存在 `SupportFactors`，并对零 numerator 从 raw witness 恢复 support，避免代数零项擦除积分域。
 
 当前相空间实现在同一次约化中从完整原始表达式、积分动量、参数和运动学规则提取一次已占用坐标名，保序去重后供各加法项及完整 cut records 的碰撞检查使用。复用范围仅限这次调用的固定源数据；改变输入后重新提取，不跨调用缓存。各项的 cut、支撑、约束和 Jacobian 判定仍分别执行，不能因共享名称集合而合并不同积分域。
 
@@ -681,7 +681,7 @@ DefineIntegralReduction["MyMathematicalReduction", <|
 
 当前待验收候选按源域索取积分上下文：零变量任务接受空 context；纯虚 dilation 不要求 frame 或横向距离，显式提供 frame 时才准备相应 null-scaling 候选；积分步骤检查各自需要的 frame/距离。collection 使用消费式队列，将待处理表示逐项移交 worker 并清除 controller 队列项；scheduler 只持有未派发队列和未确认工作，成功进度用计数表示；仅失败时物化完整索引诊断。普通消费队列不保留 Results 或历史空槽，只有 Map 收集保序结果。source 和 integration controller 在成功消费后删除对应 work binding；必要源对象保留到 coverage/同次诊断消费。剩余真实输入与资源验收见 PLAN。
 
-这些对象的来源去重解决的是已确认的重复副本，不声称任意高圈下的峰值内存已受控。独立的 Abelian、fermion、规范与 RG 检验不能由 source coverage 替代；有限支撑 OPMC 的积分范围及待验证内容仍见 PLAN。
+这些对象的来源去重解决的是已确认的重复副本，不声称任意高圈下的峰值内存已受控。独立的 Abelian、fermion、规范与 RG 检验不能由 source coverage 替代；OPMC 的积分范围及待验证内容仍见 PLAN。
 
 #### 6.21a 逐图 Bare 诊断 ledger
 

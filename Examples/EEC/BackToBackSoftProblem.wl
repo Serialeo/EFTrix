@@ -96,6 +96,6 @@ EECBackToBackSoftProblem[request_CalculationRequest, OptionsPattern[]] := <|
   "Model" -> SCETIIWithCutPolarizationReference[SCETIIWithExponentialRapidity[SCETIIReferenceModel],
     OptionValue["PolarizationReference"]], "SourceContract" -> EECSoftContract, "Request" -> request,
   "Measurement" -> IdentityMeasurement["EEC.Recoil"],
-  "CutStateKinematics" -> CutStateKinematics[<|"Constraints" -> {}, "PhaseSpaceSupport" -> {}|>],
+  "CutStateKinematics" -> CutStateKinematics[<|"Constraints" -> {}|>],
   "CutScheme" -> CutScheme["EEC.SoftCuts", <|"CutRuleIDs" -> {"SoftQuarkCut", "SoftAntiQuarkCut", "SoftGluonCut"},
     "MomentumSpace" -> SCETIILorentzSpace, "RequireConnectedBranches" -> True|>]|>;

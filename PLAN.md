@@ -4,7 +4,7 @@
 
 开发基线是 `/workspace/EFTrix` 的 `main`；已提交恢复入口为 Git `HEAD`（`git log -1` 确认），提交身份不代表物理验收。新会话先检查 HEAD、未提交修改和 AGENTS/ARCHITECTURE，不从保存输出、其他 checkout 或旧运行恢复科研状态。
 
-**当前未提交修改（已实施，仅做了加载检查）：** 删除逐源 cut 相空间积分链。删除的有：正光锥 chart、单横向 Fourier／Bessel、`t=r^2` 径向 Hankel、单标量 endpoint 标准化、端点收敛分析与证书、scalar moments 与公共 chart、单实／双实 Laplace、两体角积分、unit-endpoint 分解、`IRKampeDeFeriet`、null-eikonal 虚圈 Euler、coupled-transverse 表示，以及它们的 IR、公开入口、报告格式、FeynCalc 桥接项、变换资格类别和框架内部 `Endpoint` 上下文符号。请求级 `LightConeFrame`／`SquaredDistance` 构造器保留，移入 `Integration/Representations/RequestGeometry.wl`。fresh kernel 加载主包、SCET-II 模型和 EEC 问题声明，没有消息，源码身份校验通过；当前只剩 `DomainScaling` 与 `ZeroVariable` 两个约化模块。
+**已提交 `aaa7836`（已实施，仅做了加载检查）：** 删除逐源 cut 相空间积分链。删除的有：正光锥 chart、单横向 Fourier／Bessel、`t=r^2` 径向 Hankel、单标量 endpoint 标准化、端点收敛分析与证书、scalar moments 与公共 chart、单实／双实 Laplace、两体角积分、unit-endpoint 分解、`IRKampeDeFeriet`、null-eikonal 虚圈 Euler、coupled-transverse 表示，以及它们的 IR、公开入口、报告格式、FeynCalc 桥接项、变换资格类别和框架内部 `Endpoint` 上下文符号。请求级 `LightConeFrame`／`SquaredDistance` 构造器保留，移入 `Integration/Representations/RequestGeometry.wl`。fresh kernel 加载主包、SCET-II 模型和 EEC 问题声明，没有消息，源码身份校验通过；当前只剩 `DomainScaling` 与 `ZeroVariable` 两个约化模块。
 
 **删除后的能力状态：** 含 cut 粒子的任务没有积分路径，准入返回 `IntegrationMethodUnavailable`，不置零。EEC 一圈／二圈与 OPMC 的 Bare 请求因此都不能闭合。这是按原则六先删除错误实现的预期状态，不为恢复旧输出重建逐源链。先前 EEC 实测及其 Bare 表达式不作为新实现的对照基准。
 
@@ -28,7 +28,7 @@
 
 - 从当前任务的**实际测量／regulator 表达式**确定它依赖的 cut 动量线性组合 `q_j`，不读测量名称。EEC 的源复位移 `exp[i K.y]`（`y=b_perp+i tau(n+nbar)`）只依赖总 cut 动量 `K=sum k_i`。
 - 插入 `1 = Integral d^D K delta^D(K - sum k_i)`，把 `K` 变为外动量；测量因子只留在外层 `K` 积分中。
-- **准入条件：** 所有非整数幂、指数、theta 及其他非有理因子只依赖 `q_j`；内层核是 cut 动量与 loop 动量的标量积多项式分母之积（整数幂）。不满足时逐条给出 `NotApplicable` 原因，不猜测、不置零。已知不满足的输入：逐 cut 的解析快度因子（如 OPMC 的 Becher–Bell 处方，见 1.7）、逐粒子测量函数。
+- **准入条件：** 所有非整数幂、指数、theta 及其他非有理因子只依赖 `q_j`；内层核是 cut 动量与 loop 动量的标量积多项式分母之积（整数幂）。不满足时逐条给出 `NotApplicable` 原因，不猜测、不置零。已知不满足的输入：未观测 cut 粒子上的逐粒子非整数幂，例如 OPMC 未观测 gluon 的 Becher–Bell 因子（见 1.7）。依赖单个被测粒子动量的测量按 1.7 的一粒子单举形式处理。
 - `IntegralTaskIR` 已把 `delta^+(k^2)` 消去为光锥坐标（`k^+`、`k_perp`，Jacobian `1/(2k^+)`）。R1 必须用 `OnShellParameterization` 证据中的动量规则精确恢复协变形式 `d^D k delta^+(k^2)`，并逐项核对 Jacobian 与正能量域；若无法精确恢复，改在 OnShell 参数化之前分支。二选一需先核对现有数据流后决定，不能两条路径并存。
 
 ### 1.2 R2 reverse unitarity 族构造
@@ -72,12 +72,28 @@
 - 该积分的解析算法（按 `x` 的 Mellin 表示或直接对 `K^2`、`K^+`、`K^-` 积分）实施前先写出数学契约与初始收敛域；它是按 master 的通用变换，不是新的端点路由。
 - 回装后按 master 再次合并同类项，进入 `BareMatrixElementIR`，来源覆盖沿用现有终端装配。
 
-### 1.7 已知需要决定的问题
+### 1.7 OPMC 的测量结构与 R1 准入
 
-- **OPMC 的 Becher–Bell 处方**是逐 cut 的非整数幂，不满足 R1 准入，Kira 也不支持符号传播子指数。要么改用只依赖测量组合的正则化（属物理声明，需用户决定），要么引入支持符号指数的 IBP 后端。在此之前 OPMC cut 贡献保持未实现。
-- **有限 soft-plus 支撑**（OPMC）是只依赖 `n.K` 的 theta，满足 R1；它进入外层积分域。
-- **纯虚贡献**不需要 `K`，继续走现有 full-virtual 族与 IBP 路径，使用同一 Kira 后端。
-- **RV 贡献**的虚 loop 与 cut 动量在同一族中约化，不先对虚圈单独积分。
+依据 `Examples/OPMC/QuarkDGLAPProblem.wl`、`QuarkDGLAPDetector.wl`、`Physics/SCETII/Cuts.wl`、`Mathematics/Kinematics/CutStateConstraints.wl` 与 `OPMC_Research.tex`（Phase-space boundaries and soft integrals 段）核对的当前声明：
+
+- **cut 粒子**：n̄-collinear quark／antiquark／gluon 与 soft quark／antiquark／gluon。
+- **n̄-collinear 约束**：`delta(Q - sum_{nbar-coll} n.p)` 与 `delta^{D-2}(sum_{nbar-coll} p_perp)`。它们只依赖总 collinear 动量 `P_c`，固定 `n.P_c=Q`、`P_c,perp=0`，剩下 `nbar.P_c`（等价地 `P_c^2`）自由。
+- **有限能量支撑（已删除，用户决定 2026-09-22）**：原声明 `theta(Q - sum_{soft} n.k)` 来自 cut 两侧能量守恒，只在 `k^+ ~ Q`（n̄-collinear 标度）起作用，不是领头幂约束。按 method of regions，领头幂结果是 C + S − O。soft 与 zero-bin 在同一积分域上计算时，θ 只在 S 与 O 之间转移贡献：两边都带 θ 时 `S_theta - O_theta = O(lambda)`；两边都不带时，在正则化下各自是无尺度积分（对 soft 动量作 null-plane boost，只有正则化因子产生 `lambda^{-eta}`）。框架不支持这种非齐次截断：`CutStatePhaseSpaceSupport`／`PhaseSpaceSupport` 及其编译、物化和 OPMC 声明均已删除，与 EEC 及其他 SCET-II 问题的流程一致。成立条件：
+  1. **zero-bin 积分域须同步展开（未实施）。** collinear 约束 `delta(Q - sum n.p)` 消去 quark plus 分量后，其正性作为残余支撑 `theta(Q - n.k_g)` 留在 collinear 源的积分域中；`RegionExpansion.wl` 当前在区域展开时保持源积分域不变（`ProtectedSupportFactors`），因此 zero-bin 仍带这个上界，与已无界的 soft 不一致。须在 soft 极限区域中把该残余支撑按 soft 标度展开为 1，并作为显式声明的积分域变换实现，不能由 θ 的领头项推断。实施前，OPMC 的 soft 与 zero-bin 结果不得装配成 Bare。目前 cut 贡献没有积分路径，不会产生错误数值。
+  2. **collinear 约束保留。** `delta(Q - sum n.p)`、`delta^{D-2}(sum p_perp)` 以及 collinear 贡献中由它们产生的 `n.k_g<Q` 在 collinear 标度下是齐次的，属于领头幂运动学。
+  3. **无尺度须逐积分证明。** 每个 soft 与 zero-bin 积分为零，要由 `DomainScaling` 在该积分上实际证明；多圈混合 zero-bin 若只 boost soft 极限的粒子时被积函数不变性不成立，就明确失败，不预设为零。
+  - **两种方案不是有限参数下的恒等式。** 带 θ 与不带 θ 的 Bare 在一般参数下相差 `O(lambda)` 项；不带 θ 的才是纯领头幂。soft 的 `-1/alpha` 极点移到 collinear 贡献中（Becher–Bell collinear anomaly 的分工）。
+  - **待做的独立检验：** 一圈解析算两种方案，核对领头幂总和相同、快度极点抵消。这是区域展开论证的验证，尚未执行。
+- **探测器**：对 fermion-number ±1 的候选粒子 `r` 求和，权重为 `(n.p_r/Q)^{2-D-J_L} exp[i Q b.p_r/(n.p_r)]`，是逐粒子的非整数幂和非线性相位。
+- **源位置 Fourier 因子**：AntiT 在 `b` 处，给出只依赖总 cut 动量横向分量的相位。由于 `P_c,perp=0`，它等于 `K_s,perp`。
+- **Becher–Bell 因子**：`(nu/n.k)^eta` 作用于每个 cut gluon（soft 与 n̄-collinear），quark cut 没有。
+
+对 R1 的结论：
+
+- **满足准入**：collinear 约束和源 Fourier 因子只依赖 `P_c`、`K_s` 两个总动量，作为外动量插入即可。有限支撑删除后，soft 与 zero-bin 在条件 1 实施后由缩放证明为零，不进入 reverse unitarity 族；主要计算量在 n̄-collinear 贡献。
+- **测量需要一粒子单举形式**：探测器依赖被测粒子动量 `p_r` 本身，所以 `p_r` 也必须成为外动量。插入 `d^D p_r delta^+(p_r^2)`，被测粒子不进入族积分；族在固定 `p_r` 下对其余未观测粒子积分，外层再对 `p_r` 积分。于是族的外动量为 `P_c, K_s, p_r, n, nbar`，其中 `p_r` 属于 `P_c` 或 `K_s` 之一，由 cut 的粒子归属精确确定。R1 须把"测量依赖的线性组合"推广为"总动量与单个被测粒子动量"两类，仍从实际测量表达式判定，不读测量名称。
+- **阻塞项**：未观测 cut gluon 的 Becher–Bell 因子是线性传播子 `n.k_g` 的符号非整数指数 `-eta`，不满足整数指数。可选方向：(a) 使用支持符号传播子指数的 IBP 后端，须先实测确认 Kira 或其他候选后端的实际支持情况，不凭记忆断言；(b) 改用只依赖测量组合的快度正则化，这是物理声明的改变，只能由用户决定；(c) 把每个 gluon 的 `n.k_g` 也设为外变量，但这会使族退化为逐粒子积分，失去合并同类项的意义，不作为一般方案。决定之前 OPMC cut 贡献保持未实现；EEC 不受此影响，先行。
+- **纯虚贡献**不需要外动量插入，继续走现有 full-virtual 族与 IBP 路径，使用同一 Kira 后端。**RV 贡献**的虚 loop 与 cut 动量在同一族中约化，不先对虚圈单独积分。
 
 ### 1.8 实施顺序与验收
 
@@ -100,9 +116,9 @@
 - 独立费曼图绘制环节尚未实现：选用现成工具，消费生图与 cut 产物及模型展示声明；报告不自行布局。
 - 约化阶段报告须为新的中间表示（族、master、DE）提供只读结构契约与完整数学记号后才能展示；删除的表示已无报告格式。
 
-## 3. 有限支撑 OPMC 与请求级闭合
+## 3. OPMC 与请求级闭合
 
-- 有限支撑 OPMC 的完整二圈符号收缩、积分与 region-subtracted 终端闭合未完成，依赖 1.7 的正则化决定。
+- OPMC 的完整二圈符号收缩、积分与 region-subtracted 终端闭合未完成，依赖 1.7 中 zero-bin 积分域展开和 Becher–Bell 阻塞项的决定。
 - 物理目标保留：剩余 RV／RR 的合法表示与解析求值；后端 adapter、资格证明和结果回装；domain、prescription 与解析延拓的闭合；终端结果与完整 source 集合一一对应。其他请求阶段要求时再处理 integrated overlap/zero-bin、反项、归一化与重整化。
 - 终端装配统一使用 `AssembleBareMatrixElement` 的逐一覆盖与 source-content matching。Bare 完成条件是当前完整 source 集合每一项都有无残留积分的 regulator-dependent 解析结果，不是"表达式看起来为零"或"后端无 master"。
 - ledger 更广输入的验收：Born 多粒子通道、ZeroBin/Overlap 的 region 分离、任务到积分组的多对多关联。只得到组结果时不宣称单图值。

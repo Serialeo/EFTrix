@@ -85,37 +85,15 @@ OPMCQuarkDGLAPSourceContract = SourceContract["OPMC.CurrentSoft", <|
   "RapidityRegulatorBinding" -> SCETIIBecherBellAnalyticBinding
 |>];
 
-ClearAll[
-  OPMCQuarkDGLAPPhaseSpaceSupport,
-  OPMCQuarkDGLAPProblem
-];
+ClearAll[OPMCQuarkDGLAPProblem];
 
-OPMCQuarkDGLAPPhaseSpaceSupport = {
-  CutStatePhaseSpaceSupport["Soft", <|
-    "Selection" -> CutStateAllParticles,
-    "Projection" -> CutStateLightConeProjection[SCETIINVector],
-    "Aggregation" -> "Sum",
-    "UpperBound" -> IRScalarParameterExpression[OPMCHardScale]
-  |>]
-};
-
-Options[OPMCQuarkDGLAPProblem] = {
-  PhaseSpaceSupport -> OPMCQuarkDGLAPPhaseSpaceSupport
-};
-
+(* The soft sector and the zero-bin subtractions are integrated over the full
+   homogeneous region. Energy conservation bounds soft plus momenta only at
+   k^+ ~ Q, which is n-bar-collinear scaling; it is not a leading-power
+   constraint and is not declared. *)
 OPMCQuarkDGLAPProblem[
-  request : CalculationRequest[_, _Association],
-  OptionsPattern[]
-] := Module[{lorentzSpinParameter, measurement, phaseSpaceSupport},
-  phaseSpaceSupport = OptionValue[PhaseSpaceSupport];
-  If[
-    ! ListQ[phaseSpaceSupport] ||
-      ! AllTrue[phaseSpaceSupport, MatchQ[#, _CutStatePhaseSpaceSupport] &],
-    Return[Failure[
-      "InvalidOPMCPhaseSpaceSupport",
-      <|"PhaseSpaceSupport" -> phaseSpaceSupport|>
-    ]]
-  ];
+  request : CalculationRequest[_, _Association]
+] := Module[{lorentzSpinParameter, measurement},
   lorentzSpinParameter = CalculationParameter[request, "OPMC.JL"];
   If[FailureQ[lorentzSpinParameter], Return[lorentzSpinParameter]];
   measurement = OPMCQuarkDGLAPDetector[lorentzSpinParameter];
@@ -131,8 +109,7 @@ OPMCQuarkDGLAPProblem[
         "Target" -> IRScalarParameterExpression[OPMCHardScale]|>],
       CutStateMomentumConstraint["NBarCollinear", <|"Selection" -> CutStateAllParticles,
         "Projection" -> CutStateTransverseProjection[SCETIITransverseSpace], "Target" -> 0|>]
-    },
-    "PhaseSpaceSupport" -> phaseSpaceSupport|>],
+    }|>],
     "CutScheme" -> CutScheme["SCETII.CurrentSoft", <|
       "CutRuleIDs" -> {"NBarCollinearQuarkCut", "NBarCollinearAntiQuarkCut",
         "NBarCollinearGluonCut", "SoftQuarkCut", "SoftAntiQuarkCut", "SoftGluonCut"},
@@ -140,7 +117,7 @@ OPMCQuarkDGLAPProblem[
   |>
 ];
 
-OPMCQuarkDGLAPProblem[request_, OptionsPattern[]] := Failure[
+OPMCQuarkDGLAPProblem[request_] := Failure[
   "InvalidOPMCQuarkDGLAPRequest",
   <|"Request" -> HoldForm[request]|>
 ];
