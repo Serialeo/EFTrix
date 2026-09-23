@@ -31,7 +31,8 @@ nullPlaneScalingSourceContext[task_IntegralTaskIR] := Module[
     Return[nullPlaneScalingFailure["ScalingPhaseSpaceSpectatorCoordinatesRequired",
       <|"SpectatorVariableRecords" -> spectators|>], Module]];
   If[spectators === {},
-    context = loopScalarFullVirtualFamilyContext[task];
+    context = loopScalarFullVirtualFamilyContext[
+      integralTaskMathematicalInput[task, bareEvaluationSourceBinding[task]]];
     If[FailureQ[context], Return[context, Module]];
     loops = context["Loops"]; factors = KeyTake[context, {"ExternalFactor", "LoopIntegrand"}],
     invalidRecord = SelectFirst[virtualRecords,
@@ -149,11 +150,12 @@ nullPlaneScalingCheckKernel[scalar_, variables_List, formal_List,
 nullPlaneScalingData[task : IntegralTaskIR[_, data_Association]] := Module[
   {context, loops, core, external, records, gram, assumptions, dimension,
    loopSymbols, variables, denominators, formal, scalar, kernelCheck,
-   poles, ratio, sign, nonzeroPairs},
+   poles, ratio, sign, nonzeroPairs, source},
   context = nullPlaneScalingSourceContext[task];
   If[FailureQ[context], Return[context, Module]];
+  source = integralTaskMathematicalInput[task, bareEvaluationSourceBinding[task]];
   loops = context["Loops"]; core = context["LoopIntegrand"];
-  external = loopScalarExternalData[task, loops, core, loops];
+  external = loopScalarExternalData[source, loops, core];
   If[FailureQ[external], Return[external, Module]];
   records = external["Records"];
   If[Length[records] =!= 2 || ! AllTrue[records,
@@ -161,18 +163,18 @@ nullPlaneScalingData[task : IntegralTaskIR[_, data_Association]] := Module[
     Return[nullPlaneScalingFailure["TwoDeclaredRealNullDirectionsRequired"], Module]];
   gram = Table[loopScalarBasisScalarProduct[records[[i,"Primitive"]], records[[j,"Primitive"]]],
     {i,2},{j,2}];
-  assumptions = loopScalarParameterAssumptions[task];
+  assumptions = loopScalarParameterAssumptions[source];
   If[gram[[1,1]] =!= 0 || gram[[2,2]] =!= 0 ||
       ! TrueQ[FullSimplify[gram[[1,2]] == gram[[2,1]] &&
         Element[gram[[1,2]], Reals] && gram[[1,2]] != 0,
         Assumptions -> And @@ assumptions]],
     Return[nullPlaneScalingFailure["NondegenerateRealNullPlaneRequired"], Module]];
   dimension = coefficientDomainToOrdinary[data["Integration"]["Dimension"]];
-  If[! MatchQ[dimension, _Symbol] || Context[dimension] === "System`",
+  If[! MemberQ[loopScalarDeclaredSymbols[source], dimension],
     Return[nullPlaneScalingFailure["GenericSymbolicDimensionRequired"], Module]];
   loopSymbols = Table[Unique["scalingLoop$"], {Length[loops]}];
   variables = Table[Unique["scalingU$"], {loopScalarScalarCoordinateCount[loops,records]}];
-  denominators = loopScalarDenominatorRecords[core, loops, loopSymbols, records, variables, task];
+  denominators = loopScalarDenominatorRecords[core, loops, loopSymbols, records, variables, source];
   If[FailureQ[denominators], Return[denominators, Module]];
   formal = Table[Unique["scalingDen$"], {Length[denominators]}];
   scalar = loopScalarToCoordinates[core, loops, records, variables, denominators, formal];
@@ -190,7 +192,7 @@ nullPlaneScalingData[task : IntegralTaskIR[_, data_Association]] := Module[
   (* Do not assign a value to a pinched product of
      coincident poles. Other admission and boundary semantics remain those of
      the original full-domain, dimensionally regularized source task. *)
-  nonzeroPairs = Subsets[Select[Range[Length[denominators]], poles[[#]] =!= 0 &],{2}];
+  nonzeroPairs = Subsets[Select[Range[Length[denominators]], MatchQ[poles[[#]], 1 | -1] &],{2}];
   Do[ratio = Cancel[Together[denominators[[pair[[1]],"UPolynomial"]]/
       denominators[[pair[[2]],"UPolynomial"]]]];
     If[FreeQ[ratio, Alternatives @@ variables],

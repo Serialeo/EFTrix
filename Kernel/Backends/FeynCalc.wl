@@ -30,8 +30,8 @@ fcBridgeRoot[s_IRAlgebraSpace] := Module[{p=Lookup[s[[2]],"ParentSpace",None]},
     fcBridgeFail["InvalidEmbeddedAlgebraSpace",<|"Space"->s|>]]]];
 fcBridgeRoot[x_] := fcBridgeFail["ExplicitAlgebraSpaceRequired",<|"Space"->x|>];
 fcBridgeDimension[s_IRAlgebraSpace] := Module[
-  {d=Lookup[s[[2]],"FeynCalcDimension",Lookup[s[[2]],"Dimension",None]]},
-  If[d===None,fcBridgeFail["DeclaredFeynCalcDimensionRequired",<|"Space"->s|>]];
+  {d=Lookup[s[[2]],"Dimension",None]},
+  If[d===None,fcBridgeFail["DeclaredSpaceDimensionRequired",<|"Space"->s|>]];
   Replace[d,IRScalar[x_]:>x]
 ];
 fcBridgeIndexKind[s_IRAlgebraSpace] := Module[{m=Lookup[s[[2]],"FeynCalcIndexMap",None]},

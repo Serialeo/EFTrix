@@ -20,6 +20,7 @@ ClearAll[
   phaseSpaceCoordinateNamesUniqueQ,
   phaseSpaceReplacement,
   phaseSpaceProjectionReplacement,
+  phaseSpaceSolvedReplacement,
   phaseSpaceRemovalRules,
   phaseSpaceKinematicRules,
   phaseSpaceVariablesForMomenta,
@@ -433,6 +434,12 @@ phaseSpaceReplacement[record_Association, basis_Association] := Module[
     transverse
   }]
 ];
+
+(* The momentum chart composed with the solved coordinates, so a coordinate
+   fixed to zero leaves no zero-vector products behind. *)
+phaseSpaceSolvedReplacement[record_Association, basis_Association, coordinateRules_List] :=
+  With[{rule = phaseSpaceReplacement[record, basis]},
+    rule[[1]] -> canonicalizeIR[rule[[2]] /. coordinateRules]];
 
 phaseSpaceProjectionReplacement[record_Association] := With[
   {
@@ -1110,7 +1117,7 @@ phaseSpaceParameterizationData[
   {plus, transverse, momentumRule, jacobian},
   plus = record["Plus"];
   transverse = record["TransverseMomentum"];
-  momentumRule = phaseSpaceReplacement[record, basis] /. coordinateRules;
+  momentumRule = phaseSpaceSolvedReplacement[record, basis, coordinateRules];
   jacobian = IRProduct[{
     IRScalar[1/2],
     IRPower[plus, IRScalar[-1]]
@@ -1242,7 +1249,7 @@ phaseSpaceReduceData[
   thetaFactors = constraintReduction["ThetaFactors"];
   removalRules = Flatten[phaseSpaceRemovalRules /@ records];
   projectionReplacementRules = phaseSpaceProjectionReplacement /@ records;
-  replacementRules = phaseSpaceReplacement[#, basisData] & /@ records;
+  replacementRules = phaseSpaceSolvedReplacement[#, basisData, coordinateRules] & /@ records;
   jacobians = IRProduct[{
       IRScalar[1/2],
       IRPower[#1["Plus"], IRScalar[-1]]
@@ -1265,12 +1272,14 @@ phaseSpaceReduceData[
     _IRTheta,
     Infinity
   ];
-  parameterizations = phaseSpaceParameterizationData[
+  (* Each chart record keeps the cut edge whose momentum it parameterizes. *)
+  parameterizations = Join[phaseSpaceParameterizationData[
       #,
       basisData,
       coordinateRules,
       eliminatedCoordinates
-    ] & /@ records;
+    ], <|"EdgeID" -> FirstCase[data["CutMomentumBasis"],
+      MomentumBasisElement[edge_, momentum_] /; SameQ[momentum, #["Momentum"]] :> edge, None]|>] & /@ records;
   expression = If[zeroNumeratorQ, IRScalar[0], IRProduct@Join[
     {expression},
     jacobians,

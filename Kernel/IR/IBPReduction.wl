@@ -274,7 +274,8 @@ ValidateIBPReductionResultIR[result_] := ibpReductionFailure[
 ];
 
 ibpFamilyProjectionRequiredKeys = {
-  "Problems", "ExternalFactor", "IntegralCombination", "FamilyMeasure"
+  "Problems", "ExternalFactor", "IntegralCombination", "FamilyMeasure",
+  "BoundaryValueWeights"
 };
 
 ibpFamilyProjectionValidation[id_, data_Association] := Module[
@@ -307,7 +308,9 @@ ibpFamilyProjectionValidation[id_, data_Association] := Module[
   ];
   If[! ibpReductionExplicitQ[data["ExternalFactor"]] ||
       ! ibpReductionExplicitQ[data["IntegralCombination"]] ||
-      data["FamilyMeasure"] =!= "MinkowskiDMeasure",
+      data["FamilyMeasure"] =!= "MinkowskiDMeasure" ||
+      ! MatchQ[data["BoundaryValueWeights"],
+        {KeyValuePattern[{"Weight" -> _Symbol, "Denominators" -> _List}] ...}],
     Return[ibpReductionFailure["InvalidIBPFamilyProjectionData", <|"ID" -> id|>], Module]
   ];
   families = (#[[2, "Family"]] &) /@ problems;

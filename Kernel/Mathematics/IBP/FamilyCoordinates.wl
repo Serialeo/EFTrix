@@ -2,9 +2,10 @@
 
 ClearAll[
   ibpFamilyExactZeroQ,
+  ibpFamilyBoundaryValueTerms,
   ibpFamilyLaurentMonomial,
   ibpFamilyNormalizeSyzygy,
-  ibpFamilyPrescriptionSafeSyzygy,
+  ibpFamilyPartialFractionRelation,
   ibpFamilyCombineLaurentTerms,
   ibpFamilyDecomposeLaurentTerm,
   ibpFamilyIndependentDenominatorSetQ,
@@ -68,88 +69,42 @@ ibpFamilyNormalizeSyzygy[coefficients_List, constant_] := Module[
   |>
 ];
 
-ibpFamilyPrescriptionSafeSyzygy[
+(* A dependent active set is split by an affine relation sum_i c_i d_i = 1.
+   Such a relation forbids the d_i from vanishing together, and with their i0
+   it reads 1 + i0 sum_i c_i s_i, which tends to 1: the partial-fraction
+   identity holds for any prescriptions.  A set admitting only homogeneous
+   relations has no such identity and is rejected. *)
+ibpFamilyPartialFractionRelation[
   denominatorRecords_List,
   uVariables_List
-] := Module[
-  {polynomials, prescriptions, dependency, ordinaryBasis, ordinaryConstants,
-   ordinaryNonzero, extendedRows, safeBasis, safeConstants, candidateIndex,
-   normalized, relationResidual, prescriptionResidual},
+] := Module[{polynomials, dependency, candidate, normalized, residual},
   polynomials = Lookup[denominatorRecords, "UPolynomial"];
-  prescriptions = Lookup[denominatorRecords, "Prescription"];
   dependency = polynomialAffineDependencyData[polynomials, uVariables];
   If[FailureQ[dependency], Return[dependency, Module]];
   If[dependency["Rank"] === Length[polynomials],
     Return[Missing["Independent"], Module]
   ];
-  ordinaryBasis = dependency["NullSpaceBasis"];
-  ordinaryConstants = dependency["RelationConstants"];
-  ordinaryNonzero = Select[
-    Range[Length[ordinaryBasis]],
-    ! ibpFamilyExactZeroQ[ordinaryConstants[[#]]] &
-  ];
-  extendedRows = MapThread[
-    Append[#1, #2] &,
-    {dependency["Rows"], prescriptions}
-  ];
-  safeBasis = Quiet@Check[NullSpace[Transpose[extendedRows]], $Failed];
-  If[safeBasis === $Failed || ! ListQ[safeBasis],
-    Return[loopScalarFailure[
-      "IBPProjectionPrescriptionSafeRelationSolveFailed",
-      <|"Denominators" -> polynomials, "Prescriptions" -> prescriptions|>
-    ], Module]
-  ];
-  safeConstants = (Cancel[Together[# . dependency["Constants"]]] &) /@ safeBasis;
-  candidateIndex = SelectFirst[
-    Range[Length[safeBasis]],
-    ! ibpFamilyExactZeroQ[safeConstants[[#]]] &,
+  candidate = SelectFirst[
+    Range[Length[dependency["NullSpaceBasis"]]],
+    ! ibpFamilyExactZeroQ[dependency["RelationConstants"][[#]]] &,
     Missing["NotFound"]
   ];
-  If[MissingQ[candidateIndex],
-    Return[
-      If[
-        ordinaryNonzero === {},
-        loopScalarFailure[
-          "IBPProjectionHomogeneousDependentDenominatorRelationUnsupported",
-          <|
-            "Denominators" -> polynomials,
-            "Prescriptions" -> prescriptions,
-            "DependencyRank" -> dependency["Rank"],
-            "RelationConstants" -> ordinaryConstants
-          |>
-        ],
-        loopScalarFailure[
-          "IBPProjectionPrescriptionUnsafeDenominatorRelation",
-          <|
-            "Denominators" -> polynomials,
-            "Prescriptions" -> prescriptions,
-            "OrdinaryRelationCoefficients" -> ordinaryBasis[[First[ordinaryNonzero]]],
-            "OrdinaryRelationConstant" -> ordinaryConstants[[First[ordinaryNonzero]]]
-          |>
-        ]
-      ],
-      Module
-    ]
+  If[MissingQ[candidate],
+    Return[loopScalarFailure[
+      "IBPProjectionHomogeneousDependentDenominatorRelationUnsupported",
+      <|"Denominators" -> polynomials, "DependencyRank" -> dependency["Rank"]|>
+    ], Module]
   ];
   normalized = ibpFamilyNormalizeSyzygy[
-    safeBasis[[candidateIndex]], safeConstants[[candidateIndex]]
+    dependency["NullSpaceBasis"][[candidate]],
+    dependency["RelationConstants"][[candidate]]
   ];
   If[FailureQ[normalized], Return[normalized, Module]];
-  relationResidual = Cancel@Together[
-    normalized["Coefficients"] . polynomials - 1
-  ];
-  prescriptionResidual = Cancel@Together[
-    normalized["Coefficients"] . prescriptions
-  ];
-  If[
-    ! ibpFamilyExactZeroQ[relationResidual] ||
-      ! ibpFamilyExactZeroQ[prescriptionResidual],
+  residual = Cancel@Together[normalized["Coefficients"] . polynomials - 1];
+  If[! ibpFamilyExactZeroQ[residual],
     Return[loopScalarFailure[
       "IBPProjectionPartialFractionRelationFailed",
-      <|
-        "RelationResidual" -> relationResidual,
-        "PrescriptionResidual" -> prescriptionResidual
-      |>
+      <|"RelationResidual" -> residual|>
     ], Module]
   ];
   normalized
@@ -197,7 +152,7 @@ ibpFamilyDecomposeLaurentTerm[
         "BranchConditions" -> {}
       |>, Module]
     ];
-    relation = ibpFamilyPrescriptionSafeSyzygy[
+    relation = ibpFamilyPartialFractionRelation[
       denominatorRecords[[active]], uVariables
     ];
     If[FailureQ[relation], Return[relation, Module]];
@@ -320,6 +275,59 @@ ibpFamilyGroupIndependentTerms[
   groups
 ];
 
+(* A denominator whose source declares no i0 defines an integral only once its
+   distribution is fixed.  Every such definition of 1/U is an affine combination
+   w (U+i0)^-1 + (1-w) (U-i0)^-1 of the two boundary values (principal value,
+   one-sided or asymmetric exclusions of the zero set differ only in w), and
+   higher powers follow by differentiation with the same w.  Each boundary value
+   becomes a line carrying the family's common prescription t; the opposite one
+   is carried by the line -U, using 1/(U - i t 0) = -1/((-U) + i t 0).  IBP
+   relations hold for either boundary value, so the family stays reducible with
+   a uniform prescription; the weight w must drop out of the final value. *)
+ibpFamilyBoundaryValueTerms[terms_List, records_List] := Module[
+  {undeclared, target, extended = records, weights = {}, flipped, index, weight,
+   padded, split},
+  undeclared = Select[Range[Length[records]],
+    records[[#, "Prescription"]] === None && ! TrueQ[Lookup[records[[#]], "CutQ", False]] &];
+  If[undeclared === {},
+    Return[<|"Terms" -> terms, "Records" -> records, "Weights" -> {}|>, Module]];
+  target = With[{prescribed = DeleteDuplicates@Cases[Lookup[records, "Prescription"], 1 | -1]},
+    If[Length[prescribed] === 1, First[prescribed], 1]];
+  Do[
+    flipped = Join[extended[[i]], <|
+      "UPolynomial" -> Expand[-extended[[i, "UPolynomial"]]],
+      "ProblemPolynomial" -> Expand[-extended[[i, "ProblemPolynomial"]]],
+      "NormalizationFactor" -> -extended[[i, "NormalizationFactor"]],
+      "NormalizationFactors" -> -Lookup[extended[[i]], "NormalizationFactors",
+        {extended[[i, "NormalizationFactor"]]}],
+      "SourceBases" -> {}, "Prescription" -> target|>];
+    extended[[i, "Prescription"]] = target;
+    index = FirstPosition[extended,
+      record_ /; record["UPolynomial"] === flipped["UPolynomial"] &&
+        record["Prescription"] === target, Missing["NotFound"], {1}, Heads -> False];
+    If[MissingQ[index], AppendTo[extended, flipped]; index = Length[extended],
+      index = First[index]];
+    weight = Unique["EFTrix`Private`ibpBoundaryWeight$"];
+    AppendTo[weights, <|"Weight" -> weight,
+      "Denominators" -> Lookup[records[[i]], "SourceBases", {}],
+      "Index" -> i, "FlipIndex" -> index|>],
+    {i, undeclared}];
+  padded = Map[Join[#, <|"DenominatorPowers" -> PadRight[#["DenominatorPowers"],
+    Length[extended]]|>] &, terms];
+  split[current_List, data_Association] := Flatten[Map[
+    Function[term, With[{power = term["DenominatorPowers"][[data["Index"]]]},
+      If[power >= 0, {term}, {
+        Join[term, <|"Coefficient" -> data["Weight"] term["Coefficient"]|>],
+        Join[term, <|
+          "Coefficient" -> (1 - data["Weight"]) (-1)^power term["Coefficient"],
+          "DenominatorPowers" -> ReplacePart[term["DenominatorPowers"], {
+            data["Index"] -> 0,
+            data["FlipIndex"] -> term["DenominatorPowers"][[data["FlipIndex"]]] + power}]|>]}]]],
+    current], 1];
+  <|"Terms" -> Fold[split, padded, weights], "Records" -> extended,
+    "Weights" -> (KeyTake[#, {"Weight", "Denominators"}] & /@ weights)|>
+];
+
 ibpFamilyRelatedDenominatorDecomposition[
   loopIntegrand_, loopSpec_, loopSymbolSpec_, externalRecords_List,
   uVariables_List, denominatorRecords_List, scalarRules_List
@@ -327,7 +335,7 @@ ibpFamilyRelatedDenominatorDecomposition[
   {formalDenominators, formalScalar, laurent, parsedTerms, failure,
    termDecompositions, finalTerms, sourceU, targetU, residual, groups,
    subfamilies, active, scalarU, familyData,
-   branchConditions, uCount},
+   branchConditions, uCount, boundary, records},
   uCount = Length[uVariables];
   formalDenominators = Array[
     Unique["EFTrix`Private`ibpDependentDenominator$"] &,
@@ -369,9 +377,11 @@ ibpFamilyRelatedDenominatorDecomposition[
   ];
   failure = SelectFirst[parsedTerms, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
+  boundary = ibpFamilyBoundaryValueTerms[parsedTerms, denominatorRecords];
+  records = boundary["Records"];
   termDecompositions = ibpFamilyDecomposeLaurentTerm[
-      #, denominatorRecords, uVariables
-    ] & /@ parsedTerms;
+      #, records, uVariables
+    ] & /@ boundary["Terms"];
   failure = SelectFirst[termDecompositions, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
   finalTerms = ibpFamilyCombineLaurentTerms[
@@ -379,8 +389,8 @@ ibpFamilyRelatedDenominatorDecomposition[
   ];
   If[AnyTrue[finalTerms,
       Function[term,
-        AnyTrue[Range[Length[denominatorRecords]],
-          TrueQ[Lookup[denominatorRecords[[#]], "CutQ", False]] &&
+        AnyTrue[Range[Length[records]],
+          TrueQ[Lookup[records[[#]], "CutQ", False]] &&
             term["DenominatorPowers"][[#]] >= 0 &]
       ]],
     Return[loopScalarFailure[
@@ -404,7 +414,7 @@ ibpFamilyRelatedDenominatorDecomposition[
     ]
   ];
   targetU = Cancel@Together[Total[
-    ibpFamilyLaurentMonomial[#, uVariables, denominatorRecords] & /@ finalTerms
+    ibpFamilyLaurentMonomial[#, uVariables, records] & /@ finalTerms
   ]];
   residual = Cancel[Together[sourceU - targetU]];
   If[! ibpFamilyExactZeroQ[residual],
@@ -414,17 +424,17 @@ ibpFamilyRelatedDenominatorDecomposition[
     ], Module]
   ];
   groups = ibpFamilyGroupIndependentTerms[
-    finalTerms, denominatorRecords, uVariables
+    finalTerms, records, uVariables
   ];
   subfamilies = Map[
     Function[group,
       active = group["ActiveDenominatorIndices"];
       scalarU = Cancel@Together[Total[
-        ibpFamilyLaurentMonomial[#, uVariables, denominatorRecords] & /@
+        ibpFamilyLaurentMonomial[#, uVariables, records] & /@
           group["Terms"]
       ]];
       familyData = ibpFamilyCompleteCoordinates[
-        denominatorRecords[[active]],
+        records[[active]],
         loopSymbolSpec,
         externalRecords,
         uVariables,
@@ -452,7 +462,8 @@ ibpFamilyRelatedDenominatorDecomposition[
     Return[loopScalarFailure["IBPProjectionNonemptySubfamilyDecompositionRequired"]]];
   <|
     "BranchConditions" -> branchConditions,
-    "Subfamilies" -> subfamilies
+    "Subfamilies" -> subfamilies,
+    "BoundaryValueWeights" -> boundary["Weights"]
   |>
 ];
 
@@ -632,6 +643,9 @@ ibpFamilyIntegralCombinationFromScalarU[
       "IBPProjectionZeroIntegralCombination"
     ], Module]
   ];
+  (* A cut line with non-positive index carries (k^2)^n delta(k^2) with n >= 1,
+     which vanishes identically as a distribution. *)
+  pairs = Select[pairs, ! MemberQ[Pick[#[[1, 2]], familyData["Cut"], 1], _?NonPositive] &];
   <|
     "Combination" -> Total[(#[[2]] #[[1]]) & /@ pairs],
     "Targets" -> DeleteDuplicates[pairs[[All, 1]]],

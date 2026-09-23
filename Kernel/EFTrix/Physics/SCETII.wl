@@ -19,6 +19,7 @@ SCETIILambda::usage = "SCETIILambda is the SCET-II EFT power-counting parameter 
 SCETIIPowerCounting::usage = "SCETIIPowerCounting declares SCET-II momentum-component, derivative, and field scaling.";
 SCETIIRegionSpecifications::usage = "SCETIIRegionSpecifications declares the structured SCET-II mode-region metadata.";
 SCETIIOverlapRegions::usage = "SCETIIOverlapRegions declares the structured SCET-II overlap/zero-bin relations.";
+SCETIIDimension::usage = "SCETIIDimension is the symbolic spacetime dimension of the SCET-II Lorentz space (presented as D).";
 SCETIIStrongCoupling::usage = "SCETIIStrongCoupling is the symbolic SCET-II strong coupling used by interaction-order metadata.";
 SCETIIQuarkElectricCharge::usage = "SCETIIQuarkElectricCharge is the symbolic electric charge of the reference quark flavor.";
 SCETIIQuarkFlavorCharge::usage = "SCETIIQuarkFlavorCharge is the symbolic additive flavor charge of the reference quark.";

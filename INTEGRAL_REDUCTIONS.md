@@ -2,11 +2,11 @@
 
 把一个约化的数学实现和声明放在 `Kernel/Integration/Reductions/YourReduction.wl`。这个目录只放模块文件；新增或修改后启动新的 kernel，框架自动加载。无需修改加载名单、路由表或并行代码。当前接口仍有真实扩展输入的待验收范围，见 [PLAN.md](PLAN.md)。内建模块和新增模块使用同一声明契约与缺省值。
 
-模块解决的是当前积分的数学问题。声明成功只使它成为候选，实际使用前仍须检查被积函数、变量、积分域、假设、支撑和处方。不能用测量名称、图号、RR/RV 或微扰圈阶替代这些检查。
+模块解决的是当前积分的数学问题，路由完全按数学结构进行：结构索引给出候选，候选按优先级依次判断当前积分是否属于自己的形式，第一个接受的模块计算它。模块只回答“是本形式并计算”或“不是本形式”（`None`），不产生任何说明原因的对象。不能用测量名称、图号、RR/RV 或微扰圈阶替代数学结构。某个积分没有任何模块接受，说明流水线缺少对应的数学能力，应补充路由或模块，而不是在源码中记录原因。
 
 ## 文件边界与依赖
 
-统一文件布局为：数学适用范围简介、模块专用符号的 `ClearAll`、一个 `DefineIntegralReduction` 声明、数学实现。声明使用唯一名称，建议与文件名一致；函数使用模块专属前缀。框架先加载全部定义，再编译声明，因此声明可放在函数定义前。
+统一文件布局为：写明定理与适用形式的源码注释、模块专用符号的 `ClearAll`、一个 `DefineIntegralReduction` 声明、数学实现。声明使用唯一名称，建议与文件名一致；函数使用模块专属前缀。框架先加载全部定义，再编译声明，因此声明可放在函数定义前。
 
 加载器要求每个发现的文件恰有一个声明，并传播声明或加载错误；空文件、重复声明、一个文件声明多个模块均不能通过加载。声明只能来自当前加载的模块文件，不能放在其 `Get` 引入的另一个文件中，也不能在已加载 kernel 中追加。默认值和结构索引由框架展开，作者不维护第二份注册表。
 
@@ -25,7 +25,6 @@
 ClearAll[myReductionPrepare, myReductionEvaluate];
 
 DefineIntegralReduction["MyReduction", <|
-  "Domain" -> "准确说明该恒等式的积分域、参数范围与处方条件",
   "Prepare" -> myReductionPrepare,
   "Evaluate" -> myReductionEvaluate
 |>];
@@ -40,11 +39,10 @@ DefineIntegralReduction["MyReduction", <|
 
 可选的 `Prepared -> head` 要求准备结果有这个 head。普通模块可以省略它，直接返回数学关联表。
 
-声明字段统一如下；使用缺省值时省略对应字段，`DescribeIntegralReduction` 可查看展开后的声明。未知字段和不相容的组合在编译时失败。
+声明字段统一如下；使用缺省值时省略对应字段。未知字段和不相容的组合在编译时失败。
 
 | 字段 | 契约与缺省值 |
 | --- | --- |
-| `Domain` | 必填的非空字符串，说明数学适用范围；实际证明仍在准入中执行 |
 | `Prepare`、`Evaluate` | 函数符号，成对声明；签名分别为 `[input, preparedContext]`、`[prepared]` |
 | `Rule`、`When` | `Rule` 是替代准备／求值的延迟规则；`When` 是可选谓词符号 |
 | `Input` | 输入表示的 head，默认 `Association` |
@@ -92,26 +90,20 @@ IntegralReductionRemainder[remainingIntegral]
 
 默认目标是完整 Bare 积分。处理特定表示间数学变换的模块可声明 `Target -> outputHead`，返回 `IntegralReductionValue[mathematicalFields, additions]`，其中第一个参数是输出表示的数学字段关联表。框架构造 `outputHead[sourceID, data]`，自动加入来源、目标和解析上下文；数学字段中不填写这些记录。这个接口用于单来源表示变换，只完成相应数学操作。新的局部剩余积分也可用自己的 head 和数据布局，通过 `IntegralReductionRemainder` 继承来源，无需写来源访问器。
 
-## 不适用与错误
+## 不属于本形式与错误
 
-`Prepare` 对合法的数学范围不匹配返回：
-
-```wl
-IntegralReductionNotApplicable["原因", <|"具体条件" -> condition|>]
-```
-
-实际构造、证明或计算出错时返回 `Failure`。只有不适用才允许检查下一候选，执行失败会终止本次计算。完整输入在候选裁剪字段前检查一次；准备结果和已执行结果中的嵌套错误也会传播，包括关联表键中的错误。已用数学库返回 `Failure` 表达范围限制时，在本模块的 `Prepare` 中只将明确的范围原因转换为公开 `IntegralReductionNotApplicable`；不导入路由私有协议，不吞掉未知错误或诊断中的真实错误。
+`Prepare` 在当前积分不属于本模块的数学形式时返回 `None`，框架随即交给下一个候选；不附带原因。实际构造或计算出错时返回 `Failure`，执行失败终止本次计算。完整输入在候选裁剪字段前检查一次；准备结果和已执行结果中的嵌套错误也会传播，包括关联表键中的错误。
 
 各阶段的返回契约不能互换：
 
 | 函数 | 合法返回 |
 | --- | --- |
-| `Prepare[input, preparedContext]` | 已准备数学量、受检变换后的 `IntegralReductionRemainder`、`IntegralReductionNotApplicable` 或 `Failure` |
+| `Prepare[input, preparedContext]` | 已准备数学量、受检变换后的 `IntegralReductionRemainder`、`None` 或 `Failure` |
 | `When[input, preparedContext]` | `True`、`False` 或 `Failure`；其他结果均为错误 |
 | `Evaluate[prepared]` 或规则右端 | `IntegralReductionValue`、`IntegralReductionRemainder` 或 `Failure` |
 | `Summation[prepared]` | 可精确比较的共同数学域键或 `Failure` |
 
-不适用只属于准入；开始执行后不能用 `IntegralReductionNotApplicable` 请求换算法。需要重用的证明和正规形在 `Prepare` 中计算一次，`Evaluate` 消费它们，不重新准入或重建公共上下文。余项应保留真实的尚待计算对象，不能只返回一个状态标签。
+形式判断只属于准入；开始执行后不能返回 `None` 请求换算法。需要重用的正规形在 `Prepare` 中计算一次，`Evaluate` 消费它们，不重新准入或重建公共上下文。余项应保留真实的尚待计算对象，不能只返回一个状态标签。
 
 ## 共同求和
 
@@ -127,14 +119,12 @@ IntegralReductionNotApplicable["原因", <|"具体条件" -> condition|>]
 
 ## 公共上下文与候选筛选
 
-声明 `Context -> <|"MyGeometry" -> prepareMyGeometry|>` 可添加请求上下文字段。同名字段必须指向同一个构造器；公共字段的含义和构造器由同一数学所有者定义。只有调用者实际提供该字段时，框架才在请求入口执行一次 `prepareMyGeometry[rawFieldValue]`，然后把准备结果传给各源的 `Prepare` 和后继模块；声明字段不等于自动补入默认值。缺少定理必需的合法上下文时，由 `Prepare` 明确说明不适用。构造或原始字段中的嵌套错误立即终止，各源仍须证明依赖自身域与假设的条件。构造器不读取源对象或当前 worker 状态，逐项函数只消费准备结果。
+声明 `Context -> <|"MyGeometry" -> prepareMyGeometry|>` 可添加请求上下文字段。同名字段必须指向同一个构造器；公共字段的含义和构造器由同一数学所有者定义。只有调用者实际提供该字段时，框架才在请求入口执行一次 `prepareMyGeometry[rawFieldValue]`，然后把准备结果传给各源的 `Prepare` 和后继模块；声明字段不等于自动补入默认值。缺少计算必需的上下文字段时，`Prepare` 返回 `Failure`。构造或原始字段中的嵌套错误立即终止，各源仍须证明依赖自身域与假设的条件。构造器不读取源对象或当前 worker 状态，逐项函数只消费准备结果。
 
 可选 `Structure` 只提供廉价的必要条件。例如源数学 `Association` 支持 `CutCount` 与 `LoopCount`；这些数量约束数学公式的输入范围，不是 RR/RV 或图的微扰圈阶。已有表示的可用字段见 [ARCHITECTURE.md](ARCHITECTURE.md)。不使用结构索引时可以省略该字段，全部适用性仍由数学准入决定。`Priority` 只排列重叠候选，不能跳过条件证明。
 
 简单恒等式可以用 `Rule` 替代 `Prepare`／`Evaluate`：左端匹配 `{integral, preparedContext}`，右端返回数学值或剩余积分。可选 `When -> predicate` 必须返回 `True`、`False` 或 `Failure`。右端只在选中后执行一次；数学条件写在 `When` 中，不使用规则内 `/;` 或左端 `?`。需要复用证明或正规形时使用 `Prepare`。
 
-`DescribeIntegralReduction[]` 查看已加载声明。`ExplainIntegralReduction[task, context]` 对当前未完成积分执行准入检查，说明结构排除、条件不满足或错误；它不执行选中的积分算法，也不是已完成计算的 accessor。
-
-现有参考文件包括 [ZeroVariable.wl](Kernel/Integration/Reductions/ZeroVariable.wl) 的数学准备和结果，以及 [DomainScaling.wl](Kernel/Integration/Reductions/DomainScaling.wl) 的请求上下文与缩放准入。
+现有参考文件：[ZeroVariable.wl](Kernel/Integration/Reductions/ZeroVariable.wl)（准备与结果）、[ZeroIntegrand.wl](Kernel/Integration/Reductions/ZeroIntegrand.wl)（`Rule`／`When`）、[IBPReduction.wl](Kernel/Integration/Reductions/IBPReduction.wl)（请求上下文字段与外部后端）、[LightConePhaseSpace.wl](Kernel/Integration/Reductions/LightConePhaseSpace.wl)（共同求和）。
 
 跨模块的数学坐标必须作为输入的一部分显式交接：后继模块从数学表示的显式字段读取坐标，不引用生产模块的私有坐标符号；核、条件和坐标一致重命名后仍表示同一个数学问题。

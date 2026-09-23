@@ -244,6 +244,12 @@ ibpSourceEvaluationData[
       <|"Expression" -> HoldForm[evaluatedCombination]|>
     ], Module]
   ];
+  (* An undeclared-i0 denominator's boundary-value weight must drop out. *)
+  With[{weights = Lookup[projectionData["BoundaryValueWeights"], "Weight"]},
+    If[weights =!= {},
+      evaluatedCombination = Together[evaluatedCombination];
+      If[! FreeQ[evaluatedCombination, Alternatives @@ weights],
+        Return[ibpSourceEvaluationFailure["UndeclaredDistributionDependence"], Module]]]];
   evaluatedResults = resultRules /. Rule[left_, right_] :>
     Rule[left, right /. masterRules];
   If[

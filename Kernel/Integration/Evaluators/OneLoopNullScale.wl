@@ -50,9 +50,12 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
     context, integration, loop, loopIntegrand, loopSymbol,
     externalData, externalRecords, uVariables, denominatorRecords, zVariables,
     scalar, usedZ, quadraticIndex, quadraticRecord, remainder, usedU,
-    externalIndex, nullRecord, nullNorm, dimension
+    externalIndex, nullRecord, nullNorm, dimension, source
   },
-  context = loopScalarFullVirtualContext[task];
+  source = ValidateIntegralTaskIR[task];
+  If[FailureQ[source], Return[source]];
+  source = integralTaskMathematicalInput[task, bareEvaluationSourceBinding[task]];
+  context = loopScalarFullVirtualContext[source];
   If[FailureQ[context],
     If[
       SameQ[context[[1]], "IBPProjectionLoopDependentFactorRequired"],
@@ -79,7 +82,7 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
   ];
   loop = context["Loop"];
   loopIntegrand = context["LoopIntegrand"];
-  externalData = loopScalarExternalData[task, loop, loopIntegrand, {loop}];
+  externalData = loopScalarExternalData[source, loop, loopIntegrand];
   If[FailureQ[externalData], Return[externalData]];
   externalRecords = externalData["Records"];
   uVariables = Array[
@@ -87,7 +90,7 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
     Length[externalRecords] + 1
   ];
   denominatorRecords = loopScalarDenominatorRecords[
-    loopIntegrand, loop, loopSymbol, externalRecords, uVariables, task
+    loopIntegrand, loop, loopSymbol, externalRecords, uVariables, source
   ];
   If[FailureQ[denominatorRecords], Return[denominatorRecords]];
   zVariables = Array[

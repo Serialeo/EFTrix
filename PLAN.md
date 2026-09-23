@@ -6,9 +6,10 @@
 
 **已提交 `aaa7836`（已实施，仅做了加载检查）：** 删除逐源 cut 相空间积分链。删除的有：正光锥 chart、单横向 Fourier／Bessel、`t=r^2` 径向 Hankel、单标量 endpoint 标准化、端点收敛分析与证书、scalar moments 与公共 chart、单实／双实 Laplace、两体角积分、unit-endpoint 分解、`IRKampeDeFeriet`、null-eikonal 虚圈 Euler、coupled-transverse 表示，以及它们的 IR、公开入口、报告格式、FeynCalc 桥接项、变换资格类别和框架内部 `Endpoint` 上下文符号。请求级 `LightConeFrame`／`SquaredDistance` 构造器保留，移入 `Integration/Representations/RequestGeometry.wl`。fresh kernel 加载主包、SCET-II 模型和 EEC 问题声明，没有消息，源码身份校验通过；当前只剩 `DomainScaling` 与 `ZeroVariable` 两个约化模块。
 
-**当前能力状态：** 含 cut 粒子的完整请求仍没有完成解析积分的生产路径，准入返回 `IntegrationMethodUnavailable`，不置零。EEC 一圈／二圈与 OPMC 的 Bare 请求尚不能闭合。先前 EEC 实测及其 Bare 表达式不作为新实现的对照基准。
+**当前能力状态（已实施，未提交，未经完整物理验收）：** 约化框架为纯数学结构路由（模块返回准备量、`None` 或 `Failure`，无原因对象）。`CalculateBareMatrixElement` 对 OPMC 一圈（问题声明极化参考矢量 `n`）与 EEC 一圈（有限 `tau`，`SquaredDistance` 声明 `b_T^2`）均生成完整 `BareMatrixElementIR`：虚圈由 Kira 约化为零，零被积式为零，soft／外层无尺度项为零，实发射由 `LightConePhaseSpace` 合并各 cut 源后解析积分（OPMC 为 Fourier＋Beta，EEC 为协变在壳 Fourier＋Schwinger 参数）。已执行的物理检验：OPMC 取 `n` 与 `n̄` 的两个 Bare 精确相等。待做：二圈 RR／RV 的内层族、Kira 导出 DE、Libra 求解与外层积分（1.5／1.6）；一圈结果的极点结构与已知结果的独立物理检验（第 4 节）。
 
 **当前待验收候选：** 从降维前的 `CutPhaseSpaceIntegrandIR` 可建立带独立 `CutIntegration` 角色的全维任务；IBP 投影从实际无质量 cut delta／正能量对构造 cut 分母，cut 位随分母记录进入 family，不再固定为零。每条 cut 线的正能量方向保存在 `CutEnergyMomenta`，Kira 的 `cut_propagators` 处理反幺正的形式幂次规则；不以自造的边界状态阻止 Kira。Kira 3.1 adapter 已能渲染 cut／线性分母并读取当前 `masters` 文件；独立双 cut 合成投影、master-only 协议及非平凡 cut 指数的原生约化已做一次性检查，工作区已清理。这只检查局部程序链，真实 OPMC RR 的测量分离、区域约束、符号快度幂、实际 cut family 和全部来源接续尚未实施／验收。不要将该候选当作稳定能力或物理结果。
+
 
 **当前接口整改的待验收范围：** 后端编译直接消费问题与操作参数；IBP Compile 入口为三参数，QGRAF Run 在独占子目录中执行、解析、清理并返回 records；Born 分类接收两份 GraphGenerationResult，ledger 读取图阶段已有分类。解析结果使用表达式结构检查，不靠证书或后端成功文案判断数学完成。仍需真实工具输入的 FORM／Blade／NeatIBP 执行、QGRAF 并发及中止清理、跨 RequestID 的真实 Born／高阶通道，以及扩展解析表示的来源参数和类型覆盖验收；这些均不构成完整 Bare 或物理检验通过。其余既有候选保持各自下述验收边界。
 
@@ -63,7 +64,7 @@
 
 ### 1.5 R5 master 求值：Kira 导出微分方程，Libra 求解
 
-- 利用量纲与 `n`、`nbar` 各自的重标度（eikonal 族的齐次性，由 `HomogeneousScaling` 证明），把每个 master 写成 `prefactor(K^2,n.K,nbar.K) F_i(x)`，其中 `x = K^2 n.nbar/(2 n.K nbar.K)`，时类 `K` 上 `0<=x<=1`。
+- 利用量纲与 `n`、`nbar` 各自的重标度（eikonal 族的齐次性），把每个 master 写成 `prefactor(K^2,n.K,nbar.K) F_i(x)`，其中 `x = K^2 n.nbar/(2 n.K nbar.K)`，时类 `K` 上 `0<=x<=1`。
 - 对 `x` 求导（以外动量导数算子表示），结果再用 Kira 约化到同一 master 基，得到 `dF/dx = A(x,D) F`。
 - 用 Libra 做 epsilon-form 化与求解。边界条件在 `x->0` 或 `x->1` 取，由直接积分或区域展开的解析结果给出；其域、分支与延拓条件显式记录。
 - master 结果是 `FamilyIntegralEvaluationIR`，归一化约定写入对象，由现有 `AssembleIBPSourceEvaluation` 的 master identity／归一化检查接续。
@@ -85,7 +86,7 @@
 - **有限能量支撑（已删除，用户决定 2026-09-22）**：原声明 `theta(Q - sum_{soft} n.k)` 来自 cut 两侧能量守恒，只在 `k^+ ~ Q`（n̄-collinear 标度）起作用，不是领头幂约束。按 method of regions，领头幂结果是 C + S − O。soft 与 zero-bin 在同一积分域上计算时，θ 只在 S 与 O 之间转移贡献：两边都带 θ 时 `S_theta - O_theta = O(lambda)`；两边都不带时，在正则化下各自是无尺度积分（对 soft 动量作 null-plane boost，只有正则化因子产生 `lambda^{-eta}`）。框架不支持这种非齐次截断：`CutStatePhaseSpaceSupport`／`PhaseSpaceSupport` 及其编译、物化和 OPMC 声明均已删除，与 EEC 及其他 SCET-II 问题的流程一致。成立条件：
   1. **zero-bin 积分域同步展开（已实施，未经真实输入验收）。** collinear 约束 `delta(Q - sum n.p)` 消去 quark plus 分量后，其正性作为残余支撑 `theta(Q - n.k_g)` 留在 collinear 源的积分域中。`RegionExpansion.wl` 现按 overlap 声明的 `SupportExpansion -> "LeadingHomogeneousTerm"` 把残余支撑换成其参数领头齐次项的 theta；可证为正的常数领头项给出 1，可证为负的明确失败。SCET-II 的两个 zero-bin 声明已加入该字段。已做的只有合成区域上的一次性检查（`theta(Q-k)->1`、`theta(k)` 保留、负领头项失败、未声明失败）。仍须在真实 OPMC 一圈与二圈 zero-bin 上验收：`Q>0` 确实进入区域假设（否则 `theta(Q)` 会以符号形式残留）、展开后约束换元成立、`DomainScaling` 能证明 soft 与 zero-bin 为零。
   2. **collinear 约束保留。** `delta(Q - sum n.p)`、`delta^{D-2}(sum p_perp)` 以及 collinear 贡献中由它们产生的 `n.k_g<Q` 在 collinear 标度下是齐次的，属于领头幂运动学。
-  3. **无尺度须逐积分证明。** 每个 soft 与 zero-bin 积分为零，要由 `DomainScaling` 在该积分上实际证明；多圈混合 zero-bin 若只 boost soft 极限的粒子时被积函数不变性不成立，就明确失败，不预设为零。
+  3. **无尺度须逐积分证明。** 每个 soft 与 zero-bin 积分为零，要由实际计算它的模块在该积分上得到：外层相空间中 `(0,Infinity)` 上的纯幂次（`LightConePhaseSpace`），内层族由 Kira 的零扇区。
   - **两种方案不是有限参数下的恒等式。** 带 θ 与不带 θ 的 Bare 在一般参数下相差 `O(lambda)` 项；不带 θ 的才是纯领头幂。soft 的 `-1/alpha` 极点移到 collinear 贡献中（Becher–Bell collinear anomaly 的分工）。
   - **待做的独立检验：** 一圈解析算两种方案，核对领头幂总和相同、快度极点抵消。这是区域展开论证的验证，尚未执行。
 - **探测器**：对 fermion-number ±1 的候选粒子 `r` 求和，权重为 `(n.p_r/Q)^{2-D-J_L} exp[i Q b.p_r/(n.p_r)]`，是逐粒子的非整数幂和非线性相位。
@@ -115,7 +116,7 @@
 - 方法索引与模块作者接口：新增真实数学模块时，在不改中央加载、索引和调度的条件下完成准入、准备和求值；R1–R6 的新模块是首个真实扩展验收对象。
 - 外部进程所有权：脱离进程组（`setsid`）的后代在超时和 consumer 失败后存活，须建立本任务的后代所有权与正常／失败／中止清理，不能终止其他任务进程。
 - FORM／TFORM 更广外层并发与线程组合；Blade、Kira、NeatIBP 的真实 reduction 接续与创建、执行、失败、中止、清理路径；各后端原生依赖加载。
-- `DomainScaling`：真实混合 scaling action、有限边界／处方和高增长源核的验收；公共构造次数与项数解耦。
+
 - Bare `AnalyticContext` 在零积分、缩放与新 IBP 路径上的交接、冲突参数处理与条件合并。
 - 独立费曼图绘制环节尚未实现：选用现成工具，消费生图与 cut 产物及模型展示声明；报告不自行布局。
 - 约化阶段报告须为新的中间表示（族、master、DE）提供只读结构契约与完整数学记号后才能展示；删除的表示已无报告格式。

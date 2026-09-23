@@ -8,7 +8,7 @@ SCETIILorentzSpace = IRAlgebraSpace[
     "Presentation" -> <|
       "TeX" -> "g", "Name" -> "Lorentz scalar product",
       "Symbols" -> {
-        <|"Expression" -> D, "TeX" -> "D", "Name" -> "Spacetime dimension"|>,
+        <|"Expression" -> SCETIIDimension, "TeX" -> "D", "Name" -> "Spacetime dimension"|>,
         <|"Expression" -> IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"],
           "TeX" -> "n", "Name" -> "Lightlike Wilson-line direction"|>,
         <|"Expression" -> IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"],
@@ -23,8 +23,7 @@ SCETIILorentzSpace = IRAlgebraSpace[
       {IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"],
        IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"], 2}
     },
-    "Dimension" -> D,
-    "FeynCalcDimension" -> D,
+    "Dimension" -> SCETIIDimension,
     "FeynCalcIndexMap" -> FeynCalcIndexMap[
       FeynCalcHead["LorentzIndex"],
       "IdentityAndDimension"
@@ -48,8 +47,7 @@ SCETIITransverseSpace = IRAlgebraSpace[
        Lorentz scalar product.  Mathematics consumers must read this declared
        geometry rather than infer it from a sector name or momentum label. *)
     "EuclideanNormFactor" -> IRScalar[-1],
-    "Dimension" -> D - 2,
-    "FeynCalcDimension" -> D - 2,
+    "Dimension" -> SCETIIDimension - 2,
     "FeynCalcIndexMap" -> FeynCalcIndexMap[
       FeynCalcHead["LorentzIndex"],
       "IdentityAndDimension"

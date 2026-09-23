@@ -1,19 +1,26 @@
-(* Exact task-to-family construction. Source tasks and algebraic scratch data are consumed here; the result retains only reduction inputs and
+(* Exact source-integral-to-family construction. Source integrals and algebraic scratch data are consumed here; the result retains only reduction inputs and
    the coefficients needed to reconstruct the source integral. *)
 
 ClearAll[
   ibpProjectionIneligible,
+  ibpFamilyProjection,
   BuildIBPFamilyProjection
 ];
 
 ibpProjectionIneligible[tag_String, data_Association : <||>] :=
   loopScalarFailure[tag, data];
 
-BuildIBPFamilyProjection[
-  task : IntegralTaskIR[taskID_, data_Association]
-] := Module[
+(* The mathematical input of a source integral (as consumed by integral
+   reduction modules) determines the projection; the task boundary converts
+   once. *)
+BuildIBPFamilyProjection[task_IntegralTaskIR] := With[
+  {validation = ValidateIntegralTaskIR[task]},
+  If[FailureQ[validation], validation,
+    ibpFamilyProjection[integralTaskMathematicalInput[task, bareEvaluationSourceBinding[task]]]]];
+
+ibpFamilyProjection[input_Association] := Module[
   {
-    validation, context, loops, externalFactor, loopIntegrand, loopSymbols,
+    sourceID, context, loops, externalFactor, loopIntegrand, loopSymbols,
     externalData, externalRecords, scalarRules, uVariables, denominatorRecords,
     decompositionData, rawSubfamilies,
     subfamilies, families, dimension, parameters, excludedSymbols,
@@ -23,13 +30,12 @@ BuildIBPFamilyProjection[
     branchConditions, externalMomenta, integralCombination, familyPolynomials,
     cutBases, cutMomenta
   },
-  validation = ValidateIntegralTaskIR[task];
-  If[FailureQ[validation], Return[validation, Module]];
+  sourceID = input["SourceBinding"]["ID"];
   context = If[
-    AnyTrue[data["Integration"]["Variables"],
+    AnyTrue[input["Integration"]["Variables"],
       Lookup[#, "Role", None] === "CutIntegration" &],
-    loopScalarFullDimensionalFamilyContext[task],
-    loopScalarFullVirtualFamilyContext[task]
+    loopScalarFullDimensionalFamilyContext[input],
+    loopScalarFullVirtualFamilyContext[input]
   ];
   If[FailureQ[context], Return[context, Module]];
   loops = context["Loops"];
@@ -41,9 +47,7 @@ BuildIBPFamilyProjection[
     Unique["EFTrix`Private`ibpl$"] &,
     Length[loops]
   ];
-  externalData = loopScalarExternalData[
-    task, loops, loopIntegrand, loops
-  ];
+  externalData = loopScalarExternalData[input, loops, loopIntegrand];
   If[FailureQ[externalData], Return[externalData, Module]];
   externalRecords = externalData["Records"];
   scalarRules = loopScalarExternalScalarRules[externalRecords];
@@ -53,7 +57,7 @@ BuildIBPFamilyProjection[
     loopScalarScalarCoordinateCount[loops, externalRecords]
   ];
   denominatorRecords = loopScalarDenominatorRecords[
-    loopIntegrand, loops, loopSymbols, externalRecords, uVariables, task,
+    loopIntegrand, loops, loopSymbols, externalRecords, uVariables, input,
     cutBases
   ];
   If[FailureQ[denominatorRecords], Return[denominatorRecords, Module]];
@@ -101,15 +105,17 @@ BuildIBPFamilyProjection[
   If[AnyTrue[subfamilies, FailureQ],
     Return[SelectFirst[subfamilies, FailureQ], Module]
   ];
+  (* A subfamily whose integrals all vanish on the cut contributes zero. *)
+  subfamilies = Select[subfamilies, #["IntegralData"]["Targets"] =!= {} &];
   families = (#["Family"] &) /@ subfamilies;
   integralCombination = Total[
     (#["IntegralData"]["Combination"] &) /@ subfamilies
   ];
-  dimension = coefficientDomainToOrdinary[data["Integration"]["Dimension"]];
+  dimension = coefficientDomainToOrdinary[input["Integration"]["Dimension"]];
   If[MissingQ[dimension],
     Return[ibpProjectionIneligible[
       "IBPProjectionDimensionUnsupported",
-      <|"Dimension" -> HoldForm[data["Integration"]["Dimension"]]|>
+      <|"Dimension" -> HoldForm[input["Integration"]["Dimension"]]|>
     ], Module]
   ];
   externalMomenta = loopScalarExternalBackendMomenta[externalRecords];
@@ -118,13 +124,13 @@ BuildIBPFamilyProjection[
     (#["FamilyData"]["ProblemPolynomials"] &) /@ subfamilies,
     1
   ];
-  parameters = Sort@loopScalarUserSymbols[
-    {dimension, familyPolynomials, Last /@ scalarRules},
-    excludedSymbols
-  ];
-  parameterDimensions = loopScalarParameterDimensions[parameters, task];
+  parameters = With[{used = {dimension, familyPolynomials, Last /@ scalarRules}},
+    Sort@DeleteDuplicates@Join[
+      loopScalarUserSymbols[used, excludedSymbols],
+      Select[loopScalarDeclaredSymbols[input], ! FreeQ[used, #] &]]];
+  parameterDimensions = loopScalarParameterDimensions[parameters, input];
   If[FailureQ[parameterDimensions], Return[parameterDimensions, Module]];
-  dimensionSymbols = loopScalarUserSymbols[dimension, {}];
+  dimensionSymbols = Select[parameters, ! FreeQ[dimension, #] &];
   kinematicParameters = Select[parameters, ! MemberQ[dimensionSymbols, #] &];
   kinematicDimensions = KeyTake[parameterDimensions, kinematicParameters];
   branchConditions = DeleteDuplicates@Join[
@@ -175,18 +181,8 @@ BuildIBPFamilyProjection[
           ],
           {i, Length[cut]}
         ];
-        If[! AllTrue[integralData["Targets"],
-            Function[target,
-              And @@ MapThread[If[#1 === 1, #2 > 0, True] &,
-                {cut, target[[2]]}]
-            ]],
-          Return[ibpProjectionIneligible[
-            "IBPProjectionCutTargetNonpositivePower",
-            <|"Family" -> subfamily["Family"]|>
-          ], Module]
-        ];
         IBPReductionProblemIR[
-          {taskID, "IBPFamilyProjection", First[index]},
+          {sourceID, "IBPFamilyProjection", First[index]},
           Join[<|
             "Family" -> subfamily["Family"],
             "Dimension" -> dimension,
@@ -219,12 +215,13 @@ BuildIBPFamilyProjection[
     Return[SelectFirst[problemValidations, FailureQ], Module]
   ];
   projection = IBPFamilyProjectionIR[
-    {taskID, "IBPFamilyProjection"},
+    {sourceID, "IBPFamilyProjection"},
     <|
       "Problems" -> problems,
       "ExternalFactor" -> externalFactor,
       "IntegralCombination" -> integralCombination,
-      "FamilyMeasure" -> "MinkowskiDMeasure"
+      "FamilyMeasure" -> "MinkowskiDMeasure",
+      "BoundaryValueWeights" -> decompositionData["BoundaryValueWeights"]
     |>
   ];
   projectionValidation = ValidateIBPFamilyProjectionIR[projection];

@@ -7,6 +7,7 @@ integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module
     "Integration"->KeyTake[data["Integration"],{"Variables","SupportFactors","DeclaredSubintegrals",
       "OnShellParameterization","Dimension","Measure"}],
     "CutCount"->Length[data["Cut"]["Particles"]],
+    "CutEdgeFields"->Association[#[[2,"EdgeID"]]->#[[2,"Field"]]&/@data["Cut"]["Particles"]],
     "ResidualConstraints"->data["Cut"]["ConstraintReduction"]["ResidualConstraints"],
     "ConstraintReduction"->data["Cut"]["ConstraintReduction"],
     "MomentumBases"->data["Cut"]["MomentumBases"],
@@ -14,7 +15,7 @@ integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module
     "Parameters"->data["Parameters"],"Regulators"->data["Regulators"],
     "SourceMomentumRouting"->data["Transforms"]["SourceMomentumRouting"],
     "RegionExpansion"->data["RegionExpansion"],"CalculationTarget"->data["CalculationTarget"],
-    "SourceBinding"->binding,"Assumptions"->loopScalarParameterAssumptions[task],
+    "SourceBinding"->binding,"Assumptions"->loopScalarParameterAssumptions[data],
     "AnalyticContext"->bareAnalyticContext[{task},{},{},{},{}]|>
 ];
 

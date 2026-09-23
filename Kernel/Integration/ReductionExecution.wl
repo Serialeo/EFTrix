@@ -3,7 +3,6 @@
    Work records contain compact provenance, never a request context copy. *)
 ClearAll[IntegralReductionValue,IntegralReductionRemainder,integralReductionCheckFailure,
   integralReductionOrigin,integralReductionMergeOrigins,integralReductionAddContext,
-  integralReductionAdapterInput,
   integralReductionAssemble,integralReductionAssembleRepresentation,integralReductionFinish,integralReductionSelectRemainder,
   integralReductionRemainderOrigin,integralReductionWorkKey,integralReductionWorkSources,
   integralExecuteReduction,integralExecuteReductionGroup];
@@ -26,21 +25,6 @@ integralReductionOrigin[data_Association] := Join[
 integralReductionOrigin[_[_,data_Association]] := integralReductionOrigin[data];
 integralReductionOrigin[IntegralReductionInput[_,origin_Association]] := origin;
 integralReductionOrigin[_] := <||>;
-
-(* Framework representation constructors consume provenance in their input
-   records. A remainder may omit it or add analytic semantics via its wrapper;
-   use the current inherited origin before entering such a constructor. *)
-integralReductionAdapterInput[input_,origin_Association] := Module[{data,bound},
-  If[!ContainsAll[Keys[origin],{"Sources","CalculationTarget","AnalyticContext"}] ||
-      !MatchQ[origin["Sources"],{_Association}],
-    Return[Failure["SingleIntegralReductionSourceRequired",<||>]]];
-  data=Which[AssociationQ[input],input,
-    MatchQ[input,_[_,_Association]],input[[2]],
-    True,Return[Failure["IntegralRepresentationInputDataRequired",<||>]]];
-  bound=Join[KeyDrop[data,"Sources"],KeyDrop[origin,"Sources"],
-    <|"SourceBinding"->First[origin["Sources"]]|>];
-  If[AssociationQ[input],bound,ReplacePart[input,2->bound]]
-];
 
 integralReductionMergeOrigins[origins:{__Association}] := Module[{targets,sources,context},
   If[!AllTrue[origins,ContainsAll[Keys[#],{"Sources","CalculationTarget","AnalyticContext"}]&],

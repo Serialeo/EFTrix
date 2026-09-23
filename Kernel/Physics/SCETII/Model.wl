@@ -53,7 +53,7 @@ $scetIIBranchConjugation = BranchConjugationMap[
       (* Algebra reduction may introduce these real representation/dimension
          invariants after branch materialization. Declaring them here keeps
          conjugation involutive on both rule-level and reduced expressions. *)
-      D -> D,
+      SCETIIDimension -> SCETIIDimension,
       SCETIINc -> SCETIINc,
       SCETIICF -> SCETIICF,
       SCETIIStrongCoupling -> SCETIIStrongCoupling,
@@ -114,9 +114,17 @@ SCETIIReferenceModel = EFTModel[
     "Parameters" -> <|
       "StrongCoupling" -> IRScalarParameter["SCETII.BareStrongCoupling", <|
         "Expression" -> IRScalar[SCETIIStrongCoupling], "Domain" -> Reals,
-        "Assumptions" -> {}, "MassDimension" -> (4 - D)/2,
+        "Assumptions" -> {}, "MassDimension" -> (4 - SCETIIDimension)/2,
         "Presentation" -> <|"TeX" -> "g_0", "Name" -> "Bare strong coupling"|>,
-        "Convention" -> "BareDimensionfulCoupling"|>]
+        "Convention" -> "BareDimensionfulCoupling"|>],
+      "ColorCount" -> IRScalarParameter["SCETII.Nc", <|
+        "Expression" -> IRScalar[SCETIINc], "Domain" -> Reals,
+        "Assumptions" -> {SCETIINc > 0}, "MassDimension" -> 0,
+        "Presentation" -> <|"TeX" -> "N_c", "Name" -> "Number of fundamental colors"|>|>],
+      "FundamentalCasimir" -> IRScalarParameter["SCETII.CF", <|
+        "Expression" -> IRScalar[SCETIICF], "Domain" -> Reals,
+        "Assumptions" -> {SCETIICF > 0}, "MassDimension" -> 0,
+        "Presentation" -> <|"TeX" -> "C_F", "Name" -> "Fundamental quadratic Casimir"|>|>]
     |>,
     "BulkPropagatorRules" -> $scetIIBulkPropagatorRules,
     "BulkVertexRules" -> $scetIIBulkVertexRules,

@@ -1,11 +1,11 @@
-(* Indexed mathematical admission. The index contains method definitions only,
-   never scientific inputs/results. Representation owners provide cheap exact
-   structural keys; each candidate still proves its full mathematical scope.
-   Only NotApplicable permits another candidate. Execution never backtracks. *)
+(* Routing by mathematical structure. The index contains method definitions
+   only, never scientific inputs/results. Representation owners provide exact
+   structural keys; the candidates in priority order take the first integral
+   of their form. An integral no method computes means the pipeline lacks a
+   method, which is an error. Execution never backtracks. *)
 ClearAll[integralIndexReduction,integralMethodKeys,integralSelectMethod,
-  integralEvaluateMethod,integralAdmissionNotApplicable,integralAdmissionNotApplicableQ,
-  integralAdmissionNotApplicableData,integralAdmissionTerminalQ,integralMethodPlanQ,
-  integralAdmitSource,integralMethodIndexKey,IntegralAdmissionNotApplicable,integralScopeDisposition,
+  integralEvaluateMethod,integralMethodPlanQ,
+  integralAdmitSource,integralMethodIndexKey,
   integralMethodCandidates,integralRegisterContextField,integralContextFieldFailure,
   integralPrepareContext,integralContinueMethod];
 $integralMethodIndex=<||>;
@@ -51,20 +51,6 @@ integralPrepareContext[context_Association] := Module[{unknown,result=<||>,value
   result
 ];
 
-integralAdmissionNotApplicable[method_String,reason_String,details_Association:<||>] :=
-  IntegralAdmissionNotApplicable[method,reason,details];
-integralAdmissionNotApplicableQ[IntegralAdmissionNotApplicable[_String,_String,_Association]] := True;
-integralAdmissionNotApplicableQ[_] := False;
-integralAdmissionNotApplicableData[IntegralAdmissionNotApplicable[method_,reason_,details_]] :=
-  <|"Method"->method,"Reason"->reason,"Details"->details|>;
-integralAdmissionTerminalQ[value_] := FailureQ[value] || integralAdmissionNotApplicableQ[value];
-
-(* A method-local adapter may classify a mathematical capability rejection.
-   There is no global failure-tag list; an unknown failure is always retained. *)
-integralScopeDisposition[method_String,failure:Failure[tag_,data_Association],scope_List] :=
-  If[MemberQ[scope,tag],integralAdmissionNotApplicable[method,tag,data],failure];
-integralScopeDisposition[method_String,value_,scope_List] := value;
-
 (* Only validated module declarations reach this index. Priority orders
    overlapping methods; each admission must still prove its actual scope. *)
 integralIndexReduction[name_String,head_Symbol,target_Symbol,key_,priority_Integer] := Module[
@@ -95,7 +81,7 @@ integralMethodPlanQ[_] := False;
 integralSelectMethod[input_,target_Symbol,context_Association] :=
   integralSelectMethod[input,target,context,integralReductionOrigin[input]];
 integralSelectMethod[input_,target_Symbol,context_Association,origin_Association] := Module[
-  {keys,candidates,result,causes,selected,tag,failure,methodTarget,state,ready=integralReductionReady[]},
+  {keys,candidates,result,failure,methodTarget,state,ready=integralReductionReady[]},
   If[FailureQ[ready],Return[ready]];
   state=IntegralReductionState[input,target,origin];
   If[AnyTrue[$integralSelectionPath,SameQ[#,state]&],
@@ -111,27 +97,15 @@ integralSelectMethod[input_,target_Symbol,context_Association,origin_Association
     Return[Failure["InvalidIntegralMethodKeys",<|"InputHead"->Head[input]|>]]];
   methodTarget=If[target===IntegralReductionOutcome,BareIntegralEvaluationIR,target];
   candidates=integralMethodCandidates[Head[input],methodTarget,keys];
-  causes=Reap[
-    selected=None;
-    Do[
-      result=method["Admission"][input,context,origin,target];
-      If[TrueQ[$integralAdmissionTrace],Sow[<|"Name"->method["Name"],
-        "Input"->Head[input],"Target"->target,
-        "Result"->Which[integralAdmissionNotApplicableQ[result],integralAdmissionNotApplicableData[result],
-          FailureQ[result],result,integralMethodPlanQ[result],"Admitted",True,"InvalidAdmission"]|>,
-        integralAdmissionTrace]];
-      Which[
-        integralAdmissionNotApplicableQ[result],Sow[integralAdmissionNotApplicableData[result],tag],
-        FailureQ[result],selected=result;Break[],
-        integralMethodPlanQ[result],selected=result;Break[],
-        True,selected=Failure["InvalidIntegralMethodAdmission",<|
-          "Method"->method["Admission"],"Result"->result|>];Break[]],
-      {method,candidates}],tag
-  ][[2]];
-  If[selected=!=None,Return[selected]];
-  integralAdmissionNotApplicable["MathematicalMethods","NoApplicableIntegralMethod",<|
-    "InputHead"->Head[input],"TargetHead"->target,"Keys"->keys,
-    "Admissions"->If[causes==={}, {},First[causes]]|>]
+  Do[
+    result=method["Admission"][input,context,origin,target];
+    Which[
+      result===None,Null,
+      FailureQ[result] || integralMethodPlanQ[result],Return[result,Module],
+      True,Return[Failure["InvalidIntegralMethodAdmission",<|
+        "Method"->method["Name"],"Result"->result|>],Module]],
+    {method,candidates}];
+  None
   ]
 ];
 
@@ -144,9 +118,9 @@ integralEvaluateMethod[input_,target_Symbol,context_Association,origin_Associati
   {plan,contracts},
   plan=integralSelectMethod[input,target,context,origin];
   If[FailureQ[plan],Return[plan]];
-  If[integralAdmissionNotApplicableQ[plan],Return[If[target===IntegralReductionOutcome,
+  If[plan===None,Return[If[target===IntegralReductionOutcome,
     integralReductionOutcome[IntegralReductionRemainder[input],origin,None],
-    Failure["IntegrationMethodUnavailable",integralAdmissionNotApplicableData[plan]]]]];
+    Failure["NoIntegralMethod",<|"InputHead"->Head[input]|>]]]];
   If[plan["Summation"]=!=None,
     Return[Failure["CompleteIntegralCollectionRequired",<|"InputHead"->Head[input]|>]]];
   If[plan["Steps"]==={},Return[If[Head[plan["Input"]]===target,plan["Input"],
@@ -169,8 +143,8 @@ integralAdmitSource[input_,context_Association,target_Symbol:BareIntegralEvaluat
   {integral,origin}=If[MatchQ[input,_IntegralReductionInput],List@@input,
     {input,integralReductionOrigin[input]}];
   plan=integralSelectMethod[integral,target,context,origin];
-  If[integralAdmissionNotApplicableQ[plan],
+  If[plan===None,
     If[target===IntegralReductionOutcome,
       integralReductionOutcomePlan[IntegralReductionRemainder[integral],origin,None],
-      Failure["IntegrationMethodUnavailable",integralAdmissionNotApplicableData[plan]]],plan]
+      Failure["NoIntegralMethod",<|"InputHead"->Head[integral]|>]],plan]
 ];

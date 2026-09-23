@@ -169,10 +169,7 @@ ibpInputStructureReasons[
 
 kiraIBPDimensionParameters[
   IBPReductionProblemIR[_, data_Association]
-] := Module[{symbols},
-  symbols = ibpInputUserSymbols[data["Dimension"]];
-  Select[data["Parameters"], MemberQ[symbols, #] &]
-];
+] := Select[data["Parameters"], ! FreeQ[data["Dimension"], #] &];
 
 kiraIBPKinematicParameters[
   problem : IBPReductionProblemIR[_, data_Association]
@@ -182,10 +179,13 @@ kiraIBPKinematicParameters[
 ];
 
 (* Exact rank-one quadratic reconstruction, independent of expression layout.
-   A positive rational overall factor preserves the standard +i0 prescription;
-   the renderer retains it for conversion of the returned reduction rules. *)
-ibpQuadraticPropagatorData[denominator_, momenta_List, parameters_List] := Module[
-  {expanded, matrix, pivot, factor, weights, momentum, massSquared, residual},
+   The mass term is read modulo the declared external scalar products, so
+   (l+e)^2 with e^2=0 is the massless shell it is.  A positive rational overall
+   factor preserves the line's prescription; the renderer retains it for
+   conversion of the returned reduction rules. *)
+ibpQuadraticPropagatorData[
+  denominator_, momenta_List, scalarRules_List, parameters_List
+] := Module[{expanded, matrix, pivot, factor, weights, momentum, massSquared},
   expanded = Expand[denominator];
   matrix = Table[D[expanded, momenta[[i]], momenta[[j]]]/2,
     {i, Length[momenta]}, {j, Length[momenta]}];
@@ -194,15 +194,15 @@ ibpQuadraticPropagatorData[denominator_, momenta_List, parameters_List] := Modul
   pivot = SelectFirst[Range[Length[momenta]], TrueQ[matrix[[#, #]] > 0] &,
     Missing["NotFound"]];
   If[MissingQ[pivot], Return[Failure["PositiveQuadraticNormalizationRequired",
-    <|"Denominator" -> denominator, "Reason" -> "Preserve the standard +i0 prescription"|>]]];
+    <|"Denominator" -> denominator, "Reason" -> "Preserve the line's prescription"|>]]];
   factor = matrix[[pivot, pivot]];
   weights = matrix[[pivot]]/factor;
   momentum = weights . momenta;
-  massSquared = -Expand[expanded /. Thread[momenta -> 0]]/factor;
-  residual = Expand[denominator - factor (momentum^2 - massSquared)];
-  If[residual =!= 0 || ! ibpInputRationalScalarQ[massSquared, parameters],
+  massSquared = Expand[Expand[factor momentum^2 - expanded] /. scalarRules]/factor;
+  If[! FreeQ[massSquared, Alternatives @@ momenta] ||
+      ! ibpInputRationalScalarQ[massSquared, parameters],
     Return[Failure["QuadraticPropagatorReconstructionFailed", <|
-      "Denominator" -> denominator, "Residual" -> residual|>]]];
+      "Denominator" -> denominator, "MassSquared" -> massSquared|>]]];
   <|"Momentum" -> momentum, "MassSquared" -> massSquared, "Factor" -> factor|>
 ];
 
@@ -217,11 +217,11 @@ ibpKiraLoopDegree[polynomial_, loops_List] := Module[{rules},
 ];
 
 ibpKiraPropagatorData[
-  denominator_, loops_List, external_List, parameters_List,
+  denominator_, loops_List, external_List, scalarRules_List, parameters_List,
   topSector_, cut_, prescription_
 ] := Module[{quadratic, degree},
   quadratic = ibpQuadraticPropagatorData[
-    denominator, Join[loops, external], parameters
+    denominator, Join[loops, external], scalarRules, parameters
   ];
   If[!FailureQ[quadratic],
     Return[Join[quadratic, <|"Kind" -> "Quadratic"|>]]
@@ -273,9 +273,15 @@ kiraIBPInputReasons[
   dimensions = Lookup[data, "KinematicInvariantDimensions", <||>];
   dimensionParameters = kiraIBPDimensionParameters[problem];
   kinematicParameters = kiraIBPKinematicParameters[problem];
-  standardPrescriptionQ = And @@ MapThread[
-    If[#1 === 1, If[#2 === 1, #3 === 0, #3 === 1], #3 === 0] &,
-    {data["TopSector"], data["Cut"], data["Prescription"]}
+  (* IBP relations carry no i0.  Kira's symmetries map the propagator set onto
+     itself and are valid when the lines carrying an i0 share it: all +i0, or
+     all -i0 (the conjugate branch).  A zero declares a line that needs none.
+     Cut shells and ISPs carry no prescription. *)
+  standardPrescriptionQ = Module[{uncutTopQ},
+    uncutTopQ = MapThread[#1 === 1 && #2 =!= 1 &, {data["TopSector"], data["Cut"]}];
+    AllTrue[Pick[data["Prescription"], uncutTopQ, False], # === 0 &] &&
+      MatchQ[DeleteDuplicates@DeleteCases[Pick[data["Prescription"], uncutTopQ], 0],
+        {} | {1} | {-1}]
   ];
   If[data["ExternalMomenta"] === {},
     AppendTo[reasons, <|
@@ -299,7 +305,7 @@ kiraIBPInputReasons[
     AppendTo[reasons, <|
       "Code" -> "KiraNonstandardPrescriptionUnsupported",
       "RequiredPrescription" ->
-        "Standard +i0 uncut denominators, zero-prescription cut shells and ISPs"
+        "A common +i0 or -i0 on the prescribed uncut top-sector lines; zero-prescription cut shells and ISPs"
     |>]
   ];
   If[AnyTrue[propagatorData, FailureQ],

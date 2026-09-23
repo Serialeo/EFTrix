@@ -53,7 +53,7 @@ scetIIQuarkCutRule[
     "IntegrationMeasure" -> LorentzMomentumMeasure[
       IRCutMomentum,
       SCETIILorentzSpace,
-      D
+      SCETIIDimension
     ]
   |>
 ];
@@ -119,7 +119,7 @@ scetIIGluonCutRule[
     "IntegrationMeasure" -> LorentzMomentumMeasure[
       IRCutMomentum,
       SCETIILorentzSpace,
-      D
+      SCETIIDimension
     ]
   |>
 ];

@@ -1,15 +1,14 @@
-(* Mathematical modules declare capabilities, never routing decisions. The
-   loader discovers implementation files; this boundary derives the index and
-   operation contract. A declaration alone never proves applicability. *)
-ClearAll[DefineIntegralReduction,DescribeIntegralReduction,ExplainIntegralReduction,
-  IntegralReductionNotApplicable,integralDefineRepresentation,integralModuleAdmission,integralReductionStructure,
+(* Mathematical modules declare the structure of the integrals they compute.
+   The loader discovers implementation files; this boundary derives the index
+   and operation contract. A module either computes an integral of its form or
+   reports that the integral is not of its form (None). *)
+ClearAll[DefineIntegralReduction,integralModuleAdmission,integralReductionStructure,
   integralReductionStructureFields,integralReductionKeys,integralReductionDefinitionFailure,
   integralNormalizeReductionStructure,integralCompileReductionRule,integralEvaluateReductionRule,
   integralCompileReduction,integralCompileReductionModules,integralLoadReductionModule,integralReductionReady];
 $integralReductionModules=<||>;
 $integralReductionDeclarations=<||>;
 $integralReductionStructures=<||>;
-$integralAdmissionTrace=False;
 $integralReductionDeclarationOpen=True;
 $integralReductionSourceFile=None;
 $integralReductionSourceFailure=None;
@@ -83,8 +82,6 @@ DefineIntegralReduction[name_String,spec_Association] := Module[{},
     "DeclareInAReductionSourceFileAndStartAFreshKernel"]]];
   If[!StringQ[$integralReductionSourceFile] || $InputFileName=!=$integralReductionSourceFile,
     Return[integralReductionDefinitionFailure[name,"DeclareInTheDiscoveredReductionSourceFile"]]];
-  If[KeyExistsQ[spec,"Plan"],Return[integralReductionDefinitionFailure[name,
-    "UseMathematicalPreparationEvaluationAndSummation"]]];
   If[name==="" || KeyExistsQ[$integralReductionDeclarations,name],
     Return[integralReductionDefinitionFailure[name,"UniqueNonemptyNameRequired"]]];
   AssociateTo[$integralReductionDeclarations,name->Join[<|"Input"->Association,
@@ -92,15 +89,6 @@ DefineIntegralReduction[name_String,spec_Association] := Module[{},
   IntegralReductionDefinition[name]
 ];
 DefineIntegralReduction[args___] := integralReductionDefinitionFailure[HoldForm[{args}],"NameAndDeclarationRequired"];
-
-(* Representation adapters belong to the framework. Their explicit pipelines
-   are not part of the author-facing mathematical reduction declaration. *)
-integralDefineRepresentation[name_String,spec_Association] :=
-  If[TrueQ[$integralReductionDeclarationOpen] && $integralReductionSourceFile===None &&
-      !KeyExistsQ[$integralReductionDeclarations,name] &&
-      Sort[Keys[KeyDrop[spec,{"Structure","Priority","Context"}]]]==={"Domain","Input","Plan","Target"},
-    AssociateTo[$integralReductionDeclarations,name->spec];IntegralReductionDefinition[name],
-    integralReductionDefinitionFailure[name,"InvalidRepresentationAdapterDeclaration"]];
 
 integralCompileReductionModules[] := Module[{result,saved,tag},
   $integralReductionDeclarationOpen=False;
@@ -120,15 +108,13 @@ integralCompileReduction[name_String,spec_Association] := Module[
   {required,allowed,scopes,fields,priority,definition,templates,contexts,forms,rule},
   If[name==="" || KeyExistsQ[$integralReductionModules,name],
     Return[integralReductionDefinitionFailure[name,"UniqueNonemptyNameRequired"]]];
-  required={"Input","Target","Domain"};
-  allowed=Join[required,{"Structure","Priority","Context","Prepare","Prepared","Evaluate","Summation","Plan","Rule","When"}];
+  required={"Input","Target"};
+  allowed=Join[required,{"Structure","Priority","Context","Prepare","Prepared","Evaluate","Summation","Rule","When"}];
   If[!ContainsAll[Keys[spec],required] || Complement[Keys[spec],allowed]=!={} ||
-      !MatchQ[Lookup[spec,"Input",None],_Symbol] || !MatchQ[Lookup[spec,"Target",None],_Symbol] ||
-      !StringQ[spec["Domain"]] || spec["Domain"]==="",
-    Return[integralReductionDefinitionFailure[name,"InputTargetAndMathematicalDomainRequired"]]];
-  forms=Boole[KeyExistsQ[spec,#]]&/@{"Plan","Rule","Prepare"};
+      !MatchQ[Lookup[spec,"Input",None],_Symbol] || !MatchQ[Lookup[spec,"Target",None],_Symbol],
+    Return[integralReductionDefinitionFailure[name,"InputAndTargetRequired"]]];
+  forms=Boole[KeyExistsQ[spec,#]]&/@{"Rule","Prepare"};
   If[Total[forms]=!=1 ||
-      (KeyExistsQ[spec,"Plan"] && !MatchQ[spec["Plan"],_Symbol]) ||
       (KeyExistsQ[spec,"Rule"] && !MatchQ[spec["Rule"],_RuleDelayed]) ||
       (!KeyExistsQ[spec,"Prepare"] && Intersection[Keys[spec],{"Prepared","Evaluate","Summation"}]=!={}),
     Return[integralReductionDefinitionFailure[name,"OnePreparationContractOrDelayedRuleRequired"]]];
@@ -168,7 +154,6 @@ integralCompileReduction[name_String,spec_Association] := Module[
   Scan[integralIndexReduction[name,spec["Input"],spec["Target"],integralReductionStructureKey[#],priority]&,scopes];
   IntegralReductionDefinition[name]
 ];
-IntegralReductionNotApplicable[reason_String] := IntegralReductionNotApplicable[reason,<||>];
 
 (* The rule matches structure only. Its explicit When predicate has the same
    error semantics as Prepare; the matcher must never hide a failed applicability check.
@@ -183,19 +168,15 @@ integralCompileReductionRule[name_String,rule_RuleDelayed] := Module[{left,right
 integralEvaluateReductionRule[IntegralReductionRuleMatch[_String,body_HoldComplete]] := ReleaseHold[body];
 
 integralModuleAdmission[name_String][input_,context_Association,origin_Association,target_Symbol] := Module[
-  {definition,prepared,condition,key=None,work,failure,adapterInput},
+  {definition,prepared,condition,key=None,work,failure},
   definition=$integralReductionModules[name];
-  If[KeyExistsQ[definition,"Plan"],
-    adapterInput=integralReductionAdapterInput[input,origin];
-    Return[If[FailureQ[adapterInput],adapterInput,definition["Plan"][adapterInput,context,target]]]];
   If[KeyExistsQ[definition,"Rule"],
     prepared=Replace[{input,context},definition["PreparedRule"]];
-    If[!MatchQ[prepared,IntegralReductionRuleMatch[name,_HoldComplete]],
-      Return[integralAdmissionNotApplicable[name,"IntegralPatternNotMatched"]]];
+    If[!MatchQ[prepared,IntegralReductionRuleMatch[name,_HoldComplete]],Return[None]];
     If[KeyExistsQ[definition,"When"],
       condition=definition["When"][input,context];
       If[FailureQ[condition],Return[condition]];
-      If[condition===False,Return[integralAdmissionNotApplicable[name,"MathematicalConditionNotSatisfied"]]];
+      If[condition===False,Return[None]];
       If[condition=!=True,Return[Failure["IntegralReductionConditionNotBoolean",
         <|"Method"->name,"Result"->condition|>]]]]
     ,prepared=definition["Prepare"][input,context]];
@@ -204,8 +185,7 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
   If[!KeyExistsQ[definition,"Rule"],
     failure=integralReductionCheckFailure[name,prepared,"Preparation"];
     If[FailureQ[failure],Return[failure]]];
-  If[MatchQ[prepared,IntegralReductionNotApplicable[_String,_Association]],
-    Return[integralAdmissionNotApplicable[name,prepared[[1]],prepared[[2]]]]];
+  If[prepared===None,Return[None]];
   If[MatchQ[prepared,_IntegralReductionRemainder],
     If[SameQ[input,prepared[[1]]],Return[Failure["IntegralReductionMadeNoProgress",<|"Method"->name|>]]];
     Return[If[target===IntegralReductionOutcome,integralReductionOutcomePlan[prepared,origin,name],
@@ -224,44 +204,4 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
       "Key"->key,"PreparedHead"->IntegralReductionWork,"PreparedKey"->integralReductionWorkKey,
       "Sources"->integralReductionWorkSources,
       "Steps"->{IntegralPipelineStep[integralExecuteReductionGroup,{definition["Evaluate"],target}]}|>|>]
-];
-
-DescribeIntegralReduction[] := Module[{ready=integralReductionReady[]},
-  If[FailureQ[ready],ready,KeyDrop[#,{"PreparedRule"}]&/@Values[$integralReductionModules]]];
-DescribeIntegralReduction[name_String] := Module[{ready=integralReductionReady[]},
-  If[FailureQ[ready],Return[ready]];
-  If[KeyExistsQ[$integralReductionModules,name],KeyDrop[$integralReductionModules[name],{"PreparedRule"}],
-    Failure["UnknownIntegralReductionModule",<|"Name"->name|>]]];
-
-(* Explicit admission inspection of a current integral, never an accessor of
-   an already evaluated result. It proves scope/prepares representations, but
-   does not run a selected evaluation pipeline or return a completion claim. *)
-ExplainIntegralReduction[input_,target_Symbol,context_Association:<||>] := Module[
-  {prepared,selection,trace,facts,keys,candidates,candidateSet,declared,excluded,attempted,ready=integralReductionReady[]},
-  If[FailureQ[ready],Return[ready]];
-  If[MemberQ[{BareIntegralEvaluationIR,BareMatrixElementIR},Head[input]],
-    Return[Failure["UnevaluatedMathematicalIntegralRequired",<||>]]];
-  prepared=integralPrepareContext[context];If[FailureQ[prepared],Return[prepared]];
-  facts=integralReductionStructure[input];If[FailureQ[facts],Return[facts]];
-  keys=integralReductionKeys[Head[input],facts];
-  If[FailureQ[keys],Return[keys]];
-  candidates=Lookup[integralMethodCandidates[Head[input],target,keys],"Name",{}];
-  candidateSet=AssociationMap[True&,candidates];
-  declared=Select[Values[$integralReductionModules],#["Input"]===Head[input] && #["Target"]===target&];
-  excluded=KeyTake[#,{"Name","Domain","Structure"}]&/@Select[declared,!KeyExistsQ[candidateSet,#["Name"]]&];
-  trace=Reap[selection=Block[{$integralAdmissionTrace=True},integralSelectMethod[input,target,prepared]],
-    integralAdmissionTrace][[2]];
-  trace=If[trace==={}, {},First[trace]];
-  attempted=AssociationMap[True&,
-    Lookup[Select[trace,#["Input"]===Head[input] && #["Target"]===target&],"Name",{}]];
-  <|"Input"->Head[input],"Target"->target,
-    "MathematicalStructure"->integralNormalizeReductionStructure[Head[input],facts],
-    "ExcludedByStructure"->excluded,"Admissions"->trace,
-    "NotReached"->Select[candidates,!KeyExistsQ[attempted,#]&],
-    "Decision"->Which[FailureQ[selection],selection,integralAdmissionNotApplicableQ[selection],
-      integralAdmissionNotApplicableData[selection],True,"Admitted"],"EvaluationExecuted"->False|>
-];
-ExplainIntegralReduction[task_IntegralTaskIR,context_Association:<||>] := Module[{valid},
-  valid=ValidateIntegralTaskIR[task];If[FailureQ[valid],Return[valid]];
-  ExplainIntegralReduction[integralTaskMathematicalInput[task,bareEvaluationSourceBinding[task]],BareIntegralEvaluationIR,context]
 ];

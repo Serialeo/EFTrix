@@ -70,7 +70,8 @@ kiraReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
   problemData = problem[[2]];
   propagators = MapThread[
     ibpKiraPropagatorData[#1, problemData["LoopMomenta"],
-      problemData["ExternalMomenta"], kiraIBPKinematicParameters[problem], #2, #3, #4] &,
+      problemData["ExternalMomenta"], problemData["ScalarProducts"],
+      kiraIBPKinematicParameters[problem], #2, #3, #4] &,
     Lookup[problemData, {"Propagators", "TopSector", "Cut", "Prescription"}]];
   reasons = kiraIBPInputReasons[problem, propagators];
   If[reasons =!= {}, Return[kiraBackendFailure["UnsupportedKiraIBPInput", <|"Reasons" -> reasons|>]]];

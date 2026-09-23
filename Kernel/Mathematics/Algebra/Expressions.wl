@@ -214,6 +214,11 @@ canonicalizeIR[IRPower[base_, exponent_]] :=
 canonicalizeIR[IRExp[argument_]] := With[{value = canonicalizeIR[argument]},
   If[MatchQ[value, _IRScalar], IRScalar[Exp[value[[1]]]], IRExp[value]]];
 canonicalizeIR[IRScalar[value_]] := IRScalar[value];
+(* IRScalar[0] also stands for the zero vector (an empty momentum sum or a
+   transverse component fixed to zero); a bilinear form vanishes on it. *)
+canonicalizeIR[IRScalarProduct[space_, left_, right_]] := With[
+  {l = canonicalizeIR[left], r = canonicalizeIR[right]},
+  If[l === IRScalar[0] || r === IRScalar[0], IRScalar[0], IRScalarProduct[space, l, r]]];
 canonicalizeIR[e_] := algebraMapChildren[canonicalizeIR, e];
 
 (* Distributivity within one mathematical expression. This is never used to

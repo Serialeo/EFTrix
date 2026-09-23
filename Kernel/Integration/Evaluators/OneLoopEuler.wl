@@ -107,6 +107,7 @@ oneLoopEulerQuadraticData[
   direct = ibpQuadraticPropagatorData[
     denominator,
     Join[{loop}, externalMomenta],
+    scalarRules,
     parameters
   ];
   If[
@@ -156,7 +157,7 @@ oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
   momenta = Join[data["LoopMomenta"], data["ExternalMomenta"]];
   loop = First[data["LoopMomenta"]];
   dimension = data["Dimension"];
-  kinematicSymbols = Complement[data["Parameters"], ibpInputUserSymbols[dimension]];
+  kinematicSymbols = Select[data["Parameters"], FreeQ[dimension, #] &];
   assumptionSymbols = ibpInputUserSymbols[assumptions];
   If[! ContainsAll[kinematicSymbols, assumptionSymbols],
     Return[oneLoopEulerFailure["EulerAssumptionsMustBeKinematic"]]];
