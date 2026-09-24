@@ -208,13 +208,23 @@ SCETIIReferenceCutRuleIDs = {
   "NBarCollinearGluonCut"
 };
 
-SCETIIReferenceCutScheme = CutScheme[
+(* SCET-II cut particles are massless amputated external states. Their
+   on-shell self-energies are scaleless in dimensional regularization, so the
+   LSZ residue is one and external-leg insertions are not contributions.  A
+   virtual subgraph attached only to one source point carries no external
+   scale (massless fields, light-like Wilson lines) and likewise vanishes. *)
+ClearAll[SCETIICutScheme];
+SCETIICutScheme[id_, ruleIDs_List] := CutScheme[id, <|
+  "CutRuleIDs" -> ruleIDs,
+  "MomentumSpace" -> SCETIILorentzSpace,
+  "RequireConnectedBranches" -> True,
+  "AmputatedCutLegs" -> True,
+  "VanishingSourceSubgraphs" -> True
+|>];
+
+SCETIIReferenceCutScheme = SCETIICutScheme[
   "SCETIIReferencePhysicalCuts",
-  <|
-    "CutRuleIDs" -> SCETIIReferenceCutRuleIDs,
-    "MomentumSpace" -> SCETIILorentzSpace,
-    "RequireConnectedBranches" -> True
-  |>
+  SCETIIReferenceCutRuleIDs
 ];
 
 (* Rebuild the physical cut-state kernels from one global declared reference.

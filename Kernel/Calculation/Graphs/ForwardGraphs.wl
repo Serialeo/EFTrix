@@ -2,7 +2,6 @@ ClearAll[
   forwardGraphDatabaseData,
   forwardGraphFieldData,
   forwardGraphVertexKind,
-  forwardGraphSourceIdentity,
   forwardGraphContourBranch,
   forwardGraphVertexCanonicalColor,
   forwardGraphEdgeCanonicalColor,
@@ -25,13 +24,6 @@ forwardGraphFieldData[
 
 forwardGraphVertexKind["Bulk"] := "Bulk";
 forwardGraphVertexKind[{"Source", _}] := "Source";
-
-forwardGraphSourceIdentity["Bulk", _Association] := None;
-
-forwardGraphSourceIdentity[
-  {"Source", branch_},
-  _Association
-] := branch;
 
 forwardGraphContourBranch["Bulk"] := None;
 forwardGraphContourBranch[{"Source", branch_}] := branch;
@@ -71,28 +63,13 @@ forwardGraphBuildVertex[
   vertexData = <|
     "Kind" -> forwardGraphVertexKind[compiledData["Role"]],
     "ContourBranch" -> forwardGraphContourBranch[compiledData["Role"]],
-    "SourceIdentity" -> forwardGraphSourceIdentity[
-      compiledData["Role"],
-      compiledData
-    ],
     "CompiledVertexID" -> projectionVertex["ID"],
     "TopologyKey" -> compiledData["TopologyKey"],
     "Fields" -> compiledData["Fields"],
     "PerturbativeOrder" -> KeySort[compiledData["PerturbativeOrder"]],
     "EFTPower" -> compiledData["EFTPower"],
     "MemberRuleIDs" -> compiledData["MemberRuleIDs"],
-    "CandidateSourceRuleIDs" -> Lookup[
-      compiledData,
-      "CandidateSourceRuleIDs",
-      {}
-    ],
-    "SourceVertexIDs" -> compiledData["SourceVertexIDs"],
-    "Provenance" -> <|
-      "QGRAFVertexNumber" -> vertexNumber,
-      "RawRoleProperty" -> parsedData["RawRoleProperty"],
-      "RawPerturbativeOrderProperties" -> parsedData["RawPerturbativeOrderProperties"],
-      "QGRAFRays" -> parsedData["Rays"]
-    |>
+    "SourceVertexIDs" -> compiledData["SourceVertexIDs"]
   |>;
   GraphVertexIR[
     vertexNumber,
@@ -132,14 +109,7 @@ forwardGraphBuildEdge[
     "Spin" -> fieldData["Spin"],
     "SpinRepresentation" -> fieldData["SpinRepresentation"],
     "PropagatorTopologyID" -> projectionPropagator["ID"],
-    "MemberRuleIDs" -> projectionPropagator["Data"]["MemberRuleIDs"],
-    "Provenance" -> <|
-      "QGRAFPropagatorNumber" -> propagatorNumber,
-      "FieldIndex" -> parsedData["FieldIndex"],
-      "DualFieldIndex" -> parsedData["DualFieldIndex"],
-      "MomentumLabel" -> parsedData["MomentumLabel"],
-      "DualMomentumLabel" -> parsedData["DualMomentumLabel"]
-    |>
+    "MemberRuleIDs" -> projectionPropagator["Data"]["MemberRuleIDs"]
   |>;
   GraphEdgeIR[
     propagatorNumber,
@@ -157,11 +127,10 @@ forwardGraphPerturbativeOrder[vertices_List] := KeySort@Merge[
 
 BuildForwardGraphIRFromQGRAF[
   forwardGraphID_,
-  CompiledMatrixElementProblem[problemID_, problemData_Association],
-  QGRAFDiagramRecord[diagramID_, diagramData_Association]
+  CompiledMatrixElementProblem[_, problemData_Association],
+  QGRAFDiagramRecord[_, diagramData_Association]
 ] := Module[
-  {fields, vertices, edges, enumerationID, topology},
-  enumerationID = {problemID, diagramData["DiagramNumber"]};
+  {fields, vertices, edges, topology},
   fields = forwardGraphDatabaseData[
     problemData["RuleDatabase"]
   ]["Fields"];
@@ -174,23 +143,13 @@ BuildForwardGraphIRFromQGRAF[
   BuildForwardGraphIR[
     forwardGraphID,
     <|
-      "ProblemID" -> problemID,
-      "EnumerationID" -> enumerationID,
       "Vertices" -> vertices,
       "Edges" -> edges,
       "LoopOrder" -> topology["LoopOrder"],
       "ConnectedComponentCount" -> topology["ConnectedComponentCount"],
       "PerturbativeOrder" -> forwardGraphPerturbativeOrder[vertices],
       "CombinatorialFactor" -> diagramData["CombinatorialFactor"],
-      "QGRAFRawSign" -> diagramData["RawSign"],
-      "Provenance" -> <|
-        "QGRAFDiagramID" -> diagramID,
-        "QGRAFDiagramNumber" -> diagramData["DiagramNumber"],
-        "QGRAFJobID" -> diagramData["QGRAFJobID"],
-        "Incoming" -> diagramData["Incoming"],
-        "Outgoing" -> diagramData["Outgoing"],
-        "RawLines" -> diagramData["RawLines"]
-      |>
+      "QGRAFRawSign" -> diagramData["RawSign"]
     |>
   ]
 ];

@@ -21,12 +21,10 @@ bareResultReportContextQ[c_Association] := Module[{},
 ];
 bareResultReportContextQ[_] := False;
 
-ValidateBareMatrixElementResult[result:BareMatrixElementResult[data_Association]] := Module[{signature,check},
-  If[Sort[Keys[data]]=!=Sort[{"SourceSignature","MatrixElement","ReportContext"}] ||
+ValidateBareMatrixElementResult[result:BareMatrixElementResult[data_Association]] := Module[{check},
+  If[Sort[Keys[data]]=!=Sort[{"MatrixElement","ReportContext"}] ||
       !bareResultReportContextQ[data["ReportContext"]],
     Return[Failure["InvalidBareMatrixElementResultFields",<||>]]];
-  signature=stageResultSourceSignature[];If[FailureQ[signature],Return[signature]];
-  If[data["SourceSignature"]=!=signature,Return[Failure["BareMatrixElementResultSourceMismatch",<||>]]];
   check=ValidateBareMatrixElementIR[data["MatrixElement"]];
   If[FailureQ[check],check,result]
 ];

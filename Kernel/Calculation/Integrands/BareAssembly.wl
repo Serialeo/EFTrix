@@ -82,7 +82,6 @@ ClearAll[
   assemblyContributionMetadata,
   assemblyResolvedBareIntegrandDimension,
   assemblyReductionProvenance,
-  assemblyValidateActualRuleProvenance,
   assemblySharedBareIntegrandData,
   assemblyBareIntegrandAssemblyContextQ,
   assemblyBareIntegrandID,
@@ -1837,7 +1836,7 @@ assemblyStatisticsVertexKey[
     data["Kind"] === "Source",
     First@FirstPosition[
       conventionData["ExternalSourceOrder"],
-      data["SourceIdentity"]
+      data["ContourBranch"]
     ],
     Length[conventionData["ExternalSourceOrder"]] + 1
   ];
@@ -1915,7 +1914,7 @@ assemblyStatisticsOccurrences[
                 "Endpoint" -> ray["Endpoint"],
                 "Field" -> ray["Field"],
                 "VertexKind" -> vertex[[2]]["Kind"],
-                "SourceIdentity" -> vertex[[2]]["SourceIdentity"],
+                "SourceIdentity" -> vertex[[2]]["ContourBranch"],
                 "AssemblyChoiceKey" -> choiceKey
               |>
             ]
@@ -2175,18 +2174,8 @@ assemblyPerturbativeOrder[problemData_Association] := Lookup[
 
 assemblyContributionMetadata[
   cutData_Association,
-  problemData_Association
-] := contributionMetadata[
-  Length[Lookup[cutData, "CutParticles", {}]],
-  Lookup[cutData, "TBranchLoopOrder", 0],
-  Lookup[cutData, "AntiTBranchLoopOrder", 0],
-  Lookup[
-    cutData,
-    "ForwardGraphLoopOrder",
-    Missing["NotSpecified"]
-  ],
-  assemblyPerturbativeOrder[problemData]
-];
+  _Association
+] := cutData["ContributionMetadata"];
 
 assemblyResolvedBareIntegrandDimension[routingData_Association, declaredSpace_] := Module[
   {momenta, invalid, dimensions, declaredDimension},
@@ -2268,79 +2257,6 @@ assemblyReductionProvenance[measurementFactorizes_?BooleanQ, backend_] := <|
   "StateSums" -> "AppliedAfterGenericAlgebraReduction",
   "RealizationAggregation" -> "None"
 |>;
-
-assemblyValidateActualRuleProvenance[
-  cutData_Association,
-  realization_Association
-] := Module[
-  {
-    actual,
-    sourceProvenance,
-    bulkProvenance,
-    virtualProvenance,
-    actualBulkRuleIDs,
-    actualSourceRuleIDs,
-    candidateBulkRuleIDs,
-    candidateSourceRuleIDs
-  },
-  actual = realization["ActualRuleProvenance"];
-  sourceProvenance = Lookup[actual, "SourceVertices", {}];
-  bulkProvenance = Lookup[actual, "BulkVertices", {}];
-  virtualProvenance = Lookup[actual, "VirtualEdges", {}];
-  actualBulkRuleIDs = SortBy[
-    DeleteDuplicates@Join[
-      Lookup[bulkProvenance, "RuleID", {}],
-      Lookup[virtualProvenance, "RuleID", {}]
-    ],
-    graphIRStableKey
-  ];
-  actualSourceRuleIDs = SortBy[
-    DeleteDuplicates@Flatten[
-      Lookup[sourceProvenance, "TermRuleIDs", {}],
-      1
-    ],
-    graphIRStableKey
-  ];
-  candidateBulkRuleIDs = SortBy[
-    DeleteDuplicates@Join[
-      Lookup[cutData, "BulkRuleIDs", {}],
-      Flatten[
-        Cases[
-          assemblyForwardData[cutData["ForwardGraph"]]["Edges"],
-          GraphEdgeIR[edgeID_, edgeData_Association] /;
-              MemberQ[
-                Join[
-                  cutData["TVirtualEdgeLabels"],
-                  cutData["AntiTVirtualEdgeLabels"]
-                ],
-                assemblyCanonicalLabel[cutData["ForwardEdgeLabels"], edgeID]
-              ] :> edgeData["MemberRuleIDs"]
-        ],
-        1
-      ]
-    ],
-    graphIRStableKey
-  ];
-  candidateSourceRuleIDs = Lookup[
-    cutData,
-    "CandidateSourceRuleIDs",
-    {}
-  ];
-  If[
-    ! ContainsAll[candidateBulkRuleIDs, actualBulkRuleIDs] ||
-      ! ContainsAll[candidateSourceRuleIDs, actualSourceRuleIDs],
-    Failure[
-      "AssemblyActualRuleOutsideCandidateSet",
-      <|
-        "ActualBulkRuleIDs" -> actualBulkRuleIDs,
-        "CandidateBulkRuleIDs" -> candidateBulkRuleIDs,
-        "ActualSourceRuleIDs" -> actualSourceRuleIDs,
-        "CandidateSourceRuleIDs" -> candidateSourceRuleIDs
-      |>
-    ],
-    True
-  ]
-];
 
 assemblySharedBareIntegrandData[
   problem : _[problemID_, problemData_Association],
@@ -2615,7 +2531,6 @@ assemblyBareIntegrandForRealization[
     integrationMomenta,
     canonicalMomentumRules,
     reductionProvenance,
-    provenanceValidation,
     bare,
     validation,
     realizationKey
@@ -2749,11 +2664,6 @@ assemblyBareIntegrandForRealization[
   reductionProvenance = assemblyReductionProvenance[
     TrueQ[shared["MatrixElementReusableQ"]], shared["CliffordBackend"]
   ];
-  provenanceValidation = assemblyValidateActualRuleProvenance[
-    cutData,
-    realization
-  ];
-  If[FailureQ[provenanceValidation], Return[provenanceValidation]];
   bare = BareIntegrandIR[
     assemblyBareIntegrandID[baseID, realizationKey],
     <|
@@ -2794,7 +2704,7 @@ assemblyBareIntegrandForRealization[
       "PolarizationSums" -> shared["PolarizationSums"],
       "ProblemID" -> problemID,
       "MeasurementID" -> shared["MeasurementID"],
-      "ForwardGraphID" -> cutData["ForwardGraphID"],
+      "ForwardGraphID" -> cutGraphID[[1]],
       "CutGraphID" -> cutGraphID,
       "GraphPerturbativeOrder" -> assemblyForwardData[
         cutData["ForwardGraph"]

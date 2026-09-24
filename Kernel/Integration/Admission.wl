@@ -119,7 +119,7 @@ integralEvaluateMethod[input_,target_Symbol,context_Association,origin_Associati
   If[FailureQ[plan],Return[plan]];
   If[plan===None,Return[If[target===IntegralReductionOutcome,
     integralReductionOutcome[IntegralReductionRemainder[input],origin,None],
-    Failure["NoIntegralMethod",<|"InputHead"->Head[input]|>]]]];
+    Failure["NoIntegralMethod",<|"Integral"->input|>]]]];
   If[plan["Steps"]==={},Return[If[Head[plan["Input"]]===target,plan["Input"],
     Failure["IntegralMethodTargetMismatch",<|"TargetHead"->target|>]]]];
   contracts=integralPipelineContracts[Head[plan["Input"]],plan["Steps"]];
@@ -143,5 +143,5 @@ integralAdmitSource[input_,context_Association,target_Symbol:BareIntegralEvaluat
   If[plan===None,
     If[target===IntegralReductionOutcome,
       integralReductionOutcomePlan[IntegralReductionRemainder[integral],origin,None],
-      Failure["NoIntegralMethod",<|"InputHead"->Head[integral]|>]],plan]
+      Failure["NoIntegralMethod",<|"Integral"->integral|>]],plan]
 ];

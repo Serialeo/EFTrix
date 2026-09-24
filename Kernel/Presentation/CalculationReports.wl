@@ -1,26 +1,19 @@
 (* A single-request entry page. Links are supplied explicitly; linked files are
    neither discovered nor read, and no results from other requests are merged. *)
 ClearAll[calculationReportData,calculationReportLinks,calculationReportHTML,WriteCalculationReport];
-calculationReportData[result_GraphGenerationResult] := Module[{check,problem,spec,presentation},
-  check=ValidateGraphGenerationResult[result];If[FailureQ[check],Return[check]];
+calculationReportData[result_GraphGenerationResult] := Module[{problem,spec,presentation},
   problem=result[[1,"Problem"]];spec=problem[[2,"CalculationSpecification",2]];
   presentation=reportDeclarations[problem];If[FailureQ[presentation],Return[presentation]];
   <|"LoopOrder"->spec["LoopOrder"],"Presentation"->presentation,"MatrixElement"->None|>
 ];
-calculationReportData[result_BareIntegralAssemblyResult] := Module[{check},
-  check=bareAssemblyResultCheck[result,False];If[FailureQ[check],Return[check]];
+calculationReportData[result_BareIntegralAssemblyResult] :=
   <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
-    "MatrixElement"->None|>
-];
-calculationReportData[result_BareIntegralReductionResult] := Module[{check},
-  check=ValidateBareIntegralReductionResult[result];If[FailureQ[check],Return[check]];
+    "MatrixElement"->None|>;
+calculationReportData[result_BareIntegralReductionResult] :=
   <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
-    "MatrixElement"->None|>
-];
-calculationReportData[result_BareMatrixElementResult] := Module[{check},
-  check=ValidateBareMatrixElementResult[result];If[FailureQ[check],Return[check]];
-  Join[result[[1,"ReportContext"]],<|"MatrixElement"->result[[1,"MatrixElement"]]|>]
-];
+    "MatrixElement"->None|>;
+calculationReportData[result_BareMatrixElementResult] :=
+  Join[result[[1,"ReportContext"]],<|"MatrixElement"->result[[1,"MatrixElement"]]|>];
 calculationReportData[_] := Failure["CalculationStageResultRequired",<||>];
 
 calculationReportLinks[links_List] := If[

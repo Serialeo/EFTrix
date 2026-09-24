@@ -193,24 +193,12 @@ bareContributionCutTopology[
   cut_CutGraphIR
 ] := Module[
   {
-    data=cut[[2]],provenance,branches,marks,branchRules,
+    data=cut[[2]],branches,marks,branchRules,
     vertexBranches,cutEdges,cutEdgeNumbers,forward,edges,
     virtualEdgeRecord,virtualEdges,tVirtual,antiTVirtual
   },
-  provenance=Lookup[data,"Provenance",<||>];
-  branches=Lookup[provenance,"RawVertexBranches",{}];
-  marks=Lookup[provenance,"RawCutEdgeMarks",{}];
-
-  If[
-    !MatchQ[branches,{___BranchAssignment}] ||
-      !MatchQ[marks,{___CutEdgeMark}],
-    Return[
-      bareContributionRecordFailure[
-        "ReadableCutTopologyProvenanceRequired"
-      ],
-      Module
-    ]
-  ];
+  branches=cutGraphRawVertexBranches[cut];
+  marks=cutGraphRawCutEdgeMarks[cut];
 
   branchRules=Cases[
     branches,
@@ -461,15 +449,14 @@ bareContributionLedgerFromValidatedData[
   graphs_GraphGenerationResult
 ] := Module[
   {
-    cuts,graphCheck,graphClassification,tasks,taskEntries,taskGroups,
+    cuts,graphClassification,tasks,taskEntries,taskGroups,
     classifications,classificationSignatures,classificationByCutSignature,
     bornParticles,cutIDs,cutSignatures,cutIndexData,cutByID,cutBySignature,cutsByDiagram,
     diagramCutIndexByCutID,recordForGroup,records,failure
   },
 
-  graphCheck=ValidateGraphGenerationResult[graphs];
-  If[FailureQ[graphCheck],Return[graphCheck]];
-  cuts=graphs[[1,"CutGraphs"]];
+  cuts=graphGenerationResolveCuts[graphs];
+  If[AnyTrue[cuts,FailureQ],Return[First@Select[cuts,FailureQ]]];
   graphClassification=graphs[[1,"Classification"]];
   tasks=sourceData["Tasks"];
 
@@ -496,17 +483,8 @@ bareContributionLedgerFromValidatedData[
     Return[bareContributionRecordFailure["DistinctCutGraphSignaturesRequired"],Module]];
   cutIndexData=MapIndexed[
     Function[{cut,index},
-      Module[{forward,diagram},
-        forward=cut[[2,"ForwardGraph"]];
-        diagram=If[
-          MatchQ[forward,_ForwardGraphIR],
-          Lookup[
-            forward[[2,"Provenance"]],
-            "QGRAFDiagramNumber",
-            Missing["NotSpecified"]
-          ],
-          Missing["NotSpecified"]
-        ];
+      Module[{diagram},
+        diagram=cut[[1,1,2]];
         <|
           "Cut"->cut,
           "CutIndex"->First[index],

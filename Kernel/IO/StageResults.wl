@@ -1,5 +1,4 @@
-(* Explicit stage-file I/O only. No default path, discovery or cache lookup.
-   The WXF envelope contains bytes and their digest, not executable source. *)
+(* Explicit stage-file I/O only. No default path, discovery or cache lookup. *)
 ClearAll[stageWriteFile,stageDefinedExternalQ,
   stageDataDefinitionCheck,stageWriteResult,stageReadResult];
 
@@ -37,34 +36,12 @@ stageWriteFile[path_String,value_,format_String] := Module[
   If[FailureQ[cleaned],Failure["StageOutputCleanupFailed",<|"Cause"->cleaned,"Result"->result|>],result]
 ];
 
-stageWriteResult[path_String,result_,tag_String,validate_Symbol] := Module[{valid,bytes,definitions},
-  valid=validate[result];If[FailureQ[valid],Return[valid]];
-  definitions=stageDataDefinitionCheck[With[{value=result},HoldComplete[value]]];
-  If[FailureQ[definitions],Return[definitions]];
-  bytes=Quiet@Check[BinarySerialize[result],$Failed];
-  If[Head[bytes]=!=ByteArray,Return[Failure[tag<>"SerializationFailed",<||>]]];
-  stageWriteFile[path,{"EFTrix"<>tag,Hash[bytes,"SHA256"],bytes},"WXF"]
-];
+(* A stage file holds exactly the result produced upstream. Reading trusts that
+   upstream: no digest, source binding or structural re-validation. Ordinary
+   WXF import evaluates the payload as a fresh expression. *)
+stageWriteResult[path_String,result_,tag_String] := stageWriteFile[path,result,"WXF"];
 
-stageReadResult[path_String,head_Symbol,tag_String,validate_Symbol] := Module[
-  {bytes,held,envelope,payload,result,signature,definitions},
-  bytes=Quiet@Check[ReadByteArray[path],$Failed];
-  If[Head[bytes]=!=ByteArray,Return[Failure[tag<>"ReadFailed",<|"Path"->path|>]]];
-  held=Quiet@Check[BinaryDeserialize[bytes,HoldComplete],$Failed];
-  If[!With[{label="EFTrix"<>tag},MatchQ[held,HoldComplete[{label,_Integer,_ByteArray}]]],
-    Return[Failure["Invalid"<>tag<>"File",<|"Path"->path|>]]];
-  envelope=ReleaseHold[held];
-  If[Hash[envelope[[3]],"SHA256"]=!=envelope[[2]],
-    Return[Failure[tag<>"FileContentMismatch",<|"Path"->path|>]]];
-  payload=Quiet@Check[BinaryDeserialize[envelope[[3]],HoldComplete],$Failed];
-  If[!With[{h=head},MatchQ[payload,HoldComplete[h[_Association]]]],
-    Return[Failure["Invalid"<>tag<>"File",<|"Path"->path|>]]];
-  signature=Quiet@Check[Extract[payload,{1,1,Key["SourceSignature"]},HoldComplete],$Failed];
-  If[signature=!=With[{current=stageResultSourceSignature[]},HoldComplete[current]],
-    Return[Failure[tag<>"SourceMismatch",<|"Path"->path|>]]];
-  definitions=stageDataDefinitionCheck[payload];If[FailureQ[definitions],Return[definitions]];
-  result=ReleaseHold[payload];
-  If[With[{value=result},HoldComplete[value]]=!=payload,
-    Return[Failure[tag<>"ReadChangedData",<|"Path"->path|>]]];
-  validate[result]
+stageReadResult[path_String,tag_String] := Module[{result},
+  result=Quiet@Check[Import[path,"WXF"],$Failed];
+  If[result===$Failed,Failure[tag<>"ReadFailed",<|"Path"->path|>],result]
 ];

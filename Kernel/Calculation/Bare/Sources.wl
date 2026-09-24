@@ -1,8 +1,9 @@
 (* Physical source production: consume completed graph generation, construct
    prepared cuts, then materialize and aggregate their mathematical tasks.
    Request scheduling and final return policy belong to Requests.wl. *)
-ClearAll[bareSourcePrepareCut,bareSourceWork,barePrepareSourceRequest,
-  bareReleaseSourceContexts,bareSourcePackRealization,$bareSourceContexts,$bareSourceAggregationContexts,$bareSourceShared];
+ClearAll[bareSourcePrepareCut,bareSourceInstallCut,bareSourceWork,barePrepareSourceRequest,
+  bareReleaseCutContexts,bareReleaseSourceContexts,bareSourcePackRealization,
+  $bareSourceContexts,$bareSourceAggregationContexts,$bareSourceShared];
 $bareSourceContexts=<||>;
 $bareSourceAggregationContexts=<||>;
 $bareSourceShared=<||>;
@@ -40,20 +41,30 @@ bareSourcePackRealization[cutIndex_,source_OnShellPhaseSpaceIR] := Module[
   Join[packet,<|"ContextIndex"->index|>]
 ];
 
+(* A worker prepares a cut context from the cut itself; preparation is cheap
+   compared with shipping the prepared context across the link. *)
+bareSourceInstallCut[cutIndex_,cut_CutGraphIR] := Module[{context},
+  context=bareSourcePrepareCut[cut,$bareSourceShared];
+  If[!FailureQ[context],AssociateTo[$bareSourceContexts,cutIndex->context]];
+  context
+];
+
 (* The registry belongs only to this invocation's owned kernels (or a local
-   Block). A cut context is installed once per worker source-residency segment,
-   not once per choice. Mathematical work releases all physical context; the
-   controller invalidates local references and reinstalls source data on demand. *)
+   Block). The request-wide shared data is installed once per worker; a cut
+   context is prepared on the worker once per source-residency segment, not
+   once per choice. Mathematical work releases cut contexts only; the controller
+   invalidates local references and resends the cut on demand. *)
 bareSourceWork[packet_Association] := Module[
   {stage=packet["Stage"],cutIndex=packet["CutIndex"],value,bare,materialized,context,aggregated},
   If[KeyExistsQ[packet,"Shared"],$bareSourceShared=packet["Shared"]];
   KeyDropFrom[$bareSourceContexts,Lookup[packet,"ReleaseContexts",{}]];
   KeyDropFrom[$bareSourceAggregationContexts,Lookup[packet,"ReleaseContexts",{}]];
-  If[KeyExistsQ[packet,"Context"],AssociateTo[$bareSourceContexts,cutIndex->packet["Context"]]];
+  If[KeyExistsQ[packet,"Cut"] && !KeyExistsQ[$bareSourceContexts,cutIndex],
+    context=bareSourceInstallCut[cutIndex,packet["Cut"]];
+    If[FailureQ[context],Return[context]]];
   value=Switch[stage,
     "Prepare",
-      context=bareSourcePrepareCut[packet["Cut"],$bareSourceShared];
-      If[!FailureQ[context],AssociateTo[$bareSourceContexts,cutIndex->context]];context,
+      <|"RealizationCount"->$bareSourceContexts[cutIndex]["Shared"]["RealizationCount"]|>,
     "Realization",
       If[!KeyExistsQ[$bareSourceContexts,cutIndex],Return[Failure["BareSourceContextNotInstalled",<||>]]];
       context=Join[$bareSourceContexts[cutIndex],<|"Problem"->$bareSourceShared["Problem"]|>];
@@ -65,10 +76,11 @@ bareSourceWork[packet_Association] := Module[
       ];
       bare=.;
       If[FailureQ[materialized],Return[materialized]];
-      value=calculationReduceCutPhaseSpace[materialized];
+      value=calculationSeparateCutPhaseSpace[materialized];
       materialized=.;
       If[FailureQ[value],Return[value]];
-      bareSourcePackRealization[cutIndex,value],
+      value=bareSourcePackRealization[cutIndex,#]&/@value;
+      If[AnyTrue[value,FailureQ],SelectFirst[value,FailureQ],value],
     "Aggregate",
       aggregated=calculationPhaseSpaceCloseAggregate/@packet["Groups"];
       If[AnyTrue[aggregated,FailureQ],Return[Failure["BareSourceAggregationFailed",<|"Cause"->aggregated|>]]];
@@ -79,18 +91,18 @@ bareSourceWork[packet_Association] := Module[
   value
 ];
 
-bareReleaseSourceContexts[] := (
-  $bareSourceContexts=<||>;$bareSourceAggregationContexts=<||>;$bareSourceShared=<||>;Null
+bareReleaseCutContexts[] := (
+  $bareSourceContexts=<||>;$bareSourceAggregationContexts=<||>;Null
 );
+bareReleaseSourceContexts[] := (bareReleaseCutContexts[];$bareSourceShared=<||>;Null);
 
 barePrepareSourceRequest[result_GraphGenerationResult,cliffordBackend_] := Module[
-  {validated,data,problem,contract,cuts,rapidity},
-  validated=ValidateGraphGenerationResult[result];If[FailureQ[validated],Return[validated]];
+  {data,problem,contract,cuts,rapidity},
   data=result[[1]];problem=data["Problem"];
   contract=KeyTake[problem[[2,"CalculationSpecification",2]],resolveCalculationRequiredRequestKeys[]];
   If[contract["TargetStage"]=!="Bare" || contract["Renormalization"]=!=None,
     Return[Failure["BareRequestWithoutCountertermsRequired",<||>]]];
-  cuts=data["CutGraphs"];
+  cuts=graphGenerationResolveCuts[result];
   rapidity=rapidityContext[problem[[2]]];If[FailureQ[rapidity],Return[rapidity]];
   <|"Cuts"->cuts,"SourceContext"-><|
     "RequestContract"->contract,"RapidityContext"->rapidity,"Problem"->problem,

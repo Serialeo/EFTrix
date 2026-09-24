@@ -180,6 +180,8 @@ integralTaskValidation[data_Association] := Module[
     virtualVariables,
     cutBasis,
     cutVariables,
+    outerVariables,
+    transferMomenta,
     poles,
     regulators,
     transforms,
@@ -342,12 +344,16 @@ integralTaskValidation[data_Association] := Module[
   cutBasis = Cases[momentumBases["Cut"],
     MomentumBasisElement[_, momentum_] :> momentum, {1}];
   cutVariables = Lookup[Select[variables, #["Role"] === "CutIntegration" &], "Variable", {}];
+  outerVariables = Lookup[Select[variables, #["Role"] === "Outer" &], "Variable", {}];
+  transferMomenta = Lookup[Lookup[cut, "Transfers", {}], "Momentum", {}];
   If[! DuplicateFreeQ[virtualBasis] || ! DuplicateFreeQ[virtualVariables] ||
       ! ContainsAll[Join[virtualVariables, Flatten[(#[[1]] &) /@ subintegrals, 1]], virtualBasis] ||
       ! ContainsAll[virtualBasis, virtualVariables] ||
       ! DuplicateFreeQ[cutBasis] || ! DuplicateFreeQ[cutVariables] ||
       ! ContainsAll[cutBasis, cutVariables] ||
-      Intersection[virtualVariables, cutVariables] =!= {},
+      Intersection[virtualVariables, cutVariables] =!= {} ||
+      ! ContainsAll[Join[cutBasis, transferMomenta], outerVariables] ||
+      Intersection[outerVariables, cutVariables] =!= {},
     Return[integralTaskFailure["IntegralTaskVirtualDomainMismatch",
       <|"VirtualBasis" -> virtualBasis, "VirtualVariables" -> virtualVariables,
         "CutBasis" -> cutBasis, "CutVariables" -> cutVariables|>]]];

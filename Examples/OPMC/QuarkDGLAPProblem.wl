@@ -85,7 +85,68 @@ OPMCQuarkDGLAPSourceContract = SourceContract["OPMC.CurrentSoft", <|
   "RapidityRegulatorBinding" -> SCETIIBecherBellAnalyticBinding
 |>];
 
-ClearAll[OPMCQuarkDGLAPProblem];
+ClearAll[
+  OPMCLorentzSpinParameter,
+  OPMCDimensionRegulator,
+  OPMCAnalyticRapidityRegulator,
+  OPMCQuarkDGLAPRequest,
+  OPMCQuarkDGLAPProblem
+];
+
+OPMCLorentzSpinParameter = ValidateIRScalarParameter@IRScalarParameter[
+  "OPMC.JL",
+  <|
+    "Expression" -> IRScalar[JL],
+    "Domain" -> Reals,
+    "Assumptions" -> {},
+    "MassDimension" -> 0,
+    "Presentation" -> <|"TeX" -> "J_L", "Name" -> "Lorentz spin"|>
+  |>
+];
+
+OPMCDimensionRegulator = ValidateIRScalarParameter@IRScalarParameter[
+  "SCETII.D",
+  <|
+    "Expression" -> IRScalar[SCETIIDimension],
+    "Domain" -> Reals,
+    "Assumptions" -> {},
+    "MassDimension" -> 0,
+    "Presentation" -> <|"TeX" -> "D", "Name" -> "Spacetime dimension"|>
+  |>
+];
+
+OPMCAnalyticRapidityRegulator = ValidateIRScalarParameter@IRScalarParameter[
+  "SCETII.eta",
+  <|
+    "Expression" -> IRScalar[SCETIIAnalyticExponent],
+    "Domain" -> Reals,
+    "Assumptions" -> {},
+    "MassDimension" -> 0,
+    "Presentation" -> <|
+      "TeX" -> "\\eta", "Name" -> "Analytic rapidity-regulator exponent"
+    |>
+  |>
+];
+
+OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := CalculationRequest[
+  "OPMC.QuarkDGLAP.Bare",
+  <|
+    "LoopOrder" -> order,
+    "TargetStage" -> "Bare",
+    "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
+    "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator},
+    "Renormalization" -> None,
+    "AnalyticTarget" -> <|
+      "Kind" -> "MatrixElement",
+      "Representation" -> "ImpactParameterSpace"
+    |>
+  |>
+];
+
+OPMCQuarkDGLAPRequest[order_] := Failure[
+  "NonNegativeOPMCLoopOrderRequired",
+  <|"LoopOrder" -> HoldForm[order]|>
+];
 
 (* The soft sector and the zero-bin subtractions are integrated over the full
    homogeneous region. Energy conservation bounds soft plus momenta only at
@@ -110,10 +171,9 @@ OPMCQuarkDGLAPProblem[
       CutStateMomentumConstraint["NBarCollinear", <|"Selection" -> CutStateAllParticles,
         "Projection" -> CutStateTransverseProjection[SCETIITransverseSpace], "Target" -> 0|>]
     }|>],
-    "CutScheme" -> CutScheme["SCETII.CurrentSoft", <|
-      "CutRuleIDs" -> {"NBarCollinearQuarkCut", "NBarCollinearAntiQuarkCut",
-        "NBarCollinearGluonCut", "SoftQuarkCut", "SoftAntiQuarkCut", "SoftGluonCut"},
-      "MomentumSpace" -> SCETIILorentzSpace, "RequireConnectedBranches" -> True|>]
+    "CutScheme" -> SCETIICutScheme["SCETII.CurrentSoft",
+      {"NBarCollinearQuarkCut", "NBarCollinearAntiQuarkCut",
+        "NBarCollinearGluonCut", "SoftQuarkCut", "SoftAntiQuarkCut", "SoftGluonCut"}]
   |>
 ];
 

@@ -6,6 +6,8 @@
 ClearAll[
   ibpReductionFailure,
   ibpReductionExplicitQ,
+  ibpSymbolicBaseVector,
+  ibpIntegralEffectivePowers,
   ibpIntegralValidation,
   ValidateIBPIntegralIR,
   ibpProblemRequiredKeys,
@@ -30,6 +32,21 @@ ibpReductionExplicitQ[value_] := FreeQ[
   HoldComplete[value],
   _Missing | _Failure | $Failed | Indeterminate | _DirectedInfinity
 ];
+
+(* Integral labels are integer lattice offsets.  Kira's symbolic_ibp entries
+   supply the algebraic base powers carried by selected family lines. *)
+ibpSymbolicBaseVector[data_Association] := Module[{count, result},
+  count = Length[data["Propagators"]];
+  result = ConstantArray[0, count];
+  KeyValueMap[(result[[#1]] = #2) &, data["SymbolicIBP"]];
+  result
+];
+
+ibpIntegralEffectivePowers[
+  IBPIntegralIR[family_String, powers_List],
+  data_Association
+] /; family === data["Family"] && Length[powers] === Length[data["Propagators"]] :=
+  powers + ibpSymbolicBaseVector[data];
 
 ibpIntegralValidation[family_String, powers_List] := If[
   StringTrim[family] =!= "" && powers =!= {} && AllTrue[powers, IntegerQ],
@@ -67,6 +84,7 @@ ibpProblemRequiredKeys = {
   "NumericRules",
   "Cut",
   "Prescription",
+  "SymbolicIBP",
   "Targets",
   "PreferredIntegrals",
   "Parameters"
@@ -117,6 +135,10 @@ ibpProblemValidation[id_, data_Association] := Module[
     topSector,
     cut,
     prescription,
+    symbolicIBP,
+    symbolicPositions,
+    symbolicValues,
+    symbolicSymbols,
     targets,
     preferred,
     parameters,
@@ -147,6 +169,15 @@ ibpProblemValidation[id_, data_Association] := Module[
   topSector = data["TopSector"];
   cut = data["Cut"];
   prescription = data["Prescription"];
+  symbolicIBP = data["SymbolicIBP"];
+  symbolicPositions = If[AssociationQ[symbolicIBP], Keys[symbolicIBP], {}];
+  symbolicValues = If[AssociationQ[symbolicIBP], Values[symbolicIBP], {}];
+  symbolicSymbols = DeleteDuplicates@Cases[
+    symbolicValues,
+    symbol_Symbol /; Context[Unevaluated[symbol]] =!= "System`" :>
+      Unevaluated[symbol],
+    Infinity
+  ];
   targets = data["Targets"];
   preferred = data["PreferredIntegrals"];
   parameters = data["Parameters"];
@@ -189,11 +220,24 @@ ibpProblemValidation[id_, data_Association] := Module[
         cutEnergyMomenta =!= ConstantArray[0, Length[cut]]) ||
       ! ListQ[prescription] || Length[prescription] =!= Length[propagators] ||
       ! AllTrue[prescription, MemberQ[{-1, 0, 1}, #] &] ||
+      ! AssociationQ[symbolicIBP] ||
+      ! AllTrue[symbolicPositions, IntegerQ[#] && 1 <= # <= Length[propagators] &] ||
+      symbolicPositions =!= Sort[symbolicPositions] ||
+      ! AllTrue[symbolicValues,
+        ibpReductionExplicitQ[#] && FreeQ[HoldComplete[#], _Real] &&
+          ! IntegerQ[#] && coefficientDomainRationalQ[#, parameters] &] ||
+      ! ContainsAll[parameters, symbolicSymbols] ||
+      AnyTrue[symbolicPositions,
+        topSector[[#]] =!= 1 || cut[[#]] =!= 0 &] ||
       ! ListQ[targets] || targets === {} ||
       ! ListQ[preferred] || ! ListQ[parameters] ||
       ! AssociationQ[kinematicInvariantDimensions] ||
       ! ContainsAll[parameters, Keys[kinematicInvariantDimensions]] ||
       ! AllTrue[Values[kinematicInvariantDimensions], IntegerQ] ||
+      AnyTrue[
+        Select[symbolicSymbols, KeyExistsQ[kinematicInvariantDimensions, #] &],
+        kinematicInvariantDimensions[#] =!= 0 &
+      ] ||
       ! ListQ[Lookup[data, "BranchConditions", {}]] ||
       ! ibpReductionExplicitQ[Lookup[data, "BranchConditions", {}]] ||
       ! ibpReductionExplicitQ[data["Dimension"]],
@@ -273,9 +317,11 @@ ValidateIBPReductionResultIR[result_] := ibpReductionFailure[
   <|"Result" -> HoldForm[result]|>
 ];
 
+(* OuterInvariants: family kinematic symbols standing for covariant scalar
+   products of outer momenta, {symbol -> IRScalarProduct[...]}. *)
 ibpFamilyProjectionRequiredKeys = {
   "Problems", "ExternalFactor", "IntegralCombination", "FamilyMeasure",
-  "BoundaryValueWeights"
+  "BoundaryValueWeights", "OuterInvariants"
 };
 
 ibpFamilyProjectionValidation[id_, data_Association] := Module[

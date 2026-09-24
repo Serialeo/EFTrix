@@ -378,26 +378,26 @@ EFTrix`QGRAF4Job /: Format[
 ];
 
 EFTrix`QGRAFDiagramRecord /: MakeBoxes[
-  object : EFTrix`QGRAFDiagramRecord[_, data_Association],
+  object : EFTrix`QGRAFDiagramRecord[{_, number_}, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
   EFTrix`QGRAFDiagramRecord,
   object,
   {
-    eftrixPresentationField["Diagram", Lookup[data, "DiagramNumber", Missing["NotAvailable"]]],
+    eftrixPresentationField["Diagram", number],
     {"Stage", "QGRAF diagram"}
   },
-  {{"Details", "Use InputForm for rays, propagators, and raw backend records."}},
+  {{"Details", "Use InputForm for vertices and propagators."}},
   StandardForm
 ];
 
 EFTrix`QGRAFDiagramRecord /: Format[
-  object : EFTrix`QGRAFDiagramRecord[_, data_Association],
+  object : EFTrix`QGRAFDiagramRecord[{_, number_}, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
   EFTrix`QGRAFDiagramRecord,
   {
-    eftrixPresentationField["Diagram", Lookup[data, "DiagramNumber", Missing["NotAvailable"]]],
+    eftrixPresentationField["Diagram", number],
     {"Stage", "qgraf-diagram"}
   }
 ];
@@ -619,13 +619,13 @@ EFTrix`GraphGenerationResult /: MakeBoxes[
   object:EFTrix`GraphGenerationResult[data_Association],StandardForm
 ] := With[{count=Length[Lookup[data,"ForwardGraphs",{}]]},
   InterpretationBox[ToBoxes[Panel[Column[{
-    Style["Diagram generation",Bold],Row[{"Forward diagrams: ",count}],
+    Style["Diagram generation",Bold],Row[{"Contributing forward diagrams: ",count}],
     Row[{"Cut contributions: ",Length[Lookup[data,"CutGraphs",{}]]}]
   }]],StandardForm],object,Editable->False]
 ];
 EFTrix`GraphGenerationResult /: Format[
   EFTrix`GraphGenerationResult[data_Association],OutputForm
-] := "Diagram generation: "<>ToString[Length[Lookup[data,"ForwardGraphs",{}]]]<>" forward diagrams, "<>ToString[Length[Lookup[data,"CutGraphs",{}]]]<>" cut contributions.";
+] := "Diagram generation: "<>ToString[Length[Lookup[data,"ForwardGraphs",{}]]]<>" contributing forward diagrams, "<>ToString[Length[Lookup[data,"CutGraphs",{}]]]<>" cut contributions.";
 
 EFTrix`BareIntegralAssemblyResult /: MakeBoxes[
   object:EFTrix`BareIntegralAssemblyResult[data_Association],StandardForm

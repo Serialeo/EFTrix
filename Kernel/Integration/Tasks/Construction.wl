@@ -144,11 +144,16 @@ integralTaskVariableRecords[data_Association] := Module[
     MomentumBasisElement[_, momentum_] :> momentum,
     {1}
   ];
+  (* Outer momenta (R1) are integrated outside the covariant family. *)
   baseRecords = (Function[variable,
       With[{record = integralTaskBaseVariableRecord[variable]},
-        If[FailureQ[record] || ! MemberQ[cutMomenta, variable[[1]]],
-          record,
-          Join[record, <|"Role" -> "CutIntegration"|>]
+        Which[
+          FailureQ[record], record,
+          MemberQ[Lookup[data, "OuterMomenta", {}], variable[[1]]],
+            Join[record, <|"Role" -> "Outer"|>],
+          MemberQ[cutMomenta, variable[[1]]],
+            Join[record, <|"Role" -> "CutIntegration"|>],
+          True, record
         ]
       ]
     ]) /@ Select[
@@ -379,6 +384,7 @@ integralTaskBuildData[
       "Particles" -> data["CutParticles"],
       "MeasureData" -> data["CutMeasureData"],
       "ConstraintReduction" -> constraintReduction,
+      "Transfers" -> Lookup[data, "TransferMomenta", {}],
       "MomentumBases" -> <|
         "Cut" -> data["CutMomentumBasis"],
         "T" -> data["TLoopMomentumBasis"],
@@ -440,24 +446,20 @@ BuildIntegralTaskIR[
   If[FailureQ[contract],contract,integralTaskFromContract[source,problemID,contract]]
 ];
 
-(* Keep the full covariant cut momenta before the light-cone chart is applied.
-   This constructs a new task from the current materialized source, without
-   reversing a non-injective constraint or re-evaluating its integrand. *)
+(* R1 separation yields one covariant task per outer structure; outer and
+   transfer momenta stay covariant, remaining cut momenta are family lines. *)
 BuildIntegralTaskIR[
   source : CutPhaseSpaceIntegrandIR[_, _Association],
   problem : CompiledMatrixElementProblem[problemID_, problemData_Association]
-] := Module[{validated, contract, sourceData, unreduced, onShell},
+] := Module[{validated, contract, onShell, tasks},
   validated = ValidateCutPhaseSpaceIntegrandIR[source];
   If[FailureQ[validated], Return[validated]];
   contract = integralTaskRequestContract[problemID, problemData];
   If[FailureQ[contract], Return[contract]];
-  sourceData = calculationPhaseSpaceSourceData[source];
-  If[FailureQ[sourceData], Return[sourceData]];
-  unreduced = phaseSpaceUnparameterizedData[sourceData, {}];
-  If[FailureQ[unreduced], Return[unreduced]];
-  onShell = calculationBuildOnShellPhaseSpaceIR[source[[1]], unreduced];
+  onShell = calculationSeparateCutPhaseSpace[source];
   If[FailureQ[onShell], Return[onShell]];
-  integralTaskFromContract[onShell, problemID, contract]
+  tasks = integralTaskFromContract[#, problemID, contract] & /@ onShell;
+  If[AnyTrue[tasks, FailureQ], SelectFirst[tasks, FailureQ], tasks]
 ];
 
 BuildIntegralTaskIR[source_, problem_] := integralTaskCalculationFailure[

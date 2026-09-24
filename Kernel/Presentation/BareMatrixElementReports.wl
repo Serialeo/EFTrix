@@ -14,8 +14,7 @@ reportBareExpression[bare_BareMatrixElementIR,context_Association] :=
 
 bareMatrixElementReportHTML[result_BareMatrixElementResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {check,data,context,bare,presentation,navigation},
-  check=ValidateBareMatrixElementResult[result];If[FailureQ[check],Return[check,Module]];
+  {data,context,bare,presentation,navigation},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Integral results"->inputReport|>];
   data=result[[1]];context=data["ReportContext"];bare=data["MatrixElement"];
   presentation=context["Presentation"];

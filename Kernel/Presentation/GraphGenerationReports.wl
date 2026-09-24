@@ -21,7 +21,7 @@ graphReportTable[headers_List,rows_List] := "<table><thead><tr>"<>
 graphReportClassification[classification_,signature_] := If[AssociationQ[classification],
   SelectFirst[classification["Contributions"],#["CutGraphSignature"]===signature&,None],None];
 graphReportBorn[classification_] := If[AssociationQ[classification],
-  graphReportTable[{"Born reference","Value"},{{"Generated Born diagrams",classification["Born"]["DiagramCount"]},
+  graphReportTable[{"Born reference","Value"},{{"Born diagrams with physical cuts",classification["Born"]["DiagramCount"]},
     {"Born final-state particles",classification["Born"]["CutParticleMultiplicity"]}}],""];
 
 graphReportEndpoint[diagram_Integer,vertex_Integer,leg_Integer] :=
@@ -70,17 +70,16 @@ graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,
 
 graphGenerationReportHTML[result_GraphGenerationResult,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {valid,data,spec,graphs,summary,declarations,source,sections,conventions,fields,cuts,rows,navigation},
-  valid=ValidateGraphGenerationResult[result];If[FailureQ[valid],Return[valid,Module]];
+  {data,spec,graphs,summary,declarations,source,sections,conventions,fields,cuts,rows,navigation},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport|>];
   data=result[[1]];spec=data["Problem"][[2,"CalculationSpecification",2]];
   declarations=reportDeclarations[data["Problem"]];If[FailureQ[declarations],Return[declarations,Module]];
   reportInitialize[declarations,<||>];source=reportSource[declarations];
   graphs=data["ForwardGraphs"];cuts=data["CutGraphs"];
   summary=graphReportTable[{"Diagram generation","Value"},{{"Perturbative loop order",spec["LoopOrder"]},
-    {"Forward diagrams",Length[graphs]},{"Cut contributions",Length[cuts]}}];
-  sections=StringJoin[Map[Function[g,graphReportSection[g,g[[2,"Provenance","QGRAFDiagramNumber"]],
-    declarations,Select[cuts,#[[2,"ForwardGraph",1]]===g[[1]]&],data["Classification"]]],graphs]];
+    {"Contributing forward diagrams",Length[graphs]},{"Cut contributions",Length[cuts]}}];
+  sections=StringJoin[Map[Function[g,graphReportSection[g,g[[1,2]],
+    declarations,Select[cuts,#[[1,1]]===g[[1]]&],data["Classification"]]],graphs]];
   conventions=reportConventions[declarations,<||>];
   fields=reportFieldLegend[Flatten[Map[Function[g,
     Flatten[#[[2,"Fields"]]&/@g[[2,"Vertices"]],1]],graphs],1],declarations];

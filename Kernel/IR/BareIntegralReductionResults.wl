@@ -50,12 +50,10 @@ bareReductionCoverage[sourceData_Association,outcomes_List] :=
     "SourceBindings"->(#[[2,"Sources"]]&/@outcomes)|>];
 
 ValidateBareIntegralReductionResult[result:BareIntegralReductionResult[data_Association]] := Module[
-  {required,signature,outcomes,check,request},
-  required={"SourceSignature","ProblemSignature","Request","SourceBindings","CalculationTarget",
+  {required,outcomes,check,request},
+  required={"ProblemSignature","Request","SourceBindings","CalculationTarget",
     "IntegrationContext","Presentation","Outcomes"};
   If[Sort[Keys[data]]=!=Sort[required],Return[Failure["InvalidBareIntegralReductionFields",<||>]]];
-  signature=stageResultSourceSignature[];If[FailureQ[signature],Return[signature]];
-  If[data["SourceSignature"]=!=signature,Return[Failure["BareIntegralReductionSourceMismatch",<||>]]];
   outcomes=data["Outcomes"];request=data["Request"];
   If[!MatchQ[outcomes,{__IntegralReductionOutcome}] ||
       !MatchQ[data["SourceBindings"],{__Association}] ||

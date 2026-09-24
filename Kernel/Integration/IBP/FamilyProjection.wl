@@ -18,9 +18,22 @@ BuildIBPFamilyProjection[task_IntegralTaskIR] := With[
   If[FailureQ[validation], validation,
     ibpFamilyProjection[integralTaskMathematicalInput[task, bareEvaluationSourceBinding[task]]]]];
 
-ibpFamilyProjection[input_Association] := Module[
+(* The loop context (loop and cut momenta, external factor, loop integrand) is
+   normally derived from the input itself; a caller that has already separated
+   an exact non-family factor supplies the remaining context. *)
+ibpFamilyProjection[input_Association] := Module[{context},
+  context = If[
+    AnyTrue[input["Integration"]["Variables"],
+      MemberQ[{"CutIntegration", "Outer"}, Lookup[#, "Role", None]] &],
+    loopScalarFullDimensionalFamilyContext[input],
+    loopScalarFullVirtualFamilyContext[input]
+  ];
+  If[FailureQ[context], context, ibpFamilyProjection[input, context]]
+];
+
+ibpFamilyProjection[input_Association, context_Association] := Module[
   {
-    sourceID, context, loops, externalFactor, loopIntegrand, loopSymbols,
+    sourceID, loops, externalFactor, loopIntegrand, loopSymbols,
     externalData, externalRecords, scalarRules, uVariables, denominatorRecords,
     decompositionData, rawSubfamilies,
     subfamilies, families, dimension, parameters, excludedSymbols,
@@ -28,16 +41,9 @@ ibpFamilyProjection[input_Association] := Module[
     kinematicDimensions,
     problems, problemValidations, projection, projectionValidation,
     branchConditions, externalMomenta, integralCombination, familyPolynomials,
-    cutBases, cutMomenta
+    cutBases, cutMomenta, invariants
   },
   sourceID = input["SourceBinding"]["ID"];
-  context = If[
-    AnyTrue[input["Integration"]["Variables"],
-      Lookup[#, "Role", None] === "CutIntegration" &],
-    loopScalarFullDimensionalFamilyContext[input],
-    loopScalarFullVirtualFamilyContext[input]
-  ];
-  If[FailureQ[context], Return[context, Module]];
   loops = context["Loops"];
   cutBases = Lookup[context, "CutBases", {}];
   cutMomenta = Lookup[context, "CutMomenta", {}];
@@ -50,7 +56,8 @@ ibpFamilyProjection[input_Association] := Module[
   externalData = loopScalarExternalData[input, loops, loopIntegrand];
   If[FailureQ[externalData], Return[externalData, Module]];
   externalRecords = externalData["Records"];
-  scalarRules = loopScalarExternalScalarRules[externalRecords];
+  invariants = Select[externalData["Invariants"], MatchQ[#["Value"], _Symbol] &];
+  scalarRules = loopScalarExternalScalarRules[externalRecords, externalData["Invariants"]];
   If[FailureQ[scalarRules], Return[scalarRules, Module]];
   uVariables = Array[
     Unique["EFTrix`Private`ibpu$"] &,
@@ -58,7 +65,7 @@ ibpFamilyProjection[input_Association] := Module[
   ];
   denominatorRecords = loopScalarDenominatorRecords[
     loopIntegrand, loops, loopSymbols, externalRecords, uVariables, input,
-    cutBases
+    cutBases, cutMomenta
   ];
   If[FailureQ[denominatorRecords], Return[denominatorRecords, Module]];
   decompositionData = ibpFamilyRelatedDenominatorDecomposition[
@@ -124,11 +131,20 @@ ibpFamilyProjection[input_Association] := Module[
     (#["FamilyData"]["ProblemPolynomials"] &) /@ subfamilies,
     1
   ];
-  parameters = With[{used = {dimension, familyPolynomials, Last /@ scalarRules}},
+  parameters = With[{used = {
+      dimension,
+      familyPolynomials,
+      Last /@ scalarRules,
+      Values /@ Lookup[Lookup[subfamilies, "FamilyData"], "SymbolicIBP"]
+    }},
     Sort@DeleteDuplicates@Join[
       loopScalarUserSymbols[used, excludedSymbols],
       Select[loopScalarDeclaredSymbols[input], ! FreeQ[used, #] &]]];
-  parameterDimensions = loopScalarParameterDimensions[parameters, input];
+  parameterDimensions = loopScalarParameterDimensions[
+    Complement[parameters, Lookup[invariants, "Value", {}]], input];
+  If[AssociationQ[parameterDimensions],
+    parameterDimensions = Join[parameterDimensions,
+      AssociationThread[Lookup[invariants, "Value", {}], Lookup[invariants, "MassDimension", {}]]]];
   If[FailureQ[parameterDimensions], Return[parameterDimensions, Module]];
   dimensionSymbols = Select[parameters, ! FreeQ[dimension, #] &];
   kinematicParameters = Select[parameters, ! MemberQ[dimensionSymbols, #] &];
@@ -168,16 +184,11 @@ ibpFamilyProjection[input_Association] := Module[
                 <|"Family" -> subfamily["Family"], "Index" -> i|>
               ], Module]
             ];
-            loopPosition = FirstPosition[
-              loops, cutMomenta[[First[position]]], Missing["NotFound"]
+            loopPosition = loopScalarVectorBackendExpression[
+              cutMomenta[[First[position]]], loops, loopSymbols, externalRecords
             ];
-            If[MissingQ[loopPosition],
-              Return[ibpProjectionIneligible[
-                "IBPProjectionCutMomentumMismatch",
-                <|"Family" -> subfamily["Family"], "Index" -> i|>
-              ], Module]
-            ];
-            cutEnergyMomenta[[i]] = loopSymbols[[First[loopPosition]]]
+            If[FailureQ[loopPosition], Return[loopPosition, Module]];
+            cutEnergyMomenta[[i]] = loopPosition
           ],
           {i, Length[cut]}
         ];
@@ -195,6 +206,7 @@ ibpFamilyProjection[input_Association] := Module[
             "NumericRules" -> {},
             "Cut" -> cut,
             "Prescription" -> familyData["Prescription"],
+            "SymbolicIBP" -> familyData["SymbolicIBP"],
             "Targets" -> integralData["Targets"],
             "PreferredIntegrals" -> {},
             "Parameters" -> parameters,
@@ -221,7 +233,9 @@ ibpFamilyProjection[input_Association] := Module[
       "ExternalFactor" -> externalFactor,
       "IntegralCombination" -> integralCombination,
       "FamilyMeasure" -> "MinkowskiDMeasure",
-      "BoundaryValueWeights" -> decompositionData["BoundaryValueWeights"]
+      "BoundaryValueWeights" -> decompositionData["BoundaryValueWeights"],
+      "OuterInvariants" -> Thread[Lookup[invariants, "Value", {}] ->
+        Lookup[invariants, "Expression", {}]]
     |>
   ];
   projectionValidation = ValidateIBPFamilyProjectionIR[projection];

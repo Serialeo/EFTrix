@@ -12,7 +12,7 @@ ClearAll[EECBackToBackSoftCalculation];
 EECBackToBackSoftCalculation[request_CalculationRequest,execution_Association] := Module[
   {required,allowed,declaration,threadPolicy,workers},
   required={"QGRAFBackend","SquaredDistance"};
-  allowed=Join[required,{"IBPBackend","CliffordBackend","ParallelWorkers","ThreadPolicy"}];
+  allowed=Join[required,{"IBPBackend","DifferentialBackend","CliffordBackend","ParallelWorkers","ThreadPolicy"}];
   If[!ContainsAll[Keys[execution],required] || Complement[Keys[execution],allowed]=!={},
     Return[Failure["ExplicitEECExecutionRequirements",<|"RequiredKeys"->required,
       "AllowedKeys"->allowed|>],Module]];
@@ -25,7 +25,7 @@ EECBackToBackSoftCalculation[request_CalculationRequest,execution_Association] :
   WithExecutionSession[Join[threadPolicy,<|"ParallelWorkers"->workers|>],
     CalculateBareMatrixElement[declaration,execution["QGRAFBackend"],<|
       "LightConeFrame"->SCETIIPowerCounting["LightConeBasis"],
-      "SquaredDistance"->execution["SquaredDistance"]|>~Join~KeyTake[execution,{"IBPBackend"}],
+      "SquaredDistance"->execution["SquaredDistance"]|>~Join~KeyTake[execution,{"IBPBackend","DifferentialBackend"}],
       "CliffordBackend"->Lookup[execution,"CliffordBackend",None],
       "ParallelWorkers"->workers]]
 ];

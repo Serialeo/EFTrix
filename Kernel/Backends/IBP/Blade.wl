@@ -55,6 +55,8 @@ bladeReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
   checked = ValidateIBPReductionProblemIR[problem];
   If[FailureQ[checked], Return[checked]];
   reasons = ibpInputStructureReasons[problem];
+  If[problem[[2, "SymbolicIBP"]] =!= <||>,
+    AppendTo[reasons, <|"Code" -> "BladeSymbolicIBPUnsupported"|>]];
   If[reasons =!= {}, Return[bladeBackendFailure["UnsupportedBladeIBPInput", <|"Reasons" -> reasons|>]]];
   aliases = bladeAliasData[problem];
   script = bladeBuildScript[problem, backend, aliases];

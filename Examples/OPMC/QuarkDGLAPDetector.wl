@@ -10,6 +10,7 @@ Needs["EFTrix`Physics`SCETII`"];
 ClearAll[
   OPMCHardScale,
   OPMCImpactParameter,
+  OPMCSquaredImpactParameter,
   OPMCQuarkDGLAPDetector
 ];
 
@@ -19,7 +20,8 @@ OPMCHardScale = ValidateIRScalarParameter@IRScalarParameter[
     "Expression" -> IRScalar[Q],
     "Domain" -> Reals,
     "Assumptions" -> {Q > 0},
-    "MassDimension" -> 1
+    "MassDimension" -> 1,
+    "Presentation" -> <|"TeX" -> "Q", "Name" -> "Hard scale"|>
   |>
 ];
 
@@ -29,7 +31,25 @@ OPMCImpactParameter = ValidateIRExternalVector@IRExternalVector[
   <|
     "GeometricRole" -> "Position",
     "Domain" -> Reals,
-    "MassDimension" -> -1
+    "MassDimension" -> -1,
+    "Presentation" -> <|
+      "TeX" -> "b_\\perp", "Name" -> "Transverse impact parameter"
+    |>
+  |>
+];
+
+OPMCSquaredImpactParameter = ValidateIRScalarParameter@IRScalarParameter[
+  "OPMC.bSquared",
+  <|
+    "Expression" -> IRScalar[bSquared],
+    "Domain" -> Reals,
+    "Assumptions" -> {bSquared > 0},
+    "MassDimension" -> -2,
+    "Presentation" -> <|
+      "TeX" -> "b_T^2",
+      "Name" -> "Squared transverse impact parameter",
+      "Definitions" -> {"b_T^2=-b_\\perp^2"}
+    |>
   |>
 ];
 

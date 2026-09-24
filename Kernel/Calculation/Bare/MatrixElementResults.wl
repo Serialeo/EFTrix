@@ -3,7 +3,6 @@
 ClearAll[AssembleBareMatrixElementResult];
 AssembleBareMatrixElementResult[reduction_BareIntegralReductionResult] := Module[
   {check,data=reduction[[1]],sourceData,evaluationData,bare,context,result},
-  check=ValidateBareIntegralReductionResult[reduction];If[FailureQ[check],Return[check]];
   If[!AllTrue[data["Outcomes"],#[[2,"Kind"]]==="Value"&],
     Return[Failure["CompletedIntegralValuesRequired",<||>]]];
   sourceData=bareReductionSourceData[data];
@@ -14,8 +13,7 @@ AssembleBareMatrixElementResult[reduction_BareIntegralReductionResult] := Module
   context=Join[KeyTake[data["Request"],{"LoopOrder","EFTPower"}],<|
     "Presentation"->KeyTake[data["Presentation"],{"Model","Source","Parameters","Symbols"}],
     "IntegralCount"->Length[data["SourceBindings"]]|>];
-  result=BareMatrixElementResult[<|"SourceSignature"->data["SourceSignature"],
-    "MatrixElement"->bare,"ReportContext"->context|>];
+  result=BareMatrixElementResult[<|"MatrixElement"->bare,"ReportContext"->context|>];
   ValidateBareMatrixElementResult[result]
 ];
 AssembleBareMatrixElementResult[___] := Failure["BareIntegralReductionResultRequired",<||>];

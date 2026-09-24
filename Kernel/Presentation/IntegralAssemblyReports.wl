@@ -60,9 +60,8 @@ assemblyReportTask[task_IntegralTaskIR,number_Integer] := Block[
 
 assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {check,data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,branches,cutEdges,classification,
+  {data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,branches,cutEdges,classification,
    metadata,cutRows,context,geometryParameter,navigation,fields,vertexNumbers},
-  check=ValidateBareIntegralAssemblyResult[result];If[FailureQ[check],Return[check,Module]];
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Generated diagrams"->inputReport|>];
   data=result[[1]];tasks=data["IntegralTasks"];declarations=data["Presentation"];context=data["IntegrationContext"];
   reportInitialize[declarations,context];source=reportSource[declarations];
@@ -103,7 +102,7 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
     "<h2>Integral assembly</h2>"<>
     navigation<>
     graphReportTable[{"Calculation","Value"},{{"Perturbative loop order",data["Request"]["LoopOrder"]},
-      {"Forward diagrams",Length[data["Diagrams"]]},{"Cut contributions",Length[data["Contributions"]]},
+      {"Contributing forward diagrams",Length[data["Diagrams"]]},{"Cut contributions",Length[data["Contributions"]]},
       {"Integrals",Length[tasks]}}]<>graphReportBorn[data["Classification"]]<>conventions<>fields<>
     "<details><summary>Diagram coverage</summary>"<>graphReportTable[{"Diagram","Cuts"},cutRows]<>"</details>"<>sections]
 ]],reportTag];

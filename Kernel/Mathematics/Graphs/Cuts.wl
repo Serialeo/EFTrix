@@ -26,6 +26,8 @@ ClearAll[
   cutGraphCanonicalLabel,
   cutGraphBranchLoopOrder,
   cutGraphEnumeratePartitions,
+  cutGraphCutLegInSeriesQ,
+  cutGraphSingleSourceSubgraphQ,
   cutGraphCanonicalizeMarking
 ];
 
@@ -173,6 +175,65 @@ cutGraphEnumeratePartitions[
     ],
     {}
   ]
+];
+
+(* Close the momentum flow with one auxiliary edge between the T and AntiT
+   anchors; it carries the total transfer, which conservation then equates to
+   the sum of the cut momenta.  In the closed graph two edges carry identical
+   momentum (up to sign) exactly when they are in series: removing one makes
+   the other a new bridge.  An uncut edge in series with a cut edge is a
+   propagator on the external leg of that cut particle, including a leg
+   between a source and the cut when the cut particle alone carries the
+   transfer. *)
+cutGraphCutLegInSeriesQ[
+  forwardGraph_ForwardGraphIR,
+  assignments_List,
+  anchors_List
+] := Module[{data, vertexIDs, edges, cross, uncut, t, antiT, count},
+  data = cutGraphForwardData[forwardGraph];
+  vertexIDs = cutGraphVertexIDs[forwardGraph];
+  t = Cases[anchors, BranchAssignment[vertexID_, "T"] :> vertexID];
+  antiT = Cases[anchors, BranchAssignment[vertexID_, "AntiT"] :> vertexID];
+  If[Length[t] =!= 1 || Length[antiT] =!= 1,
+    Return[Failure["SingleTAndAntiTAnchorsRequired", <|"Anchors" -> anchors|>]]];
+  edges = Append[
+    ({#[[1]], cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]} & /@
+      data["Edges"]),
+    {"TransferClosure", First[t], First[antiT]}];
+  cross = cutGraphCrossEdges[data["Edges"], assignments][[All, 1]];
+  uncut = Complement[data["Edges"][[All, 1]], cross];
+  count[removed_List] := Length@ConnectedComponents@Graph[vertexIDs,
+    UndirectedEdge[#[[2]], #[[3]]] & /@ Select[edges, ! MemberQ[removed, #[[1]]] &]];
+  With[{closed = count[{}]},
+    AnyTrue[cross, Function[c, With[{base = count[{c}]},
+      AnyTrue[uncut, Function[e,
+        count[{e}] === closed && count[{c, e}] > base]]]]]]
+];
+
+(* A subgraph attached to the rest only through one source vertex, reaching
+   no other source and containing no cut edge, including a self-loop at that
+   vertex.  Momentum conservation gives it zero net momentum from the source. *)
+cutGraphSingleSourceSubgraphQ[
+  forwardGraph_ForwardGraphIR,
+  assignments_List,
+  anchors_List
+] := Module[{data, edges, cross, sources, attached},
+  data = cutGraphForwardData[forwardGraph];
+  edges = {#[[1]], cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]} & /@
+    data["Edges"];
+  cross = cutGraphCrossEdges[data["Edges"], assignments][[All, 1]];
+  sources = Cases[anchors, BranchAssignment[vertexID_, _] :> vertexID];
+  attached[source_] := Module[{rest, components},
+    rest = Select[edges, #[[2]] =!= source && #[[3]] =!= source &];
+    components = ConnectedComponents@Graph[
+      DeleteCases[cutGraphVertexIDs[forwardGraph], source],
+      UndirectedEdge[#[[2]], #[[3]]] & /@ rest];
+    MemberQ[edges, {_, source, source}] ||
+      AnyTrue[components, Function[component,
+        ! IntersectingQ[component, sources] &&
+          NoneTrue[Select[edges, IntersectingQ[#[[2 ;; 3]], component] &],
+            MemberQ[cross, #[[1]]] &]]]];
+  AnyTrue[sources, attached]
 ];
 
 cutGraphMarkForEdge[marks_List, edgeID_] := First@Cases[

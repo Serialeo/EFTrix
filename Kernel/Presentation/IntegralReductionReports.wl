@@ -27,8 +27,7 @@ reductionReportRemainder[_] := Throw[Failure["UnsupportedRemainingIntegralNotati
 
 reductionReportHTML[result_BareIntegralReductionResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {check,data,declarations,context,index,outcomes,rows,sections,analytic,numbers,resultLabel,links,navigation},
-  check=ValidateBareIntegralReductionResult[result];If[FailureQ[check],Return[check,Module]];
+  {data,declarations,context,index,outcomes,rows,sections,analytic,numbers,resultLabel,links,navigation},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Input integrals"->inputReport|>];
   data=result[[1]];declarations=data["Presentation"];outcomes=data["Outcomes"];
   analytic=bareMergeAnalyticContexts[#[[2,"AnalyticContext"]]&/@outcomes];

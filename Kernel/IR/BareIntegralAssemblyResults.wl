@@ -41,18 +41,15 @@ bareAssemblyContributionQ[c_Association,diagrams_Association] := Module[{topolog
 bareAssemblyContributionQ[_,_] := False;
 
 bareAssemblyResultCheck[result:BareIntegralAssemblyResult[data_Association],checkTasks_] := Module[
-  {required,summary,tasks,diagrams,diagramIndex,contributions,numbers,check,signature,classes,born},
-  required={"SourceSignature","ProblemSignature","Request","IntegralTasks",
+  {required,summary,tasks,diagrams,diagramIndex,contributions,numbers,check,classes,born},
+  required={"ProblemSignature","Request","IntegralTasks",
     "IntegrationContext","Diagrams","Contributions","Presentation","Classification"};
   If[!ContainsAll[Keys[data],required] || Complement[Keys[data],Append[required,"CutGraphs"]]=!={},
     Return[Failure["InvalidBareIntegralAssemblyFields",<||>]]];
-  signature=stageResultSourceSignature[];If[FailureQ[signature],Return[signature]];
-  If[data["SourceSignature"]=!=signature,Return[Failure["BareIntegralAssemblySourceMismatch",<||>]]];
   summary=data["Request"];tasks=data["IntegralTasks"];diagrams=data["Diagrams"];
   contributions=data["Contributions"];
-  If[!reportDeclarationsQ[data["Presentation"]] ||
-      !graphClassificationQ[data["Classification"],Lookup[contributions,"CutGraphSignature",{}]],
-    Return[Failure["InvalidAssemblyPresentationOrClassification",<||>]]];
+  If[!reportDeclarationsQ[data["Presentation"]],
+    Return[Failure["InvalidAssemblyPresentation",<||>]]];
   If[!IntegerQ[data["ProblemSignature"]] || !AssociationQ[summary] ||
       Sort[Keys[summary]]=!=Sort[{"Model","Name","LoopOrder","EFTPower"}] ||
       !IntegerQ[summary["LoopOrder"]] || summary["LoopOrder"]<0 ||

@@ -21,11 +21,13 @@ configuredPaths[declarations_Association] := Select[
 ];
 packageRoots=configuredPaths[<|
   "FiniteFlow"->"EFTRIX_FINITEFLOW_WOLFRAM_ROOT","Blade"->"EFTRIX_BLADE_ROOT",
-  "NeatIBP"->"EFTRIX_NEATIBP_ROOT","FeynCalc"->"EFTRIX_FEYNCALC_ROOT"|>];
+  "NeatIBP"->"EFTRIX_NEATIBP_ROOT","FeynCalc"->"EFTRIX_FEYNCALC_ROOT",
+  "Libra"->"EFTRIX_LIBRA_ROOT"|>];
 packagePaths=Association@KeyValueMap[Function[{name,root},name->Switch[name,
   "FiniteFlow",FileNameJoin[{root,"mathlink","FiniteFlow.m"}],
   "Blade",FileNameJoin[{root,"Blade.wl"}],
   "FeynCalc",FileNameJoin[{root,"FeynCalc.m"}],
+  "Libra",FileNameJoin[{root,"Libra.m"}],
   "NeatIBP",root]],packageRoots];
 $Configuration = <|
   "SourceRoot" -> requiredEnvironment["EFTRIX_SOURCE_ROOT"],

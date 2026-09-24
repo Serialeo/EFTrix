@@ -186,7 +186,8 @@ kiraRenderKinematics[
     dimensions,
     scalarPairs,
     scalarLines,
-    invariantLines
+    invariantLines,
+    symbolicNames
   },
   problem = input["Problem"];
   data = problem[[2]];
@@ -205,6 +206,11 @@ kiraRenderKinematics[
     "    - [" <> kiraRenderExpression[#, aliasData] <> ", " <>
       ToString[dimensions[#], InputForm] <> "]" &,
     kinematicParameters
+  ];
+  symbolicNames = "b" <> ToString[# - 1] & /@ Keys[data["SymbolicIBP"]];
+  invariantLines = Join[
+    invariantLines,
+    ("    - [" <> # <> ", 0]") & /@ symbolicNames
   ];
   scalarLines = Map[
     "    - [[" <>
@@ -235,7 +241,7 @@ kiraRenderIntegralFamilies[
   input_Association,
   aliasData_Association
 ] := Module[
-  {problem, data, pairs, propagatorLines, cutIndices},
+  {problem, data, pairs, propagatorLines, cutIndices, symbolicIndices},
   problem = input["Problem"];
   data = problem[[2]];
   pairs = input["PropagatorData"];
@@ -248,6 +254,7 @@ kiraRenderIntegralFamilies[
     pairs
   ];
   cutIndices = Flatten@Position[data["Cut"], 1];
+  symbolicIndices = Keys[data["SymbolicIBP"]];
   StringRiffle[
     Join[
       {
@@ -261,6 +268,9 @@ kiraRenderIntegralFamilies[
       If[cutIndices === {}, {},
         {"    cut_propagators: [" <>
           StringRiffle[ToString /@ cutIndices, ","] <> "]"}],
+      If[symbolicIndices === {}, {},
+        {"    symbolic_ibp: [" <>
+          StringRiffle[ToString /@ symbolicIndices, ","] <> "]"}],
       {""}
     ],
     "\n"
@@ -348,6 +358,7 @@ kiraParseOutputExpression[
     familySymbol,
     dimensionSymbol,
     parameterSymbols,
+    symbolicSymbols,
     rules,
     family
   },
@@ -366,7 +377,11 @@ kiraParseOutputExpression[
     text,
     RegularExpression["[A-Za-z][A-Za-z0-9_]*"]
   ];
-  allowed = Join[{aliasData["FamilyName"], "d"}, aliasData["ParameterNames"]];
+  allowed = Join[
+    {aliasData["FamilyName"], "d"},
+    aliasData["ParameterNames"],
+    "b" <> ToString[# - 1] & /@ Keys[problemData["SymbolicIBP"]]
+  ];
   If[Complement[identifiers, allowed] =!= {},
     Return[kiraBackendFailure[
       "KiraResultIdentifierUnexpected",
@@ -386,6 +401,8 @@ kiraParseOutputExpression[
   familySymbol = Symbol["EFTrix`Private`" <> aliasData["FamilyName"]];
   dimensionSymbol = Symbol["EFTrix`Private`d"];
   parameterSymbols = Symbol["EFTrix`Private`" <> #] & /@ aliasData["ParameterNames"];
+  symbolicSymbols = Symbol["EFTrix`Private`b" <> ToString[# - 1]] & /@
+    Keys[problemData["SymbolicIBP"]];
   family = problemData["Family"];
   parsed = With[{head = familySymbol, familyName = family},
     parsed /. HoldPattern[head[indices__Integer]] :>
@@ -393,6 +410,7 @@ kiraParseOutputExpression[
   ];
   rules = Join[
     Thread[parameterSymbols -> aliasData["Parameters"]],
+    Thread[symbolicSymbols -> Values[problemData["SymbolicIBP"]]],
     {dimensionSymbol -> problemData["Dimension"]}
   ];
   parsed /. rules
@@ -425,12 +443,17 @@ kiraCompleteMasterTargets[rules_List, masters_List, targets_List] := Join[
     MemberQ[masters, #] && ! MemberQ[First /@ rules, #] &]
 ];
 
-(* For D_i = a_i d_i, I_D(n) = Product[a_i^-n_i] I_d(n).
-   Convert both sides of every returned rule back to the original family. *)
+(* For D_i = a_i d_i, the normalization weight uses the effective exponent
+   b_i+n_i on symbolic lines and n_i elsewhere. Convert every returned rule
+   back to the original family. *)
 kiraRestorePropagatorNormalization[rules_List, input_Association] := Module[
-  {factors, weight},
+  {factors, problemData, weight},
   factors = Lookup[input["PropagatorData"], "Factor"];
-  weight[IBPIntegralIR[_, powers_List]] := Times @@ MapThread[Power, {factors, -powers}];
+  problemData = input["Problem"][[2]];
+  weight[integral_IBPIntegralIR] := Times @@ MapThread[
+    Power,
+    {factors, -ibpIntegralEffectivePowers[integral, problemData]}
+  ];
   Map[Function[rule, rule[[1]] -> Expand[weight[rule[[1]]] *
     (rule[[2]] /. integral_IBPIntegralIR :> integral/weight[integral])]], rules]
 ];

@@ -13,19 +13,17 @@ bareReductionResult[metadata_Association,sourceData_Association,outcomes_List] :
 ];
 
 bareReduceAssembly[assembly_BareIntegralAssemblyResult,workers_Integer] := Module[
-  {check,data=assembly[[1]],sourceData,inputs,outcomes,metadata},
-  check=bareAssemblyResultCheck[assembly,False];If[FailureQ[check],Return[check]];
+  {data=assembly[[1]],sourceData,inputs,outcomes,metadata},
   sourceData=bareSourceCollectionData[data["IntegralTasks"]];If[FailureQ[sourceData],Return[sourceData]];
   inputs=MapThread[integralTaskMathematicalInput,{data["IntegralTasks"],sourceData["SourceBindings"]}];
   outcomes=integralExecuteCollection[inputs,data["IntegrationContext"],workers,IntegralReductionOutcome];
   If[FailureQ[outcomes],Return[outcomes]];
-  metadata=KeyTake[data,{"SourceSignature","ProblemSignature","Request","IntegrationContext","Presentation"}];
+  metadata=KeyTake[data,{"ProblemSignature","Request","IntegrationContext","Presentation"}];
   bareReductionResult[metadata,sourceData,outcomes]
 ];
 
 bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,target_Symbol] := Module[
   {check,data=reduction[[1]],complete,remaining,inputs,outcomes,sourceData,evaluationData},
-  check=ValidateBareIntegralReductionResult[reduction];If[FailureQ[check],Return[check]];
   complete=Select[data["Outcomes"],#[[2,"Kind"]]==="Value"&];
   remaining=Select[data["Outcomes"],#[[2,"Kind"]]==="Remainder"&];
   inputs=IntegralReductionInput[#[[2,"Integral"]],KeyTake[#[[2]],

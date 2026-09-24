@@ -87,14 +87,10 @@ neatIBPInputReasons[
   (* NeatIBP introduces its own formal dimension d; the source-task dimension
      is substituted back only after the exact reduction has been parsed. *)
   reasons = Select[reasons, Lookup[#, "Code", None] =!= "InvalidIBPDimensionField" &];
-  reasons = Map[
-    If[
-      Lookup[#, "Code", None] === "BladeCutFamilyNotSupportedInCurrentAdapter",
-      Join[#, <|"Code" -> "NeatIBPPhysicalCutFamilyNotSupported"|>],
-      #
-    ] &,
-    reasons
-  ];
+  If[data["SymbolicIBP"] =!= <||>,
+    AppendTo[reasons, <|"Code" -> "NeatIBPSymbolicIBPUnsupported"|>]];
+  If[MemberQ[data["Cut"], 1],
+    AppendTo[reasons, <|"Code" -> "NeatIBPPhysicalCutFamilyNotSupported"|>]];
   loopCount = Length[data["LoopMomenta"]];
   externalCount = Length[data["ExternalMomenta"]];
   scalarDimension = loopCount (loopCount + 1)/2 + loopCount externalCount;
@@ -157,12 +153,6 @@ ibpInputStructureReasons[
   If[
     ! ibpInputNumericRulesQ[data["NumericRules"], parameters],
     AppendTo[reasons, <|"Code" -> "InvalidIBPNumericRules"|>]
-  ];
-  If[MemberQ[data["Cut"], 1],
-    AppendTo[reasons, <|
-      "Code" -> "BladeCutFamilyNotSupportedInCurrentAdapter",
-      "RequiredRepresentation" -> "A backend with cut-propagator IBP support"
-    |>]
   ];
   reasons
 ];
@@ -256,8 +246,6 @@ kiraIBPInputReasons[
   reasons = ibpInputStructureReasons[problem];
   (* Kira's cut_propagators supplies the reverse-unitarity sector rule.
      Positive-energy directions remain part of the problem contract. *)
-  reasons = Select[reasons,
-    Lookup[#, "Code", None] =!= "BladeCutFamilyNotSupportedInCurrentAdapter" &];
   If[MemberQ[data["Cut"], 1] &&
       (!AllTrue[MapThread[List, {data["Cut"], data["TopSector"]}],
          #[[1]] === 0 || #[[2]] === 1 &] ||

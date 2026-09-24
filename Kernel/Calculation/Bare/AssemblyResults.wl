@@ -8,10 +8,10 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,tasks_List,
   power=Lookup[spec,"PowerCounting",None];
   presentation=reportDeclarations[problem];If[FailureQ[presentation],Return[presentation]];
   positions=GroupBy[Range[Length[tasks]],tasks[[#,2,"ContributionIdentity","CutGraphSignature"]]&];
-  diagrams=Map[<|"DiagramNumber"->#[[2,"Provenance","QGRAFDiagramNumber"]],
+  diagrams=Map[<|"DiagramNumber"->#[[1,2]],
     "Topology"->bareContributionGraphTopology[#]|>&,graphs[[1,"ForwardGraphs"]]];
   contributions=Map[Function[cut,
-    number=cut[[2,"ForwardGraph",2,"Provenance","QGRAFDiagramNumber"]];
+    number=cut[[1,1,2]];
     AssociateTo[cutCounts,number->(Lookup[cutCounts,number,0]+1)];
     indices=Lookup[positions,Hash[cut[[1]],"SHA256"],{}];
     topology=bareContributionCutTopology[cut];
@@ -22,7 +22,7 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,tasks_List,
       "Topology"->topology,"Particles"->bareContributionSortedParticleDescriptors[cut],
       "WeightFactors"->cut[[2,"WeightFactors"]]|>],cuts];
   result=BareIntegralAssemblyResult[Join[<|
-    "SourceSignature"->stageResultSourceSignature[],"ProblemSignature"->Hash[problem[[1]],"SHA256"],
+    "ProblemSignature"->Hash[problem[[1]],"SHA256"],
     "Request"-><|"Model"->Lookup[spec,"ModelID",None],"Name"->Lookup[spec,"RequestID",None],
       "LoopOrder"->spec["LoopOrder"],"EFTPower"->If[MatchQ[power,ResolvedPowerCounting[_,_Association]],
         Lookup[power[[2]],"LeadingPower",None],None]|>,

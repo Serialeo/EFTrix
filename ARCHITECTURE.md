@@ -76,7 +76,9 @@ flowchart LR
 
 R／V、RR／RV／VV 是完整贡献相对于显式 Born 通道的分类。cut 粒子总数不等于附加发射次数，未切传播子条数不等于虚圈数。没有明确 Born 参照时保留图的结构信息，不猜分类；分类结果不参与积分路由。
 
-QGRAF 只负责由当前规则生成组合拓扑。框架负责把输出还原成前向图、构造物理 cut，并使用模型的场、共轭和 cut 规则赋予物理意义。后端为零发射源使用的辅助连接只属于图生成协议，不进入物理中间态。
+QGRAF 只负责由当前规则生成组合拓扑。机器输出只含图号、符号、对称因子、顶点别名，以及传播子的场别名和端点；解析器检查外部输出的语法、引用和辅助桥拓扑。框架随后把输出还原成前向图、构造物理 cut，并使用模型的场、共轭和 cut 规则赋予物理意义。后端为零发射源使用的辅助连接只属于图生成协议，不进入物理中间态。cut 方案显式声明 `AmputatedCutLegs`：为真时 cut 粒子是截断的外态，在以一条辅助边闭合 T／AntiT 转移动量的图中与某条 cut 边串联的未切边即外腿传播子，含它的 cut 不构成贡献；在壳留数由模型声明（SCET-II 无质量粒子在维数正规化下为 1，由 `SCETIICutScheme` 给出）。`VanishingSourceSubgraphs` 为真时，只经单个源顶点与其余部分相连、不含其它源和 cut 边的纯虚子图（含源顶点自圈）净动量为零、无外部尺度，含它的 cut 不构成贡献；这同样是模型声明（无质量场与光锥 Wilson 线）。
+
+`GraphGenerationResult` 只交付有物理 cut 的前向图，在 `ForwardGraphs` 中各存一份；没有保留 cut 的图在生图阶段结束，不进入下游。cut ID 的首项是前向图 ID，不在 cut 数据中再复制整图或 ID。需要前向拓扑、cut scheme 和图权重的下游操作从同一结果取得。前向图 ID 的末项是 QGRAF 图号，故不另存图号溯源字段。QGRAF 原始行、原始动量名与解析时的溯源记录不进入图阶段产物；规范顶点／边标签、cut 粒子、规则身份和数学规范内容仍由 cut 持有。分类直接使用生图阶段给出的 cut 粒子与贡献元数据，不重建 cut 或重新规范化；后续阶段也不复核上游保存的候选规则集合。
 
 实现位置：[生图阶段](Kernel/Calculation/Graphs/Generation.wl)、[物理 cut](Kernel/Calculation/Graphs/Cuts.wl)、[Born 相对分类](Kernel/Calculation/Contributions/BornClassification.wl)、[动量路由](Kernel/Mathematics/Graphs/MomentumRouting.wl)。
 
@@ -96,7 +98,7 @@ Grassmann 配对决定费米统计符号。AntiT 的伴随同时作用于指标�
 
 族构造保留协变的在壳测度、守恒 delta 和正能量支撑。从实际测量与 regulator 表达式确定需要固定的动量组合，通过插入 delta 恒等式将这些组合分离为外层积分变量。内层保留待约化的虚动量与 cut 动量；二者耦合时进入同一个族问题。
 
-约束消元和坐标替换同时变换核、测度、Jacobian 与支撑。已经消去的自由度不能重新充当独立族动量。积分域独立保存，被积式代数收缩为零不会使域的定义消失。源积分携带这些完整数学数据，随后统一进入族投影与系数合并。
+约束消元和坐标替换同时变换核、测度、Jacobian 与支撑。生产源只参数化显式 cut-state 约束实际涉及的 cut 动量；未受这些约束的 cut 动量保持全维在壳表示，不能因同一贡献还含有其他受约束 cut 动量而一并降维。已经消去的自由度不能重新充当独立族动量。积分域独立保存，被积式代数收缩为零不会使域的定义消失。源积分携带这些完整数学数据，随后统一进入族投影与系数合并。
 
 ### 4.3 区域展开是独立的物理操作
 
@@ -195,7 +197,9 @@ flowchart TD
 
 \(r\) 是精确约化系数，\(C\) 是全部来源投影到 master 基后的总系数。主积分保留完整 loop 与 cut 结构、测度、处方和正能量支撑；IBP 不会把一个多圈积分自动变成低圈积分。
 
-master 求值给出 \(M_{fa}\) 的解析表达式，并确定边界常数、定义域、分支与解析延拓。微分方程方法通过对运动学不变量求导，再约化到同一 master 基，构造封闭方程组；直接积分或其他精确表示提供相应边界数据。具体求解方法由方程和积分的数学结构决定。
+当某条未切传播子携带符号代数幂时，族把指数拆成基准幂 \(b_i\) 与整数晶格偏移 \(n_i\)。`SymbolicIBP` 按传播子位置保存 \(b_i\)，`IBPIntegralIR` 只保存 \(n_i\)，实际幂为 \(b_i+n_i\)；传播子重排、族等价映射和正规化恢复都使用这份合成指数。Kira adapter 将其原生翻译为 `symbolic_ibp` 及对应的 `b(position-1)`，其他不具备该协议的后端不接收这种族。
+
+master 求值给出 \(M_{fa}\) 的解析表达式，并确定边界常数、定义域、分支与解析延拓。微分方程方法对运动学不变量求导，包含传播子中显式出现的不变量及外动量 Gram 关系的变化；导数目标由 Kira 约化，新增 master 后继续扩展到闭合基。Libra 适配器以显式 `ExpansionDimension` 将 \(D\) 写为 \(d_0-2\epsilon\)，用 `Rookie` 和 `FactorOut` 做精确基变换，并检查变换后的方程恒等式。直接积分或其他精确表示提供边界数据。具体求解方法由方程和积分的数学结构决定。
 
 结果可以是具有明确语义的特殊函数、分布或其他解析对象，不要求归结为某一类初等积分公式，也不以 regulator 展开替代一般参数下的结果。局部可直接积分的结构由相应数学恒等式处理，其适用条件不向整个 master 集合外推。
 
@@ -236,7 +240,7 @@ flowchart TD
 
 组装、投影和系数累加可以流水执行，IBP 依赖完整的合并结果。并行单元来自独立的数学任务及其真实依赖。调度器管理任务依赖与资源，不决定物理区域、族等价关系或积分公式。
 
-公共上下文按真实依赖准备并共享；任务按需传输，使用完的源上下文及时释放。并发数量限制在途任务数，内存统计不成为拒绝计算的数学条件。正常结果、真实错误与取消沿任务依赖传播；发生错误时停止续派并清理本任务拥有的资源，计数增长不等于贡献已积分。
+公共上下文按真实依赖准备并共享：请求级共享数据每个 worker 只安装一次，cut 上下文由 worker 从 cut 本身就地准备，不跨链路传输准备结果；任务按需传输，使用完的 cut 上下文及时释放。失败沿任务依赖传播时携带所在 cut 编号与未被接受的原始积分，`BareCalculationFailureSummary` 只读地展示它们。并发数量限制在途任务数，内存统计不成为拒绝计算的数学条件。正常结果、真实错误与取消沿任务依赖传播；发生错误时停止续派并清理本任务拥有的资源，计数增长不等于贡献已积分。
 
 最终 `BareMatrixElementIR` 保存总解析表达式、参数与定义、条件和分支、计算目标。瞬态图树、worker 状态和仅用于装配的来源结构在边界处释放。后续读取、显示、结构检查和显式保存不调用 evaluator，也不重建已经完成的科学计算。
 
@@ -257,9 +261,9 @@ flowchart TD
 | 执行资源 | 管理队列、worker、外部进程与任务独占工作区 | [Execution](Kernel/Execution)、[Runtime](Runtime) |
 | 交付与诊断 | 显式阶段读写、已有结果的报告与逐贡献 ledger | [IO](Kernel/IO)、[Presentation](Kernel/Presentation)、[Diagnostics](Kernel/Diagnostics) |
 
-QGRAF 输出组合拓扑；FORM／TFORM 处理显式代数任务；Kira、NeatIBP→Kira 与 Blade＋FiniteFlow 处理各自契约内的积分族约化。它们不选择 EFT 模型，不定义测量，也不凭退出码决定某个物理量是否已经算完。自动 `IBPReduction` 使用请求中显式提供的 Kira backend；其他 adapter 通过各自的显式数学入口使用。
+QGRAF 输出组合拓扑；FORM／TFORM 处理显式代数任务；Kira、NeatIBP→Kira 与 Blade＋FiniteFlow 处理各自契约内的积分族约化。它们不选择 EFT 模型，不定义测量，也不凭退出码决定某个物理量是否已经算完。自动 `IBPReduction` 使用请求中显式提供的 Kira backend 构造约化及 master 微分方程，并将后者交给显式 Libra backend 做精确的 epsilon form 变换。变换不是 master 的解析值；没有边界积分及解析延拓时，不生成 `FamilyIntegralEvaluationIR`。其他 adapter 通过各自的显式数学入口使用。
 
-后端保持明确的数学范围。例如 Kira 的 cut 标记、线性分母、顶层处方和归一化来自实际族数据；NeatIBP 的当前输入契约不接收 physical cut 族。具体输入条件在 [IBP 输入边界](Kernel/Backends/IBP/Input.wl) 和各 adapter 中维护，不在主流程上用物理过程名称代替。
+后端保持明确的数学范围。例如 Kira 的 cut 标记、线性分母、符号基准幂、顶层处方和归一化来自实际族数据；Blade adapter 把 cut 标记传给 `BLFamilyDefine`，不再由公共输入检查一概拒绝 cut 族；NeatIBP 的当前输入契约不接收 physical cut 或 Kira `symbolic_ibp` 族。具体输入条件在 [IBP 输入边界](Kernel/Backends/IBP/Input.wl) 和各 adapter 中维护，不在主流程上用物理过程名称代替。
 
 第三方工具安装在仓库外，由 `Config/local.env` 引入 toolchain 环境；调用显式传入 executable、package root、作业根目录和资源配置。每次外部任务在独占临时目录中通信，读取本次退出状态与输出，并按成功、失败和中止路径清理。通用数学代码不硬编码机器路径。
 
@@ -276,9 +280,9 @@ QGRAF 输出组合拓扑；FORM／TFORM 处理显式代数任务；Kira、NeatIB
 | 约化产物 | 公共族或 master 的总线性组合、已有解析值、实际余项及来源映射 | 保留已完成的约化与解析值，只计算剩余数学对象 |
 | Bare 产物 | 本阶积分后的总解析表达式及独立报告上下文 | 读取、显示或显式保存，不重新求值 |
 
-`GenerateMatrixElementGraphs`、`BuildBareIntegralSources`、`ReduceBareIntegralCollection` 提供前三个边界；完整求值使用 `EvaluateBareIntegralCollection`，全值约化产物也可直接装配成 Bare。入口名称对应产生的科学对象，单个低层算法不会成为框架级 collection 的名称。
+`GenerateMatrixElementGraphs`、`BuildBareIntegralSources`、`ReduceBareIntegralCollection` 提供前三个边界；完整求值使用 `EvaluateBareIntegralCollection`，全值约化产物也可直接装配成 Bare。`CalculateBareMatrixElement[graphs,context]` 从给定的生图产物接续完整请求，声明入口在生图后调用它。入口名称对应产生的科学对象，单个低层算法不会成为框架级 collection 的名称。
 
-阶段 IO 只按调用者显式给定的位置保存和读取当前格式，并检查来源契约；不存在“发现文件就恢复”的自动科研缓存。报告消费阶段对象，使用模型和 Example 声明的题目、符号与 LaTeX，只展示本阶段输入输出，通过稳定积分编号和显式链接关联上游。报告链接不触发文件读取或计算。
+阶段 IO 只按调用者显式给定的位置保存和读取当前格式；不存在“发现文件就恢复”的自动科研缓存。下游阶段无条件信任上游产物：阶段文件不绑定源码哈希或摘要，读取与消费时不重新校验上游结构。报告消费阶段对象，使用模型和 Example 声明的题目、符号与 LaTeX，只展示本阶段输入输出，通过稳定积分编号和显式链接关联上游。报告链接不触发文件读取或计算。
 
 物理阶段报告使用英文和标准 LaTeX 记号；公共约定集中说明，拓扑以顶点、腿和传播子端点编号表展示，对称因子记为 \(S\)。报告不自行计算费曼图布局，只消费调用者明确提供的绘图产物。逐贡献 ledger 只读取本次已有拓扑、分类和被积式。最终报告读取裸矩阵元的总解析表达式，不从总结果虚构单图积分值。
 

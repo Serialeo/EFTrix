@@ -50,7 +50,7 @@ ibpFamilyCanonicalRuleList[rules_List, variableRules_List] := Module[
 ibpFamilyReductionCoreRequiredKeys = {
   "Family", "Dimension", "Propagators", "LoopMomenta", "ExternalMomenta",
   "MomentumConservation", "ScalarProducts", "TopSector", "NumericRules",
-  "Cut", "Prescription", "Targets", "PreferredIntegrals", "Parameters",
+  "Cut", "Prescription", "SymbolicIBP", "Targets", "PreferredIntegrals", "Parameters",
   "BranchConditions", "KinematicInvariantDimensions", "CutEnergyMomenta"
 };
 
@@ -81,6 +81,8 @@ ibpFamilyReductionCoreQ[core_Association] := Module[
     Length[core["CutEnergyMomenta"]] === n &&
     ListQ[core["Prescription"]] && Length[core["Prescription"]] === n &&
     AllTrue[core["Prescription"], MemberQ[{-1, 0, 1}, #] &] &&
+    AssociationQ[core["SymbolicIBP"]] &&
+    AllTrue[Keys[core["SymbolicIBP"]], IntegerQ[#] && 1 <= # <= n &] &&
     ListQ[core["Targets"]] && core["Targets"] =!= {} &&
     ListQ[core["PreferredIntegrals"]] &&
     AllTrue[Join[core["Targets"], core["PreferredIntegrals"]],
@@ -108,6 +110,7 @@ ibpFamilyReductionCoreData[data_Association] := <|
   "CutEnergyMomenta" -> Lookup[data, "CutEnergyMomenta",
     ConstantArray[0, Length[data["Cut"]]]],
   "Prescription" -> data["Prescription"],
+  "SymbolicIBP" -> data["SymbolicIBP"],
   "Targets" -> data["Targets"],
   "PreferredIntegrals" -> data["PreferredIntegrals"],
   "Parameters" -> data["Parameters"],
@@ -183,6 +186,7 @@ ibpFamilyCanonicalCandidate[
       "Prescription" -> core["Prescription"][[First[#2]]],
       "TopSector" -> core["TopSector"][[First[#2]]],
       "Cut" -> core["Cut"][[First[#2]]],
+      "SymbolicBase" -> Lookup[core["SymbolicIBP"], First[#2], 0],
       "CutEnergyMomentum" -> cutEnergyMomenta[[First[#2]]]
     |> &,
     propagators

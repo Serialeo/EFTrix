@@ -21,6 +21,7 @@ ClearAll[
   calculationPhaseSpaceMeasurementFactors,
   calculationPhaseSpaceRapidityFactors,
   calculationPhaseSpaceSourceData,
+  calculationSeparateCutPhaseSpace,
   calculationReduceCutPhaseSpace,
   calculationBuildOnShellPhaseSpaceIR,
   ReduceCutPhaseSpace
@@ -45,6 +46,26 @@ calculationPhaseSpaceSourceData[
         phaseSpaceVariablesForMomenta[data["IntegrationMomenta"], {}]
     |>
   ]
+];
+
+(* R1 measurement separation: one covariant on-shell object per outer
+   structure of the integrand; outer and transfer momenta stay covariant and
+   no cut momentum is parameterized at this stage. *)
+calculationSeparateCutPhaseSpace[
+  CutPhaseSpaceIntegrandIR[integrandID_, data_Association]
+] := Module[{sourceData, separated, failure},
+  sourceData = calculationPhaseSpaceSourceData[
+    CutPhaseSpaceIntegrandIR[integrandID, data]
+  ];
+  If[FailureQ[sourceData], Return[sourceData]];
+  separated = phaseSpaceOuterMomentumData[sourceData];
+  If[FailureQ[separated], Return[separated]];
+  failure = SelectFirst[separated, FailureQ, None];
+  If[FailureQ[failure], Return[failure]];
+  Map[calculationBuildOnShellPhaseSpaceIR[
+      If[Length[separated] === 1, integrandID,
+        {integrandID, "OuterMomenta", phaseSpaceMomentumName /@ #["OuterMomenta"]}], #] &,
+    separated]
 ];
 
 calculationReduceCutPhaseSpace[
@@ -271,7 +292,7 @@ calculationPhaseSpaceAggregationContext[data_Association] := Module[
     "VirtualLoopMomenta","OnShellParameterization","LightConeBasis","KinematicRules",
     "SupportFactors","MeasurementFactors","RapidityFactors","NoVirtualLoopQ",
     "Dimension","Parameters","PerturbativeOrder","ContributionMetadata",
-    "SubtractionRegion","SubtractionTargets","SubtractionOrder"};
+    "SubtractionRegion","SubtractionTargets","SubtractionOrder","OuterMomenta","TransferMomenta"};
   unknown=Complement[Keys[data],Join[keys,{
     "Expression","PolePrescriptions","Provenance","ConstraintReduction",
     "RegionExpansion","Diagnostics"}]];
@@ -498,7 +519,9 @@ calculationBuildOnShellPhaseSpaceIR[
       "Parameters" -> data["Parameters"],
       "PerturbativeOrder" -> data["PerturbativeOrder"],
       "ContributionMetadata" -> data["ContributionMetadata"],
-      "Provenance" -> calculationPhaseSpaceProvenance[data]
+      "Provenance" -> calculationPhaseSpaceProvenance[data],
+      "OuterMomenta" -> Lookup[data, "OuterMomenta", {}],
+      "TransferMomenta" -> Lookup[data, "TransferMomenta", {}]
     |>, openDiracData]
   ]
 ];

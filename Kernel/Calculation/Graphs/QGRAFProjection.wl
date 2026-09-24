@@ -25,7 +25,6 @@ ClearAll[
   qgrafProjectionFieldRecord,
   qgrafProjectionFieldStatistics,
   qgrafProjectionSourceTopologyVertices,
-  qgrafProjectionSourceFieldID,
   qgrafProjectionCompileSourceStatistics,
   qgrafProjectionCompileSourceScaffolding,
   qgrafProjectionCompileExternalDeclarations,
@@ -168,13 +167,6 @@ qgrafProjectionCompileSourceTopologyVertex[
         ],
         qgrafProjectionStableKey
       ],
-      "CandidateSourceRuleIDs" -> SortBy[
-        DeleteDuplicates@Flatten[
-          qgrafProjectionCandidateSourceRuleIDs /@ vertices,
-          1
-        ],
-        qgrafProjectionStableKey
-      ],
       "SourceVertexIDs" -> (#[[1]] & /@ vertices)
     |>
   ]
@@ -287,13 +279,6 @@ qgrafProjectionSourceTopologyVertices[topologyVertices_List] := Select[
   MatchQ[#[[2]]["Role"], {"Source", _}] &
 ];
 
-qgrafProjectionSourceFieldID["T"] := "J_T";
-qgrafProjectionSourceFieldID["AntiT"] := "J_AntiT";
-qgrafProjectionSourceFieldID[branch_] := Failure[
-  "UnsupportedQGRAFSourceBranch",
-  <|"Branch" -> branch|>
-];
-
 qgrafProjectionCompileSourceStatistics[
   sourceTopologyVertices_List,
   fields_List
@@ -315,17 +300,13 @@ qgrafProjectionCompileSourceStatistics[
 qgrafProjectionCompileSourceScaffolding[] := <|
   "T" -> <|
     "RoleProperty" -> "st",
-    "StableSourceFieldID" -> qgrafProjectionSourceFieldID["T"],
     "SourceAlias" -> "jt",
-    "AuxiliaryFieldID" -> "J_T_Anchor",
     "AuxiliaryAlias" -> "at",
     "BridgeAlias" -> "xb"
   |>,
   "AntiT" -> <|
     "RoleProperty" -> "sa",
-    "StableSourceFieldID" -> qgrafProjectionSourceFieldID["AntiT"],
     "SourceAlias" -> "ja",
-    "AuxiliaryFieldID" -> "J_AntiT_Anchor",
     "AuxiliaryAlias" -> "aa",
     "BridgeAlias" -> "xb"
   |>
@@ -336,30 +317,22 @@ qgrafProjectionCompileExternalDeclarations[
 ] := <|
   "In" -> {
     <|
-      "StableFieldID" -> sourceScaffolding["T"]["StableSourceFieldID"],
       "QGRAFProcessFieldAlias" -> sourceScaffolding["T"]["SourceAlias"],
-      "MomentumLabel" -> "q",
-      "RetainOutput" -> True
+      "MomentumLabel" -> "q"
     |>,
     <|
-      "StableFieldID" -> sourceScaffolding["T"]["AuxiliaryFieldID"],
       "QGRAFProcessFieldAlias" -> sourceScaffolding["T"]["AuxiliaryAlias"],
-      "MomentumLabel" -> "qaux",
-      "RetainOutput" -> False
+      "MomentumLabel" -> "qaux"
     |>
   },
   "Out" -> {
     <|
-      "StableFieldID" -> sourceScaffolding["AntiT"]["StableSourceFieldID"],
       "QGRAFProcessFieldAlias" -> sourceScaffolding["T"]["SourceAlias"],
-      "MomentumLabel" -> "qo",
-      "RetainOutput" -> True
+      "MomentumLabel" -> "qo"
     |>,
     <|
-      "StableFieldID" -> sourceScaffolding["AntiT"]["AuxiliaryFieldID"],
       "QGRAFProcessFieldAlias" -> sourceScaffolding["T"]["AuxiliaryAlias"],
-      "MomentumLabel" -> "qauxo",
-      "RetainOutput" -> False
+      "MomentumLabel" -> "qauxo"
     |>
   }
 |>;
@@ -501,15 +474,11 @@ qgrafProjectionTopologyLoopOrder[vertices_List, names_List, budget_Association] 
   order = target.solution/2;
   If[! IntegerQ[order] || order < 0,
     Return[Failure["InvalidAugmentedTopologyLoopOrder", <|"LoopOrder" -> order|>]]];
-  <|"LoopOrder" -> order,
-    "ValenceIdentity" -> <|"CouplingNames" -> names,
-      "Coefficients" -> Take[solution, Length[names]],
-      "SourceOffsets" -> Take[solution, -2],
-      "VertexRows" -> rows, "Target" -> target|>|>
+  order
 ];
 
 qgrafProjectionBuild[
-  problem : CompiledMatrixElementProblem[problemID_, _Association]
+  problem_CompiledMatrixElementProblem
 ] := Module[
   {
     problemData,
@@ -518,7 +487,6 @@ qgrafProjectionBuild[
     topologyVertices,
     sourceTopologyVertices,
     topologyLoopOrder,
-    topologyLoopData,
     auxiliaryPropagators,
     propagatorTopologies,
     perturbativeOrderNames,
@@ -534,9 +502,6 @@ qgrafProjectionBuild[
     qgrafPhysicalPropagators,
     qgrafPropagators,
     qgrafVertices,
-    sourceAliasToStableField,
-    externalAliasToDeclarationByDirection,
-    suppressedRayAliases,
     vertexAliasToRecord,
     propagatorAliasPairToRecord
   },
@@ -549,10 +514,9 @@ qgrafProjectionBuild[
   perturbativeOrderNames = databaseData["PerturbativeOrderNames"];
   targetPerturbativeOrder =
     problemData["CalculationSpecification"][[2]]["PerturbativeOrder"];
-  topologyLoopData = qgrafProjectionTopologyLoopOrder[
+  topologyLoopOrder = qgrafProjectionTopologyLoopOrder[
     topologyVertices, perturbativeOrderNames, targetPerturbativeOrder];
-  If[FailureQ[topologyLoopData], Return[topologyLoopData]];
-  topologyLoopOrder = topologyLoopData["LoopOrder"];
+  If[FailureQ[topologyLoopOrder], Return[topologyLoopOrder]];
   fieldIDs = DeleteDuplicates@Join[
     Flatten[(#[[2]]["Fields"][[All, 1]]) & /@ propagatorTopologies],
     Flatten[(#[[2]]["Fields"][[All, 1]]) & /@ topologyVertices]
@@ -590,27 +554,6 @@ qgrafProjectionBuild[
       perturbativeOrderNames,
       sourceScaffolding
     ] & /@ topologyVertices;
-  sourceAliasToStableField = Association@KeyValueMap[
-    Function[
-      {branch, scaffold},
-      scaffold["SourceAlias"] -> scaffold["StableSourceFieldID"]
-    ],
-    sourceScaffolding
-  ];
-  externalAliasToDeclarationByDirection = AssociationMap[
-    Function[
-      direction,
-      Association@Map[
-        Function[declaration,
-          declaration["QGRAFProcessFieldAlias"] -> declaration
-        ],
-        externalDeclarations[direction]
-      ]
-    ],
-    {"In", "Out"}
-  ];
-  suppressedRayAliases = DeleteDuplicates@Flatten[
-    Lookup[Values[sourceScaffolding], {"AuxiliaryAlias", "BridgeAlias"}]];
   auxiliaryPropagators = {<|
     "FieldAliases" -> Lookup[Values[sourceScaffolding], "BridgeAlias"],
     "Multiplicity" -> 1,
@@ -636,26 +579,17 @@ qgrafProjectionBuild[
     {qgrafPhysicalPropagators, propagatorTopologies}
   ];
   <|
-    "Metadata" -> <|"ProblemID" -> problemID|>,
     "QGRAFPropagators" -> qgrafPropagators,
     "QGRAFVertices" -> qgrafVertices,
     "ExternalDeclarations" -> externalDeclarations,
     "Aliases" -> <|
-      "Fields" -> fieldAliases,
       "PerturbativeOrders" -> perturbativeOrderAliases
     |>,
     "PerturbativeOrderNames" -> perturbativeOrderNames,
     "TargetPerturbativeOrder" -> targetPerturbativeOrder,
     "LoopOrder" -> topologyLoopOrder,
-    "RequestedLoopOrder" -> problemData["CalculationSpecification"][[2, "LoopOrder"]],
     "ReverseProjection" -> <|
-      "StableFieldAliases" -> Join[
-        fieldAliases["Reverse"],
-        sourceAliasToStableField
-      ],
-      "ExternalAliasToDeclarationByDirection" ->
-        externalAliasToDeclarationByDirection,
-      "SuppressedRayAliases" -> suppressedRayAliases,
+      "StableFieldAliases" -> fieldAliases["Reverse"],
       "AuxiliaryPropagators" -> auxiliaryPropagators,
       "VertexAliasToRecord" -> vertexAliasToRecord,
       "PropagatorAliasPairToRecord" -> propagatorAliasPairToRecord
