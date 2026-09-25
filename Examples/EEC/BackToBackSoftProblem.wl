@@ -89,8 +89,7 @@ EECSoftRequest[order_Integer?NonNegative] := CalculationRequest["EEC.Bare", <|
 (* The null reference n is fixed for the entire calculation, not chosen per
    diagram. On the positive-plus chart k.n=k^+>0; the collinear endpoint remains
    part of the dimensionally regulated/exponentially damped integration domain.
-   A different physical reference can be declared explicitly for a
-   gauge-independence check. *)
+   The reference is an explicit part of the problem declaration. *)
 Options[EECBackToBackSoftProblem] = {"PolarizationReference" -> SCETIINVector};
 EECBackToBackSoftProblem[request_CalculationRequest, OptionsPattern[]] := <|
   "Model" -> SCETIIWithCutPolarizationReference[SCETIIWithExponentialRapidity[SCETIIReferenceModel],

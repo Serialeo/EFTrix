@@ -7,8 +7,221 @@
 ClearAll[
   ibpSourceEvaluationIntegral,
   ibpSourceEvaluationReductionRecord,
+  ibpSourceScalarExpression,
+  ibpSourceAnalyticCondition,
+  ibpSourceAnalyticExpression,
+  ibpSourceCanonicalizeWithOuterMomenta,
+  ibpSourceComponentExpression,
   ibpSourceEvaluationData,
+  ibpSourceEvaluationConditionList,
+  ibpSourceEvaluationContextAdditions,
+  ibpSourceRemainingIntegralData,
+  ibpSourceEvaluationRemainder,
+  ibpFinishSourceEvaluation,
   AssembleIBPSourceEvaluation
+];
+
+ibpSourceScalarExpression[value_, outerRules_List] := Module[
+  {symbols = First /@ outerRules, converted, arguments},
+  If[symbols === {} || FreeQ[value, Alternatives @@ symbols],
+    Return[IRScalar[value], Module]
+  ];
+  If[MemberQ[symbols, value],
+    Return[Replace[value, outerRules], Module]
+  ];
+  Which[
+    Head[value] === Plus,
+      converted = ibpSourceScalarExpression[#, outerRules] & /@ (List @@ value);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ],
+        canonicalizeIR[IRSum[converted]]
+      ],
+    Head[value] === Times,
+      converted = ibpSourceScalarExpression[#, outerRules] & /@ (List @@ value);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ],
+        canonicalizeIR[IRProduct[converted]]
+      ],
+    Head[value] === Power,
+      converted = ibpSourceScalarExpression[#, outerRules] & /@ (List @@ value);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ],
+        canonicalizeIR[IRPower @@ converted]
+      ],
+    MemberQ[{Exp, Log, Gamma, Abs, BesselJ, BesselK}, Head[value]],
+      arguments = ibpSourceScalarExpression[#, outerRules] & /@ (List @@ value);
+      If[AnyTrue[arguments, FailureQ],
+        SelectFirst[arguments, FailureQ],
+        Apply[
+          Switch[Head[value],
+            Exp, IRExp, Log, IRLog, Gamma, IRGamma, Abs, IRAbs,
+            BesselJ, IRBesselJ, BesselK, IRBesselK
+          ],
+          arguments
+        ]
+      ],
+    True,
+      ibpSourceEvaluationFailure[
+        "IBPOuterInvariantAnalyticFunctionUnsupported",
+        <|"Expression" -> HoldForm[value]|>
+      ]
+  ]
+];
+
+ibpSourceAnalyticCondition[True, _List] := True;
+ibpSourceAnalyticCondition[conditions_List, outerRules_List] := Module[
+  {converted = ibpSourceAnalyticCondition[#, outerRules] & /@ conditions},
+  If[AnyTrue[converted, FailureQ], SelectFirst[converted, FailureQ], converted]
+];
+ibpSourceAnalyticCondition[condition : (And | Or | Not)[__], outerRules_List] :=
+  Module[{converted = ibpSourceAnalyticCondition[#, outerRules] & /@ (List @@ condition)},
+    If[AnyTrue[converted, FailureQ],
+      SelectFirst[converted, FailureQ], Apply[Head[condition], converted]
+    ]
+  ];
+ibpSourceAnalyticCondition[
+  condition : (Equal | Unequal | Less | LessEqual | Greater | GreaterEqual)[__],
+  outerRules_List
+] := Module[
+  {converted = ibpSourceAnalyticExpression[#, outerRules] & /@ (List @@ condition)},
+  If[AnyTrue[converted, FailureQ],
+    SelectFirst[converted, FailureQ], Apply[Head[condition], converted]
+  ]
+];
+ibpSourceAnalyticCondition[
+  Element[value_, domain : (Reals | Complexes | Integers | Rationals)],
+  outerRules_List
+] := Module[{converted = ibpSourceAnalyticExpression[value, outerRules]},
+  If[FailureQ[converted], converted, Element[converted, domain]]
+];
+ibpSourceAnalyticCondition[condition_, _List] := ibpSourceEvaluationFailure[
+  "InvalidIBPSourceAnalyticCondition",
+  <|"Condition" -> HoldForm[condition]|>
+];
+
+ibpSourceAnalyticExpression[expression_, outerRules_List] := Module[
+  {converted, condition, pieces, default},
+  Which[
+    MatchQ[expression, IRScalar[value_] /; analyticScalarStructureQ[value]],
+      ibpSourceScalarExpression[expression[[1]], outerRules],
+    analyticScalarStructureQ[expression],
+      ibpSourceScalarExpression[expression, outerRules],
+    MemberQ[{Plus, Times}, Head[expression]],
+      converted = ibpSourceAnalyticExpression[#, outerRules] & /@ (List @@ expression);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ],
+        canonicalizeIR[
+          Apply[If[Head[expression] === Plus, IRSum, IRProduct], {converted}]
+        ]
+      ],
+    Head[expression] === Power,
+      converted = ibpSourceAnalyticExpression[#, outerRules] & /@ (List @@ expression);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ], canonicalizeIR[IRPower @@ converted]
+      ],
+    MatchQ[expression, _IRSum | _IRProduct],
+      converted = ibpSourceAnalyticExpression[#, outerRules] & /@ expression[[1]];
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ],
+        canonicalizeIR[Apply[Head[expression], {converted}]]
+      ],
+    MatchQ[expression, _IRPower],
+      converted = ibpSourceAnalyticExpression[#, outerRules] & /@ (List @@ expression);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ], canonicalizeIR[IRPower @@ converted]
+      ],
+    MatchQ[expression,
+      _IRAbs | _IRExp | _IRLog | _IRGamma | _IRBesselJ | _IRBesselK |
+        _IRDelta | _IRTheta | _IRPositiveEnergyTheta | _IRPositionDifference |
+        _IROnShellDelta],
+      converted = ibpSourceAnalyticExpression[#, outerRules] & /@ (List @@ expression);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ], Apply[Head[expression], converted]
+      ],
+    MatchQ[expression, ConditionalExpression[_, _]],
+      converted = ibpSourceAnalyticExpression[expression[[1]], outerRules];
+      condition = ibpSourceAnalyticCondition[expression[[2]], outerRules];
+      If[FailureQ[converted], converted,
+        If[FailureQ[condition], condition, ConditionalExpression[converted, condition]]
+      ],
+    MatchQ[Unevaluated[expression], Piecewise[_, _]],
+      pieces = Map[
+        Function[piece,
+          {
+            ibpSourceAnalyticExpression[piece[[1]], outerRules],
+            ibpSourceAnalyticCondition[piece[[2]], outerRules]
+          }
+        ],
+        expression[[1]]
+      ];
+      default = ibpSourceAnalyticExpression[expression[[2]], outerRules];
+      converted = FirstCase[{pieces, default}, item_Failure :> item, None, Infinity];
+      If[FailureQ[converted], converted, Piecewise[pieces, default]],
+    MatchQ[expression, (DiracDelta | HeavisideTheta)[__]],
+      converted = ibpSourceAnalyticExpression[#, outerRules] & /@ (List @@ expression);
+      If[AnyTrue[converted, FailureQ],
+        SelectFirst[converted, FailureQ], Apply[Head[expression], converted]
+      ],
+    ListQ[expression],
+      converted = ibpSourceAnalyticExpression[#, outerRules] & /@ expression;
+      If[AnyTrue[converted, FailureQ], SelectFirst[converted, FailureQ], converted],
+    analyticExpressionStructureQ[expression] &&
+        (outerRules === {} ||
+          FreeQ[expression, Alternatives @@ (First /@ outerRules)]),
+      expression,
+    True,
+      ibpSourceEvaluationFailure[
+        "IBPSourceAnalyticExpressionNormalizationFailed",
+        <|"Expression" -> HoldForm[expression]|>
+      ]
+  ]
+];
+
+ibpSourceCanonicalizeWithOuterMomenta[expression_, outerMomenta_List] := Module[
+  {forward, backward, canonical},
+  forward = Map[
+    Function[momentum,
+      momentum -> IRMomentum[
+        IRExternalMomentum[
+          Unique["EFTrix`Private`ibpSourceCanonicalOuter$"]
+        ],
+        momentum[[2]]
+      ]
+    ],
+    outerMomenta
+  ];
+  backward = Reverse /@ forward;
+  canonical = CanonicalizeAlgebraIR[expression /. forward];
+  If[FailureQ[canonical], canonical, canonical /. backward]
+];
+
+ibpSourceComponentExpression[
+  component_Association, scalar_, outerRules_List : {}
+] := Module[
+  {
+    expression,
+    binding, integral
+  },
+  expression = If[
+    FreeQ[scalar, _IBPIntegralIR],
+    ibpSourceAnalyticExpression[scalar, outerRules],
+    If[analyticScalarStructureQ[scalar], IRScalar[scalar], scalar]
+  ];
+  If[FailureQ[expression], Return[expression, Module]];
+  binding = component["ParameterIntegral"];
+  If[AssociationQ[binding],
+    integral = IRDeclaredIntegral[
+      binding["Variables"], binding["Domains"], expression,
+      binding["Properties"]
+    ];
+    integral = ValidateIRDeclaredIntegral[integral];
+    If[FailureQ[integral], Return[integral, Module]];
+    expression = integral
+  ];
+  If[component["ExternalFactor"] === IRScalar[1],
+    expression,
+    loopScalarProduct[{component["ExternalFactor"], expression}]
+  ]
 ];
 
 ibpSourceEvaluationIntegral[
@@ -124,8 +337,10 @@ ibpSourceEvaluationData[
    reductionProblemIDs, orderedReductions, reductionRecords, failure,
    normalization, masters, evaluatedObjects, badEvaluation, evaluationIntegrals,
    groups, missingMasters, extraMasters, masterRules, resultRules,
-   reducedCombination, remainingMasters, evaluatedCombination, evaluatedResults,
-   sourceExpression, boundaryData},
+   components, reducedCombinations, remainingMasters, evaluatedCombinations,
+   evaluatedResults,
+   sourceExpression, boundaryData, matchingProblem, permittedSymbols,
+   resultSymbols, outerRules, outerMomenta},
   projectionValidation = ValidateIBPFamilyProjectionIR[projection];
   If[FailureQ[projectionValidation], Return[projectionValidation, Module]];
   problems = projectionData["Problems"];
@@ -220,16 +435,46 @@ ibpSourceEvaluationData[
       <|"FamilyMeasure" -> normalization|>
     ], Module]
   ];
+  Do[
+    matchingProblem = SelectFirst[problems,
+      SameQ[#[[1]], evaluation[[2, "ProblemID"]]] &, None];
+    If[matchingProblem === None,
+      Return[ibpSourceEvaluationFailure[
+        "IBPMasterAnalyticEvaluationProblemMissing"], Module]];
+    permittedSymbols = Union[
+      matchingProblem[[2, "Parameters"]],
+      analyticExpressionScalarSymbols[matchingProblem[[2, "Dimension"]]]];
+    resultSymbols = Union[
+      analyticExpressionScalarSymbols[evaluation[[2, "Expression"]]],
+      analyticExpressionScalarSymbols[evaluation[[2, "KinematicConditions"]]],
+      analyticExpressionScalarSymbols[evaluation[[2, "ConvergenceDomain"]]]];
+    If[! ContainsAll[permittedSymbols, resultSymbols],
+      Return[ibpSourceEvaluationFailure[
+        "IBPMasterAnalyticEvaluationUndeclaredParameters", <|
+          "Integral" -> evaluation[[2, "Integral"]],
+          "Undeclared" -> Complement[resultSymbols, permittedSymbols]|>], Module]],
+    {evaluation, evaluatedObjects}
+  ];
   masterRules = Map[
     Function[evaluation,
       evaluation[[2, "Integral"]] -> evaluation[[2, "Expression"]]
     ],
     evaluatedObjects
   ];
+  outerRules = projectionData["OuterInvariants"];
+  outerMomenta = DeleteDuplicates@Cases[
+    {projectionData["Components"], Last /@ outerRules},
+    _IRMomentum?(
+      MatchQ[#, IRMomentum[_IRDummyMomentum, _IRAlgebraSpace]] &
+    ),
+    {0, Infinity}
+  ];
   resultRules = Flatten[(#["ResultRules"] &) /@ reductionRecords, 1];
-  reducedCombination = projectionData["IntegralCombination"] /. resultRules;
+  components = projectionData["Components"];
+  reducedCombinations =
+    (#["IntegralCombination"] /. resultRules) & /@ components;
   remainingMasters = DeleteDuplicates@Cases[
-    reducedCombination, _IBPIntegralIR, {0, Infinity}
+    reducedCombinations, _IBPIntegralIR, {0, Infinity}
   ];
   If[Complement[remainingMasters, masters] =!= {},
     Return[ibpSourceEvaluationFailure[
@@ -237,19 +482,13 @@ ibpSourceEvaluationData[
       <|"RemainingIntegrals" -> remainingMasters|>
     ], Module]
   ];
-  evaluatedCombination = reducedCombination /. masterRules;
-  If[! FreeQ[evaluatedCombination, _IBPIntegralIR],
+  evaluatedCombinations = (# /. masterRules) & /@ reducedCombinations;
+  If[! FreeQ[evaluatedCombinations, _IBPIntegralIR],
     Return[ibpSourceEvaluationFailure[
       "UnevaluatedIBPMasterRemains",
-      <|"Expression" -> HoldForm[evaluatedCombination]|>
+      <|"Expression" -> HoldForm[evaluatedCombinations]|>
     ], Module]
   ];
-  (* An undeclared-i0 denominator's boundary-value weight must drop out. *)
-  With[{weights = Lookup[projectionData["BoundaryValueWeights"], "Weight"]},
-    If[weights =!= {},
-      evaluatedCombination = Together[evaluatedCombination];
-      If[! FreeQ[evaluatedCombination, Alternatives @@ weights],
-        Return[ibpSourceEvaluationFailure["UndeclaredDistributionDependence"], Module]]]];
   evaluatedResults = resultRules /. Rule[left_, right_] :>
     Rule[left, right /. masterRules];
   If[
@@ -259,24 +498,44 @@ ibpSourceEvaluationData[
       <|"Results" -> evaluatedResults|>
     ], Module]
   ];
-  sourceExpression = If[
-    projectionData["ExternalFactor"] === IRScalar[1],
-    IRScalar[evaluatedCombination],
-    IRProduct[{
-      projectionData["ExternalFactor"],
-      IRScalar[evaluatedCombination]
-    }]
+  sourceExpression = loopScalarSum[
+    MapThread[
+      ibpSourceComponentExpression[#1, #2, outerRules] &,
+      {components, evaluatedCombinations}
+    ]
   ];
+  failure = FirstCase[sourceExpression, item_Failure :> item, None, Infinity];
+  If[FailureQ[failure], Return[failure, Module]];
+  sourceExpression = ibpSourceCanonicalizeWithOuterMomenta[
+    sourceExpression, outerMomenta
+  ];
+  If[FailureQ[sourceExpression], Return[sourceExpression, Module]];
+  (* An undeclared-i0 denominator's boundary-value weight may cancel only
+     after all external-coefficient components have been reassembled. *)
+  With[{weights = Lookup[projectionData["BoundaryValueWeights"], "Weight"]},
+    If[weights =!= {} &&
+        ! FreeQ[sourceExpression, Alternatives @@ weights],
+      Return[ibpSourceEvaluationFailure["UndeclaredDistributionDependence"], Module]]];
   boundaryData = Map[
     Function[evaluation,
-      KeyTake[evaluation[[2]],
-        {"ConvergenceDomain", "KinematicConditions", "AnalyticContinuation"}]
+      <|
+        "ConvergenceDomain" -> ibpSourceAnalyticCondition[
+          evaluation[[2, "ConvergenceDomain"]], outerRules
+        ],
+        "KinematicConditions" -> ibpSourceAnalyticCondition[
+          evaluation[[2, "KinematicConditions"]], outerRules
+        ],
+        "AnalyticContinuation" -> evaluation[[2, "AnalyticContinuation"]]
+      |>
     ],
     evaluatedObjects
   ];
+  failure = FirstCase[boundaryData, item_Failure :> item, None, Infinity];
+  If[FailureQ[failure], Return[failure, Module]];
   <|
     "SourceIntegratedExpression" -> sourceExpression,
-    "AnalyticDomain" -> DeleteDuplicates[boundaryData]
+    "AnalyticDomain" -> DeleteDuplicates[boundaryData],
+    "OuterMomenta" -> outerMomenta
   |>
 ];
 
@@ -284,15 +543,16 @@ AssembleIBPSourceEvaluation[
   projection_IBPFamilyProjectionIR,
   reductions_List,
   evaluations_List
-] := Module[{data},
+] := Module[{data, result},
   data = ibpSourceEvaluationData[projection, reductions, evaluations];
   If[
     FailureQ[data],
     data,
-    IBPSourceEvaluationIR[
+    result = IBPSourceEvaluationIR[
       {projection[[1,1]], "IBPSourceEvaluation"},
       data
-    ]
+    ];
+    ValidateIBPSourceEvaluationIR[result]
   ]
 ];
 
@@ -305,3 +565,94 @@ AssembleIBPSourceEvaluation[projection_, reductions_, evaluations_] :=
       "EvaluationCount" -> If[ListQ[evaluations],Length[evaluations],Missing["NotAList"]]
     |>
   ];
+
+ibpSourceEvaluationConditionList[value_] := DeleteCases[
+  DeleteDuplicates@FixedPoint[
+    Flatten[Replace[#, condition_And :> List @@ condition, {1}], 1] &,
+    If[ListQ[value], value, {value}]
+  ],
+  True
+];
+
+ibpSourceEvaluationContextAdditions[
+  source_IBPSourceEvaluationIR
+] := Module[{domains, conditions, branches},
+  domains = source[[2, "AnalyticDomain"]];
+  conditions = DeleteDuplicates@Flatten[
+    ibpSourceEvaluationConditionList /@
+      Lookup[domains, "KinematicConditions", {}],
+    1
+  ];
+  branches = DeleteDuplicates@Lookup[domains, "AnalyticContinuation", {}];
+  <|
+    "Conditions" -> conditions,
+    "BranchConventions" -> branches
+  |>
+];
+
+ibpSourceRemainingIntegralData[input_Association] := Module[
+  {outer, remaining},
+  outer = Select[
+    input["Integration"]["Variables"],
+    Lookup[#, "Role", None] === "Outer" &
+  ];
+  remaining = KeyDrop[
+    input,
+    {"Expression", "Sources", "SourceBinding", "CalculationTarget",
+      "AnalyticContext"}
+  ];
+  Join[
+    remaining,
+    <|
+      "Integration" -> Join[
+        input["Integration"],
+        <|"Variables" -> outer|>
+      ]
+    |>
+  ]
+];
+
+ibpSourceEvaluationRemainder[
+  projection_IBPFamilyProjectionIR,
+  reductions_List,
+  masterResults_List,
+  input_Association
+] := Module[{remainder},
+  remainder = IBPSourceEvaluationRemainderIR[
+    {projection[[1, 1]], "IBPSourceEvaluationRemainder"},
+    <|
+      "Projection" -> projection,
+      "Reductions" -> reductions,
+      "MasterResults" -> masterResults,
+      "RemainingIntegralData" -> ibpSourceRemainingIntegralData[input]
+    |>
+  ];
+  ValidateIBPSourceEvaluationRemainderIR[remainder]
+];
+
+ibpFinishSourceEvaluation[
+  projection_IBPFamilyProjectionIR,
+  reductions_List,
+  masterResults_List,
+  remainingData_Association
+] := Module[{evaluations, source, expression, additions, outer},
+  If[! AllTrue[masterResults, ListQ],
+    Return[ibpSourceEvaluationFailure[
+      "CompleteIBPSourceMasterEvaluationsRequired"
+    ], Module]
+  ];
+  evaluations = Flatten[masterResults, 1];
+  source = AssembleIBPSourceEvaluation[projection, reductions, evaluations];
+  If[FailureQ[source], Return[source, Module]];
+  expression = canonicalizeIR[source[[2, "SourceIntegratedExpression"]]];
+  If[FailureQ[expression], Return[expression, Module]];
+  additions = ibpSourceEvaluationContextAdditions[source];
+  outer = remainingData["Integration"]["Variables"];
+  If[outer === {},
+    IntegralReductionValue[expression, additions],
+    IntegralReductionRemainder[
+      Append[remainingData, "Expression" -> expression],
+      additions
+    ]
+  ]
+];

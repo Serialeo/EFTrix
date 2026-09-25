@@ -815,10 +815,6 @@ ExpandPhaseSpaceRegion[
       If[AssociationQ[sourceConstraintReduction], sourceConstraintReduction, <||>],
       <|
         "Status" -> finalConstraintStatus,
-        "RegionSupportReduction" -> <|
-          "BeforeExpansion" -> constraintData,
-          "AfterExpansion" -> postConstraintData
-        |>,
         "Diagnostics" -> Join[
           Lookup[sourceConstraintReduction, "Diagnostics", {}],
           Lookup[constraintData, "Diagnostics", {}],
@@ -839,10 +835,6 @@ ExpandPhaseSpaceRegion[
       "SupportTreatment" -> supportTreatment,
       "SourceSupportFactors" -> supportFactors,
       "ExpandedSupportFactors" -> expandedSupport,
-      "ConstraintReduction" -> <|
-        "BeforeExpansion" -> constraintData,
-        "AfterExpansion" -> postConstraintData
-      |>,
       "SourceIdentity" -> <|
         "OnShellPhaseSpaceID" -> id,
         "ProblemID" -> data["ProblemID"],

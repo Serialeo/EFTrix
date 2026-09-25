@@ -24,6 +24,8 @@ ClearAll[
   kiraParseOutputExpression,
   kiraParseMasters,
   kiraCompleteMasterTargets,
+  kiraRunReductionAttempt,
+  kiraEmptyFireFlyFailureQ,
   CompileKiraReductionJob,
   RunKiraReduction
 ];
@@ -291,7 +293,10 @@ kiraRenderTargets[
   ] <> "\n"
 ];
 
-kiraRenderJobs[aliasData_Association] := StringRiffle[
+kiraRenderJobs[
+  aliasData_Association,
+  runFireFly : (True | False)
+] := StringRiffle[
   {
     "jobs:",
     "  - reduce_sectors:",
@@ -300,7 +305,7 @@ kiraRenderJobs[aliasData_Association] := StringRiffle[
     "          - [" <> aliasData["FamilyName"] <> ", integrals]",
     "      reduce_automatic: true",
     "      run_initiate: true",
-    "      run_firefly: true",
+    "      run_firefly: " <> ToLowerCase[ToString[runFireFly]],
     "  - kira2math:",
     "      target:",
     "        - [" <> aliasData["FamilyName"] <> ", integrals]",
@@ -322,7 +327,7 @@ kiraBuildFiles[
     "Kinematics" -> kinematics,
     "IntegralFamilies" -> families,
     "Targets" -> targets,
-    "Jobs" -> kiraRenderJobs[aliasData]
+    "Jobs" -> kiraRenderJobs[aliasData, True]
   |>
 ];
 
@@ -391,7 +396,7 @@ kiraParseOutputExpression[
   parsed = Quiet@Check[
     Block[
       {$Context = "EFTrix`Private`", $ContextPath = {"System`"}},
-      ToExpression[text, InputForm]
+      ToExpression[text, InputForm, HoldComplete]
     ],
     $Failed
   ];
@@ -403,6 +408,11 @@ kiraParseOutputExpression[
   parameterSymbols = Symbol["EFTrix`Private`" <> #] & /@ aliasData["ParameterNames"];
   symbolicSymbols = Symbol["EFTrix`Private`b" <> ToString[# - 1]] & /@
     Keys[problemData["SymbolicIBP"]];
+  If[!ibpBackendHeldOutputSafeQ[parsed,
+      Join[{familySymbol,dimensionSymbol},parameterSymbols,symbolicSymbols]],
+    Return[kiraBackendFailure["KiraResultExpressionUnsupported",
+      <|"Payload"->text|>]]];
+  parsed = ReleaseHold[parsed];
   family = problemData["Family"];
   parsed = With[{head = familySymbol, familyName = family},
     parsed /. HoldPattern[head[indices__Integer]] :>
@@ -449,13 +459,20 @@ kiraCompleteMasterTargets[rules_List, masters_List, targets_List] := Join[
 kiraRestorePropagatorNormalization[rules_List, input_Association] := Module[
   {factors, problemData, weight},
   factors = Lookup[input["PropagatorData"], "Factor"];
+  (* Most families already use Kira's normalization. Preserve Kira's factored
+     rational coefficients byte-for-byte instead of traversing every RHS. *)
+  If[AllTrue[factors, SameQ[#, 1] &], Return[rules, Module]];
   problemData = input["Problem"][[2]];
   weight[integral_IBPIntegralIR] := Times @@ MapThread[
     Power,
     {factors, -ibpIntegralEffectivePowers[integral, problemData]}
   ];
-  Map[Function[rule, rule[[1]] -> Expand[weight[rule[[1]]] *
-    (rule[[2]] /. integral_IBPIntegralIR :> integral/weight[integral])]], rules]
+  (* Multiplying the target weight into a complete sum with Expand duplicates
+     every large common denominator in Kira's coefficients. Keep that weight
+     factored; the reduction validator checks linearity in the masters without
+     expanding their scalar coefficients. *)
+  Map[Function[rule, rule[[1]] -> weight[rule[[1]]] *
+    (rule[[2]] /. integral_IBPIntegralIR :> integral/weight[integral])], rules]
 ];
 
 CompileKiraReductionJob[
@@ -470,22 +487,24 @@ CompileKiraReductionJob[arguments___] := kiraBackendFailure[
   "InvalidKiraReductionCompileInput", <|"Arguments" -> HoldForm[{arguments}]|>
 ];
 
-RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
-  {context,backend,backendData,problem},
-  context=kiraReductionJobContext[data];If[FailureQ[context],Return[context]];
+kiraRunReductionAttempt[
+  workID_,
+  context_Association,
+  jobs_String,
+  runFireFly : (True | False)
+] := Module[{backend,backendData,problem},
   backend=context["Backend"];backendData=backend[[2]];
   problem=context["Problem"];
-  If[!FileExistsQ[backendData["Executable"]] || !FileExistsQ[backendData["FermatExecutable"]],
-    Return[kiraBackendFailure["KiraBackendFilesUnavailable"]]];
   executionWithOwnedWorkspace[backendData["JobDirectory"],"kira",Function[{directory,write,run},Module[
-    {paths,process,outputText,masterText,parsedRules,masters,payload,result,validation},
+    {paths,process,outputText,masterText,parsedRules,masters,payload,result,
+     validation,normalizationRequired},
     paths=kiraJobPaths[directory,context["AliasData"]];
     If[!TrueQ[Quiet@Check[CreateDirectory[paths["Config"]];True,False]],
       Return[kiraBackendFailure["KiraConfigDirectoryCreationFailed"],Module]];
     write[FileNameJoin[{"config","kinematics.yaml"}],context["Files"]["Kinematics"]];
     write[FileNameJoin[{"config","integralfamilies.yaml"}],context["Files"]["IntegralFamilies"]];
     write["integrals",context["Files"]["Targets"]];
-    write["jobs.yaml",context["Files"]["Jobs"]];
+    write["jobs.yaml",jobs];
     process=executionCaptureProcess[run,{"/usr/bin/env","FERMATPATH="<>backendData["FermatExecutable"],
       backendData["Executable"],"--parallel="<>ToString[backendData["Parallel"]],"jobs.yaml"}];
     If[FailureQ[process],Return[process,Module]];
@@ -507,16 +526,64 @@ RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
     parsedRules=kiraCompleteMasterTargets[parsedRules,masters,problem[[2,"Targets"]]];
     payload=ibpValidateReductionRules[parsedRules,masters,problem];
     If[FailureQ[payload],Return[payload,Module]];
-    parsedRules=kiraRestorePropagatorNormalization[payload["Results"],context];
-    payload=ibpValidateReductionRules[parsedRules,masters,problem];
-    If[FailureQ[payload],Return[payload,Module]];
+    normalizationRequired=!AllTrue[
+      Lookup[context["PropagatorData"],"Factor"],SameQ[#,1]&];
+    If[normalizationRequired,
+      parsedRules=kiraRestorePropagatorNormalization[payload["Results"],context];
+      payload=ibpValidateReductionRules[parsedRules,masters,problem];
+      If[FailureQ[payload],Return[payload,Module]]
+    ];
     result=IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
       "Results"->payload["Results"],"Masters"->payload["Masters"],
-      "Backend"-><|"Name"->"Kira","Version"->backend[[1]],
-        "FireFlyRevision"->backendData["FireFlyRevision"],"Parallel"->backendData["Parallel"]|>,
+      "Backend"->Join[
+        <|"Name"->"Kira","Version"->backend[[1]],
+          "RunFireFly"->runFireFly,"Parallel"->backendData["Parallel"]|>,
+        If[runFireFly,<|"FireFlyRevision"->backendData["FireFlyRevision"]|>,<||>]],
       "ProblemSignature"->Hash[problem,"SHA256"]|>];
     validation=ValidateIBPReductionResultIR[result];If[FailureQ[validation],validation,result]
   ]]]
+];
+
+(* FireFly has no coefficient black box when initialization leaves only
+   zero reductions and master identities. Kira can still reduce the same
+   mathematical problem through its ordinary Fermat path. Restrict the
+   fallback to FireFly's own diagnostic and a real nonzero process exit so
+   unrelated execution, output and parsing failures remain visible. *)
+kiraEmptyFireFlyFailureQ[
+  Failure["KiraReductionExecutionFailed",data_Association]
+] := Module[{process,exitCode,diagnostics},
+  process=Lookup[data,"ProcessResult",None];
+  If[!AssociationQ[process],Return[False]];
+  exitCode=Lookup[process,"ExitCode",None];
+  diagnostics=StringRiffle[
+    Replace[
+      Lookup[process,{"StandardOutput","StandardError"},{"",""}],
+      Except[_String]->"",
+      {1}
+    ],
+    "\n"
+  ];
+  IntegerQ[exitCode] && exitCode=!=0 &&
+    StringContainsQ[diagnostics,"Black box has no entries"]
+];
+
+kiraEmptyFireFlyFailureQ[_] := False;
+
+RunKiraReduction[job:KiraReductionJob[workID_,data_Association]] := Module[
+  {context,backendData,primary,fallback},
+  context=kiraReductionJobContext[data];If[FailureQ[context],Return[context]];
+  backendData=context["Backend"][[2]];
+  If[!FileExistsQ[backendData["Executable"]] || !FileExistsQ[backendData["FermatExecutable"]],
+    Return[kiraBackendFailure["KiraBackendFilesUnavailable"]]];
+  primary=kiraRunReductionAttempt[workID,context,context["Files"]["Jobs"],True];
+  If[!kiraEmptyFireFlyFailureQ[primary],Return[primary]];
+  fallback=kiraRunReductionAttempt[
+    workID,context,kiraRenderJobs[context["AliasData"],False],False];
+  If[FailureQ[fallback],
+    kiraBackendFailure["KiraReductionSolverFallbackFailed",<|
+      "PrimaryFailure"->primary,"FallbackFailure"->fallback,"Cause"->fallback|>],
+    fallback
+  ]
 ];
 
 RunKiraReduction[job_] := kiraBackendFailure[

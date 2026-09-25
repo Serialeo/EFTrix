@@ -6,7 +6,8 @@
 
 ClearAll[analyticExpressionScalarSymbols,bareAnalyticExpressionQ,
   bareEvaluationFailure,bareEvaluationSourceBinding,bareAnalyticContext,
-  bareMergeAnalyticContexts,bareAnalyticContextQ,ValidateBareIntegralEvaluationIR];
+  bareMergeAnalyticContexts,bareAnalyticContextQ,bareAnalyticDefinitionsQ,
+  ValidateBareIntegralEvaluationIR];
 
 (* Mathematical semantics survive evaluation; source objects and transient calculation records
    do not. Initial convergence strips belong to the derivation, not to the
@@ -20,10 +21,16 @@ bareAnalyticContext[tasks_List,definitions_List,conditions_List,branches_List,
   "Conditions"->DeleteCases[DeleteDuplicates[conditions],True],
   "BranchConventions"->DeleteDuplicates[branches]|>;
 
+bareAnalyticDefinitionsQ[definitions_List] :=
+  AllTrue[definitions, MatchQ[#, Rule[_Symbol, _]] &] &&
+  DuplicateFreeQ[First /@ definitions];
+bareAnalyticDefinitionsQ[_] := False;
+
 bareAnalyticContextQ[data_] := AssociationQ[data] &&
   Sort[Keys[data]]===Sort[{"Parameters","Definitions","Conditions","BranchConventions"}] &&
   AllTrue[Values[data],ListQ] &&
   AllTrue[data["Parameters"],MatchQ[#,_IRScalarParameter|_IRExternalVector]&] &&
+  bareAnalyticDefinitionsQ[data["Definitions"]] &&
   FreeQ[data,_Missing|_Failure|$Failed|$Aborted] && FreeQ[data["Conditions"],False];
 
 (* Read scalar dependencies from mathematical operands, never from names or
@@ -37,6 +44,27 @@ analyticExpressionScalarSymbols[IRTensor[_,_List,arguments_List,data_Association
     If[KeyExistsQ[data,"Definition"],analyticExpressionScalarSymbols[data["Definition"]],{}]];
 analyticExpressionScalarSymbols[IRNCProduct[_,values_List]] := Union@@(analyticExpressionScalarSymbols/@values);
 analyticExpressionScalarSymbols[IRTrace[_,body_] | IRMatrixElement[_,_List,body_]] := analyticExpressionScalarSymbols[body];
+analyticExpressionScalarSymbols[
+  IRDeclaredIntegral[variables_List, domains_List, integrand_, properties_Association]
+] := Complement[
+  Union[
+    analyticExpressionScalarSymbols[domains],
+    analyticExpressionScalarSymbols[integrand],
+    analyticExpressionScalarSymbols[
+      Lookup[properties, "VariableDimensions", {}]
+    ],
+    analyticExpressionScalarSymbols[
+      Lookup[properties, "ConvergenceConditions", {}]
+    ]
+  ],
+  variables
+];
+analyticExpressionScalarSymbols[HoldPattern[Function[variables_,body_]]] :=
+  Complement[analyticExpressionScalarSymbols[body],
+    Cases[HoldComplete[variables], symbol_Symbol /;
+      Context[Unevaluated[symbol]] =!= "System`" :> Unevaluated[symbol],
+      {0,Infinity}]];
+analyticExpressionScalarSymbols[HoldPattern[Function[body_]]] := analyticExpressionScalarSymbols[body];
 analyticExpressionScalarSymbols[value_Symbol] := If[Context[value] === "System`", {}, {value}];
 analyticExpressionScalarSymbols[_?AtomQ] := {};
 analyticExpressionScalarSymbols[value_] := Union@@(analyticExpressionScalarSymbols /@ (List@@value));
@@ -53,11 +81,15 @@ bareAnalyticExpressionQ[expression_,context_Association] := Module[{declared,def
 ];
 
 bareMergeAnalyticContexts[contexts_List] := Module[{merged,groups},
+  If[! AllTrue[contexts,bareAnalyticContextQ],
+    Return[bareEvaluationFailure["InvalidBareAnalyticContext"]]];
   merged=AssociationMap[DeleteDuplicates[Flatten[Lookup[contexts,#],1]]&,
     {"Parameters","Definitions","Conditions","BranchConventions"}];
   groups=GatherBy[merged["Parameters"],{Head[#],First[#]}&];
   If[AnyTrue[groups,Length[#]>1&],
     Return[bareEvaluationFailure["ConflictingBareParameterDefinitions"]]];
+  If[! bareAnalyticDefinitionsQ[merged["Definitions"]],
+    Return[bareEvaluationFailure["ConflictingBareAnalyticDefinitions"]]];
   merged
 ];
 

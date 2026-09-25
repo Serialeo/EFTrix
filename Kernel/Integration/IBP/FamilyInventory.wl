@@ -1,6 +1,8 @@
-(* Batch classification of current IBP projections.  The inventory keeps one
+(* Batch routing and classification of current integral tasks and IBP
+   projections. Exact zero and pure-Outer tasks retain their ordinary reduction
+   outcomes. The inventory keeps one
    full representative problem per exact permutation class and compact cores
-   for members. Source coefficients remain available for reconstruction;
+   for family members. Componentwise source coefficients remain available for reconstruction;
    family classification never replaces their individual coefficients. *)
 
 ClearAll[
@@ -58,7 +60,30 @@ ibpFamilyInventoryFailureClasses[records_List] := Module[{groups},
   ]
 ];
 
-ibpFamilyInventoryProjection[item_IntegralTaskIR] := Module[{projection},
+ibpFamilyInventoryProjection[item_IntegralTaskIR] := Module[
+  {validated, input, variables, roles, outcome, projection},
+  validated = ValidateIntegralTaskIR[item];
+  If[FailureQ[validated],
+    Return[<|"Stage" -> "Input", "Failure" -> validated|>, Module]
+  ];
+  input = integralTaskMathematicalInput[item, bareEvaluationSourceBinding[item]];
+  variables = input["Integration"]["Variables"];
+  roles = Lookup[variables, "Role", None];
+  If[input["Expression"] === IRScalar[0] ||
+      (variables =!= {} && AllTrue[roles, SameQ[#, "Outer"] &]),
+    outcome = integralEvaluateMethod[input, IntegralReductionOutcome, <||>];
+    If[FailureQ[outcome],
+      Return[<|"Stage" -> "Reduction", "Failure" -> outcome|>, Module]
+    ];
+    validated = integralReductionOutcomeCheck[outcome];
+    Return[
+      If[FailureQ[validated],
+        <|"Stage" -> "Reduction", "Failure" -> validated|>,
+        <|"Stage" -> "NonIBP", "Outcome" -> outcome|>
+      ],
+      Module
+    ]
+  ];
   projection = BuildIBPFamilyProjection[item];
   If[
     FailureQ[projection],
@@ -177,7 +202,8 @@ ibpFamilyInventoryFinalizeClasses[classes_List] := MapIndexed[
 ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
   progress_Function:Function[{event,index},Null]] := Module[
   {
-    inputOffset, classes, failures, unclassified, sources, projectionCount, problemCount,
+    inputOffset, classes, failures, unclassified, sources, nonIBPOutcomes,
+    projectionCount, problemCount,
     keyToClass, inputIndex, item, projected, projection, problems, inputID,
     problem, core, canonical, key, classIndex, representativeCore,
     representativeCanonical, compared,
@@ -188,6 +214,7 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
   failures = baseData["FailureRecords"];
   unclassified = baseData["UnclassifiedProblems"];
   sources = baseData["SourceRecords"];
+  nonIBPOutcomes = baseData["NonIBPOutcomes"];
   projectionCount = baseData["ProjectionCount"];
   problemCount = baseData["ProblemCount"];
   keyToClass = baseData["KeyToClass"];
@@ -207,6 +234,15 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
       progress["Processed",inputIndex];
       Continue[]
     ];
+    If[KeyExistsQ[projected, "Outcome"],
+      AppendTo[nonIBPOutcomes, <|
+        "InputIndex" -> inputIndex,
+        "InputID" -> inputID,
+        "Outcome" -> projected["Outcome"]
+      |>];
+      progress["Processed",inputIndex];
+      Continue[]
+    ];
     projection = projected["Projection"];
     projectionCount++;
     problems = IBPFamilyProjectionProblems[projection];
@@ -221,8 +257,7 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
     AppendTo[sources, <|
       "InputIndex" -> inputIndex,
       "InputID" -> inputID,
-      "IntegralCombination" -> projection[[2,"IntegralCombination"]],
-      "ExternalFactor" -> projection[[2,"ExternalFactor"]],
+      "Components" -> projection[[2,"Components"]],
       "FamilyMeasure" -> projection[[2,"FamilyMeasure"]]
     |>];
     projected=.; projection=.;
@@ -306,6 +341,7 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
     "FailureRecords" -> failures,
     "UnclassifiedProblems" -> unclassified,
     "SourceRecords" -> sources,
+    "NonIBPOutcomes" -> nonIBPOutcomes,
     "Classes" -> classes,
     "KeyToClass" -> keyToClass
   |>
@@ -315,7 +351,7 @@ ibpFamilyInventoryValidateBuilderData[data_Association] := Module[
   {required, missing, unknown, classes, keys},
   required = {
     "InputOffset", "InputCount", "ProjectionCount", "ProblemCount", "FailureRecords",
-    "UnclassifiedProblems", "SourceRecords", "Classes", "KeyToClass"
+    "UnclassifiedProblems", "SourceRecords", "NonIBPOutcomes", "Classes", "KeyToClass"
   };
   missing = Select[required, ! KeyExistsQ[data, #] &];
   unknown = Complement[Keys[data], required];
@@ -334,6 +370,7 @@ ibpFamilyInventoryValidateBuilderData[data_Association] := Module[
       ! ListQ[data["FailureRecords"]] ||
       ! ListQ[data["UnclassifiedProblems"]] ||
       ! ListQ[data["SourceRecords"]] ||
+      ! ListQ[data["NonIBPOutcomes"]] ||
       ! ListQ[data["Classes"]] || ! AssociationQ[data["KeyToClass"]],
     Return[ibpFamilyInventoryFailure[
       "InvalidIBPFamilyInventoryBuilderData",
@@ -519,6 +556,7 @@ BeginIBPFamilyInventory[inputOffset_Integer : 0] /; inputOffset >= 0 :=
   "FailureRecords" -> {},
   "UnclassifiedProblems" -> {},
   "SourceRecords" -> {},
+  "NonIBPOutcomes" -> {},
   "Classes" -> {},
   "KeyToClass" -> <||>
 |>];
@@ -560,6 +598,7 @@ ibpFamilyInventoryFinalizeData[data_Association] := Module[
     "FailureClasses" -> ibpFamilyInventoryFailureClasses[data["FailureRecords"]],
     "UnclassifiedProblems" -> data["UnclassifiedProblems"],
     "SourceRecords" -> data["SourceRecords"],
+    "NonIBPOutcomes" -> data["NonIBPOutcomes"],
     "Classes" -> finalizedClasses
   |>;
   result = IBPFamilyInventoryIR[
@@ -573,6 +612,8 @@ ibpFamilyInventoryFinalizeData[data_Association] := Module[
   resultValidation=ibpFamilyInventoryValidateAccounting[resultData];
   If[FailureQ[resultValidation],Return[resultValidation,Module]];
   resultValidation=ibpFamilyInventoryValidateSources[resultData];
+  If[FailureQ[resultValidation],Return[resultValidation,Module]];
+  resultValidation=ibpFamilyInventoryValidateNonIBPOutcomes[resultData];
   If[FailureQ[resultValidation],resultValidation,result]
 ];
 
@@ -717,7 +758,10 @@ ibpFamilyInventoryMergeValidated[inventories_List, expectedInputCount_Integer] /
           builderData["UnclassifiedProblems"],
           data["UnclassifiedProblems"]
         ],
-        "SourceRecords" -> Join[builderData["SourceRecords"], data["SourceRecords"]]
+        "SourceRecords" -> Join[builderData["SourceRecords"], data["SourceRecords"]],
+        "NonIBPOutcomes" -> Join[
+          builderData["NonIBPOutcomes"], data["NonIBPOutcomes"]
+        ]
       |>
     ];
     Do[

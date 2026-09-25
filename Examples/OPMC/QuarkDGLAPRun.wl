@@ -8,7 +8,7 @@
 Get[FileNameJoin[{DirectoryName[$InputFileName], "QuarkDGLAPCalculation.wl"}]];
 
 Module[
-  {arguments, order, workers, executables, packages, qgrafDirectory, kiraDirectory,
+  {arguments, order, workers, executables, qgrafDirectory, formDirectory, kiraDirectory,
    graphs, result, summary},
   arguments = Drop[$CommandLine,
     FirstPosition[$CommandLine, "-script", {Length[$CommandLine] - 1}][[1]] + 1];
@@ -17,7 +17,6 @@ Module[
   If[! IntegerQ[order] || order < 0 || ! IntegerQ[workers] || workers < 1,
     Print["Usage: QuarkDGLAPRun.wl [order>=0] [workers>=1]"]; Exit[64]];
   executables = EFTrixRuntime`$Configuration["Executables"];
-  packages = EFTrixRuntime`$Configuration["WolframPackages"];
   qgrafDirectory = CreateDirectory[];
   graphs = WithCleanup[
     GenerateMatrixElementGraphs[
@@ -29,24 +28,26 @@ Module[
   Print["Forward graphs: ", Length[graphs[[1, "ForwardGraphs"]]],
     "  cuts: ", Length[graphs[[1, "CutGraphs"]]]];
 
+  formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
   result = WithCleanup[
     OPMCQuarkDGLAPCalculation[graphs, <|
+      "CliffordBackend" -> FORMBackend["5.0.2", <|
+        "Executable" -> executables["FORM"], "Flavor" -> "FORM",
+        "JobDirectory" -> formDirectory|>],
       "IBPBackend" -> KiraBackend["3.1", <|
         "Executable" -> executables["Kira"],
         "FermatExecutable" -> executables["Fermat"],
         "JobDirectory" -> kiraDirectory, "Parallel" -> workers,
         "FireFlyRevision" -> "kira-3.1-subproject"|>],
-      "DifferentialBackend" -> LibraBackend["1.23", <|
-        "PackageFile" -> packages["Libra"], "ExpansionDimension" -> 4|>],
       "ParallelWorkers" -> workers|>],
+    DeleteDirectory[formDirectory, DeleteContents -> True];
     DeleteDirectory[kiraDirectory, DeleteContents -> True]];
 
   If[FailureQ[result],
     summary = BareCalculationFailureSummary[result, graphs] /.
       IRAlgebraSpace[name_, _] :> name;
     Print["Failure chain: ", summary["Chain"]];
-    Print["Stage: ", summary["Stage"], "  realization: ", summary["RealizationIndex"]];
     Scan[Print["Cut ", #["CutIndex"], " (QGRAF diagram ", #["QGRAFDiagramNumber"], "): ",
       InputForm[#["CutParticles"]]] &, summary["Cuts"]];
     Print["Innermost: ", summary["Innermost"]];

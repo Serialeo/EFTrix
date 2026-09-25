@@ -12,8 +12,15 @@ bareAssemblyDiagramQ[row_Association] := Module[{t,vertices,edges,ids},
   vertices=t["Vertices"];edges=t["Edges"];ids=Lookup[vertices,"VertexNumber",{}];
   VectorQ[ids,IntegerQ] && DuplicateFreeQ[ids] &&
     AllTrue[vertices,ContainsAll[Keys[#],{"VertexNumber","Kind","ContourBranch","Fields"}] && ListQ[#["Fields"]]&] &&
-    AllTrue[edges,ContainsAll[Keys[#],{"EdgeNumber","SourceVertex","TargetVertex","Field","Sector"}] &&
-      IntegerQ[#["EdgeNumber"]] && ContainsAll[ids,Lookup[#,{"SourceVertex","TargetVertex"}]]&] &&
+    AllTrue[edges,ContainsAll[Keys[#],{"EdgeNumber","SourceVertex","SourceLeg",
+        "TargetVertex","TargetLeg","Field","Sector"}] &&
+      IntegerQ[#["EdgeNumber"]] && ContainsAll[ids,Lookup[#,{"SourceVertex","TargetVertex"}]] &&
+      IntegerQ[#["SourceLeg"]] && #["SourceLeg"]>0 &&
+      IntegerQ[#["TargetLeg"]] && #["TargetLeg"]>0&] &&
+    AllTrue[vertices,Function[v,With[{id=v["VertexNumber"]},
+      Sort[Join[Cases[edges,e_Association /; e["SourceVertex"]===id :> e["SourceLeg"]],
+        Cases[edges,e_Association /; e["TargetVertex"]===id :> e["TargetLeg"]]]] ===
+        Range[Length[v["Fields"]]]]]] &&
     DuplicateFreeQ[Lookup[edges,"EdgeNumber",{}]] && IntegerQ[t["LoopOrder"]]
 ];
 bareAssemblyDiagramQ[_] := False;
@@ -53,10 +60,10 @@ bareAssemblyResultCheck[result:BareIntegralAssemblyResult[data_Association],chec
   If[!IntegerQ[data["ProblemSignature"]] || !AssociationQ[summary] ||
       Sort[Keys[summary]]=!=Sort[{"Model","Name","LoopOrder","EFTPower"}] ||
       !IntegerQ[summary["LoopOrder"]] || summary["LoopOrder"]<0 ||
-      !MatchQ[tasks,{___IntegralTaskIR}] || !DuplicateFreeQ[First/@tasks] ||
+      !MatchQ[tasks,{__IntegralTaskIR}] || !DuplicateFreeQ[First/@tasks] ||
       !AssociationQ[data["IntegrationContext"]] ||
       Complement[Keys[data["IntegrationContext"]],Keys[$integralContextFields]]=!={} ||
-      !MatchQ[diagrams,{___Association}] || !MatchQ[contributions,{___Association}] ||
+      !MatchQ[diagrams,{__Association}] || !MatchQ[contributions,{__Association}] ||
       !FreeQ[result,_Failure|$Failed|$Aborted],
     Return[Failure["InvalidBareIntegralAssemblyData",<||>]]];
   If[TrueQ[checkTasks],
@@ -85,9 +92,11 @@ bareAssemblyResultCheck[result:BareIntegralAssemblyResult[data_Association],chec
     Return[Failure["BareAssemblyRetainedCutsMismatch",<||>]]];
   If[AssociationQ[data["Classification"]],
     classes=data["Classification"]["Contributions"];born=data["Classification"]["Born"];
-    If[!And@@MapThread[Function[{c,row},
-        row["AdditionalFinalStateMultiplicity"]===Length[c["Particles"]]-born["CutParticleMultiplicity"] &&
-        row["BranchLoopOrders"]===tasks[[First[c["TaskNumbers"]],2,"ContributionIdentity","ContributionMetadata","BranchLoopOrders"]]],
+    If[!And@@MapThread[Function[{c,row},Module[{additional},
+        additional=contributionParticleMultisetDifference[c["Particles"],born["ParticleContent"]];
+        !MissingQ[additional] &&
+        row["AdditionalFinalStateMultiplicity"]===Length[additional] &&
+        row["BranchLoopOrders"]===tasks[[First[c["TaskNumbers"]],2,"ContributionIdentity","ContributionMetadata","BranchLoopOrders"]]]],
         {contributions,classes}],Return[Failure["AssemblyClassificationCutMismatch",<||>]]]];
   result
 ];

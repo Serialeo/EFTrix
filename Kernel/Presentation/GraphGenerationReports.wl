@@ -29,28 +29,19 @@ graphReportEndpoint[diagram_Integer,vertex_Integer,leg_Integer] :=
     reportMath["(v_{"<>ToString[vertex]<>"},"<>ToString[leg]<>")"]<>"</a>";
 
 graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,cuts_List,classification_] := Module[
-  {data=graph[[2]],vertices,edges,indices,legs,vertexRows,edgeRows,kind,cutRows,row,
-   endpoints,orientation,vertex,leg,field,pair,attached,expected},
-  vertices=data["Vertices"];edges=data["Edges"];
-  indices=AssociationThread[First/@vertices,Range[Length[vertices]]];
-  legs=AssociationThread[Range[Length[vertices]],ConstantArray[{},Length[vertices]]];
-  edgeRows=MapIndexed[Function[{e,i},
-    orientation=e[[2,"Orientation"]];
-    If[!AssociationQ[orientation] || !ContainsAll[Keys[orientation],{"SourceField","TargetField"}],
-      Throw[Failure["ExplicitPropagatorEndpointFieldsRequired",<||>],reportTag]];
-    pair=Transpose[{{indices[e[[2,"Source"]]],indices[e[[2,"Target"]]]},
-      Lookup[orientation,{"SourceField","TargetField"}]}];
-    endpoints=Map[Function[end,
-      vertex=First[end];field=Last[end];leg=Length[legs[vertex]]+1;
-      AssociateTo[legs,vertex->Append[legs[vertex],field]];
-      graphReportEndpoint[number,vertex,leg]],pair];
-    Prepend[endpoints,reportMath["e_{"<>ToString[First[i]]<>"}"]]],edges];
+  {data=graph[[2]],topology,vertices,edges,indices,vertexRows,edgeRows,kind,cutRows,row,
+   vertex,attached},
+  topology=bareContributionGraphTopology[graph];
+  If[FailureQ[topology],Throw[topology,reportTag]];
+  vertices=topology["Vertices"];edges=topology["Edges"];
+  indices=AssociationThread[Lookup[vertices,"VertexNumber"],Range[Length[vertices]]];
+  edgeRows=MapIndexed[Function[{edge,i},
+    {reportMath["e_{"<>ToString[First[i]]<>"}"],
+      graphReportEndpoint[number,indices[edge["SourceVertex"]],edge["SourceLeg"]],
+      graphReportEndpoint[number,indices[edge["TargetVertex"]],edge["TargetLeg"]]}],edges];
   vertexRows=MapIndexed[Function[{v,i},
-    vertex=First[i];attached=legs[vertex];
-    expected=Replace[v[[2,"Fields"]],{f_,("Incoming"|"Outgoing")}:>f,{1}];
-    If[Sort[attached]=!=Sort[expected],
-      Throw[Failure["GraphReportIncidentFieldsMismatch",<|"VertexNumber"->vertex|>],reportTag]];
-    kind=If[v[[2,"Kind"]]==="Source",Switch[v[[2,"ContourBranch"]],
+    vertex=First[i];attached=v["Fields"];
+    kind=If[v["Kind"]==="Source",Switch[v["ContourBranch"],
       "T","Time-ordered insertion","AntiT","Anti-time-ordered insertion",_,"Operator insertion"],"Interaction vertex"];
     {reportMath["v_{"<>ToString[vertex]<>"}"],kind,
       If[attached==={},"—",StringRiffle[MapIndexed[Function[{f,j},
@@ -59,7 +50,8 @@ graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,
   cutRows=MapIndexed[Function[{c,i},row=graphReportClassification[classification,Hash[c[[1]],"SHA256"]];
     {ToString[First[i]],If[AssociationQ[row],row["WholeContributionClass"],"—"],
       ToString[Length[c[[2,"CutParticles"]]]],
-      StringRiffle[ToString/@Values[c[[2,"ContributionMetadata","BranchLoopOrders"]]]," / "]}],cuts];
+      ToString[c[[2,"ContributionMetadata","BranchLoopOrders","T"]]]<>" / "<>
+        ToString[c[[2,"ContributionMetadata","BranchLoopOrders","AntiT"]]]}],cuts];
   "<section id='diagram-"<>ToString[number]<>"'><h2>Diagram "<>ToString[number]<>"</h2>"<>
     "<p>"<>reportMath["S"]<>": "<>reportMath[reportTeX[data["CombinatorialFactor"]]]<>"</p>"<>
     reportHTMLTable[{"Cut","Class","Final-state particles","Loops in T / anti-T"},cutRows]<>

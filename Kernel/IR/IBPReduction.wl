@@ -20,6 +20,8 @@ ClearAll[
   ibpResultValidation,
   ValidateIBPReductionResultIR,
   ibpFamilyProjectionRequiredKeys,
+  ibpFamilyParameterIntegralQ,
+  ibpFamilyIntegralPolynomialQ,
   ibpFamilyProjectionValidation,
   ValidateIBPFamilyProjectionIR,
   IBPFamilyProjectionProblems,
@@ -239,7 +241,8 @@ ibpProblemValidation[id_, data_Association] := Module[
         kinematicInvariantDimensions[#] =!= 0 &
       ] ||
       ! ListQ[Lookup[data, "BranchConditions", {}]] ||
-      ! ibpReductionExplicitQ[Lookup[data, "BranchConditions", {}]] ||
+      ! analyticConditionStructureQ[Lookup[data, "BranchConditions", {}]] ||
+      MemberQ[Lookup[data, "BranchConditions", {}], False] ||
       ! ibpReductionExplicitQ[data["Dimension"]],
     Return[ibpReductionFailure[
       "InvalidIBPReductionProblemData",
@@ -320,13 +323,58 @@ ValidateIBPReductionResultIR[result_] := ibpReductionFailure[
 (* OuterInvariants: family kinematic symbols standing for covariant scalar
    products of outer momenta, {symbol -> IRScalarProduct[...]}. *)
 ibpFamilyProjectionRequiredKeys = {
-  "Problems", "ExternalFactor", "IntegralCombination", "FamilyMeasure",
+  "Problems", "Components", "FamilyMeasure",
   "BoundaryValueWeights", "OuterInvariants"
 };
 
+ibpFamilyParameterIntegralQ[None] := True;
+ibpFamilyParameterIntegralQ[data_Association] :=
+  Sort[Keys[data]] === Sort[{"Variables", "Domains", "Properties"}] &&
+    ListQ[data["Variables"]] && data["Variables"] =!= {} &&
+    AllTrue[data["Variables"], MatchQ[#, _Symbol] &] &&
+    ! FailureQ[ValidateIRDeclaredIntegral[IRDeclaredIntegral[
+      data["Variables"], data["Domains"], IRScalar[1], data["Properties"]
+    ]]];
+ibpFamilyParameterIntegralQ[_] := False;
+
+(* A projected source is linear unless its loop measure has been split into
+   independently integrated momentum blocks.  The latter is represented by a
+   finite polynomial in family integrals: every monomial contains at most one
+   integral from each family, and no integral may occur in a coefficient or a
+   denominator.  The projection constructor is responsible for proving the
+   underlying loop-block independence before emitting such a product. *)
+ibpFamilyIntegralPolynomialQ[expression_] := Module[
+  {integrals, variables, polynomial, rules, families},
+  If[! ibpReductionExplicitQ[expression], Return[False, Module]];
+  integrals = DeleteDuplicates@Cases[
+    expression, _IBPIntegralIR, {0, Infinity}
+  ];
+  If[integrals === {}, Return[SameQ[expression, 0], Module]];
+  variables = Array[Unique["EFTrix`Private`ibpp$"] &, Length[integrals]];
+  polynomial = Quiet@Check[
+    Expand[expression /. Thread[integrals -> variables]],
+    $Failed
+  ];
+  If[polynomial === $Failed || ! PolynomialQ[polynomial, variables],
+    Return[False, Module]
+  ];
+  rules = Quiet@Check[CoefficientRules[polynomial, variables], $Failed];
+  If[rules === $Failed || rules === {}, Return[False, Module]];
+  families = integrals /. IBPIntegralIR[family_String, _List] :> family;
+  AllTrue[
+    rules,
+    Function[rule,
+      AllTrue[First[rule], MemberQ[{0, 1}, #] &] &&
+        Total[First[rule]] >= 1 &&
+        DuplicateFreeQ[Pick[families, First[rule], 1]]
+    ]
+  ]
+];
+
 ibpFamilyProjectionValidation[id_, data_Association] := Module[
-  {missing, unknown, problems, problemValidations, combination, integrals, families,
-   familyCounts, targets},
+  {missing, unknown, problems, problemValidations, components, combinations,
+   integrals, families,
+   familyCounts, targets, outerInvariants},
   missing = Select[ibpFamilyProjectionRequiredKeys, ! KeyExistsQ[data, #] &];
   unknown = Complement[Keys[data], ibpFamilyProjectionRequiredKeys];
   If[missing =!= {} || unknown =!= {},
@@ -352,11 +400,27 @@ ibpFamilyProjectionValidation[id_, data_Association] := Module[
         "Cause" -> SelectFirst[problemValidations, FailureQ]|>
     ], Module]
   ];
-  If[! ibpReductionExplicitQ[data["ExternalFactor"]] ||
-      ! ibpReductionExplicitQ[data["IntegralCombination"]] ||
+  components = data["Components"];
+  outerInvariants = data["OuterInvariants"];
+  If[! ListQ[components] ||
+      ! AllTrue[components,
+        AssociationQ[#] &&
+          Sort[Keys[#]] === Sort[{
+            "ExternalFactor", "IntegralCombination", "ParameterIntegral"
+          }] &&
+          ibpReductionExplicitQ[Values[#]] &&
+          ibpFamilyIntegralPolynomialQ[#["IntegralCombination"]] &&
+          ibpFamilyParameterIntegralQ[#["ParameterIntegral"]] &] ||
       data["FamilyMeasure"] =!= "MinkowskiDMeasure" ||
       ! MatchQ[data["BoundaryValueWeights"],
-        {KeyValuePattern[{"Weight" -> _Symbol, "Denominators" -> _List}] ...}],
+        {KeyValuePattern[{"Weight" -> _Symbol, "Denominators" -> _List}] ...}] ||
+      ! MatchQ[outerInvariants, {Rule[_Symbol, _] ...}] ||
+      ! DuplicateFreeQ[First /@ outerInvariants] ||
+      ! AllTrue[
+        Last /@ outerInvariants,
+        MatchQ[#, IRScalarProduct[_IRAlgebraSpace, _IRMomentum, _IRMomentum]] &
+      ] ||
+      ! ibpReductionExplicitQ[outerInvariants],
     Return[ibpReductionFailure["InvalidIBPFamilyProjectionData", <|"ID" -> id|>], Module]
   ];
   families = (#[[2, "Family"]] &) /@ problems;
@@ -370,9 +434,9 @@ ibpFamilyProjectionValidation[id_, data_Association] := Module[
     #[[2, "Family"]] -> Length[#[[2, "Propagators"]]] &,
     problems
   ];
-  combination = data["IntegralCombination"];
+  combinations = Lookup[components, "IntegralCombination", {}];
   integrals = DeleteDuplicates@Cases[
-    combination,
+    combinations,
     _IBPIntegralIR,
     {0, Infinity}
   ];
@@ -381,7 +445,8 @@ ibpFamilyProjectionValidation[id_, data_Association] := Module[
     1
   ];
   If[
-    (integrals === {} && !(problems === {} && combination === 0)) ||
+    (integrals === {} && !(problems === {} &&
+        AllTrue[combinations, SameQ[#, 0] &])) ||
       ! AllTrue[
         integrals,
         MatchQ[

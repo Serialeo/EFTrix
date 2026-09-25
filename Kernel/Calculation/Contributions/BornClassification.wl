@@ -3,6 +3,7 @@
    The caller supplies current and tree-Born graph results with explicit physical declarations;
    no minimum of the higher-order sample is used as a hidden Born reference. *)
 ClearAll[contributionParticleContent, contributionWholeCutData,
+  contributionParticleMultisetDifference,
   contributionClassifyCuts, contributionDeclarationSameQ,
   ClassifyCutContributions];
 
@@ -22,6 +23,19 @@ contributionDeclarationSameQ[a_, b_] := Which[
 contributionParticleContent[particles_List] := Module[{content},
   content = (KeyTake[#[[2]], {"Field", "Mode", "Sector"}] &) /@ particles;
   SortBy[content, ToString[#, InputForm] &]
+];
+
+contributionParticleMultisetDifference[current_List, reference_List] := Module[
+  {remaining = current, position},
+  Do[
+    position = FirstPosition[remaining, record_ /; SameQ[record, particle],
+      None, {1}, Heads->False];
+    If[position === None,
+      Return[Missing["ParticlewiseBornCorrespondenceUnavailable"], Module]];
+    remaining = Delete[remaining, position],
+    {particle, reference}
+  ];
+  remaining
 ];
 
 contributionWholeCutData[CutGraphIR[id_, data_Association]] := Module[
@@ -59,16 +73,24 @@ contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
   reference = <|"ParticleContent" -> First[particleContents],
     "CutParticleMultiplicity" -> bornMultiplicity, "ForwardGraphLoopOrder" -> bornLoops,
     "ConnectedComponentCount" -> bornComponents|>;
-  classify[record_] := Module[{s = record["Structure"], r, v, order},
+  classify[record_] := Module[{s = record["Structure"], additional, r, v, order},
     If[record["Context"] =!= First[contexts],
       Return[Failure["BornContributionContextMismatch", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
     If[s["SubtractionRegion"] =!= "None" || s["ContributionStatus"] =!= "Original",
       Return[Failure["OriginalWholeCutContributionRequired", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
-    r = s["CutParticleMultiplicity"] - bornMultiplicity;
+    additional = contributionParticleMultisetDifference[
+      record["ParticleContent"], reference["ParticleContent"]];
+    If[MissingQ[additional],
+      Return[Failure["BornParticleContentMismatch",
+        <|"CutGraphID" -> record["CutGraphID"],
+          "BornParticleContent" -> reference["ParticleContent"],
+          "CutParticleContent" -> record["ParticleContent"]|>], Module]];
+    r = Length[additional];
     v = s["TotalBranchLoopOrder"];
     order = s["ForwardGraphLoopOrder"] - bornLoops -
       record["ConnectedComponentCount"] + bornComponents;
-    If[r < 0 || order < 0 || order =!= r + v,
+    If[r =!= s["CutParticleMultiplicity"] - bornMultiplicity ||
+        order < 0 || order =!= r + v,
       Return[Failure["BornRelativeContributionOrderMismatch", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
     <|"CutGraphID" -> record["CutGraphID"], "ClassificationScope" -> "WholeCutContributionRelativeToBorn",
       "WholeContributionClass" -> If[order === 0, "Born", StringRepeat["R", r] <> StringRepeat["V", v]],

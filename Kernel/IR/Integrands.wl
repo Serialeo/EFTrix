@@ -14,8 +14,6 @@ ClearAll[
   bareIntegrandMomentumDimension,
   bareIntegrandValidateParameters,
   bareIntegrandRealizationKeyQ,
-  bareIntegrandRealizationChoiceKeys,
-  bareIntegrandSelectedRecordMatchesProvenanceQ,
   bareIntegrandValidateRealization,
   bareIntegrandCutParticleID,
   bareIntegrandCutMeasure,
@@ -30,7 +28,6 @@ bareIntegrandRequiredKeys = {
   "Expression",
   "IntegrationDomainExpression",
   "CutStateMeasurementAppliedQ",
-  "ReductionProvenance",
   "IntegrationMomenta",
   "Dimension",
   "CutMeasureData",
@@ -41,7 +38,6 @@ bareIntegrandRequiredKeys = {
   "Parameters",
   "KinematicRules",
   "LightConeBasis",
-  "CutStateKinematics",
   "PerturbativeOrder",
   "EFTPower",
   "GraphVertexEFTPowers",
@@ -57,8 +53,6 @@ bareIntegrandRequiredKeys = {
   "GraphPerturbativeOrder",
   "CanonicalCutContent",
   "RealizationKey",
-  "ActualRuleProvenance",
-  "SelectedSlotData",
   "ProblemID",
   "MeasurementID",
   "ForwardGraphID",
@@ -154,175 +148,14 @@ bareIntegrandRealizationKeyQ[key_] :=
   ] &&
     FreeQ[key, _Failure | $Failed | _Missing];
 
-bareIntegrandRealizationChoiceKeys[key_List] := Join[
-  key[[2, 2]],
-  key[[3, 2]],
-  key[[4, 2]]
-];
-
-bareIntegrandSelectedRecordMatchesProvenanceQ[
-  selected_Association,
-  provenance_Association
-] := Module[{kind},
-  kind = Lookup[selected, "Kind", Missing["NotSpecified"]];
-  Switch[
-    kind,
-    "SourceVertex",
-      SameQ[
-        {
-          Lookup[provenance, "Kind", Missing[]],
-          Lookup[provenance, "SourceVertexLabel", Missing[]],
-          Lookup[provenance, "SourceVertexID", Missing[]],
-          Lookup[provenance, "SourceKernelTermID", Missing[]],
-          Lookup[provenance, "AssignmentPosition", Missing[]],
-          SortBy[Lookup[provenance, "TermRuleIDs", {}], ToString[FullForm[#], InputForm] &]
-        },
-        {
-          "SourceVertex",
-          Lookup[selected, "ComponentLabel", Missing[]],
-          Lookup[selected, "SourceVertexID", Missing[]],
-          Lookup[selected, "SourceKernelTermID", Missing[]],
-          Lookup[selected, "AssignmentPosition", Missing[]],
-          SortBy[Lookup[selected, "RuleIDs", {}], ToString[FullForm[#], InputForm] &]
-        }
-      ],
-    "BulkVertex",
-      SameQ[
-        {
-          Lookup[provenance, "Kind", Missing[]],
-          Lookup[provenance, "VertexLabel", Missing[]],
-          Lookup[provenance, "RuleID", Missing[]],
-          Lookup[provenance, "AssignmentPosition", Missing[]]
-        },
-        {
-          "BulkVertex",
-          Lookup[selected, "ComponentLabel", Missing[]],
-          Lookup[selected, "RuleID", Missing[]],
-          Lookup[selected, "AssignmentPosition", Missing[]]
-        }
-      ],
-    "VirtualEdge",
-      SameQ[
-        {
-          Lookup[provenance, "Kind", Missing[]],
-          Lookup[provenance, "EdgeLabel", Missing[]],
-          Lookup[provenance, "RuleID", Missing[]],
-          Lookup[provenance, "AssignmentPosition", Missing[]]
-        },
-        {
-          "VirtualEdge",
-          Lookup[selected, "ComponentLabel", Missing[]],
-          Lookup[selected, "RuleID", Missing[]],
-          Lookup[selected, "AssignmentPosition", Missing[]]
-        }
-      ],
-    _, False
-  ]
-];
-
-bareIntegrandValidateRealization[data_Association] := Module[
-  {
-    key,
-    selected,
-    actual,
-    expectedChoiceKeys,
-    selectedChoiceKeys,
-    provenanceByKind,
-    allProvenance,
-    unmatched
-  },
-  key = data["RealizationKey"];
-  selected = data["SelectedSlotData"];
-  actual = data["ActualRuleProvenance"];
-  If[! bareIntegrandRealizationKeyQ[key],
-    Return[bareIntegrandFailure[
-      "InvalidBareIntegrandRealizationKey",
-      <|"RealizationKey" -> key|>
-    ]]
-  ];
-  If[! SameQ[First[key], data["CutGraphID"]],
-    Return[bareIntegrandFailure[
-      "BareIntegrandCutGraphRealizationMismatch",
-      <|"CutGraphID" -> data["CutGraphID"], "RealizationKey" -> key|>
-    ]]
-  ];
-  If[
-    ! ListQ[selected] ||
-      ! AllTrue[selected, AssociationQ] ||
-      ! AssociationQ[actual] ||
-      Sort[Keys[actual]] =!= Sort[{"SourceVertices", "BulkVertices", "VirtualEdges"}] ||
-      ! AllTrue[Values[actual], ListQ],
-    Return[bareIntegrandFailure[
-      "InvalidBareIntegrandRealizationProvenance",
-      <|"SelectedSlotData" -> selected, "ActualRuleProvenance" -> actual|>
-    ]]
-  ];
-  expectedChoiceKeys = bareIntegrandRealizationChoiceKeys[key];
-  selectedChoiceKeys = If[
-    selected === {},
-    {},
-    Lookup[selected, "ChoiceKey", Missing["NotSpecified"]]
-  ];
-  If[
-    MemberQ[selectedChoiceKeys, _Missing] ||
-      ! DuplicateFreeQ[selectedChoiceKeys] ||
-      ! SameQ[expectedChoiceKeys, selectedChoiceKeys],
-    Return[bareIntegrandFailure[
-      "BareIntegrandRealizationChoiceMismatch",
-      <|
-        "RealizationChoiceKeys" -> expectedChoiceKeys,
-        "SelectedChoiceKeys" -> selectedChoiceKeys
-      |>
-    ]]
-  ];
-  provenanceByKind = <|
-    "SourceVertex" -> actual["SourceVertices"],
-    "BulkVertex" -> actual["BulkVertices"],
-    "VirtualEdge" -> actual["VirtualEdges"]
-  |>;
-  allProvenance = Join @@ Values[provenanceByKind];
-  If[selected === {} || allProvenance === {},
-    Return[bareIntegrandFailure[
-      "EmptyBareIntegrandActualProvenance",
-      <|"SelectedSlotData" -> selected, "ActualRuleProvenance" -> actual|>
-    ]]
-  ];
-  If[Length[allProvenance] =!= Length[selected],
-    Return[bareIntegrandFailure[
-      "BareIntegrandRealizationProvenanceCountMismatch",
-      <|
-        "SelectedCount" -> Length[selected],
-        "ProvenanceCount" -> Length[allProvenance]
-      |>
-    ]]
-  ];
-  unmatched = Select[
-    selected,
-    Function[record,
-      With[
-        {
-          candidates = Lookup[
-            provenanceByKind,
-            Lookup[record, "Kind", Missing["NotSpecified"]],
-            {}
-          ]
-        },
-        Count[
-          candidates,
-          provenance_Association /;
-            bareIntegrandSelectedRecordMatchesProvenanceQ[record, provenance]
-        ] =!= 1
-      ]
-    ]
-  ];
-  If[
-    unmatched === {},
-    True,
-    bareIntegrandFailure[
-      "BareIntegrandUnmatchedActualProvenance",
-      <|"SelectedRecords" -> unmatched, "ActualRuleProvenance" -> actual|>
-    ]
-  ]
+bareIntegrandValidateRealization[data_Association] := Module[{key=data["RealizationKey"]},
+  If[!bareIntegrandRealizationKeyQ[key],
+    Return[bareIntegrandFailure["InvalidBareIntegrandRealizationKey",
+      <|"RealizationKey"->key|>]]];
+  If[First[key]=!=data["CutGraphID"],
+    Return[bareIntegrandFailure["BareIntegrandCutGraphRealizationMismatch",
+      <|"CutGraphID"->data["CutGraphID"],"RealizationKey"->key|>]]];
+  True
 ];
 
 bareIntegrandCutParticleID[CutParticleIR[id_, _Association]] := id;
@@ -482,7 +315,6 @@ bareIntegrandValidateAuxiliaryContract[data_Association] := Module[
   ];
   If[
     ! ListQ[data["KinematicRules"]] ||
-      ! AssociationQ[data["CutStateKinematics"]] ||
       ! contributionMetadataValidQ[data["ContributionMetadata"]] ||
       ! ListQ[data["GraphVertexEFTPowers"]] ||
       ! ListQ[data["OpenIndices"]] ||
@@ -491,7 +323,6 @@ bareIntegrandValidateAuxiliaryContract[data_Association] := Module[
       "InvalidBareIntegrandStructuralMetadata",
       <|
         "KinematicRules" -> data["KinematicRules"],
-        "CutStateKinematics" -> data["CutStateKinematics"],
         "ContributionMetadata" -> data["ContributionMetadata"],
         "GraphVertexEFTPowers" -> data["GraphVertexEFTPowers"],
         "OpenIndices" -> data["OpenIndices"],

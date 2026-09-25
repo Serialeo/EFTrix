@@ -17,11 +17,49 @@ EFTrix 是面向高圈的有效场论矩阵元计算框架。架构以一般圈�
    \mathcal R_c(\ell,k;\boldsymbol\rho).
 \]
 
-这里 \(c\) 是一个完整的图及其物理 cut，\(a\) 是同一拓扑上源项、顶点和 Wilson 线附着的具体组合；\(\ell\) 和 \(k\) 分别表示独立虚圈动量与 cut 动量。\(\mathcal I\) 包含耦合、传播子、指标收缩、统计符号与对称因子；\(\mathcal M\) 是测量权重；\(\mathcal R\) 是实际进入被积式的正则化因子。积分域 \(\Omega_c\) 和测度 \(\mathrm d\mu_c\) 保留在壳条件、正能量支撑、运动学约束及归一化。
+这里 \(c\) 是一个完整的图及其物理 cut，\(a\) 是同一 cut 上源项、顶点规则和 Wilson 线附着的一次内部组装选择；\(\ell\) 和 \(k\) 分别表示独立虚圈动量与 cut 动量。\(\mathcal I\) 包含耦合、传播子、指标收缩、统计符号与对称因子；\(\mathcal M\) 是测量权重；\(\mathcal R\) 是实际进入被积式的正则化因子。积分域 \(\Omega_c\) 和测度 \(\mathrm d\mu_c\) 保留在壳条件、正能量支撑、运动学约束及归一化。
 
 这个分解用于说明物理来源。进入积分层的表达式已经乘入测量、测度、支撑与 regulator 因子，数学模块不会再次相乘。一般维数及其他 regulator 参数 \(\boldsymbol\rho\) 保留到最终解析结果，连同极点、定义域和分支约定一起交付。
 
 **Bare 的终点是全部原始贡献积分后的总和。** 它不执行 regulator 极限、Laurent 展开、区域减除、反项或重整化。EFT power counting 与 loop order 分别控制低能展开和量子修正；模型声明二者的物理含义，通用层不从圈数推断 EFT 缩放。
+
+### 1.1 术语、基数与可见性
+
+下表是本项目中这些词的权威含义。对象名称的单数形式不表示各层一一对应；尤其不能把一个物理 cut、一个执行任务、一个标量积分和一个积分族互相等同。
+
+| 术语 | 权威含义 | 与相邻层的关系 | 默认可见性 |
+| --- | --- | --- | --- |
+| 物理 cut（`CutGraphIR`） | 一个前向图在 T／AntiT 两支之间的物理切分，以及由此确定的共同在壳中间态、分支归属和 cut 图身份。它定义“哪一个物理贡献”，但此时还没有完成积分。 | 一个前向图可以有多个物理 cut；一个物理 cut 的完整贡献可以需要多个内部积分任务。 | 可出现在物理报告中，以 cut 图、cut 粒子和物理分类表示。 |
+| 完整 cut 贡献 \(\mathcal C_c\) | 同一 `CutGraphID` 的全部内部组装项、源积分、族积分、master 和外层积分完成后的精确和。只有这个对象才称为“该 cut 的结果”。 | 每个物理 cut 恰有一个完整 cut 贡献；它通常是多个积分的线性组合，不等于一个标量积分。 | 用户可见的物理结果；未完成时只能报告真实的剩余数学对象。 |
+| realization（组装实现项） | 固定物理 cut 后，对编译得到的源规则、相互作用规则、Wilson 线槽位及附着方式所作的一次相容选择，由组装器产生一个瞬态被积式成员。它不是新的物理过程，也不是独立的科学结果。 | 一个 cut 可有多个 realization；相同积分上下文中的成员先精确相加，再形成源积分任务。realization 数不能用来计数物理贡献或积分族。 | 仅限内部调度与开发诊断；不进入常规报告、阶段科学产物或最终结果。 |
+| 源积分任务（`IntegralTaskIR`） | 将一个 cut 中具有同一积分变量、域、测度、支撑、处方和外层结构的成员聚合后形成的精确计算封装。其 `Expression` 可以是一个和式，因此名称中的 task 不表示“一个标量积分”。 | 一个 cut 可以产生一个或多个 task；一个 task 投影后可以为零、属于一个族，或分解为多个族问题。task 通过 cut 签名回联物理 cut。 | 内部执行对象；只可在显式请求的低层阶段数据或开发诊断中出现。 |
+| 族投影分量（`IBPFamilyProjectionIR.Components`） | 一个不依赖族积分动量的外部因子、一个 IBP 标量积分的有限多项式，以及可选的精确参数积分绑定。通常它是线性组合；仅当积分变量、被积式、cut／处方和测度已严格分成独立 loop blocks 时，一个单项才是各 block 积分的乘积。若源是 (E_1L_1+E_2L_2)，它保存两个分量，而不会把 (E_i) 塞进普通标量系数。 | 一个 task 可产生多个投影分量；全部分量引用该投影实际构造的族问题，约化和 master 代入后按原外部因子、独立 block 乘积及参数积分精确回装。 | 内部数学数据；显式投影或约化阶段可以查看。 |
+| 非 IBP 结果（`NonIBPOutcomes` 中的 `IntegralReductionOutcome`） | 在族投影前已经由通用积分路由确定的真实结果：严格零是 `Value`，没有内层族积分而只剩外层变量的是 `Remainder`。它不是投影失败或被丢弃的任务。 | inventory 的每个输入恰由 `SourceRecords`、`NonIBPOutcomes` 或 `FailureRecords` 之一覆盖；`ProjectionCount` 只计实际尝试并建立的族投影。 | 内部路由与来源回装数据；常规物理报告只展示其最终 cut 归属。 |
+| IBP 标量积分（`IBPIntegralIR`，记为 \(I_{f\boldsymbol\nu}\)） | 固定积分族 \(f\) 中由整数指标向量 \(\boldsymbol\nu\) 指定的一个格点积分；符号基准幂另由族数据携带。 | 一个 task 通常含多个标量积分的精确线性组合；严格独立的 loop blocks 可形成不同 family 积分的乘积。同一标量积分也可从多个 cut 获得不同系数。 | 数学中间对象；不作为物理 cut 结果展示。 |
+| IBP 族问题（`IBPReductionProblemIR`） | 一套固定的 loop／external 动量、分母坐标、cut mask、极点处方、测度语义和目标标量积分集合。族是容纳许多指标积分的坐标系统，不是一个积分。 | 一个 task 可以因和式、部分分式或不同分母闭包产生多个族问题；一个族问题通常含多个 target integrals。 | 仅在显式约化阶段或开发诊断中可见。 |
+| 代表族／公共族 | 在保持测度、支撑、cut mask、处方、外动量身份和解析条件的精确变量映射下，若干 IBP 族问题的等价类及其规范代表。 | 多个 task、多个物理 cut 可以映射到同一代表族，也允许一个代表族只有一个成员。物理 cut 不“装在族里”，而是通过系数 \(A_{cf\boldsymbol\nu}\) 指向族中的积分。 | 内部数学组织；常规物理报告不得用代表族数量代替 cut 数量或完成度。 |
+| IBP `Cut` 字段／cut mask | 与族分母一一对应的 reverse-unitarity 二进制标记，说明哪些分母表示 cut delta。 | 它属于一个族的积分定义，不是 `CutGraphIR`、`CutGraphID` 或完整物理 cut 贡献。 | 内部数学数据；显式约化输入中可以查看。 |
+| master integral | IBP 关系选出的标量积分基元素。master 身份本身不是解析积分值；只有边界、分支和解析延拓全部确定后才得到 `FamilyIntegralEvaluationIR`。 | 多个目标积分和多个 cut 可以共享同一个 master；各 cut 的系数必须分别保留到回装完成。 | 可出现在显式约化结果中；常规最终物理报告只展示代入完整解析值后的 cut 与 Bare 结果。 |
+| 裸矩阵元（`BareMatrixElementIR`） | 当前请求的全部完整 cut 贡献在一般维数和 regulator 下的积分后精确总和。 | \(\mathcal B=\sum_c\mathcal C_c\)。任何内部计数都不能替代完整 cut 覆盖与积分完成。 | 最终用户结果。 |
+
+各层的精确关系是
+
+\[
+  \mathcal K_c=\sum_{r\in\mathcal R_c}\mathcal K_{cr},
+  \qquad
+  \mathcal C_c
+   =\sum_{t\in\mathcal T_c}\mathcal E_{ct}
+   =\sum_{f,\boldsymbol\nu}
+      A_{cf\boldsymbol\nu}\,I_{f\boldsymbol\nu},
+  \qquad
+  \mathcal B=\sum_c\mathcal C_c.
+\]
+
+其中 \(\mathcal K_c\) 是 cut \(c\) 的积分前完整核，\(\mathcal E_{ct}\) 是内部 task \(t\) 所代表的精确积分贡献，\(\mathcal R_c\) 和 \(\mathcal T_c\) 分别是内部 realization 与 task 集合；这些内部划分在精确聚合和回装后消失。完成度只能按物理 cut 的完整来源覆盖和实际积分结果判断，不能从 realization、task、family problem、代表族或 master 的数量推断。
+
+上式以连通积分 block 的线性项作简写；若一个 task 已严格分解为独立 blocks，对应项是 \(A_{c\alpha}\prod_{b\in B_\alpha}I_{f_b\boldsymbol\nu_b}\)。各因子分别约化后仍按原乘积回装，不能把它改写成不同 family 之间的线性和。
+
+常规用户输出只使用物理请求、前向图／物理 cut、完整 cut 贡献和最终 Bare 等科学概念。realization 编号、task 编号、worker、调度 stage 和 family class 编号只属于内部日志；错误报告应定位物理 cut 并展示尚未处理的数学结构，不以这些内部编号解释物理结果。用户明确请求分阶段约化数据时，可以查看标量积分、族和 master，但这些对象必须标明为数学中间结果。
 
 ## 2. 自动化主流程
 
@@ -100,6 +138,8 @@ Grassmann 配对决定费米统计符号。AntiT 的伴随同时作用于指标�
 
 约束消元和坐标替换同时变换核、测度、Jacobian 与支撑。生产源只参数化显式 cut-state 约束实际涉及的 cut 动量；未受这些约束的 cut 动量保持全维在壳表示，不能因同一贡献还含有其他受约束 cut 动量而一并降维。已经消去的自由度不能重新充当独立族动量。积分域独立保存，被积式代数收缩为零不会使域的定义消失。源积分携带这些完整数学数据，随后统一进入族投影与系数合并。
 
+光锥基必须显式声明哪些零向量为未来指向；单纯的零模、归一化和投影名称不足以消去正能 theta。当一个无质量正能外层动量的一个正光锥分量和全部横向分量被独立 delta 精确固定，且表达式中的约束、在壳 delta、正能 theta 和测度与该元数据逐一相符时，通用外层模块按 \(\mathrm d^Dk\,\delta_+(k^2)=\mathrm dk^+\,\mathrm d^{D-2}k_\perp/(2k^+)\) 直接求值。两个在壳 delta 通常仍留下 \(D-2\) 维角积分，不属于这个完全固定形式。
+
 ### 4.3 区域展开是独立的物理操作
 
 相空间约束消元不改变 EFT 区域；区域展开则根据模型声明的缩放取指定低能极限。区域操作同时展开积分核、测度与支撑。zero-bin／overlap 的组合系数由重叠子集的容斥关系确定，不由积分结果是否为零决定。
@@ -121,12 +161,12 @@ Bare 终端接收未作区域减除的源。区域贡献不会因为含有相同
 
 积分层处理的是“表达式＋变量与域＋假设＋支撑＋处方”。图号、模型名、R/V 分类和物理圈阶不构成算法选择条件。同一数学形式由同一个模块处理，即使它来自不同 EFT 或不同观测量。
 
-表示变换将各源写成外层权重与内层族积分的线性组合。测量依赖总动量时固定总动量，依赖单个被测粒子时保留该粒子的动量；选择来自实际表达式。只有不依赖内层积分变量的因子才能移到外层。
+表示变换将各源写成外层权重与内层族积分的有限表达式；连通 loop block 内是线性组合，严格独立的多个 block 按积分乘积回装。测量依赖总动量时固定总动量，依赖单个被测粒子时保留该粒子的动量；选择来自实际表达式。只有不依赖内层积分变量的因子才能移到外层。
 
 ```mermaid
 flowchart TD
     S["完整源积分集合"] --> Separate["根据实际测量与 regulator<br/>精确分离外层变量和内层积分"]
-    Separate --> Form{"内层核可直接写成<br/>族积分线性组合？"}
+    Separate --> Form{"内层核可直接写成<br/>族积分有限表达式？"}
     Form -->|"可以"| Project["构造全维积分族<br/>cut 使用 reverse unitarity 表示"]
     Form -->|"需要变换"| Transform["执行适用的精确表示变换<br/>保留原测量、regulator 与处方"]
     Transform --> Form
@@ -147,25 +187,31 @@ flowchart TD
 
 ### 6.1 全部源的族表示与系数合并
 
-积分核投影先分离不依赖族积分动量的因子，再建立独立标量积坐标。对 \(L\) 条族积分动量和 \(E\) 条独立外动量，坐标空间包含 \(L(L+1)/2+LE\) 个 loop–loop 与 loop–external 标量积。分母关系、分子标量积和归一化全部进入精确线性组合。
+积分核投影先分离不依赖族积分动量的因子，再建立独立标量积坐标。对 \(L\) 条族积分动量和 \(E\) 条独立外动量，坐标空间包含 \(L(L+1)/2+LE\) 个 loop–loop 与 loop–external 标量积。分母关系、分子标量积和归一化全部进入每个连通 block 的精确线性组合。若实际 target 使用的分母、cut、符号基准幂或其他 loop 依赖把两个动量连接起来，它们仍是同一个 block；只有跨块辅助坐标在所有 target 中均为零、各块各自形成完整坐标基且测度可分时，才把原积分写成 block 积分的乘积。
+
+外部因子与圈积分核的分离是有限线性分解，不要求把整个源表达式全局展开。相空间 delta、theta 或其他不含族积分动量的结构保留在 `Components.ExternalFactor`；`IntegralCombination` 是普通精确系数与 `IBPIntegralIR` 构成的有限多项式，每个单项至多含同一 family 的一个积分原子。跨 family 乘积只由上述独立 loop-block 分解产生，不能从 family 名不同推断。逐 block 处方规范化若翻转线性分母 \(P+i s0\)，须同时按整数指标回装 \((-1)^n\)；二次壳和符号基准幂不作这种翻转。若符号幂分母在标量积坐标中相关，则先在明确的初始收敛域使用 Euler／Feynman 参数恒等式合并相关分母；参数变量、区间、Gamma 权重、收敛条件和亚纯解析延拓随该 component 保留，并在族积分求值后作为真实的 `IRDeclaredIntegral` 回装。
 
 在满足对应分布条件时，reverse unitarity 将 cut 的在壳 delta 表示为带 cut 标记的形式传播子。正能量方向和原始测度仍是积分定义的一部分。cut 标记不能在普通分母消去或部分分式中丢失；线性 eikonal 分母和二次传播子的极点处方也必须一同进入族。
 
 不同源的族通过保持外动量身份、cut、处方及测度的映射归到代表族。公共积分族可以有多个：没有精确等价映射的族分别保留，不能仅因分母形状相似而合并。外层变量、积分域和权重也须经过一致变换，保留不同测量对系数的影响。
 
-用 \(s\) 标记来源，\(f\) 标记代表族及其积分上下文，\(\boldsymbol\nu\) 标记分母指数，\(q\) 表示外层变量。投影后先计算
+用 \(c\) 标记物理 cut，\(t\in\mathcal T_c\) 标记属于该 cut 的内部 task，\(f\) 标记代表族及其积分上下文，\(\boldsymbol\nu\) 标记分母指数，\(q\) 表示外层变量。投影先在每个 cut 内计算
 
 \[
- A_{f\boldsymbol\nu}(q)
-   =\sum_s A_{s f\boldsymbol\nu}(q),
+ A_{cf\boldsymbol\nu}(q)
+   =\sum_{t\in\mathcal T_c}A_{ctf\boldsymbol\nu}(q),
  \qquad
- \mathcal B
-   =\sum_f\int_{\Omega_f}\mathrm d\mu_f(q)\,
+ \mathcal C_c
+   =\sum_f\int_{\Omega_{cf}}\mathrm d\mu_{cf}(q)\,
       \sum_{\boldsymbol\nu}
-       A_{f\boldsymbol\nu}(q)I_{f\boldsymbol\nu}(q).
+       A_{cf\boldsymbol\nu}(q)I_{f\boldsymbol\nu}(q),
+ \qquad
+ \mathcal B=\sum_c\mathcal C_c.
 \]
 
-式中的外层变量与测度按族上下文确定，维数、regulator 和其他参数依赖省略未写。系数包含外层测量权重及投影产生的归一化。**IBP 的输入是合并后的非零目标积分及其总系数。** 不同源之间可精确抵消的项在此消去，真实物理发散仍由原 regulator 定义并保留。
+式中的外层变量与测度按 cut 和族上下文确定，维数、regulator 和其他参数依赖省略未写。系数包含外层测量权重及投影产生的归一化。具有相同外层上下文时，请求级总系数 \(A_{f\boldsymbol\nu}=\sum_cA_{cf\boldsymbol\nu}\) 只是由逐 cut 系数矩阵派生的数据，不能取代它。**IBP 的输入是各代表族全部非零目标积分的并集，每个目标只约化一次；逐 cut 系数在约化关系上分别作用。** 同一 cut 内及跨 cut 可精确抵消的项按相应系数和消去，真实物理发散仍由原 regulator 定义并保留。
+
+这里的单积分线性式同样只表示一个连通 block；独立 blocks 使用上一节的乘积单项。IBP 关系逐因子代入，随后在该单项内相乘，不把乘积本身提交给单 family backend。
 
 ### 6.2 IBP 与 master 的解析求值
 
@@ -190,16 +236,20 @@ flowchart TD
  I_{f\boldsymbol\nu}
    =\sum_a r_{f\boldsymbol\nu a}M_{fa},
  \qquad
- C_{fa}(q)
+ C_{cfa}(q)
    =\sum_{\boldsymbol\nu}
-       A_{f\boldsymbol\nu}(q)r_{f\boldsymbol\nu a}(q).
+       A_{cf\boldsymbol\nu}(q)r_{f\boldsymbol\nu a}(q).
 \]
 
-\(r\) 是精确约化系数，\(C\) 是全部来源投影到 master 基后的总系数。主积分保留完整 loop 与 cut 结构、测度、处方和正能量支撑；IBP 不会把一个多圈积分自动变成低圈积分。
+\(r\) 是精确约化系数，\(C_{cfa}\) 是物理 cut \(c\) 投影到 master 基后的系数；在外层上下文相同时，\(C_{fa}=\sum_cC_{cfa}\) 才是请求级派生总系数。主积分保留完整 loop 与 cut 结构、测度、处方和正能量支撑；IBP 不会把一个多圈积分自动变成低圈积分。
 
 当某条未切传播子携带符号代数幂时，族把指数拆成基准幂 \(b_i\) 与整数晶格偏移 \(n_i\)。`SymbolicIBP` 按传播子位置保存 \(b_i\)，`IBPIntegralIR` 只保存 \(n_i\)，实际幂为 \(b_i+n_i\)；传播子重排、族等价映射和正规化恢复都使用这份合成指数。Kira adapter 将其原生翻译为 `symbolic_ibp` 及对应的 `b(position-1)`，其他不具备该协议的后端不接收这种族。
 
 master 求值给出 \(M_{fa}\) 的解析表达式，并确定边界常数、定义域、分支与解析延拓。微分方程方法对运动学不变量求导，包含传播子中显式出现的不变量及外动量 Gram 关系的变化；导数目标由 Kira 约化，新增 master 后继续扩展到闭合基。Libra 适配器以显式 `ExpansionDimension` 将 \(D\) 写为 \(d_0-2\epsilon\)，用 `Rookie` 和 `FactorOut` 做精确基变换，并检查变换后的方程恒等式。直接积分或其他精确表示提供边界数据。具体求解方法由方程和积分的数学结构决定。
+
+入口 `EvaluateIBPMasters[problem, reduction, requirements]` 消费相互匹配的完整族问题、精确约化和显式归一化／运动学条件；它按 master 的数学结构依次尝试可发现的求值模块，不接受算法名。候选返回 `None` 表示结构不适用，返回 `Failure` 表示已经匹配的计算真实失败，返回 `FamilyIntegralEvaluationIR` 才表示该 master 的完整解析值。全部完成时入口返回完整值列表；仍有不适用的 master 时返回 `IBPMasterEvaluationRemainderIR`，其中原问题、约化、已完成值和未完成 master 构成精确分割。
+
+生产 `IBPReduction` 在 Kira 给出约化后立即调用这个入口，不再把 master 强制送入 Libra。一个来源投影的全部 problem 都完成时，现有来源装配器精确代入 master、恢复外部因子，把 family 坐标中的 outer 不变量还原为原协变标量积并保持绑定 momentum 的身份，再把运动学条件和解析延拓加入 Bare 解析上下文；仍有未完成 problem 时，`IBPSourceEvaluationRemainderIR` 保存该来源的投影、全部约化、逐 problem 的完成值或 master 余项，以及 family 积分完成后仍需执行的外层积分数据。后续新求值模块可以直接消费该对象并复用已有 Kira 结果；没有任何新 master 被求出时返回 `None`，不会重入 IBP 或形成伪进展。当前首个 master 模块覆盖满足其成立条件的未切一圈 Euler/Gamma 结构；双无质量正能 cut 的下一模块必须把 cut 指标 \(r\) 解释为 \((-1)^{r-1}\delta_+^{(r-1)}/(r-1)!\)，并保留一般线性 eikonal 分母的角依赖。一般参数积分、边界与 DE 求解仍通过后续同类模块扩展。
 
 结果可以是具有明确语义的特殊函数、分布或其他解析对象，不要求归结为某一类初等积分公式，也不以 regulator 展开替代一般参数下的结果。局部可直接积分的结构由相应数学恒等式处理，其适用条件不向整个 master 集合外推。
 
@@ -213,11 +263,11 @@ master 求值后，外层计算的对象为
 
 \[
  \mathcal B
-   =\sum_f\int_{\Omega_f}\mathrm d\mu_f(q)\,
-      \sum_a C_{fa}(q)M_{fa}(q).
+   =\sum_c\sum_f\int_{\Omega_{cf}}\mathrm d\mu_{cf}(q)\,
+      \sum_a C_{cfa}(q)M_{fa}(q).
 \]
 
-外层测度保留测量约束、正能量和剩余支撑，系数保留已分离的测量与 regulator 权重。先按相同 master 合并精确系数，再对所得表达式执行外层积分；不恢复逐源积分任务。对 master 项分别积分须满足所用解析表示的成立条件，可抵消结构不能因拆项丢失。
+外层测度保留测量约束、正能量和剩余支撑，系数保留已分离的测量与 regulator 权重。先在每个 cut 内按相同 master 合并精确系数，再对所得表达式执行外层积分；不恢复 realization 或逐 task 积分。不同 cut 只有在外层积分上下文也相同并已保留 \(c\) 方向的系数映射时才能共享计算。对 master 项分别积分须满足所用解析表示的成立条件，可抵消结构不能因拆项丢失。
 
 坐标替换、参数化、Fourier 或 Mellin 变换等是这个数学对象内部的求值方法，只由实际核和积分域决定。各步保留 Jacobian、归一化、参数条件和解析分支。一般维数与 regulator 依赖贯穿全过程，真实极点保留到裸矩阵元。
 
@@ -225,14 +275,14 @@ master 求值后，外层计算的对象为
 
 ## 7. 请求级依赖、调度与结果装配
 
-自动化的闭合单位是整个物理请求。图和 cut 的完整性由生图与源生产负责；源到公共族的线性映射记录来源覆盖。终端检查全部源是否进入总表达式，不要求每个源都有单独的积分值，也不从收到的结果数量反推物理贡献数量。
+自动化的闭合单位是整个物理请求。图和 cut 的完整性由生图与源生产负责；逐 cut 系数矩阵记录物理 cut 到公共族积分的线性映射，内部 task 身份只用于构造这份映射。终端检查每个 cut 的全部来源是否进入相应 \(\mathcal C_c\)，再检查 \(\sum_c\mathcal C_c\) 是否形成总表达式；不要求每个内部 task 有单独的积分值，也不从收到的内部结果数量反推物理贡献数量。
 
 ```mermaid
 flowchart TD
-    Cuts["完整 cut 集合"] --> Make["按需组装源积分"]
-    Make --> Project["逐源精确投影<br/>保留源到族积分的线性映射"]
-    Project --> Accumulate["映射到代表族<br/>累加相同族积分的系数"]
-    Accumulate --> Complete["全部源投影完成<br/>确定合并后的目标集合"]
+    Cuts["完整物理 cut 集合"] --> Make["按需组装并在每个 cut 内<br/>聚合内部实现项"]
+    Make --> Project["按数学结构精确投影<br/>形成 cut→族积分系数矩阵"]
+    Project --> Accumulate["映射到代表族<br/>保留逐 cut 系数并合并目标"]
+    Accumulate --> Complete["全部 cut 来源投影完成<br/>确定目标积分并集"]
     Complete --> IBP["按独立积分族调度 IBP"]
     IBP --> Masters["合并 master 系数<br/>调度解析求值与外层积分"]
     Masters --> Total["完整来源覆盖与解析上下文一致<br/>装配 Bare 并释放瞬态数据"]
@@ -261,7 +311,7 @@ flowchart TD
 | 执行资源 | 管理队列、worker、外部进程与任务独占工作区 | [Execution](Kernel/Execution)、[Runtime](Runtime) |
 | 交付与诊断 | 显式阶段读写、已有结果的报告与逐贡献 ledger | [IO](Kernel/IO)、[Presentation](Kernel/Presentation)、[Diagnostics](Kernel/Diagnostics) |
 
-QGRAF 输出组合拓扑；FORM／TFORM 处理显式代数任务；Kira、NeatIBP→Kira 与 Blade＋FiniteFlow 处理各自契约内的积分族约化。它们不选择 EFT 模型，不定义测量，也不凭退出码决定某个物理量是否已经算完。自动 `IBPReduction` 使用请求中显式提供的 Kira backend 构造约化及 master 微分方程，并将后者交给显式 Libra backend 做精确的 epsilon form 变换。变换不是 master 的解析值；没有边界积分及解析延拓时，不生成 `FamilyIntegralEvaluationIR`。其他 adapter 通过各自的显式数学入口使用。
+QGRAF 输出组合拓扑；FORM／TFORM 处理显式代数任务；Kira、NeatIBP→Kira 与 Blade＋FiniteFlow 处理各自契约内的积分族约化。它们不选择 EFT 模型，不定义测量，也不凭退出码决定某个物理量是否已经算完。自动 `IBPReduction` 使用请求中显式提供的 Kira backend 构造约化，随后把实际 master 交给通用解析求值路由；Libra 只通过独立 DE 变换入口处理明确的微分方程对象，不是生产 IBP 步骤的必选后端。epsilon-form 变换不是 master 的解析值；没有边界积分及解析延拓时，不生成 `FamilyIntegralEvaluationIR`。
 
 后端保持明确的数学范围。例如 Kira 的 cut 标记、线性分母、符号基准幂、顶层处方和归一化来自实际族数据；Blade adapter 把 cut 标记传给 `BLFamilyDefine`，不再由公共输入检查一概拒绝 cut 族；NeatIBP 的当前输入契约不接收 physical cut 或 Kira `symbolic_ibp` 族。具体输入条件在 [IBP 输入边界](Kernel/Backends/IBP/Input.wl) 和各 adapter 中维护，不在主流程上用物理过程名称代替。
 
@@ -277,10 +327,11 @@ QGRAF 输出组合拓扑；FORM／TFORM 处理显式代数任务；Kira、NeatIB
 | --- | --- | --- |
 | 生图产物 | 编译后的物理问题、前向图、物理 cut 及显式 Born 分类 | 用已有 cuts 组装被积式，不重新生图 |
 | 积分组装产物 | 完整源积分、域、处方、参数和来源编号 | 投影到公共积分族并合并系数 |
+| 族投影 inventory | 全部输入的公共族分类、合并目标、逐源重构系数、非 IBP 结果与真实失败 | 读取该 inventory 后只对代表族做 IBP reduction 与 master 求值，不重新投影源积分 |
 | 约化产物 | 公共族或 master 的总线性组合、已有解析值、实际余项及来源映射 | 保留已完成的约化与解析值，只计算剩余数学对象 |
 | Bare 产物 | 本阶积分后的总解析表达式及独立报告上下文 | 读取、显示或显式保存，不重新求值 |
 
-`GenerateMatrixElementGraphs`、`BuildBareIntegralSources`、`ReduceBareIntegralCollection` 提供前三个边界；完整求值使用 `EvaluateBareIntegralCollection`，全值约化产物也可直接装配成 Bare。`CalculateBareMatrixElement[graphs,context]` 从给定的生图产物接续完整请求，声明入口在生图后调用它。入口名称对应产生的科学对象，单个低层算法不会成为框架级 collection 的名称。
+`GenerateMatrixElementGraphs`、`BuildBareIntegralSources`、`BuildIBPFamilyInventoryReport` 与 `ReduceBareIntegralCollection` 提供各自已有的阶段边界；`WriteIBPFamilyInventory` / `ReadIBPFamilyInventory` 显式交接只含当前 `IBPFamilyInventoryIR` 的 WXF。inventory 接续路径是 `ReadIBPFamilyInventory` → `IBPFamilyInventoryRepresentatives`，随后把每个代表问题显式交给 IBP backend；得到完整代表族约化后由 `ReconstructIBPFamilySources` 映回全部源。它不是 `ReduceBareIntegralCollection` 的隐式重载，也不会重新投影源积分。完整求值使用 `EvaluateBareIntegralCollection`，全值约化产物也可直接装配成 Bare。`CalculateBareMatrixElement[graphs,context]` 从给定的生图产物接续完整请求，声明入口在生图后调用它。入口名称对应产生的科学对象，单个低层算法不会成为框架级 collection 的名称。
 
 阶段 IO 只按调用者显式给定的位置保存和读取当前格式；不存在“发现文件就恢复”的自动科研缓存。下游阶段无条件信任上游产物：阶段文件不绑定源码哈希或摘要，读取与消费时不重新校验上游结构。报告消费阶段对象，使用模型和 Example 声明的题目、符号与 LaTeX，只展示本阶段输入输出，通过稳定积分编号和显式链接关联上游。报告链接不触发文件读取或计算。
 

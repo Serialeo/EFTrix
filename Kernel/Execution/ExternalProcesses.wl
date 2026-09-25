@@ -1,15 +1,43 @@
 (* Execution owns its temporary directory, streams and child process from
    allocation through cleanup. Callbacks consume current output; this layer
    neither interprets mathematics nor imposes memory/output-size quotas. *)
-ClearAll[executionWithOwnedWorkspace, executionCaptureProcess, executionProcessReader];
+ClearAll[executionWithOwnedWorkspace, executionCaptureProcess, executionProcessReader,
+  executionCleanupOwnedProcesses,executionExecutablePath];
+
+$executionCleanupHelper = FileNameJoin[{DirectoryName[$InputFileName],"OwnedProcessCleanup.py"}];
+executionExecutablePath[name_String] := Module[{search=Environment["PATH"],candidates},
+  If[!StringQ[search],Return[Missing["ExecutablePathUnavailable"]]];
+  candidates=FileNameJoin[{#,name}]& /@ StringSplit[search,":"];
+  SelectFirst[candidates,FileExistsQ,Missing["ExecutableUnavailable",name]]
+];
+executionCleanupOwnedProcesses[token_String,python_String] := Module[{result},
+  result=Quiet@Check[
+    TimeConstrained[RunProcess[{python,$executionCleanupHelper,token}],10,$Failed],$Failed];
+  If[!AssociationQ[result] || Lookup[result,"ExitCode",None]=!=0,
+    Failure["BackendDescendantCleanupFailed",<|"ProcessResult"->result|>],True]
+];
 
 executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := Module[
   {directory=None, stream=None, process=None, write, run, read, check, fail,
-   cleanup, cleaned, outcome, tag=Unique["backendExecution"]},
+   cleanup, cleaned, outcome, tag=Unique["backendExecution"],
+   ownershipToken=StringReplace[CreateUUID[],"-"->""],
+   envExecutable=None,pythonExecutable=None,probe},
   fail[name_,data_:<||>] := Throw[Failure[name,data],tag];
   check[value_] := If[FailureQ[value],Throw[value,tag],value];
   If[!DirectoryQ[root],Return[Failure["BackendJobRootUnavailable",<|"Directory"->root|>]]];
+  envExecutable=executionExecutablePath["env"];
+  If[!StringQ[envExecutable],Return[Failure["BackendProcessEnvironmentUnavailable",<||>]]];
+  pythonExecutable=executionExecutablePath["python3"];
+  If[!StringQ[pythonExecutable] || !FileExistsQ[$executionCleanupHelper],
+    Return[Failure["BackendProcessCleanupUnavailable",<||>]]];
+  probe=Quiet@Check[TimeConstrained[RunProcess[
+    {pythonExecutable,$executionCleanupHelper,"--probe"}],5,$Failed],$Failed];
+  If[!AssociationQ[probe] || Lookup[probe,"ExitCode",None]=!=0,
+    Return[Failure["BackendProcessCleanupUnavailable",<|"Probe"->probe|>]]];
   cleanup[] := AbortProtect[Module[{failures={},status},
+    If[StringQ[directory],
+      status=executionCleanupOwnedProcesses[ownershipToken,pythonExecutable];
+      If[FailureQ[status],AppendTo[failures,status]]];
     If[MatchQ[process,_ProcessObject],
       If[Quiet@Check[ProcessStatus[process],$Failed]==="Running",
         Quiet@Check[KillProcess[process],AppendTo[failures,"ProcessTermination"]]];
@@ -49,7 +77,9 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
     If[!MatchQ[output,_Function|executionProcessReader[_Function]],
       fail["BackendOutputConsumerRequired"]];
     started=AbsoluteTime[];
-    AbortProtect[process=Quiet@Check[StartProcess[arguments,ProcessDirectory->directory],$Failed]];
+    AbortProtect[process=Quiet@Check[StartProcess[
+      Join[{envExecutable,"EFTRIX_EXECUTION_TOKEN="<>ownershipToken},arguments],
+      ProcessDirectory->directory],$Failed]];
     If[!MatchQ[process,_ProcessObject],fail["BackendProcessStartFailed"]];
     pull[] := Module[{},
       If[done,Return[EndOfFile,Module]];

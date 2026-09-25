@@ -4,7 +4,6 @@ ClearAll[
   cutStateConstraintProjection,
   cutStateConstraintTarget,
   cutStateParticleMode,
-  cutStateParticleMatchesSelectionQ,
   cutStateSelectParticles,
   cutStateRoutedMomentum,
   cutStateProjectionExpression,
@@ -16,7 +15,6 @@ ClearAll[
   cutStateConstraintExpression,
   cutStateConstraintIR,
   cutStateFactor,
-  cutStateKinematicsProvenance,
   cutStateCompiledData
 ];
 
@@ -38,42 +36,30 @@ cutStateConstraintTarget[
 
 cutStateParticleMode[CutParticleIR[_, data_Association]] := data["Mode"];
 
-cutStateParticleMatchesSelectionQ[
-  particle_CutParticleIR,
-  CutStateAllParticles
-] := True;
-
-cutStateParticleMatchesSelectionQ[
-  particle_CutParticleIR,
-  CutStateParticlesWhere[predicate_]
-] := TrueQ[predicate[particle]];
-
 cutStateSelectParticles[
   CutGraphIR[_, cutData_Association],
   constraint_CutStateMomentumConstraint
-] := Module[
-  {mode, selection, modeParticles},
+] := Module[{mode, selection},
   mode = cutStateConstraintMode[constraint];
   selection = cutStateConstraintSelection[constraint];
-  modeParticles = Select[
-    cutData["CutParticles"],
-    cutStateParticleMode[#] === mode &
-  ];
-  Select[
-    modeParticles,
-    cutStateParticleMatchesSelectionQ[#, selection] &
-  ]
+  If[selection =!= CutStateAllParticles,
+    Return[Failure["UnsupportedCutStateParticleSelection", <|
+      "Selection" -> HoldForm[selection]|>]]];
+  Select[cutData["CutParticles"], cutStateParticleMode[#] === mode &]
 ];
 
 cutStateRoutedMomentum[
   CutParticleIR[_, particleData_Association],
   MomentumRoutingIR[_, routingData_Association]
-] := First@Cases[
-  routingData["EdgeMomentumMap"],
-  EdgeMomentumAssignment[
-    particleData["EdgeID"],
-    data_Association
-  ] :> data["Momentum"]
+] := Module[{matches},
+  matches = Cases[
+    routingData["EdgeMomentumMap"],
+    EdgeMomentumAssignment[particleData["EdgeID"], data_Association] :>
+      data["Momentum"]];
+  If[Length[matches] =!= 1 || ! MatchQ[First[matches], _IRMomentum],
+    Return[Failure["CutParticleRoutingMustBeUnique", <|
+      "EdgeID" -> particleData["EdgeID"], "AssignmentCount" -> Length[matches]|>]]];
+  First[matches]
 ];
 
 cutStateProjectionExpression[
@@ -141,14 +127,12 @@ cutStateConstraintDeltaExpression[
 
 cutStateConstraintExpression[
   constraint_CutStateMomentumConstraint,
-  particles_List,
-  routing_
+  momenta_List
 ] := Module[
-  {mode, projection, target, momenta},
+  {mode, projection, target},
   mode = cutStateConstraintMode[constraint];
   projection = cutStateConstraintProjection[constraint];
   target = cutStateConstraintTarget[constraint];
-  momenta = cutStateRoutedMomentum[#, routing] & /@ particles;
   IRCutStateConstraintDelta[mode, projection, target, momenta]
 ];
 
@@ -157,16 +141,16 @@ cutStateConstraintIR[
   cutGraph_CutGraphIR,
   routing_
 ] := Module[
-  {particles},
+  {particles, momenta, failure},
   particles = cutStateSelectParticles[cutGraph, constraint];
+  If[FailureQ[particles], Return[particles]];
+  momenta = cutStateRoutedMomentum[#, routing] & /@ particles;
+  failure = SelectFirst[momenta, FailureQ, None];
+  If[FailureQ[failure], Return[failure]];
   <|
     "Mode" -> cutStateConstraintMode[constraint],
-    "Momenta" -> (cutStateRoutedMomentum[#, routing] & /@ particles),
-    "Expression" -> cutStateConstraintExpression[
-      constraint,
-      particles,
-      routing
-    ]
+    "Momenta" -> momenta,
+    "Expression" -> cutStateConstraintExpression[constraint, momenta]
   |>
 ];
 
@@ -176,15 +160,8 @@ cutStateFactor[constraints_List] := IRProduct[
   (#["Expression"] &) /@ constraints
 ];
 
-cutStateKinematicsProvenance[constraints_List] := <|
-  "ConstraintModes" -> (#["Mode"] &) /@ constraints,
-  "ConstraintCount" -> Length[constraints],
-  "SelectedMomenta" -> (#["Momenta"] &) /@ constraints
-|>;
-
 cutStateCompiledData[constraints_List] := <|
-  "Factor" -> cutStateFactor[constraints],
-  "Provenance" -> cutStateKinematicsProvenance[constraints]
+  "Factor" -> cutStateFactor[constraints]
 |>;
 
 CompileCutStateKinematics[
@@ -195,7 +172,8 @@ CompileCutStateKinematics[
   constraintDeclarations = Lookup[data, "Constraints", Missing["NotSpecified"]];
   If[
     Keys[data] =!= {"Constraints"} || ! ListQ[constraintDeclarations] ||
-      ! AllTrue[constraintDeclarations, MatchQ[#, _CutStateMomentumConstraint] &],
+      ! AllTrue[constraintDeclarations, MatchQ[#, _CutStateMomentumConstraint] &] ||
+      ! MatchQ[routing, MomentumRoutingIR[_, _Association]],
     Return[Failure[
       "InvalidCutStateKinematicsDeclarations",
       <|"Keys" -> Keys[data], "Constraints" -> constraintDeclarations|>

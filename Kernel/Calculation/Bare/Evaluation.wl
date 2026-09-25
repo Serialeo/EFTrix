@@ -99,6 +99,7 @@ EvaluateBareIntegralCollectionWithLedger[
   If[FailureQ[data],Return[data,Module]];
   ledger=bareContributionLedgerFromValidatedData[
     data["SourceValidationData"],graphs];
+  If[FailureQ[ledger],Return[ledger,Module]];
   <|"BareMatrixElement"->data["BareMatrixElement"],"ContributionLedger"->ledger|>
 ];
 

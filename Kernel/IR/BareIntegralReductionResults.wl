@@ -10,6 +10,10 @@ integralReductionRemainderCheck[input_Association] := Module[{facts},
     Return[Failure["ExplicitRemainingIntegralRequired",<||>]]];
   facts=integralReductionStructure[input];If[FailureQ[facts],facts,True]
 ];
+integralReductionRemainderCheck[input_IBPSourceEvaluationRemainderIR] := Module[
+  {validated = ValidateIBPSourceEvaluationRemainderIR[input]},
+  If[FailureQ[validated], validated, True]
+];
 integralReductionRemainderCheck[_] := Failure["UnsupportedRemainingIntegralRepresentation",<||>];
 
 integralReductionOutcomeCheck[outcome:IntegralReductionOutcome[name_,data_Association]] := Module[

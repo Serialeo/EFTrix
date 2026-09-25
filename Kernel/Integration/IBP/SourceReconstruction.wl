@@ -31,17 +31,23 @@ ibpFamilySourceBackMap[expression_, member_Association, class_Association] := Mo
   inverseRules = Reverse /@ Join[
     mapping["LoopMomentumRules"], mapping["ExternalMomentumRules"]
   ];
-  (expression /. Thread[integrals -> mapped]) /. inverseRules
+  (* Integral labels contain only family names and integer powers, so their
+     mapped RHS cannot expose a momentum relabelling. Apply both independent
+     maps in one tree traversal. *)
+  expression /. Join[Thread[integrals -> mapped], inverseRules]
 ];
 
-(* Called only after the inventory, source projections, class mappings and
-   representative reductions have been checked by the public entrypoint. *)
+(* The inventory, source projections and class mappings were completed
+   upstream and are trusted across the explicit stage boundary. The public
+   entrypoint checks only the newly supplied representative reductions. *)
 ibpFamilySourceReconstruction[
   source_Association, indexedMembers_Association,
   classes_List, reductionRecords_List
 ] := Module[
-  {data, members, records, rules, masters, remaining, reduced,
-   normalization, class, member, reduction, mappedRules, mappedMasters},
+  {data, members, records, rules, masters, remaining, components,
+   reducedCombinations, sourceExpression, failure,
+   normalization, class, member, reduction, representativeTargets,
+   selectedRules, uncoveredTargets, mappedRules, mappedMasters},
   data = source;
   normalization = data["FamilyMeasure"];
   If[normalization =!= "MinkowskiDMeasure",
@@ -56,7 +62,32 @@ ibpFamilySourceReconstruction[
     member = entry["Member"];
     class = classes[[entry["ClassIndex"]]];
     reduction = reductionRecords[[entry["ClassIndex"]]];
-    mappedRules = ibpFamilySourceBackMap[reduction["ResultRules"], member, class];
+    (* A representative reduction covers the union of every equivalent
+       member's targets. Select this member's targets before back-mapping so
+       unrelated, potentially large coefficient trees are never traversed. *)
+    representativeTargets = DeleteDuplicates[
+      member["MappingToRepresentative", "MappedTargets"]
+    ];
+    selectedRules = Select[
+      reduction["ResultRules"],
+      MemberQ[representativeTargets, First[#]] &
+    ];
+    (* A target that is already a declared master needs no explicit identity
+       rule. This is the shared reduction-result contract even though Kira's
+       adapter materializes such identities for its native output. *)
+    uncoveredTargets = Complement[
+      representativeTargets,
+      Join[First /@ selectedRules, reduction["Masters"]]
+    ];
+    If[uncoveredTargets =!= {},
+      Return[ibpFamilyInventoryFailure[
+        "IBPFamilySourceReductionTargetSelectionFailed",
+        <|"InputIndex" -> member["InputIndex"],
+          "ProblemID" -> member["ProblemID"],
+          "UncoveredTargets" -> uncoveredTargets|>
+      ], Module]
+    ];
+    mappedRules = ibpFamilySourceBackMap[selectedRules, member, class];
     If[FailureQ[mappedRules], Return[mappedRules, Module]];
     mappedMasters = ibpFamilySourceBackMap[reduction["Masters"], member, class];
     If[FailureQ[mappedMasters], Return[mappedMasters, Module]];
@@ -72,20 +103,30 @@ ibpFamilySourceReconstruction[
     Return[ibpFamilyInventoryFailure["IBPFamilySourceDuplicateReductionTarget",
       <|"InputIndex" -> source["InputIndex"]|>], Module]
   ];
-  reduced = data["IntegralCombination"] /. rules;
-  remaining = DeleteDuplicates@Cases[reduced, _IBPIntegralIR, {0, Infinity}];
+  components = data["Components"];
+  reducedCombinations = (#["IntegralCombination"] /. rules) & /@ components;
+  remaining = DeleteDuplicates@Cases[
+    reducedCombinations, _IBPIntegralIR, {0, Infinity}
+  ];
   If[Complement[remaining, masters] =!= {},
     Return[ibpFamilyInventoryFailure["IBPFamilySourceUnreducedTargets",
       <|"InputIndex" -> source["InputIndex"],
         "UnreducedTargets" -> Complement[remaining, masters]|>], Module]
   ];
+  sourceExpression = loopScalarSum@MapThread[
+    ibpSourceComponentExpression[#1, #2] &,
+    {components, reducedCombinations}
+  ];
+  failure = FirstCase[sourceExpression, item_Failure :> item, None, Infinity];
+  If[FailureQ[failure], Return[failure, Module]];
+  sourceExpression = CanonicalizeAlgebraIR[sourceExpression];
+  If[FailureQ[sourceExpression], Return[sourceExpression, Module]];
   <|
     "InputIndex" -> source["InputIndex"],
     "InputID" -> source["InputID"],
     "FamilyMeasure" -> normalization,
     "RemainingMasters" -> remaining,
-    "SourceReducedExpression" -> If[data["ExternalFactor"] === IRScalar[1],
-      IRScalar[reduced], IRProduct[{data["ExternalFactor"], IRScalar[reduced]}]]
+    "SourceReducedExpression" -> sourceExpression
   |>
 ];
 
@@ -93,9 +134,7 @@ ReconstructIBPFamilySources[
   inventory : IBPFamilyInventoryIR[_, data_Association], reductions_List
 ] := Module[
   {validated, classes, problems, problemIDs, reductionIDs, ordered, records,
-   indexedMembers, reconstructed, failure},
-  validated = ValidateIBPFamilyInventoryIR[inventory];
-  If[FailureQ[validated], Return[validated, Module]];
+   indexedMembers, reconstructed, combined, failure},
   If[data["FailureRecords"] =!= {} || data["UnclassifiedProblems"] =!= {},
     Return[ibpFamilyInventoryFailure["IBPFamilySourceReconstructionIncompleteInventory",
       <|"FailureRecords" -> data["FailureRecords"],
@@ -146,11 +185,13 @@ ReconstructIBPFamilySources[
   ];
   failure = SelectFirst[reconstructed, FailureQ, None];
   If[FailureQ[failure], Return[failure, Module]];
-  If[(#["InputIndex"] &) /@ reconstructed =!=
+  combined = SortBy[Join[reconstructed, data["NonIBPOutcomes"]],
+    #["InputIndex"] &];
+  If[(#["InputIndex"] &) /@ combined =!=
       Range[data["InputOffset"] + 1, data["InputOffset"] + data["InputCount"]],
     Return[ibpFamilyInventoryFailure["IBPFamilySourceReconstructionCoverageMismatch"], Module]
   ];
-  reconstructed
+  combined
 ];
 
 ReconstructIBPFamilySources[args___] := ibpFamilyInventoryFailure[

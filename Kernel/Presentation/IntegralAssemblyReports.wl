@@ -81,15 +81,18 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
       If[AssociationQ[classification]," · "<>classification["WholeContributionClass"],""]<>"</h2>"<>
     reportHTMLTable[{"Contribution","Value"},{{"Final-state particles",If[c["Particles"]==={},"Vacuum",
       StringRiffle[reportField[#["Field"],declarations]&/@c["Particles"],", "]]},
-      {"Loops in T / anti-T",StringRiffle[ToString/@Values[metadata["BranchLoopOrders"]]," / "]},
+      {"Loops in T / anti-T",ToString[metadata["BranchLoopOrders"]["T"]]<>" / "<>
+        ToString[metadata["BranchLoopOrders"]["AntiT"]]},
       {reportMath["S"]<>":",reportMath[reportTeX[c["WeightFactors"]["DiagramCombinatorialFactor"]]]},
       {"Cut multiplicity",ToString[c["WeightFactors"]["CutOrbitMultiplicity"]]}}]<>
     StringJoin[assemblyReportTask[tasks[[#]],#]&/@c["TaskNumbers"]]<>
     "<details><summary>Propagators and cut</summary>"<>
     reportHTMLTable[{"Propagator","Vertices","Field","Cut"},MapIndexed[Function[{e,i},
       {reportMath["e_{"<>ToString[First[i]]<>"}"],
-        reportMath["(v_{"<>ToString[vertexNumbers[e["SourceVertex"]]]<>"},v_{"<>
-          ToString[vertexNumbers[e["TargetVertex"]]]<>"})"],
+        reportMath["((v_{"<>ToString[vertexNumbers[e["SourceVertex"]]]<>"},"<>
+          ToString[e["SourceLeg"]]<>"),(v_{"<>
+          ToString[vertexNumbers[e["TargetVertex"]]]<>"},"<>
+          ToString[e["TargetLeg"]]<>"))"],
         reportField[e["Field"],declarations],If[MemberQ[cutEdges,e["EdgeNumber"]],"Yes","No"]}],edges]]<>
     "</details></section>"
   ],data["Contributions"]]];

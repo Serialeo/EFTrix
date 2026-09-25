@@ -296,7 +296,7 @@ neatIBPParseExpression[
   parsed = Quiet@Check[
     Block[
       {$Context = "EFTrix`Private`", $ContextPath = {"System`"}},
-      ToExpression[text, InputForm]
+      ToExpression[text, InputForm, HoldComplete]
     ],
     $Failed
   ];
@@ -306,6 +306,11 @@ neatIBPParseExpression[
   gSymbol = Symbol["EFTrix`Private`G"];
   dSymbol = Symbol["EFTrix`Private`d"];
   parameterSymbols = Symbol["EFTrix`Private`" <> #] & /@ aliases["ParameterNames"];
+  If[!ibpBackendHeldOutputSafeQ[parsed,
+      Join[{gSymbol,dSymbol},parameterSymbols]],
+    Return[neatIBPBackendFailure["NeatIBPResultExpressionUnsupported",
+      <|"Payload"->text|>]]];
+  parsed = ReleaseHold[parsed];
   family = problemData["Family"];
   parsed = With[{head = gSymbol, familyName = family},
     parsed /. HoldPattern[head[indices__Integer]] :>

@@ -23,8 +23,6 @@ BareCalculationFailureSummary[failure_Failure,graphs_GraphGenerationResult] := M
     Union[Select[{Lookup[work[[2]],"CutIndex",0]},Positive],Lookup[work[[2]],"CutIndices",{}]]];
   innermost=Last[chain];
   Join[<|"Chain"->chain[[All,1]],
-      "Stage"->If[work===None,None,Lookup[work[[2]],"Stage",None]],
-      "RealizationIndex"->If[work===None,None,Lookup[work[[2]],"RealizationIndex",None]],
       "Cuts"->(calculationFailureCut[graphs,#]&/@cuts),
       "Innermost"->innermost[[1]]|>,
     <|"InnermostData"->innermost[[2]]|>]

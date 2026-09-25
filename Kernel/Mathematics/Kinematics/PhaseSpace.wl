@@ -28,7 +28,6 @@ ClearAll[
   phaseSpaceConstraintDiagnostic,
   phaseSpaceIRScale,
   phaseSpaceIRLinearCombination,
-  phaseSpaceDimensionIR,
   phaseSpaceAlgebraSpaceDimension,
   phaseSpaceDimensionEquivalentQ,
   phaseSpaceNumericConstraintCoefficient,
@@ -92,6 +91,7 @@ phaseSpaceLightConeBasisData[basis_Association] := Module[
     momentumSpace,
     normalization,
     transverseSpace,
+    positiveEnergyProjectionDirections,
     dimension
   },
   projectionDirection = Lookup[
@@ -119,6 +119,11 @@ phaseSpaceLightConeBasisData[basis_Association] := Module[
     "TransverseSpace",
     Missing["NotSpecified"]
   ];
+  positiveEnergyProjectionDirections = Lookup[
+    basis,
+    "PositiveEnergyProjectionDirections",
+    {}
+  ];
   If[
     MissingQ[projectionDirection] ||
       MissingQ[conjugateDirection] ||
@@ -137,7 +142,13 @@ phaseSpaceLightConeBasisData[basis_Association] := Module[
       ! SameQ[conjugateDirection[[2]], momentumSpace] ||
       SameQ[projectionDirection, conjugateDirection] ||
       SameQ[normalization, 0] ||
-      SameQ[normalization, IRScalar[0]],
+      SameQ[normalization, IRScalar[0]] ||
+      ! ListQ[positiveEnergyProjectionDirections] ||
+      ! DuplicateFreeQ[positiveEnergyProjectionDirections] ||
+      ! ContainsAll[
+        {projectionDirection, conjugateDirection},
+        positiveEnergyProjectionDirections
+      ],
     Return[Failure[
       "InvalidLightConeBasis",
       <|"Basis" -> basis|>
@@ -156,6 +167,8 @@ phaseSpaceLightConeBasisData[basis_Association] := Module[
     "MomentumSpace" -> momentumSpace,
     "TransverseSpace" -> transverseSpace,
     "Normalization" -> canonicalizeIR[normalization],
+    "PositiveEnergyProjectionDirections" ->
+      positiveEnergyProjectionDirections,
     "Dimension" -> dimension
   |>
 ];
@@ -567,22 +580,6 @@ phaseSpaceIRLinearCombination[coefficients_List, expressions_List] :=
     expressions
   }]];
 
-phaseSpaceDimensionIR[value_?NumberQ] := IRScalar[value];
-
-phaseSpaceDimensionIR[expression_Plus] := canonicalizeIR[IRSum[
-  phaseSpaceDimensionIR /@ (List @@ expression)
-]];
-
-phaseSpaceDimensionIR[expression_Times] := canonicalizeIR[IRProduct[
-  phaseSpaceDimensionIR /@ (List @@ expression)
-]];
-
-phaseSpaceDimensionIR[Power[base_, exponent_Integer]] := canonicalizeIR[
-  IRPower[phaseSpaceDimensionIR[base], IRScalar[exponent]]
-];
-
-phaseSpaceDimensionIR[expression_] := expression;
-
 phaseSpaceAlgebraSpaceDimension[
   IRAlgebraSpace[_, properties_Association]
 ] := Lookup[properties, "Dimension", Missing["NotSpecified"]];
@@ -590,12 +587,13 @@ phaseSpaceAlgebraSpaceDimension[
 phaseSpaceAlgebraSpaceDimension[_] := Missing["NotSpecified"];
 
 phaseSpaceDimensionEquivalentQ[space_, dimension_] := Module[
-  {spaceDimension},
+  {spaceDimension, left, right},
   spaceDimension = phaseSpaceAlgebraSpaceDimension[space];
-  ! MissingQ[spaceDimension] && SameQ[
-    canonicalizeIR[phaseSpaceDimensionIR[spaceDimension]],
-    canonicalizeIR[dimension]
-  ]
+  If[MissingQ[spaceDimension], Return[False]];
+  left = coefficientDomainToOrdinary[spaceDimension];
+  right = coefficientDomainToOrdinary[dimension];
+  ! MissingQ[left] && ! MissingQ[right] &&
+    TrueQ[Together[left - right] === 0]
 ];
 
 phaseSpaceNumericConstraintCoefficient[value_Integer] := value;
@@ -1162,7 +1160,7 @@ phaseSpaceParameterizationData[
 (* An unchanged momentum domain is an explicit mathematical result. Missing
    cut coordinates or residual constraints are never interpreted as no work. *)
 phaseSpaceUnparameterizedData[data_Association, diagnostics_List] := Module[
-  {domain, constraints, support, status},
+  {domain, constraints, support, status, basis, positiveDirections},
   domain = phaseSpaceDomainExpression[data["Expression"], data];
   constraints = DeleteDuplicates@Cases[domain,
     constraint_IRCutStateConstraintDelta :> constraint, {0, Infinity}];
@@ -1172,6 +1170,12 @@ phaseSpaceUnparameterizedData[data_Association, diagnostics_List] := Module[
   ];
   status = If[data["CutMomentumBasis"] === {} && constraints === {} && diagnostics === {},
     "NotRequired", "Unreduced"];
+  basis = Lookup[data, "LightConeBasis", <||>];
+  positiveDirections = If[
+    AssociationQ[basis],
+    Lookup[basis, "PositiveEnergyProjectionDirections", {}],
+    {}
+  ];
   Join[data, <|"OnShellPhaseSpaceReduction" -> <|
     "ReductionApplied" -> False,
     "Status" -> status,
@@ -1188,6 +1192,7 @@ phaseSpaceUnparameterizedData[data_Association, diagnostics_List] := Module[
     "Systems" -> {},
     "TopLevelTermCount" -> Length[phaseSpaceAdditiveTerms[domain]],
     "TermReductions" -> {},
+    "PositiveEnergyProjectionDirections" -> positiveDirections,
     "Diagnostics" -> diagnostics
   |> |>]
 ];
@@ -1627,6 +1632,11 @@ phaseSpaceReduceData[
       "Systems" -> constraintReduction["Systems"],
       "TopLevelTermCount" -> constraintReduction["TopLevelTermCount"],
       "TermReductions" -> constraintReduction["TermReductions"],
+      "PositiveEnergyProjectionDirections" -> Lookup[
+        basisData,
+        "PositiveEnergyProjectionDirections",
+        {}
+      ],
       "Diagnostics" -> constraintReduction["Diagnostics"]
     |>
   |>;

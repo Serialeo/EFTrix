@@ -1034,11 +1034,7 @@ sourceAttachEFTPower[
     Join[
       data,
       <|
-        "EFTPower" -> operatorPower + data["EFTPowerShift"],
-        "EFTPowerProvenance" -> <|
-          "OperatorEFTPower" -> operatorPower,
-          "ContributionShift" -> data["EFTPowerShift"]
-        |>
+        "EFTPower" -> operatorPower + data["EFTPowerShift"]
       |>
     ]
   ]
@@ -1195,7 +1191,6 @@ sourceKernelTerms[
           "IndexBindings" -> boundExpression[[2]],
           "FactorSequence" -> data["FactorSequence"],
           "EFTPower" -> data["EFTPower"],
-          "EFTPowerProvenance" -> data["EFTPowerProvenance"],
           "RuleIDs" -> data["RuleIDs"]
         |>
       ]

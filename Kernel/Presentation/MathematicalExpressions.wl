@@ -5,7 +5,6 @@ ClearAll[mathematicalViewSpec, MathematicalExpressionView];
 mathematicalViewSpec[IRDeclaredIntegral] := {3};
 mathematicalViewSpec[IntegralTaskIR | BareIntegrandIR | CutPhaseSpaceIntegrandIR |
     FamilyIntegralEvaluationIR | BareIntegralEvaluationIR | BareMatrixElementIR] := {2,"Expression"};
-mathematicalViewSpec[IBPFamilyProjectionIR] := {2,"IntegralCombination"};
 mathematicalViewSpec[IBPSourceEvaluationIR] := {2,"SourceIntegratedExpression"};
 mathematicalViewSpec[_] := None;
 
@@ -14,6 +13,25 @@ mathematicalViewSpec[_] := None;
    that obligation. Check just the representation needed to extract it. *)
 MathematicalExpressionView[object_BareMatrixElementResult] := Module[{bare=BareMatrixElementValue[object]},
   If[FailureQ[bare],bare,MathematicalExpressionView[bare]]
+];
+MathematicalExpressionView[
+  object_IBPFamilyProjectionIR
+] := Module[{components},
+  If[Length[object] =!= 2 || ! AssociationQ[object[[2]]],
+    Return[Failure["InvalidExpressionViewObject",
+      <|"ObjectHead" -> IBPFamilyProjectionIR|>], Module]
+  ];
+  components = Lookup[object[[2]], "Components", Missing["NotSpecified"]];
+  If[! ListQ[components] || ! AllTrue[components,
+      AssociationQ[#] && ContainsAll[Keys[#],
+        {"ExternalFactor", "IntegralCombination"}] &],
+    Return[Failure["ExpressionViewPayloadMissing",
+      <|"ObjectHead" -> IBPFamilyProjectionIR,
+        "Path" -> {2, "Components"}|>], Module]
+  ];
+  loopScalarSum[
+    ibpSourceComponentExpression[#, #["IntegralCombination"]] & /@ components
+  ]
 ];
 MathematicalExpressionView[object_] := Module[{path,result},
   path=mathematicalViewSpec[Head[object]];

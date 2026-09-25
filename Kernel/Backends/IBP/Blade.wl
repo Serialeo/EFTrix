@@ -185,7 +185,7 @@ bladeBuildScript[
       Null,
       "payload=payload/.{" <> StringRiffle[parameterPlaceholderRules, ","] <> "};"
     ],
-    "With[{output=payload},Put[HoldComplete[output],FileNameJoin[{jobDirectory,\"eftrix-blade-result.wl\"}]]];",
+    "If[Head[Export[FileNameJoin[{jobDirectory,\"eftrix-blade-result.wxf\"}],payload,\"WXF\"]]=!=String,Exit[73]];",
     "If[!FreeQ[payload,$Failed|_Failure],Exit[72]];",
     "Exit[0];"
   };
@@ -236,18 +236,24 @@ RunBladeReduction[job:BladeReductionJob[workID_,data_Association]] := Module[
       !FileExistsQ[FileNameJoin[{backendData["PackageRoot"],"Blade.wl"}]],
     Return[bladeBackendFailure["BladeBackendFilesUnavailable"]]];
   executionWithOwnedWorkspace[backendData["JobDirectory"],"blade",Function[{directory,write,run},Module[
-    {scriptPath,resultPath,process,held,payload,parameters,parsed,result,validation},
+    {scriptPath,resultPath,process,bytes,held,payload,parameters,parsed,result,validation,check},
     scriptPath=write["eftrix-blade.wl",context["Script"]];
-    resultPath=FileNameJoin[{directory,"eftrix-blade-result.wl"}];
+    resultPath=FileNameJoin[{directory,"eftrix-blade-result.wxf"}];
     process=executionCaptureProcess[run,{backendData["WolframKernel"],"-noprompt","-script",scriptPath}];
     If[FailureQ[process],Return[process,Module]];
     If[process["ExitCode"]=!=0 || !FileExistsQ[resultPath],
       Return[bladeBackendFailure["BladeReductionExecutionFailed",<|"ProcessResult"->process|>],Module]];
     process=.;
-    held=Quiet@Check[Get[resultPath],$Failed];
+    bytes=Quiet@Check[ReadByteArray[resultPath],$Failed];
+    If[Head[bytes]=!=ByteArray,
+      Return[bladeBackendFailure["BladeResultReadFailed"],Module]];
+    held=Quiet@Check[BinaryDeserialize[bytes,HoldComplete],$Failed];
     If[!MatchQ[held,HoldComplete[_Association]],
       Return[bladeBackendFailure["BladeResultReadFailed"],Module]];
-    payload=held[[1]];held=.;parameters=problemData["Parameters"];
+    check=stageDataSafetyCheck[held];
+    If[FailureQ[check],Return[bladeBackendFailure["BladeResultUnsafeData",
+      <|"Cause"->check|>],Module]];
+    payload=ReleaseHold[held];held=.;parameters=problemData["Parameters"];
     payload=payload/.{
       EFTrixBackend`Parameter[index_Integer]:>If[1<=index<=Length[parameters],
         parameters[[index]],Missing["InvalidBladeParameter",index]],

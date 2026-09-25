@@ -7,12 +7,18 @@ ClearAll[
   ibpFamilyNormalizeSyzygy,
   ibpFamilyPartialFractionRelation,
   ibpFamilyCombineLaurentTerms,
+  ibpFamilyLaurentState,
+  ibpFamilyRelativeLaurentTerm,
+  ibpFamilyApplyRelativeLaurentResult,
+  ibpFamilySplitComponentTerms,
+  ibpFamilyParameterizeDependentTerms,
   ibpFamilyDecomposeLaurentTerm,
+  ibpFamilyDecomposeLaurentTerms,
   ibpFamilyIndependentDenominatorSetQ,
   ibpFamilyGroupIndependentTerms,
   ibpFamilyRelatedDenominatorDecomposition,
   ibpFamilyCompleteCoordinates,
-  ibpFamilyIntegralCombinationFromScalarU
+  ibpFamilyIntegralCombinationsFromScalarUComponents
 ];
 
 ibpFamilyExactZeroQ[expression_] := TrueQ@Quiet@Check[
@@ -111,7 +117,12 @@ ibpFamilyPartialFractionRelation[
         "IBPProjectionSymbolicPowerPartialFractionUnsupported"
       ],
       <|"Denominators" -> polynomials, "DependencyRank" -> dependency["Rank"],
-        "ProtectedPositions" -> protectedPositions|>
+        "ProtectedPositions" -> protectedPositions,
+        "Prescriptions" -> Lookup[denominatorRecords, "Prescription"],
+        "Cut" -> Lookup[denominatorRecords, "CutQ", False],
+        "SourceBases" -> Lookup[denominatorRecords, "SourceBases", {}],
+        "NormalizationFactors" ->
+          Lookup[denominatorRecords, "NormalizationFactors", {}]|>
     ], Module]
   ];
   coefficients = Cancel[Together[#]] & /@ (candidate . basis);
@@ -147,6 +158,354 @@ ibpFamilyCombineLaurentTerms[terms_List] := Module[{groups, combined},
     groups
   ];
   Select[combined, ! ibpFamilyExactZeroQ[#["Coefficient"]] &]
+];
+
+(* Denominator decomposition is linear in the numerator monomial and in every
+   component marker.  Terms with the same integer and symbolic denominator
+   powers therefore share one relative transformation.  Derive and verify that
+   transformation with unit coefficient and unit numerator, then apply it to
+   each source term without repeating the recursive partial-fraction tree. *)
+ibpFamilyLaurentState[term_Association] := {
+  Lookup[term, "DenominatorPowers", {}],
+  Lookup[term, "SymbolicBasePowers", {}],
+  TrueQ[Lookup[term, "FeynmanParameterized", False]]
+};
+
+ibpFamilyRelativeLaurentTerm[term_Association] := Module[
+  {uPowers, markerPowers, relative},
+  uPowers = Lookup[term, "UPowers", {}];
+  markerPowers = Lookup[term, "MarkerPowers", {}];
+  relative = <|
+    "Coefficient" -> 1,
+    "UPowers" -> ConstantArray[0, Length[uPowers]],
+    "DenominatorPowers" -> Lookup[term, "DenominatorPowers", {}],
+    "MarkerPowers" -> ConstantArray[0, Length[markerPowers]],
+    "SymbolicBasePowers" -> Lookup[term, "SymbolicBasePowers", {}]
+  |>;
+  If[TrueQ[Lookup[term, "FeynmanParameterized", False]],
+    AssociateTo[relative, "FeynmanParameterized" -> True]
+  ];
+  relative
+];
+
+ibpFamilyApplyRelativeLaurentResult[
+  term_Association,
+  result_Association
+] := Module[{apply},
+  apply[relative_Association] := Join[
+    term,
+    KeyDrop[relative, {"Coefficient", "UPowers", "MarkerPowers"}],
+    <|"Coefficient" -> Cancel@Together[
+      term["Coefficient"] relative["Coefficient"]
+    ]|>
+  ];
+  Join[result, <|
+    "Terms" -> (apply /@ Lookup[result, "Terms", {}]),
+    "CutVanishing" -> (apply /@ Lookup[result, "CutVanishing", {}])
+  |>]
+];
+
+ibpFamilySplitComponentTerms[
+  terms_List,
+  componentMarkers_List
+] := Module[
+  {split = {}, rules, reconstruction, powers, position, coefficient},
+  Do[
+    rules = Quiet@Check[
+      CoefficientRules[Expand[term["Coefficient"]], componentMarkers],
+      $Failed
+    ];
+    If[rules === $Failed || ! ListQ[rules],
+      Return[loopScalarFailure[
+        "IBPProjectionComponentCoefficientDecompositionFailed"
+      ], Module]
+    ];
+    reconstruction = Expand@Total[Map[
+      Last[#] Times @@ MapThread[Power, {componentMarkers, First[#]}] &,
+      rules
+    ]];
+    If[! ibpFamilyExactZeroQ[term["Coefficient"] - reconstruction],
+      Return[loopScalarFailure[
+        "IBPProjectionComponentCoefficientReconstructionFailed",
+        <|"Residual" -> HoldForm[
+          Expand[term["Coefficient"] - reconstruction]
+        ]|>
+      ], Module]
+    ];
+    Do[
+      powers = First[rule];
+      coefficient = Last[rule];
+      If[coefficient === 0, Continue[]];
+      If[Count[powers, 1] =!= 1 || Total[powers] =!= 1,
+        Return[loopScalarFailure[
+          "IBPProjectionComponentMarkerLinearityRequired",
+          <|"Powers" -> powers|>
+        ], Module]
+      ];
+      position = First@FirstPosition[powers, 1];
+      AppendTo[split, Join[
+        term,
+        <|"Coefficient" -> coefficient,
+          "ComponentMarker" -> componentMarkers[[position]]|>
+      ]],
+      {rule, rules}
+    ],
+    {term, terms}
+  ];
+  split
+];
+
+(* If a Laurent term contains a symbolic-power line and an ordinary inverse
+   line with the same affine direction, no finite partial fraction can remove
+   the ordinary line without changing the symbolic exponent.  Combine that
+   pair with the Euler/Feynman identity instead.  This is term-local because
+   numerator cancellation determines the actual integer powers.  Parameter
+   markers keep distinct outer integrations separate until projection
+   components are reconstructed. *)
+ibpFamilyParameterizeDependentTerms[
+  terms_List,
+  denominatorRecords_List,
+  uVariables_List
+] := Module[
+  {records = denominatorRecords, prepared, parameterData = {},
+   pairCache = {}, markerCache = {}, prepare, parameterizedQ = False,
+   padTerm, states, representatives, transformations, position},
+  prepare[current_Association] := Module[
+    {active, symbolic, ordinary, candidates, pair, s, j, dependency,
+     parameter, recordIndex, cacheEntry, powers, symbolicPowers, qs, qj,
+     total, marker, markerEntry, binding, newPowers, newSymbolicPowers,
+     newRecord, problemPolynomial, protectedPositions, relation,
+     nonzeroPositions, children, child, childPowers, failure},
+    powers = current["DenominatorPowers"];
+    symbolicPowers = Lookup[
+      current, "SymbolicBasePowers", ConstantArray[0, Length[powers]]
+    ];
+    active = Select[Range[Length[powers]],
+      powers[[#]] < 0 || ! ibpFamilyExactZeroQ[symbolicPowers[[#]]] &];
+    If[active === {},
+      Return[<|"Terms" -> {current}, "CutVanishing" -> {},
+        "BranchConditions" -> {}|>, Module]
+    ];
+    dependency = polynomialAffineDependencyData[
+      Lookup[records[[active]], "UPolynomial"], uVariables
+    ];
+    If[FailureQ[dependency], Return[dependency, Module]];
+    If[dependency["Rank"] === Length[active],
+      Return[<|"Terms" -> {current}, "CutVanishing" -> {},
+        "BranchConditions" -> {}|>, Module]
+    ];
+    symbolic = Select[active,
+      ! ibpFamilyExactZeroQ[symbolicPowers[[#]]] &];
+    protectedPositions = Flatten[FirstPosition[active, #] & /@ symbolic];
+    relation = ibpFamilyPartialFractionRelation[
+      records[[active]], uVariables, protectedPositions
+    ];
+    If[! FailureQ[relation],
+      nonzeroPositions = Select[Range[Length[active]],
+        ! ibpFamilyExactZeroQ[relation["Coefficients"][[#]]] &];
+      children = Map[
+        Function[position,
+          childPowers = powers;
+          childPowers[[active[[position]]]] += 1;
+          child = Join[current, <|
+            "Coefficient" -> Cancel@Together[
+              current["Coefficient"] relation["Coefficients"][[position]]
+            ],
+            "DenominatorPowers" -> childPowers
+          |>];
+          If[TrueQ[Lookup[records[[active[[position]]]], "CutQ", False]] &&
+              childPowers[[active[[position]]]] >= 0,
+            <|"Terms" -> {}, "CutVanishing" -> {child},
+              "BranchConditions" -> {}|>,
+            prepare[child]
+          ]
+        ],
+        nonzeroPositions
+      ];
+      failure = SelectFirst[children, FailureQ, Missing["NotFound"]];
+      If[FailureQ[failure], Return[failure, Module]];
+      Return[<|
+        "Terms" -> ibpFamilyCombineLaurentTerms[
+          Flatten[Lookup[children, "Terms"], 1]
+        ],
+        "CutVanishing" -> Flatten[Lookup[children, "CutVanishing", {}], 1],
+        "BranchConditions" -> DeleteDuplicates@Flatten[
+          Join[{relation["BranchConditions"]},
+            Lookup[children, "BranchConditions"]],
+          1
+        ]
+      |>, Module]
+    ];
+    If[relation[[1]] =!=
+        "IBPProjectionSymbolicPowerPartialFractionUnsupported",
+      Return[relation, Module]
+    ];
+    ordinary = Select[active,
+      ibpFamilyExactZeroQ[symbolicPowers[[#]]] &&
+        IntegerQ[powers[[#]]] && powers[[#]] < 0 &&
+        ! TrueQ[Lookup[records[[#]], "CutQ", False]] &];
+    candidates = Select[
+      Flatten[Outer[List, symbolic, ordinary], 1],
+      Function[candidate,
+        With[{left = candidate[[1]], right = candidate[[2]], pairDependency =
+            polynomialAffineDependencyData[
+              Lookup[records[[candidate]], "UPolynomial"], uVariables]},
+          ! TrueQ[Lookup[records[[left]], "CutQ", False]] &&
+            SameQ[records[[left, "Prescription"]],
+              records[[right, "Prescription"]]] &&
+            (MatchQ[records[[left, "Prescription"]], -1 | 1] ||
+              (records[[left, "Prescription"]] === 0 &&
+                MemberQ[{-1, 1}, Lookup[
+                  records[[left]], "CutSupportOrientation", 0
+                ]] &&
+                SameQ[
+                  Lookup[records[[left]], "CutSupportOrientation", 0],
+                  Lookup[records[[right]], "CutSupportOrientation", 0]
+                ])) &&
+            ! FailureQ[pairDependency] && pairDependency["Rank"] < 2
+        ]
+      ]
+    ];
+    If[candidates === {}, Return[relation, Module]];
+    pair = First[candidates];
+    {s, j} = pair;
+    qs = Expand[symbolicPowers[[s]] - powers[[s]]];
+    qj = -powers[[j]];
+    total = Expand[qs + qj];
+    If[IntegerQ[total] && total <= 0,
+      Return[loopScalarFailure[
+        "IBPProjectionFeynmanParameterConvergenceDomainEmpty",
+        <|"Powers" -> {qs, qj}, "TotalPower" -> total|>
+      ], Module]
+    ];
+    cacheEntry = SelectFirst[
+      pairCache, SameQ[#1["Pair"], pair] &, Missing["NotFound"]
+    ];
+    If[MissingQ[cacheEntry],
+      parameter = Unique["EFTrix`Private`ibpy$"];
+      problemPolynomial = Expand[
+        parameter records[[s, "ProblemPolynomial"]] +
+          (1 - parameter) records[[j, "ProblemPolynomial"]]
+      ];
+      newRecord = <|
+        "SourceBase" -> Missing["FeynmanParameterized"],
+        "SourceBases" -> {},
+        "NormalizationFactor" -> 1,
+        "NormalizationFactors" -> {},
+        "UPolynomial" -> Expand[
+          parameter records[[s, "UPolynomial"]] +
+            (1 - parameter) records[[j, "UPolynomial"]]
+        ],
+        "ProblemPolynomial" -> problemPolynomial,
+        "CutQ" -> False,
+        "Prescription" -> records[[s, "Prescription"]],
+        "CutSupportOrientation" -> If[
+          records[[s, "Prescription"]] === 0,
+          records[[s, "CutSupportOrientation"]],
+          0
+        ],
+        "SymbolicSources" -> {},
+        "BranchConditions" -> DeleteDuplicates@Flatten[{
+          Lookup[records[[s]], "BranchConditions", {}],
+          Lookup[records[[j]], "BranchConditions", {}]
+        }, 1]
+      |>;
+      AppendTo[records, newRecord];
+      recordIndex = Length[records];
+      cacheEntry = <|"Pair" -> pair, "Parameter" -> parameter,
+        "RecordIndex" -> recordIndex|>;
+      AppendTo[pairCache, cacheEntry],
+      parameter = cacheEntry["Parameter"];
+      recordIndex = cacheEntry["RecordIndex"]
+    ];
+    markerEntry = SelectFirst[
+      markerCache,
+      SameQ[#1["Parameter"], parameter] &&
+        SameQ[#1["FirstPower"], qs] &&
+        SameQ[#1["SecondPower"], qj] &,
+      Missing["NotFound"]
+    ];
+    If[MissingQ[markerEntry],
+      marker = Unique["EFTrix`Private`ibpParameterMarker$"];
+      binding = <|
+        "Variables" -> {parameter}, "Domains" -> {{0, 1}},
+        "Properties" -> <|
+          "VariableDimensions" -> {0}, "Measure" -> "Lebesgue",
+          "ConvergenceConditions" -> {Re[qs] > 0, Re[qj] > 0},
+          "AnalyticContinuation" ->
+            "MeromorphicContinuationFromConvergenceDomain"
+        |>
+      |>;
+      markerEntry = <|
+        "Marker" -> marker, "Parameter" -> parameter,
+        "FirstPower" -> qs, "SecondPower" -> qj,
+        "ParameterIntegral" -> binding,
+        "ParameterDimensions" -> <|parameter -> 0|>,
+        "Assumptions" -> {0 < parameter < 1}
+      |>;
+      AppendTo[markerCache, markerEntry];
+      AppendTo[parameterData, markerEntry],
+      marker = markerEntry["Marker"]
+    ];
+    newPowers = PadRight[powers, Length[records]];
+    newSymbolicPowers = PadRight[symbolicPowers, Length[records]];
+    newPowers[[s]] = 0;
+    newPowers[[j]] = 0;
+    newPowers[[recordIndex]] += powers[[s]] + powers[[j]];
+    newSymbolicPowers[[s]] = 0;
+    newSymbolicPowers[[recordIndex]] += symbolicPowers[[s]];
+    parameterizedQ = True;
+    prepare[Join[current, <|
+      "Coefficient" -> Cancel@Together[
+        current["Coefficient"] marker Gamma[total]/(Gamma[qs] Gamma[qj]) *
+          parameter^(qs - 1) (1 - parameter)^(qj - 1)
+      ],
+      "DenominatorPowers" -> newPowers,
+      "SymbolicBasePowers" -> newSymbolicPowers,
+      "FeynmanParameterized" -> True
+    |>]]
+  ];
+  states = DeleteDuplicates[ibpFamilyLaurentState /@ terms];
+  representatives = Map[
+    Function[state,
+      SelectFirst[terms, SameQ[ibpFamilyLaurentState[#], state] &]
+    ],
+    states
+  ];
+  transformations = prepare[
+      ibpFamilyRelativeLaurentTerm[#]
+    ] & /@ representatives;
+  If[AnyTrue[transformations, FailureQ],
+    Return[SelectFirst[transformations, FailureQ], Module]
+  ];
+  prepared = Map[
+    Function[term,
+      position = First@FirstPosition[
+        states, ibpFamilyLaurentState[term]
+      ];
+      ibpFamilyApplyRelativeLaurentResult[
+        term, transformations[[position]]
+      ]
+    ],
+    terms
+  ];
+  padTerm[term_Association] := Join[term, <|
+    "DenominatorPowers" -> PadRight[term["DenominatorPowers"], Length[records]],
+    "SymbolicBasePowers" -> PadRight[
+      term["SymbolicBasePowers"], Length[records]
+    ]
+  |>];
+  <|
+    "Terms" -> (padTerm /@ Flatten[Lookup[prepared, "Terms"], 1]),
+    "CutVanishing" -> (padTerm /@
+      Flatten[Lookup[prepared, "CutVanishing", {}], 1]),
+    "BranchConditions" -> DeleteDuplicates@Flatten[
+      Lookup[prepared, "BranchConditions"], 1
+    ],
+    "Records" -> records,
+    "Parameters" -> parameterData,
+    "ParameterizedQ" -> parameterizedQ
+  |>
 ];
 
 ibpFamilyDecomposeLaurentTerm[
@@ -255,6 +614,39 @@ ibpFamilyDecomposeLaurentTerm[
   result
 ];
 
+ibpFamilyDecomposeLaurentTerms[
+  terms_List,
+  denominatorRecords_List,
+  uVariables_List,
+  markerVariables_List : {}
+] := Module[
+  {states, representatives, transformations, failure, position},
+  states = DeleteDuplicates[ibpFamilyLaurentState /@ terms];
+  representatives = Map[
+    Function[state,
+      SelectFirst[terms, SameQ[ibpFamilyLaurentState[#], state] &]
+    ],
+    states
+  ];
+  transformations = ibpFamilyDecomposeLaurentTerm[
+      ibpFamilyRelativeLaurentTerm[#], denominatorRecords, uVariables,
+      markerVariables
+    ] & /@ representatives;
+  failure = SelectFirst[transformations, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure, Module]];
+  Map[
+    Function[term,
+      position = First@FirstPosition[
+        states, ibpFamilyLaurentState[term]
+      ];
+      ibpFamilyApplyRelativeLaurentResult[
+        term, transformations[[position]]
+      ]
+    ],
+    terms
+  ]
+];
+
 ibpFamilyIndependentDenominatorSetQ[
   indices_List,
   denominatorRecords_List,
@@ -339,7 +731,10 @@ ibpFamilyBoundaryValueTerms[terms_List, records_List] := Module[
       "NormalizationFactor" -> -extended[[i, "NormalizationFactor"]],
       "NormalizationFactors" -> -Lookup[extended[[i]], "NormalizationFactors",
         {extended[[i, "NormalizationFactor"]]}],
-      "SourceBases" -> {}, "Prescription" -> target|>];
+      "SourceBases" -> {}, "Prescription" -> target,
+      "CutSupportOrientation" -> -Lookup[
+        extended[[i]], "CutSupportOrientation", 0
+      ]|>];
     extended[[i, "Prescription"]] = target;
     index = FirstPosition[extended,
       record_ /; record["UPolynomial"] === flipped["UPolynomial"] &&
@@ -373,13 +768,17 @@ ibpFamilyBoundaryValueTerms[terms_List, records_List] := Module[
 
 ibpFamilyRelatedDenominatorDecomposition[
   loopIntegrand_, loopSpec_, loopSymbolSpec_, externalRecords_List,
-  uVariables_List, denominatorRecords_List, scalarRules_List
+  uVariables_List, denominatorRecords_List, scalarRules_List,
+  componentMarkers_List
 ] := Module[
-  {formalDenominators, formalScalar, laurent, parsedTerms, failure,
+  {formalDenominators, formalScalar, formalScalars, integrands, laurents,
+   parsedTerms, failure,
    termDecompositions, finalTerms, sourceU, targetU, residual, groups,
-   subfamilies, active, scalarU, familyData,
+   subfamilies, active, componentTerms, componentGroups, scalarUBlocks,
+   scalarUTermGroups, familyData,
    branchConditions, uCount, boundary, records, symbolicMarkers,
-   markerVariables, markerCount, denominatorCount, symbolicVector, symbolicIBP},
+   markerVariables, markerCount, denominatorCount, symbolicVector, symbolicIBP,
+   parameterization},
   uCount = Length[uVariables];
   denominatorCount = Length[denominatorRecords];
   formalDenominators = Array[
@@ -403,19 +802,33 @@ ibpFamilyRelatedDenominatorDecomposition[
     {symbolicMarkers, markerVariables}
   ];
   markerCount = Length[markerVariables];
-  formalScalar = loopScalarToCoordinates[
-    loopIntegrand, loopSpec, externalRecords, uVariables,
-    denominatorRecords, formalDenominators, symbolicMarkers
+  integrands = If[ListQ[loopIntegrand], loopIntegrand, {loopIntegrand}];
+  formalScalars = Map[
+    loopScalarToCoordinates[
+      #, loopSpec, externalRecords, uVariables,
+      denominatorRecords, formalDenominators, symbolicMarkers
+    ] &,
+    integrands
   ];
-  If[FailureQ[formalScalar], Return[formalScalar, Module]];
-  formalScalar = loopScalarCancelUnprescribedFactors[
-    formalScalar, uVariables, denominatorRecords, formalDenominators];
-  If[FailureQ[formalScalar], Return[formalScalar, Module]];
-  laurent = polynomialLaurentDecomposition[
-    formalScalar,
-    Join[uVariables, formalDenominators, markerVariables]
+  failure = SelectFirst[formalScalars, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure, Module]];
+  formalScalars = Map[
+    loopScalarCancelUnprescribedFactors[
+      #, uVariables, denominatorRecords, formalDenominators
+    ] &,
+    formalScalars
   ];
-  If[FailureQ[laurent], Return[laurent, Module]];
+  failure = SelectFirst[formalScalars, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure, Module]];
+  laurents = Map[
+    polynomialLaurentDecomposition[
+      #, Join[uVariables, formalDenominators, markerVariables]
+    ] &,
+    formalScalars
+  ];
+  failure = SelectFirst[laurents, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure, Module]];
+  formalScalar = Total[formalScalars];
   parsedTerms = Map[
     Function[item,
       With[
@@ -450,17 +863,21 @@ ibpFamilyRelatedDenominatorDecomposition[
         ]
       ]
     ],
-    laurent["Terms"]
+    Flatten[Lookup[laurents, "Terms"], 1]
   ];
   failure = SelectFirst[parsedTerms, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
   boundary = ibpFamilyBoundaryValueTerms[parsedTerms, denominatorRecords];
   records = boundary["Records"];
-  termDecompositions = ibpFamilyDecomposeLaurentTerm[
-      #, records, uVariables, markerVariables
-    ] & /@ boundary["Terms"];
-  failure = SelectFirst[termDecompositions, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure, Module]];
+  parameterization = ibpFamilyParameterizeDependentTerms[
+    boundary["Terms"], records, uVariables
+  ];
+  If[FailureQ[parameterization], Return[parameterization, Module]];
+  records = parameterization["Records"];
+  termDecompositions = ibpFamilyDecomposeLaurentTerms[
+    parameterization["Terms"], records, uVariables, markerVariables
+  ];
+  If[FailureQ[termDecompositions], Return[termDecompositions, Module]];
   finalTerms = ibpFamilyCombineLaurentTerms[
     Flatten[(#["Terms"] &) /@ termDecompositions, 1]
   ];
@@ -486,23 +903,27 @@ ibpFamilyRelatedDenominatorDecomposition[
     ],
     finalTerms
   ];
-  sourceU = Cancel@Together[
-    formalScalar /. Thread[
-      formalDenominators -> Lookup[denominatorRecords, "UPolynomial"]
+  If[! TrueQ[parameterization["ParameterizedQ"]],
+    sourceU = Cancel@Together[
+      formalScalar /. Thread[
+        formalDenominators -> Lookup[denominatorRecords, "UPolynomial"]
+      ]
+    ];
+    (* Terms whose cut line was cancelled vanish on the cut (x delta(x) = 0);
+       they close the algebraic reconstruction but are not family integrals. *)
+    targetU = Cancel@Together[Total[
+      ibpFamilyLaurentMonomial[#, uVariables, records, markerVariables] & /@
+        Join[finalTerms,
+          parameterization["CutVanishing"],
+          Flatten[Lookup[termDecompositions, "CutVanishing", {}], 1]]
+    ]];
+    residual = Cancel[Together[sourceU - targetU]];
+    If[! ibpFamilyExactZeroQ[residual],
+      Return[loopScalarFailure[
+        "IBPProjectionPartialFractionReconstructionFailed",
+        <|"Residual" -> residual|>
+      ], Module]
     ]
-  ];
-  (* Terms whose cut line was cancelled vanish on the cut (x delta(x) = 0);
-     they close the algebraic reconstruction but are not family integrals. *)
-  targetU = Cancel@Together[Total[
-    ibpFamilyLaurentMonomial[#, uVariables, records, markerVariables] & /@
-      Join[finalTerms, Flatten[Lookup[termDecompositions, "CutVanishing", {}], 1]]
-  ]];
-  residual = Cancel[Together[sourceU - targetU]];
-  If[! ibpFamilyExactZeroQ[residual],
-    Return[loopScalarFailure[
-      "IBPProjectionPartialFractionReconstructionFailed",
-      <|"Residual" -> residual|>
-    ], Module]
   ];
   groups = ibpFamilyGroupIndependentTerms[
     finalTerms, records, uVariables
@@ -510,12 +931,33 @@ ibpFamilyRelatedDenominatorDecomposition[
   subfamilies = Map[
     Function[group,
       active = group["ActiveDenominatorIndices"];
-      scalarU = Cancel@Together[Total[
-        ibpFamilyLaurentMonomial[
-          #, uVariables, records, ConstantArray[1, markerCount]
-        ] & /@
-          group["Terms"]
-      ]];
+      componentTerms = ibpFamilySplitComponentTerms[
+        group["Terms"], componentMarkers
+      ];
+      If[FailureQ[componentTerms], Return[componentTerms, Function]];
+      componentGroups = GatherBy[componentTerms, #1["ComponentMarker"] &];
+      scalarUBlocks = Map[
+        Function[componentGroup,
+          scalarUTermGroups = GatherBy[
+            componentGroup,
+            Lookup[#, "DenominatorPowers", {}] &
+          ];
+          <|
+            "Marker" -> componentGroup[[1, "ComponentMarker"]],
+            "ScalarUBlocks" -> Map[
+              Function[termGroup,
+                Cancel@Together[Total[
+                  ibpFamilyLaurentMonomial[
+                    #, uVariables, records, ConstantArray[1, markerCount]
+                  ] & /@ termGroup
+                ]]
+              ],
+              scalarUTermGroups
+            ]
+          |>
+        ],
+        componentGroups
+      ];
       familyData = ibpFamilyCompleteCoordinates[
         records[[active]],
         loopSymbolSpec,
@@ -540,7 +982,7 @@ ibpFamilyRelatedDenominatorDecomposition[
         familyData,
         <|
           "ActiveDenominatorIndices" -> active,
-          "ScalarUExpression" -> scalarU,
+          "ComponentScalarUBlocks" -> scalarUBlocks,
           "FamilyData" -> Join[familyData, <|"SymbolicIBP" -> symbolicIBP|>]
         |>
       ]
@@ -550,7 +992,10 @@ ibpFamilyRelatedDenominatorDecomposition[
   failure = SelectFirst[subfamilies, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
   branchConditions = DeleteDuplicates@Flatten[
-    (#["BranchConditions"] &) /@ termDecompositions,
+    Join[
+      {parameterization["BranchConditions"]},
+      (#["BranchConditions"] &) /@ termDecompositions
+    ],
     1
   ];
   If[subfamilies === {} && !ibpFamilyExactZeroQ[formalScalar],
@@ -558,7 +1003,8 @@ ibpFamilyRelatedDenominatorDecomposition[
   <|
     "BranchConditions" -> branchConditions,
     "Subfamilies" -> subfamilies,
-    "BoundaryValueWeights" -> boundary["Weights"]
+    "BoundaryValueWeights" -> boundary["Weights"],
+    "ParameterIntegrals" -> parameterization["Parameters"]
   |>
 ];
 
@@ -715,10 +1161,11 @@ ibpFamilyCompleteCoordinates[
   |>
 ];
 
-ibpFamilyIntegralCombinationFromScalarU[
-  scalarU_, uVariables_List,
+ibpFamilyIntegralCombinationsFromScalarUComponents[
+  componentData_List, uVariables_List,
   familyData_Association, family_String
-] := Module[{zVariables, coordinateMap, decomposition, pairs},
+] := Module[
+  {zVariables, coordinateMap, decompose, components, failure},
   zVariables = Array[
     Unique["EFTrix`Private`ibpz$"] &,
     Length[familyData["UPolynomials"]]
@@ -727,25 +1174,45 @@ ibpFamilyIntegralCombinationFromScalarU[
     familyData["UPolynomials"], uVariables, zVariables
   ];
   If[FailureQ[coordinateMap], Return[coordinateMap, Module]];
-  decomposition = polynomialLaurentDecomposition[
-    scalarU /. coordinateMap["InverseRules"], zVariables
+  decompose[component_Association] := Module[
+    {decompositions, localFailure, terms, groups, pairs},
+    decompositions = polynomialLaurentDecomposition[
+        # /. coordinateMap["InverseRules"], zVariables
+      ] & /@ component["ScalarUBlocks"];
+    localFailure = SelectFirst[
+      decompositions, FailureQ, Missing["NotFound"]
+    ];
+    If[FailureQ[localFailure], Return[localFailure, Module]];
+    terms = Flatten[Lookup[decompositions, "Terms"], 1];
+    groups = GatherBy[terms, First];
+    terms = Map[
+      Function[group,
+        {group[[1, 1]], Cancel@Together[Total[group[[All, 2]]]]}
+      ],
+      groups
+    ];
+    terms = Select[terms, ! ibpFamilyExactZeroQ[#[[2]]] &];
+    pairs = ({IBPIntegralIR[family, -#[[1]]], #[[2]]} &) /@ terms;
+    (* A cut line with non-positive index carries (k^2)^n delta(k^2) with
+       n >= 1, which vanishes identically as a distribution. *)
+    pairs = Select[
+      pairs,
+      ! MemberQ[
+        Pick[#[[1, 2]], familyData["Cut"], 1], _?NonPositive
+      ] &
+    ];
+    Join[KeyTake[component, {"Marker"}], <|
+      "Combination" -> If[
+        pairs === {}, 0, Total[(#[[2]] #[[1]]) & /@ pairs]
+      ],
+      "Targets" -> If[pairs === {}, {}, DeleteDuplicates[pairs[[All, 1]]]]
+    |>]
   ];
-  If[FailureQ[decomposition], Return[decomposition, Module]];
-  pairs = ({IBPIntegralIR[family, -#[[1]]], #[[2]]} &) /@
-    decomposition["Terms"];
-  If[pairs === {},
-    Return[loopScalarFailure[
-      "IBPProjectionZeroIntegralCombination"
-    ], Module]
-  ];
-  (* A cut line with non-positive index carries (k^2)^n delta(k^2) with n >= 1,
-     which vanishes identically as a distribution. *)
-  pairs = Select[pairs, ! MemberQ[Pick[#[[1, 2]], familyData["Cut"], 1], _?NonPositive] &];
+  components = decompose /@ componentData;
+  failure = SelectFirst[components, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure, Module]];
   <|
-    "Combination" -> Total[(#[[2]] #[[1]]) & /@ pairs],
-    "Targets" -> DeleteDuplicates[pairs[[All, 1]]],
-    "CoefficientPairs" -> pairs,
-    "CoordinateMap" -> coordinateMap,
+    "Components" -> components,
     "BranchConditions" -> coordinateMap["BranchConditions"]
   |>
 ];

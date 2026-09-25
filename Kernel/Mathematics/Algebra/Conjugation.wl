@@ -8,6 +8,7 @@
 
 ClearAll[
   ConjugateAlgebraIR, conjugationFail, conjugationLookup, conjugationScalar,
+  conjugationBranchSafeBaseQ,
   conjugationMomentum, conjugationMetadata, conjugationMetadataValue,
   conjugationTensor, conjugationPermutation, conjugationIR,
   conjugationValidateMap
@@ -41,12 +42,20 @@ conjugationValidateMap[data_Association] := Module[{categories, missing},
 
 (* An explicit scalar image is already conjugated; do not conjugate it again.
    Undeclared scalar symbols remain Conjugate[s], never silently real. *)
+conjugationBranchSafeBaseQ[base_] := NumberQ[base] &&
+  (TrueQ[Im[base] != 0] || TrueQ[Re[base] > 0]);
+
 conjugationScalar[value_, data_Association] := Module[{table = data["Scalars"]},
   Which[
     KeyExistsQ[table, value], table[value],
     NumberQ[value], Conjugate[value],
     Head[value] === Conjugate, First[value],
-    MemberQ[{Plus, Times, Power}, Head[value]],
+    Head[value] === Power,
+      If[! IntegerQ[value[[2]]] && ! conjugationBranchSafeBaseQ[value[[1]]],
+        conjugationFail["BranchSensitiveScalarPowerConjugation",
+          <|"Power" -> HoldForm[value]|>]];
+      Map[conjugationScalar[#, data] &, value],
+    MemberQ[{Plus, Times}, Head[value]],
       Map[conjugationScalar[#, data] &, value],
     True, Conjugate[value]
   ]
@@ -181,10 +190,22 @@ conjugationIR[
     conjugationIR[expression, data]
   ]
 ];
-conjugationIR[IRPower[base_, exponent_], data_Association] :=
+conjugationIR[IRPower[base_, exponent_], data_Association] := Module[
+  {value = Replace[exponent, IRScalar[n_] :> n]},
+  If[! IntegerQ[value] &&
+      ! MatchQ[base, IRScalar[n_ /; conjugationBranchSafeBaseQ[n]]],
+    conjugationFail["BranchSensitiveIRPowerConjugation",
+      <|"Base" -> HoldForm[base], "Exponent" -> HoldForm[exponent]|>]];
   IRPower[conjugationIR[base, data],
     If[MatchQ[exponent, _IRScalar], conjugationIR[exponent, data],
-      conjugationScalar[exponent, data]]];
+      conjugationScalar[exponent, data]]]
+];
+conjugationIR[IRLog[argument_], data_Association] := (
+  If[! MatchQ[argument, IRScalar[n_ /; conjugationBranchSafeBaseQ[n]]],
+    conjugationFail["BranchSensitiveIRLogConjugation",
+      <|"Argument" -> HoldForm[argument]|>]];
+  IRLog[conjugationIR[argument, data]]
+);
 conjugationIR[tensor_IRTensor, data_Association] := conjugationTensor[tensor, data];
 conjugationIR[expression_Association, data_Association] :=
   conjugationMetadata[expression, data];
@@ -195,7 +216,7 @@ conjugationIR[expression_, data_Association] /; MemberQ[
   {IRBoundExpression, IRIndexBinding, IRScalarProduct,
     IRPropagatorDenominator, IRScalarPropagatorDenominator, IRAbs, IRExp,
     IRBesselJ, IRBesselK, IRGamma,
-    IRLog, IRDelta, IRTheta, IRPositiveEnergyTheta, IROnShellDelta,
+    IRDelta, IRTheta, IRPositiveEnergyTheta, IROnShellDelta,
     IRPositionDifference, IRMomentumComponent,
     IRCutPhaseSpaceFactor,
     IRStateSum, IRIntegrationVariable}, Head[expression]

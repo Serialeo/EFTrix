@@ -10,6 +10,7 @@ ClearAll[
   ibpInputMomentumRulesQ,
   ibpInputScalarProductRulesQ,
   ibpInputNumericRulesQ,
+  ibpBackendHeldOutputSafeQ,
   neatIBPInputReasons,
   ibpInputStructureReasons,
   kiraIBPDimensionParameters,
@@ -21,6 +22,25 @@ ClearAll[
 ];
 
 ibpInputFailure[tag_, data_Association : <||>] := Failure[tag, data];
+
+(* Backend text is parsed under HoldComplete.  Only rational arithmetic,
+   reduction rules, lists and the declared family/parameter symbols may be
+   released into the parent kernel. *)
+ibpBackendHeldOutputSafeQ[held_HoldComplete, aliases_List] := Module[
+  {systemSymbols, symbols},
+  systemSymbols = {HoldComplete,List,Rule,Plus,Times,Power,
+    Integer,Rational};
+  If[! AllTrue[aliases, MatchQ[#, _Symbol] &&
+      OwnValues[#]==={} && DownValues[#]==={} &&
+      UpValues[#]==={} && SubValues[#]==={} &], Return[False]];
+  symbols = DeleteDuplicates@Cases[held,
+    symbol_Symbol :> HoldComplete[symbol], {0,Infinity}, Heads->True];
+  AllTrue[symbols, Replace[#,
+    HoldComplete[s_Symbol] :>
+      (MemberQ[systemSymbols, Unevaluated[s]] ||
+        MemberQ[aliases, Unevaluated[s]])] &]
+];
+ibpBackendHeldOutputSafeQ[_,_] := False;
 
 ibpInputUserSymbols[expression_] := DeleteDuplicates@Cases[
   HoldComplete[expression],

@@ -331,8 +331,13 @@ cutGraphCanonicalLabel[labels_List, objectID_] := First@Cases[
   CanonicalGraphLabel[objectID, label_] :> label
 ];
 
-cutGraphBranchLoopOrder[vertexLabels_List, edgeLabels_List] :=
-  Length[edgeLabels] - Length[vertexLabels] + 1;
+cutGraphBranchLoopOrder[vertexIDs_List, edges_List] := Module[{components},
+  components = Length@ConnectedComponents@Graph[
+    vertexIDs,
+    UndirectedEdge[
+      cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]] & /@ edges];
+  Length[edges] - Length[vertexIDs] + components
+];
 
 cutGraphCanonicalizeMarking[
   forwardGraph_ForwardGraphIR,
@@ -393,10 +398,12 @@ cutGraphCanonicalizeMarking[
     "AntiTVirtualEdgeLabels" -> antiTVirtualEdges,
     "CutEdgeMarks" -> canonicalMarks,
     "CutEdgeLabels" -> canonicalMarks[[All, 1]],
-    "TBranchLoopOrder" -> cutGraphBranchLoopOrder[tVertices, tVirtualEdges],
+    "TBranchLoopOrder" -> cutGraphBranchLoopOrder[
+      Cases[assignments, BranchAssignment[id_, "T"] :> id],
+      cutGraphVirtualEdges[data["Edges"], assignments, "T"]],
     "AntiTBranchLoopOrder" -> cutGraphBranchLoopOrder[
-      antiTVertices,
-      antiTVirtualEdges
+      Cases[assignments, BranchAssignment[id_, "AntiT"] :> id],
+      cutGraphVirtualEdges[data["Edges"], assignments, "AntiT"]
     ]
   |>
 ];

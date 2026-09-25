@@ -1,7 +1,8 @@
 (* Construct chunk inventories and merge them, returning the inventory together
    with coverage, timing and resource diagnostics. The shared Execution scheduler
    owns concurrency; this module calls no native reduction backend. SourceRecords
-   retain reconstruction coefficients and family measures. The controller keeps
+   retain componentwise reconstruction coefficients and family measures, while
+   NonIBPOutcomes retain exact-zero and pure-Outer routing results. The controller keeps
    the original input list and completed chunk inventories until the final merge;
    chunk-local packets do not make the complete request a constant-memory stream. *)
 
@@ -85,7 +86,7 @@ ibpInventoryConstructionWorker[
    that packet exactly.  Returning a second full input tree only duplicates
    memory and WSTP payload without adding source data. *)
 ibpInventoryConstructionValidateResponse[response_, packet_Association] := Module[
-  {meta, inventory, validated, items, item, expected, failures},
+  {meta, inventory, validated, items, item, expected, failures, nonIBP},
   If[FailureQ[response], Return[response, Module]];
   meta = KeyDrop[packet, {"Items"}];
   If[! AssociationQ[response] ||
@@ -109,8 +110,10 @@ ibpInventoryConstructionValidateResponse[response_, packet_Association] := Modul
   (* The owned worker constructed these mathematical records.
      Accept checks this invocation's binding/coverage; it does not rebuild them. *)
   If[!ListQ[Lookup[inventory[[2]],"SourceRecords",None]] ||
+      !ListQ[Lookup[inventory[[2]],"NonIBPOutcomes",None]] ||
       !ListQ[Lookup[inventory[[2]],"FailureRecords",None]] ||
       Sort[Join[(Lookup[#,"InputIndex",None]&/@inventory[[2,"SourceRecords"]]),
+        (Lookup[#,"InputIndex",None]&/@inventory[[2,"NonIBPOutcomes"]]),
         (Lookup[#,"InputIndex",None]&/@inventory[[2,"FailureRecords"]])]]=!=expected,
     Return[Failure["IBPInventoryConstructionResponseSourceCoverageMismatch",meta],Module]];
   items = packet["Items"];
@@ -131,6 +134,17 @@ ibpInventoryConstructionValidateResponse[response_, packet_Association] := Modul
       Return[Failure["IBPInventoryConstructionFailureInputMismatch", <|"InputIndex" -> record["InputIndex"]|>], Module]
     ],
     {record, failures}
+  ];
+  nonIBP = inventory[[2, "NonIBPOutcomes"]];
+  Do[
+    item = items[[record["InputIndex"] - packet["InputOffset"]]];
+    If[! MatchQ[item, _IntegralTaskIR] ||
+        record["InputID"] =!= ibpFamilyInventoryInputID[item] ||
+        record["Outcome"][[2, "Sources"]] =!= {bareEvaluationSourceBinding[item]},
+      Return[Failure["IBPInventoryConstructionNonIBPInputMismatch",
+        <|"InputIndex" -> record["InputIndex"]|>], Module]
+    ],
+    {record, nonIBP}
   ];
   inventory
 ];
@@ -154,7 +168,7 @@ ibpInventoryConstructionReport[items_List, budget_Association] := Module[
   accept = Function[{index, response}, Module[{validated, record},
     validated = ibpInventoryConstructionValidateResponse[response, packets[index]];
     KeyDropFrom[packets, index];
-    record = <|"Range" -> ranges[[index]], "Validated" -> !FailureQ[validated],
+    record = <|"Range" -> ranges[[index]],
       "WorkerRecord" -> If[AssociationQ[response], KeyDrop[response, "Inventory"], response]|>;
     If[AssociationQ[response], AppendTo[workerRecords, KeyTake[response,
       {"KernelID", "ProcessID", "MemoryBeforeBytes", "MemoryAfterBytes", "KernelLifetimePeakBytes"}]]];
@@ -192,7 +206,7 @@ ibpInventoryConstructionReport[items_List, budget_Association] := Module[
           {Lookup[#, "KernelID", None], Lookup[#, "ProcessID", None]} &],
         "PeakInFlightChunks" -> peak, "ElapsedSeconds" -> AbsoluteTime[] - started,
         "ControllerMemoryBeforeBytes" -> before, "ControllerMemoryAfterBytes" -> MemoryInUse[],
-        "MemoryAccounting" -> "WLAllocationNotOSRSS", "PhysicalCompletionAsserted" -> False|>
+        "MemoryAccounting" -> "WLAllocationNotOSRSS"|>
     ]
   ];
   If[FailureQ[result], Failure["IBPFamilyInventoryConstructionIncomplete", <|
@@ -202,7 +216,7 @@ ibpInventoryConstructionReport[items_List, budget_Association] := Module[
     "UnconfirmedRanges" -> Select[dispatchAttempted, !MemberQ[confirmed, #] &],
     "UnsubmittedRange" -> If[unsubmitted === {}, {}, {ranges[[First[unsubmitted],1]], count}],
     "ChunkRecords" -> records, "ValidatedChunkInventories" -> chunks,
-    "PeakInFlightChunks" -> peak, "PhysicalCompletionAsserted" -> False|>], result]
+    "PeakInFlightChunks" -> peak|>], result]
 ];
 
 BuildIBPFamilyInventoryReport[items_List, budget_Association] := Module[{validated, external},

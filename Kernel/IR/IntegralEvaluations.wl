@@ -2,7 +2,8 @@
    It is not a completed source contribution. Validation inspects the result;
    it never repeats the integration or reconstructs its derivation. *)
 
-ClearAll[analyticTensorStructureQ, analyticScalarArgumentQ, analyticScalarStructureQ, analyticExpressionStructureQ,
+ClearAll[analyticTensorStructureQ, analyticScalarArgumentQ, analyticScalarStructureQ,
+  analyticExpressionStructureQ, completedFamilyIntegralExpressionQ,
   analyticConditionStructureQ, ValidateFamilyIntegralEvaluationIR];
 
 (* These are representation checks, not evidence that integration was done.
@@ -51,6 +52,21 @@ analyticExpressionStructureQ[IRTrace[_IRAlgebraSpace, body_]] := analyticExpress
 analyticExpressionStructureQ[IRMatrixElement[space_IRAlgebraSpace, indices_List, body_]] :=
   Length[indices] === 2 && AllTrue[indices, MatchQ[#, IRIndex[_, _IRAlgebraSpace, _, _]] && #[[2]] === space &] &&
   analyticExpressionStructureQ[body];
+analyticExpressionStructureQ[
+  integral : IRDeclaredIntegral[
+    variables_List, domains_List, integrand_, properties_Association
+  ]
+] := Module[{validation, dimensions, conditions},
+  validation = ValidateIRDeclaredIntegral[integral];
+  dimensions = Lookup[properties, "VariableDimensions", {}];
+  conditions = Lookup[properties, "ConvergenceConditions", {}];
+  ! FailureQ[validation] &&
+    variables =!= {} && AllTrue[variables, MatchQ[#, _Symbol] &] &&
+    AllTrue[domains, analyticExpressionStructureQ] &&
+    analyticExpressionStructureQ[integrand] &&
+    ListQ[dimensions] && AllTrue[dimensions, analyticScalarStructureQ] &&
+    ListQ[conditions] && AllTrue[conditions, analyticConditionStructureQ]
+];
 analyticExpressionStructureQ[ConditionalExpression[value_, condition_]] :=
   analyticExpressionStructureQ[value] && analyticConditionStructureQ[condition];
 analyticExpressionStructureQ[HoldPattern[Piecewise[pieces_List, default_]]] :=
@@ -117,6 +133,13 @@ analyticConditionStructureQ[Element[value_, domain : (Reals | Complexes | Intege
   analyticExpressionStructureQ[value];
 analyticConditionStructureQ[_] := False;
 
+(* A declared integral is a valid analytic representation for an actual
+   remainder, but it is not a completed family-integral value. Keep this
+   semantic boundary stricter than the shared expression grammar. *)
+completedFamilyIntegralExpressionQ[expression_] :=
+  analyticExpressionStructureQ[expression] &&
+    FreeQ[HoldComplete[expression], _IRDeclaredIntegral];
+
 ValidateFamilyIntegralEvaluationIR[
   object : FamilyIntegralEvaluationIR[_, data_Association]
 ] := Module[{required, integral, validation},
@@ -136,7 +159,7 @@ ValidateFamilyIntegralEvaluationIR[
       !IntegerQ[data["ProblemSignature"]] ||
       ! MemberQ[{"MinkowskiDMeasure", "MinkowskiIPiNormalized"},
         data["Normalization"]] ||
-      ! analyticExpressionStructureQ[data["Expression"]] ||
+      ! completedFamilyIntegralExpressionQ[data["Expression"]] ||
       ! analyticConditionStructureQ[
         {data["KinematicConditions"], data["ConvergenceDomain"]}] ||
       MemberQ[{data["KinematicConditions"], data["ConvergenceDomain"]}, False] ||

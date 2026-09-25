@@ -23,6 +23,29 @@ reductionReportRemainder[input_Association] := Block[{$reportLocalNames=<||>,$re
     "\\;\\left["<>reportTeX[expression]<>"\\right]"
 ]];
 
+reductionReportRemainder[input_IBPSourceEvaluationRemainderIR] := Module[
+  {validated, masterResults, rows},
+  validated = ValidateIBPSourceEvaluationRemainderIR[input];
+  If[FailureQ[validated], Throw[validated, reportTag]];
+  masterResults = validated[[2, "MasterResults"]];
+  rows = Flatten@MapIndexed[
+    Function[{result, familyIndex},
+      If[MatchQ[result, _IBPMasterEvaluationRemainderIR],
+        Map[
+          Function[master,
+            "I^{(" <> ToString[First[familyIndex]] <> ")}_{" <>
+              StringRiffle[ToString /@ master[[2]], ","] <> "}"
+          ],
+          result[[2, "RemainingMasters"]]
+        ],
+        {}
+      ]
+    ],
+    masterResults
+  ];
+  "\\left\\{" <> StringRiffle[rows, ",\\;"] <> "\\right\\}"
+];
+
 reductionReportRemainder[_] := Throw[Failure["UnsupportedRemainingIntegralNotation",<||>],reportTag];
 
 reductionReportHTML[result_BareIntegralReductionResult,inputReport_:None,overviewReport_:None] := Catch[Block[

@@ -84,7 +84,7 @@ calculationReduceCutPhaseSpace[
 
 calculationReduceCutPhaseSpace[
   CutPhaseSpaceIntegrandIR[integrandID_, data_Association]
-] := Module[{basis, records, sourceData, reducedData},
+] := Module[{basis, sourceData, reducedData},
   sourceData =
     calculationPhaseSpaceSourceData[
       CutPhaseSpaceIntegrandIR[integrandID, data]
@@ -93,11 +93,6 @@ calculationReduceCutPhaseSpace[
   basis = calculationPhaseSpaceBasis[data];
   If[
     MissingQ[basis],
-    records = phaseSpaceCutRecords[data["Expression"], sourceData];
-    If[
-      records =!= {},
-      Return[Failure["CutPhaseSpaceLightConeBasisRequired", <||>]]
-    ];
     reducedData = phaseSpaceUnparameterizedData[sourceData, {}];
     Return[calculationBuildOnShellPhaseSpaceIR[integrandID, reducedData]]
   ];
@@ -304,7 +299,8 @@ calculationPhaseSpaceAggregationContext[data_Association] := Module[
     Return[Failure["OnShellAggregationConstraintSemanticsRequired",<||>]]];
   AssociateTo[fixed,"ConstraintReduction"->KeyTake[reduction,{
     "Status","OriginalConstraints","EliminatedConstraints","ResidualConstraints",
-    "ConstraintJacobianFactors","CoordinateRules","EliminatedCoordinates"}]];
+    "ConstraintJacobianFactors","CoordinateRules","EliminatedCoordinates",
+    "PositiveEnergyProjectionDirections"}]];
   region=Lookup[data,"RegionExpansion",None];
   If[region=!=None && !AssociationQ[region],
     Return[Failure["OnShellAggregationRegionSemanticsRequired",<||>]]];
@@ -482,7 +478,8 @@ calculationBuildOnShellPhaseSpaceIR[
   constraintReductionData = KeyTake[reduction, {
     "Status", "OriginalConstraints", "EliminatedConstraints", "ResidualConstraints",
     "ConstraintJacobianFactors", "CoordinateRules", "EliminatedCoordinates",
-    "Systems", "TopLevelTermCount", "TermReductions", "Diagnostics"
+    "Systems", "TopLevelTermCount", "TermReductions",
+    "PositiveEnergyProjectionDirections", "Diagnostics"
   }];
   openDiracData = KeyTake[
     data,

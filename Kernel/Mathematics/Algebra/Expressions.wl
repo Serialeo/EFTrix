@@ -169,13 +169,25 @@ canonicalizeIRProduct[factors_List] := Module[
   {flat, coefficient, others, powers, remaining, combined},
   algebraCheck[factors];
   flat = flattenIRProductFactors[factors];
+  Scan[If[MatchQ[#, IRPower[IRScalar[0], _]],
+    canonicalizeIRPower[#[[1]], #[[2]]]] &, flat];
   coefficient = Times @@ Cases[flat, IRScalar[value_] :> value];
   If[coefficient === 0, Return[IRScalar[0]]];
   others = DeleteCases[flat, _IRScalar];
   powers = DeleteCases[algebraPowerData /@ others, None];
   remaining = Select[others, algebraPowerData[#] === None &];
-  combined = Join[remaining,
-    canonicalizeIRPower[#[[1, 1]], Total[#[[All, 2]]]] & /@ GatherBy[powers, First]];
+  (* A positive and a negative power may cancel only after the base has been
+     shown nonzero.  In particular a declared null scalar product must reach
+     Lorentz reduction before its inverse can be diagnosed as undefined. *)
+  combined = Join[remaining, Flatten[
+    Function[group,
+      With[{base = group[[1, 1]], exponents = group[[All, 2]]},
+        If[Min[exponents] < 0 && Max[exponents] > 0,
+          {canonicalizeIRPower[base, Total[Select[exponents, # > 0 &]]],
+            canonicalizeIRPower[base, Total[Select[exponents, # < 0 &]]]},
+          {canonicalizeIRPower[base, Total[exponents]]}]
+      ]
+    ] /@ GatherBy[powers, First], 1]];
   combined = DeleteCases[combined, IRScalar[1]];
   combined = Join[If[coefficient === 1, {}, {IRScalar[coefficient]}], Sort[combined]];
   Switch[Length[combined], 0, IRScalar[1], 1, First[combined], _, IRProduct[combined]]

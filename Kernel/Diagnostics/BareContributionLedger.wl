@@ -14,7 +14,6 @@ ClearAll[
   bareContributionTaskRegionData,
   bareContributionTaskEntry,
   bareContributionSortedParticleDescriptors,
-  bareContributionMultisetDifference,
   bareContributionGraphTopology,
   bareContributionCutTopology,
   bareContributionLoopBasisLineDescriptors,
@@ -92,76 +91,110 @@ bareContributionTaskEntry[
 bareContributionSortedParticleDescriptors[cut_CutGraphIR] :=
   contributionParticleContent[cut[[2,"CutParticles"]]];
 
-bareContributionMultisetDifference[
-  current_List,
-  reference_List
-] := Module[{remaining=current,position},
-  Do[
-    position=FirstPosition[remaining,item,Missing["NotFound"]];
-    If[
-      MissingQ[position],
-      Return[
-        Missing["ParticlewiseBornCorrespondenceUnavailable"],
-        Module
-      ]
-    ];
-    remaining=Delete[remaining,position],
-    {item,reference}
-  ];
-  remaining
-];
-
 bareContributionGraphTopology[
   cut_CutGraphIR
 ] := bareContributionGraphTopology[cut[[2,"ForwardGraph"]]];
 bareContributionGraphTopology[
   forward_
-] := Module[{data,vertices,edges},
+] := Module[
+  {
+    data, rawVertices, rawEdges, vertices, vertexFields, endpoints,
+    legPositions = <||>, assignmentFailures, edges
+  },
   If[
     !MatchQ[forward,_ForwardGraphIR],
     Return[bareContributionRecordFailure["ForwardGraphRequired"],Module]
   ];
   data=forward[[2]];
-  vertices=Replace[
-    Lookup[data,"Vertices",{}],
-    GraphVertexIR[id_,vertexData_Association]:>
+  rawVertices=Lookup[data,"Vertices",{}];
+  rawEdges=Lookup[data,"Edges",{}];
+  If[
+    !MatchQ[rawVertices,{___GraphVertexIR}] ||
+      !MatchQ[rawEdges,{___GraphEdgeIR}],
+    Return[bareContributionRecordFailure["ForwardGraphIncidenceDataRequired"],Module]
+  ];
+  vertices=Map[Function[vertex,
+    vertex /. GraphVertexIR[id_,vertexData_Association]:>Module[
+      {declaredFields,fields},
+      declaredFields=Lookup[vertexData,"Fields",Missing["NotSpecified"]];
+      If[
+        !MatchQ[declaredFields,{{_,("Incoming"|"Outgoing")}...}],
+        Return[bareContributionRecordFailure["GraphVertexFieldsRequired"]]
+      ];
+      fields=First/@declaredFields;
       <|
         "VertexNumber"->id,
         "Kind"->Lookup[vertexData,"Kind",Missing["NotSpecified"]],
-        "ContourBranch"->Lookup[
-          vertexData,
-          "ContourBranch",
-          Missing["NotSpecified"]
-        ],
-        "Fields"->Lookup[vertexData,"Fields",{}],
-        "PerturbativeOrder"->Lookup[
-          vertexData,
-          "PerturbativeOrder",
-          Missing["NotSpecified"]
-        ]
-      |>,
-    {1}
-  ];
-  edges=Replace[
-    Lookup[data,"Edges",{}],
-    GraphEdgeIR[id_,edgeData_Association]:>
+        "ContourBranch"->Lookup[vertexData,"ContourBranch",Missing["NotSpecified"]],
+        "Fields"->fields,
+        "PerturbativeOrder"->Lookup[vertexData,"PerturbativeOrder",Missing["NotSpecified"]]
+      |>
+    ]],rawVertices];
+  If[AnyTrue[vertices,FailureQ],Return[SelectFirst[vertices,FailureQ],Module]];
+  If[!DuplicateFreeQ[Lookup[vertices,"VertexNumber"]],
+    Return[bareContributionRecordFailure["GraphVertexNumbersMustBeUnique"],Module]];
+  vertexFields=AssociationThread[Lookup[vertices,"VertexNumber"],Lookup[vertices,"Fields"]];
+  endpoints=Flatten[Map[Function[edge,
+    edge /. GraphEdgeIR[id_,edgeData_Association]:>Module[
+      {source,target,orientation},
+      source=Lookup[edgeData,"Source",Missing["NotSpecified"]];
+      target=Lookup[edgeData,"Target",Missing["NotSpecified"]];
+      orientation=Lookup[edgeData,"Orientation",Missing["NotSpecified"]];
+      If[
+        !KeyExistsQ[vertexFields,source] || !KeyExistsQ[vertexFields,target] ||
+          !AssociationQ[orientation],
+        Return[{bareContributionRecordFailure["GraphEdgeIncidenceDataRequired"]}]
+      ];
+      {
+        <|"Key"->bareContributionIndexKey[{id,"Source"}],
+          "Vertex"->source,"Field"->Lookup[orientation,"SourceField",Missing[]]|>,
+        <|"Key"->bareContributionIndexKey[{id,"Target"}],
+          "Vertex"->target,"Field"->Lookup[orientation,"TargetField",Missing[]]|>
+      }
+    ]],rawEdges],1];
+  If[AnyTrue[endpoints,FailureQ],Return[SelectFirst[endpoints,FailureQ],Module]];
+  assignmentFailures=Map[Function[vertex,Module[
+    {id=vertex["VertexNumber"],fields=vertex["Fields"],incident,remaining,position},
+    incident=Select[endpoints,SameQ[#1["Vertex"],id]&];
+    If[Length[incident]=!=Length[fields],
+      Return[bareContributionRecordFailure["GraphVertexIncidenceCardinalityMismatch",
+        <|"VertexNumber"->id|>]]
+    ];
+    remaining=Range[Length[fields]];
+    Do[
+      position=SelectFirst[remaining,SameQ[fields[[#1]],endpoint["Field"]]&,Missing[]];
+      If[MissingQ[position],
+        Return[bareContributionRecordFailure["GraphEdgeEndpointFieldMismatch",
+          <|"VertexNumber"->id,"Field"->endpoint["Field"]|>]]
+      ];
+      AssociateTo[legPositions,endpoint["Key"]->position];
+      remaining=DeleteCases[remaining,position,{1},1],
+      {endpoint,incident}
+    ];
+    None
+  ]],vertices];
+  If[AnyTrue[assignmentFailures,FailureQ],
+    Return[SelectFirst[assignmentFailures,FailureQ],Module]];
+  edges=Map[Function[edge,
+    edge /. GraphEdgeIR[id_,edgeData_Association]:>Module[
+      {source,target,sourceLeg,targetLeg},
+      source=Lookup[edgeData,"Source",Missing["NotSpecified"]];
+      target=Lookup[edgeData,"Target",Missing["NotSpecified"]];
+      sourceLeg=Lookup[legPositions,
+        bareContributionIndexKey[{id,"Source"}],Missing["NotSpecified"]];
+      targetLeg=Lookup[legPositions,
+        bareContributionIndexKey[{id,"Target"}],Missing["NotSpecified"]];
+      If[!IntegerQ[sourceLeg] || !IntegerQ[targetLeg],
+        Return[bareContributionRecordFailure["GraphEdgeEndpointLegMissing"]]
+      ];
       <|
-        "EdgeNumber"->id,
-        "SourceVertex"->Lookup[
-          edgeData,
-          "Source",
-          Missing["NotSpecified"]
-        ],
-        "TargetVertex"->Lookup[
-          edgeData,
-          "Target",
-          Missing["NotSpecified"]
-        ],
+        "EdgeNumber"->id,"SourceVertex"->source,"SourceLeg"->sourceLeg,
+        "TargetVertex"->target,"TargetLeg"->targetLeg,
         "Field"->Lookup[edgeData,"Field",Missing["NotSpecified"]],
         "Sector"->Lookup[edgeData,"Sector",Missing["NotSpecified"]]
-      |>,
-    {1}
-  ];
+      |>
+    ]],rawEdges];
+  If[AnyTrue[edges,FailureQ],Return[SelectFirst[edges,FailureQ],Module]];
   <|
     "LoopOrder"->Lookup[data,"LoopOrder",Missing["NotSpecified"]],
     "PerturbativeOrder"->Lookup[
@@ -646,7 +679,7 @@ bareContributionLedgerFromValidatedData[
     additionalParticles=If[
       MissingQ[bornParticles],
       bornParticles,
-      bareContributionMultisetDifference[cutParticles,bornParticles]
+      contributionParticleMultisetDifference[cutParticles,bornParticles]
     ];
     If[FailureQ[additionalParticles],Return[additionalParticles,Module]];
     If[

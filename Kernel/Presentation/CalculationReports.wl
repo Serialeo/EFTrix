@@ -18,7 +18,7 @@ calculationReportData[_] := Failure["CalculationStageResultRequired",<||>];
 
 calculationReportLinks[links_List] := If[
   AllTrue[links,AssociationQ[#] && Sort[Keys[#]]==={"Title","URL"} &&
-    AllTrue[Values[#],StringQ[#] && StringTrim[#]=!=""&]&],
+    StringQ[#["Title"]] && StringTrim[#["Title"]]=!="" && reportLinkQ[#["URL"]]&],
   If[links==={},"","<section id='calculation-details'><h2>Calculation details</h2><ol class='report-links'>"<>
     StringJoin[("<li><a href='"<>graphReportEscape[#["URL"]]<>"'>"<>
       graphReportEscape[#["Title"]]<>"</a></li>")&/@links]<>"</ol></section>"],

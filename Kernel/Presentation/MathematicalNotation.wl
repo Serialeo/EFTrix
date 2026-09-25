@@ -7,7 +7,14 @@ ClearAll[reportKey,reportPresentation,reportDeclarations,reportDeclarationsQ,
   reportFactors,reportProduct,reportSum,reportBoundary,reportFunction,reportHypergeometric,reportAffineScalar,
   reportMath,reportDisplay,reportHTMLTable,reportDocument,reportNavigation,reportSource,
   reportConventions,reportFieldPresentation,reportField,reportFieldLegend,
-  reportDomain,reportDifferential,reportVectorFactor];
+  reportDomain,reportDifferential,reportVectorFactor,reportLinkQ];
+(* Explicit report links may be relative paths or use an allowed URI scheme. *)
+reportLinkQ[url_String] := Module[{trimmed=StringTrim[url],scheme},
+  If[trimmed==="" || StringContainsQ[trimmed,RegularExpression["[\\x00-\\x1F\\x7F]"]],Return[False]];
+  scheme=StringCases[trimmed,RegularExpression["(?i)^([a-z][a-z0-9+.-]*):"]->"$1"];
+  scheme==={} || MemberQ[{"http","https","file"},ToLowerCase[First[scheme]]]
+];
+reportLinkQ[_] := False;
 reportKey[x_] := With[{value=x},HoldComplete[value]];
 reportPresentation[x_] := Lookup[Last[x],"Presentation",<||>];
 reportDeclarations[problem_CompiledMatrixElementProblem] := Module[
@@ -292,7 +299,7 @@ reportConventions[d_Association,context_Association] := Module[{geometry={},rows
 ];
 
 reportNavigation[links_Association] := Module[{present=Select[links,#=!=None&]},
-  If[!AllTrue[Values[present],StringQ[#] && StringTrim[#]=!=""&],
+  If[!AllTrue[Values[present],reportLinkQ],
     Throw[Failure["ExplicitReportLinkRequired",<||>],reportTag]];
   If[present===<||>,"","<nav aria-label='Related reports'>"<>
     StringRiffle[KeyValueMap["<a href='"<>graphReportEscape[#2]<>"'>"<>

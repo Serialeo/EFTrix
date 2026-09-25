@@ -6,7 +6,9 @@
    (2) one massless quadratic propagator times an arbitrary rational function
        of a single null external scalar product, where Lorentz null rescaling
        and loop dilation give (D-2) I = 0.
-   These are source-task statements, not fabricated IBP-family projections. *)
+   A pure massless tadpole is also admitted by the same full-dimensional
+   scaleless meromorphic identity.  These are source-task statements, not
+   fabricated IBP-family projections. *)
 
 ClearAll[
   oneLoopNullScaleFailure,
@@ -142,6 +144,20 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
   usedU = Select[
     Range[2, Length[uVariables]],
     ! FreeQ[remainder, uVariables[[#]]] &
+  ];
+  If[usedU === {},
+    dimension = coefficientDomainToOrdinary[data["Integration"]["Dimension"]];
+    If[MissingQ[dimension],
+      Return[oneLoopNullScaleFailure["NullScaleDimensionUnsupported",
+        <|"Dimension" -> data["Integration"]["Dimension"]|>]]];
+    Return[<|
+      "EvaluationKind" -> "OneLoopMasslessTadpoleZero",
+      "Expression" -> IRScalar[0],
+      "BareRegulatorStatus" -> "Retained",
+      "CalculationTarget" -> data["CalculationTarget"],
+      "AnalyticContinuation" ->
+        "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation."
+    |>]
   ];
   If[Length[usedU] =!= 1,
     Return[oneLoopNullScaleFailure[

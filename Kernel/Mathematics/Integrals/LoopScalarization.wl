@@ -20,6 +20,8 @@ ClearAll[
   loopScalarTopFactors,
   loopScalarRemoveFactorOnce,
   loopScalarCommonLoopFreeFactors,
+  loopScalarBranchOccurrenceBounds,
+  loopScalarFactorLoopComponents,
   loopScalarFactorLoopPart,
   loopScalarCancelUnprescribedFactors,
   loopScalarExactFactorizationQ,
@@ -27,6 +29,7 @@ ClearAll[
   loopScalarVectorTerms,
   loopScalarParameterDeclarations,
   loopScalarParameterAssumptions,
+  loopScalarRelevantAssumptions,
   loopScalarPositiveUnderAssumptionsQ,
   loopScalarUnprescribedNormalizationFactor,
   loopScalarPrescribedNormalizationFactor,
@@ -48,9 +51,14 @@ ClearAll[
   loopScalarToCoordinates,
   loopScalarUserSymbols,
   loopScalarDeclaredSymbols,
+  loopScalarCutSupportLinearOrientation,
   loopScalarCutSupportLinearSignDefiniteQ,
+  loopScalarCutSupportOrientation,
   loopScalarCutSupportSignDefiniteQ,
+  loopScalarDenominatorIRPolynomial,
   loopScalarSymbolicPowerData,
+  loopScalarSymbolicPowerKey,
+  loopScalarParameterizeDependentSymbolicPowers,
   loopScalarParameterDimensions
 ];
 
@@ -174,6 +182,69 @@ loopScalarCommonLoopFreeFactors[terms_List, loopSpec_] := Module[
     common,
     Rest[factorLists]
   ]
+];
+
+(* Minimum and maximum multiplicity of one exact factor over the algebraic
+   branches represented by nested sums and products.  This checks the
+   distributed terms without constructing their potentially large expansion. *)
+loopScalarBranchOccurrenceBounds[expression_, factor_] := Which[
+  SameQ[expression, factor], {1, 1},
+  MatchQ[expression, IRSum[_List]],
+    With[{bounds = loopScalarBranchOccurrenceBounds[#, factor] & /@ expression[[1]]},
+      If[bounds === {}, {0, 0}, {Min[bounds[[All, 1]]], Max[bounds[[All, 2]]]}]],
+  MatchQ[expression, IRProduct[_List]],
+    With[{bounds = loopScalarBranchOccurrenceBounds[#, factor] & /@ expression[[1]]},
+      If[bounds === {}, {0, 0},
+        {Min[2, Total[bounds[[All, 1]]]], Min[2, Total[bounds[[All, 2]]]]}]],
+  True, {0, 0}
+];
+
+(* Write a scalar expression as a finite sum of loop-free coefficients times
+   loop-dependent kernels. Distribution is performed only along explicit IR
+   sums that obstruct this separation; unrelated scalar algebra is untouched. *)
+loopScalarFactorLoopComponents[expression_, loopSpec_] := Module[
+  {loops, split, multiply, raw, groups, components, rebuilt},
+  loops = loopScalarLoopList[loopSpec];
+  multiply[left_List, right_List] := Flatten[
+    Table[
+      {
+        loopScalarProduct[{a[[1]], b[[1]]}],
+        loopScalarProduct[{a[[2]], b[[2]]}]
+      },
+      {a, left}, {b, right}
+    ],
+    1
+  ];
+  split[current_] := Which[
+    ! loopScalarContainsLoopQ[current, loops], {{current, IRScalar[1]}},
+    MatchQ[current, IRSum[_List]], Flatten[split /@ current[[1]], 1],
+    MatchQ[current, IRProduct[_List]],
+      Fold[multiply, {{IRScalar[1], IRScalar[1]}}, split /@ current[[1]]],
+    True, {{IRScalar[1], current}}
+  ];
+  raw = split[expression];
+  If[raw === {} || AnyTrue[raw, ! loopScalarContainsLoopQ[#[[2]], loops] &],
+    Return[loopScalarFailure[
+      "IBPProjectionLoopDependentFactorRequired",
+      <|"LoopDependentComponentCount" ->
+          Count[raw, pair_ /; loopScalarContainsLoopQ[pair[[2]], loops]]|>
+    ], Module]
+  ];
+  groups = GatherBy[raw, Last];
+  components = Map[
+    <|
+      "ExternalFactor" -> loopScalarSum[#[[All, 1]]],
+      "LoopIntegrand" -> #[[1, 2]]
+    |> &,
+    groups
+  ];
+  rebuilt = loopScalarSum[
+    loopScalarProduct[{#["ExternalFactor"], #["LoopIntegrand"]}] & /@ components
+  ];
+  If[! loopScalarExactFactorizationQ[expression, IRScalar[1], rebuilt],
+    Return[loopScalarFailure["IBPProjectionLinearComponentReconstructionFailed"], Module]
+  ];
+  components
 ];
 
 loopScalarFactorLoopPart[expression_, loopSpec_] := Module[
@@ -332,7 +403,8 @@ loopScalarDeclaredSymbols[source_Association] := DeleteDuplicates@Cases[
   symbol_Symbol /; ! NumericQ[symbol], Infinity];
 
 loopScalarParameterAssumptions[source_Association] := Module[
-  {declarations, assumptions, binding, bindingAssumptions = {}},
+  {declarations, assumptions, explicitAssumptions, binding,
+   bindingAssumptions = {}},
   declarations = loopScalarParameterDeclarations[source];
   assumptions = Flatten@Map[
     Function[parameter,
@@ -348,6 +420,13 @@ loopScalarParameterAssumptions[source_Association] := Module[
     ],
     declarations
   ];
+  explicitAssumptions = Lookup[source, "Assumptions", True];
+  If[explicitAssumptions =!= True,
+    assumptions = Join[
+      assumptions,
+      If[ListQ[explicitAssumptions], explicitAssumptions, {explicitAssumptions}]
+    ]
+  ];
   binding = Lookup[Lookup[source, "Regulators", <||>], "Binding", None];
   If[MatchQ[binding, RapidityRegulatorBinding[_, _Association]],
     bindingAssumptions = Join[
@@ -356,14 +435,45 @@ loopScalarParameterAssumptions[source_Association] := Module[
     ]
   ];
   assumptions = Join[assumptions, bindingAssumptions];
+  assumptions = FixedPoint[
+    Flatten[Replace[#, condition_And :> List @@ condition, {1}], 1] &,
+    assumptions
+  ];
+  assumptions = DeleteDuplicates[assumptions];
   If[assumptions === {}, True, And @@ assumptions]
+];
+
+(* Positivity and branch checks must see every assumption connected to the
+   expression, but not the unrelated parameter domains of other finite
+   components in the same projection.  Close transitively over shared symbols. *)
+loopScalarRelevantAssumptions[value_, source_Association] := Module[
+  {all, items, local, symbols, selected},
+  all = loopScalarParameterAssumptions[source];
+  items = If[all === True, {}, If[Head[all] === And, List @@ all, {all}]];
+  local = Lookup[source, "LocalParameterAssumptions", {}];
+  If[! ListQ[local], local = {local}];
+  items = DeleteDuplicates@Join[items, local];
+  symbols = loopScalarUserSymbols[value, {}];
+  selected = FixedPoint[
+    Function[current,
+      With[{connected = DeleteDuplicates@Join[
+          symbols,
+          Flatten[loopScalarUserSymbols[#, {}] & /@ current]
+        ]},
+        Select[items,
+          Intersection[loopScalarUserSymbols[#, {}], connected] =!= {} &]
+      ]
+    ],
+    {}
+  ];
+  If[selected === {}, True, And @@ selected]
 ];
 
 loopScalarPositiveUnderAssumptionsQ[value_, source_Association] :=
   TrueQ@Quiet@Check[
     FullSimplify[
       value > 0,
-      Assumptions -> loopScalarParameterAssumptions[source]
+      Assumptions -> loopScalarRelevantAssumptions[value, source]
     ],
     False
   ];
@@ -376,13 +486,27 @@ loopScalarPositiveUnderAssumptionsQ[value_, source_Association] :=
    separates from a noninteger power, (c U)^b = c^b U^b. *)
 loopScalarUnprescribedNormalizationFactor[
   rawUPolynomial_, coefficients_List, uVariables_List, source_Association
-] := Module[{parameterSymbols, candidates, normalized},
+] := Module[{parameterSymbols, coefficientDenominators, commonDenominator,
+    commonScales, candidates, normalized},
   parameterSymbols = loopScalarDeclaredSymbols[source];
   If[
     PolynomialQ[rawUPolynomial, Join[uVariables, parameterSymbols]],
     Return[1]
   ];
+  coefficientDenominators = DeleteDuplicates[
+    Denominator[Together[#]] & /@ coefficients
+  ];
+  commonDenominator = Quiet@Check[
+    Apply[PolynomialLCM, coefficientDenominators],
+    $Failed
+  ];
+  commonScales = If[
+    commonDenominator === $Failed || TrueQ[commonDenominator === 0],
+    {},
+    {Together[1/commonDenominator], Together[-1/commonDenominator]}
+  ];
   candidates = SortBy[DeleteDuplicates@Join[
+    commonScales,
     DeleteCases[coefficients, value_ /; TrueQ[value === 0]],
     DeleteCases[-coefficients, value_ /; TrueQ[value === 0]]
   ], ! loopScalarPositiveUnderAssumptionsQ[#, source] &];
@@ -560,11 +684,7 @@ loopScalarExternalData[
   branchConditions = DeleteDuplicates@Cases[
     records,
     record_Association /; ! TrueQ[record["Scale"] === 1] :>
-      <|
-        "Condition" -> "NonzeroExternalMomentumScale",
-        "Expression" -> record["Scale"],
-        "Primitive" -> record["Primitive"]
-      |>
+      Unequal[record["Scale"], 0]
   ];
   invariants = loopScalarOuterInvariants[source, records];
   (* Each record carries the outer invariants it takes part in, so scalar
@@ -845,57 +965,150 @@ loopScalarDenominatorPrescription[_] := None;
    causal with a definite time direction.  Hence v.x (v a declared light-cone
    direction) and x^2 are sign-definite there when x is such a combination; the
    combination is solved over all momenta, loop and outer. *)
-loopScalarCutSupportLinearSignDefiniteQ[
+loopScalarCutSupportLinearOrientation[
   base_, loops_List, cutMomenta_List, source_Association
 ] := Module[{scalar, terms, vectors, argument, momenta, causal, coordinates, target, rows,
-    alpha, factors},
+    alpha, factors, assumptions, nonnegativeQ, solution, subsets,
+    representationQ, lightConeData, data, positions, coefficient, sides,
+    positive, negative, feasibleQ, subsetRepresentationQ,
+    findRepresentationQ},
   scalar = base /. IRScalarPropagatorDenominator[inner_, _, _] :> inner;
+  lightConeData[expression_] := Which[
+    MatchQ[expression, _IRScalarProduct],
+      sides = List @@ Rest[expression];
+      Which[
+        MatchQ[sides[[1]], IRMomentum[_IRLightConeDirection, _]],
+          {sides[[1]], sides[[2]]},
+        MatchQ[sides[[2]], IRMomentum[_IRLightConeDirection, _]],
+          {sides[[2]], sides[[1]]},
+        True, $Failed
+      ],
+    MatchQ[expression, IRSum[_List]],
+      vectors = lightConeData /@ expression[[1]];
+      If[! FreeQ[vectors, $Failed] && vectors =!= {}, $Failed,
+        If[vectors === {} || ! SameQ @@ vectors[[All, 1]], $Failed,
+          {vectors[[1, 1]], loopScalarSum[vectors[[All, 2]]]}
+        ]
+      ],
+    MatchQ[expression, IRProduct[_List]],
+      factors = expression[[1]];
+      positions = Select[
+        Range[Length[factors]], ! FreeQ[factors[[#]], _IRScalarProduct] &
+      ];
+      If[Length[positions] =!= 1, $Failed,
+        coefficient = loopScalarProduct[Delete[factors, First[positions]]];
+        data = lightConeData[factors[[First[positions]]]];
+        If[data === $Failed || ! FreeQ[coefficient, _IRMomentum], $Failed,
+          {data[[1]], loopScalarProduct[{coefficient, data[[2]]}]}
+        ]
+      ],
+    True, $Failed
+  ];
   argument = Which[
     MatchQ[scalar, IRPropagatorDenominator[_, IRScalar[0], _, _]], scalar[[1]],
+    MatchQ[scalar,
+      IRTensor[_, _List, arguments_List,
+        KeyValuePattern["AlgebraRole" -> "LinearDenominator"]] /;
+          Length[arguments] >= 2],
+      sides = Take[scalar[[3]], 2];
+      Which[
+        MatchQ[sides[[1]], IRMomentum[_IRLightConeDirection, _]], sides[[2]],
+        MatchQ[sides[[2]], IRMomentum[_IRLightConeDirection, _]], sides[[1]],
+        True, Return[0, Module]
+      ],
+    MatchQ[scalar,
+      IRTensor[_, _List, arguments_List,
+        KeyValuePattern["AlgebraRole" -> "ScalarDenominator"]] /;
+          arguments =!= {}],
+      First[scalar[[3]]],
     True,
-      terms = If[MatchQ[scalar, IRSum[_List]], scalar[[1]], {scalar}];
-      vectors = Map[Function[term,
-        factors = If[MatchQ[term, IRProduct[_List]], term[[1]], {term}];
-        With[{products = Cases[factors, _IRScalarProduct]},
-          If[Length[products] =!= 1, $Failed,
-            With[{sides = List @@ Rest[First[products]],
-                coefficient = loopScalarProduct[DeleteCases[factors, First[products]]]},
-              Which[
-                MatchQ[sides[[1]], IRMomentum[_IRLightConeDirection, _]] && FreeQ[coefficient, _IRMomentum],
-                  {sides[[1]], IRProduct[{coefficient, sides[[2]]}]},
-                MatchQ[sides[[2]], IRMomentum[_IRLightConeDirection, _]] && FreeQ[coefficient, _IRMomentum],
-                  {sides[[2]], IRProduct[{coefficient, sides[[1]]}]},
-                True, $Failed]]]]], terms];
-      If[! FreeQ[vectors, $Failed] || ! SameQ @@ vectors[[All, 1]], Return[False, Module]];
-      IRSum[vectors[[All, 2]]]];
+      data = lightConeData[scalar];
+      If[data === $Failed, Return[0, Module]];
+      data[[2]]];
   causal = DeleteDuplicates@Join[cutMomenta, Cases[Lookup[source, "Expression", {}],
     IROnShellDelta[q_, IRScalar[0]] /;
       ! FreeQ[source["Expression"], IRPositiveEnergyTheta[q]] :> q, Infinity]];
   momenta = DeleteDuplicates@Cases[{argument, causal},
-    momentum : IRMomentum[_IRDummyMomentum, _IRAlgebraSpace], Infinity];
-  coordinates[x_] := With[{decomposition = loopScalarVectorTerms[x, momenta]},
+    momentum : IRMomentum[Except[_IRLightConeDirection], _IRAlgebraSpace],
+    Infinity];
+  coordinates[x_, numericOnly_] := With[{decomposition = loopScalarVectorTerms[x, momenta]},
     If[FailureQ[decomposition] ||
         ! AllTrue[decomposition[[All, 1]], MemberQ[momenta, #] &] ||
-        ! AllTrue[decomposition[[All, 2]], NumericQ], $Failed,
+        ! AllTrue[decomposition[[All, 2]],
+          If[numericOnly, NumericQ[#], FreeQ[#, Alternatives @@ momenta]] &], $Failed,
       Lookup[Association[Rule @@@ decomposition], momenta, 0]]];
-  target = coordinates[argument];
-  rows = DeleteCases[coordinates /@ causal, $Failed];
-  If[target === $Failed || rows === {} || AllTrue[target, # == 0 &], Return[False]];
+  target = coordinates[argument, False];
+  rows = DeleteCases[coordinates[#, False] & /@ causal, $Failed];
+  If[target === $Failed || rows === {} || AllTrue[target, # == 0 &], Return[0]];
+  assumptions = loopScalarRelevantAssumptions[{target, rows}, source];
+  nonnegativeQ[value_] := TrueQ@Quiet@Check[
+    FullSimplify[value >= 0,
+      Assumptions -> loopScalarRelevantAssumptions[value, source]],
+    False
+  ];
+  (* Redundant cut-momentum rows admit many representations.  LinearSolve on
+     the full rectangular system may select a negative one even when the
+     denominator is the manifest convex combination of two cut momenta.
+     Enumerate independent row subsets and accept an exact non-negative
+     representation under the parameter assumptions. *)
+  representationQ[rowSet_List, t_List] := Module[{selected = rows[[rowSet]]},
+    solution = Quiet@Check[LinearSolve[Transpose[selected], t], $Failed];
+    solution =!= $Failed && VectorQ[solution] &&
+      FreeQ[solution, _C] &&
+      TrueQ@Quiet@Check[
+        FullSimplify[Transpose[selected].solution == t,
+          Assumptions -> assumptions],
+        False
+      ] && AllTrue[solution, nonnegativeQ]
+  ];
+  subsetRepresentationQ[size_Integer, t_List] := Module[{search},
+    search[start_Integer, chosen_List] := If[
+      Length[chosen] === size,
+      representationQ[chosen, t],
+      AnyTrue[
+        Range[start, Length[rows] - (size - Length[chosen]) + 1],
+        search[# + 1, Append[chosen, #]] &
+      ]
+    ];
+    search[1, {}]
+  ];
+  findRepresentationQ[t_List] :=
+    representationQ[Range[Length[rows]], t] ||
+      AnyTrue[
+        Range[Min[Length[target], Length[rows]]],
+        subsetRepresentationQ[#, t] &
+      ];
+  (* Future-causal positive-energy vectors form a pointed cone.  Since target
+     is nonzero, finding one orientation excludes the opposite orientation. *)
+  If[findRepresentationQ[target], Return[1, Module]];
+  If[findRepresentationQ[-target], Return[-1, Module]];
+  If[! AllTrue[Flatten[{target, rows}], NumericQ], Return[0, Module]];
   alpha = Array[Unique["EFTrix`Private`ibpa$"] &, Length[rows]];
-  AnyTrue[{target, -target}, Function[t, With[
+  feasibleQ[t_List] := With[
     {equations = MapThread[Equal, {Transpose[rows].alpha, t}]},
     ! MemberQ[equations, False] &&
       FindInstance[Join[DeleteCases[equations, True], Thread[alpha >= 0]],
-        alpha, Reals] =!= {}]]]
+        alpha, Reals] =!= {}];
+  positive = feasibleQ[target];
+  negative = feasibleQ[-target];
+  Which[positive && ! negative, 1, negative && ! positive, -1, True, 0]
 ];
 
-loopScalarCutSupportSignDefiniteQ[
+loopScalarCutSupportLinearSignDefiniteQ[
+  base_, loops_List, cutMomenta_List, source_Association
+] := loopScalarCutSupportLinearOrientation[
+  base, loops, cutMomenta, source
+] =!= 0;
+
+loopScalarCutSupportOrientation[
   base_, loops_List, cutMomenta_List, source_Association
 ] := Module[{records, pairs, uVariables, polynomial, rules, coefficients,
-    coordinateNonNegativeQ},
-  If[loopScalarCutSupportLinearSignDefiniteQ[base, loops, cutMomenta, source],
-    Return[True]];
-  If[! SubsetQ[cutMomenta, Select[loops, ! FreeQ[base, #] &]], Return[False]];
+    coordinateNonNegativeQ, orientation},
+  orientation = loopScalarCutSupportLinearOrientation[
+    base, loops, cutMomenta, source
+  ];
+  If[orientation =!= 0, Return[orientation]];
+  If[! SubsetQ[cutMomenta, Select[loops, ! FreeQ[base, #] &]], Return[0]];
   records = <|"Primitive" -> #, "Scale" -> 1,
       "BackendMomentum" -> Unique["EFTrix`Private`ibps$"]|> & /@
     DeleteDuplicates@Cases[base, momentum_IRMomentum /; ! MemberQ[loops, momentum], Infinity];
@@ -903,10 +1116,10 @@ loopScalarCutSupportSignDefiniteQ[
   uVariables = Array[Unique["EFTrix`Private`ibps$"] &,
     loopScalarScalarCoordinateCount[loops, records]];
   polynomial = loopScalarScalarBaseToU[base, loops, records, uVariables];
-  If[FailureQ[polynomial], Return[False]];
+  If[FailureQ[polynomial], Return[0]];
   rules = Quiet@Check[CoefficientRules[Expand[polynomial], uVariables], $Failed];
   If[rules === $Failed || rules === {} || ! AllTrue[rules[[All, 1]], Total[#] === 1 &],
-    Return[False]];
+    Return[0]];
   coordinateNonNegativeQ[index_] := If[index <= Length[pairs],
     SubsetQ[cutMomenta, loops[[pairs[[index]]]]],
     With[{offset = index - Length[pairs] - 1},
@@ -914,10 +1127,51 @@ loopScalarCutSupportSignDefiniteQ[
         MatchQ[records[[Mod[offset, Length[records]] + 1, "Primitive"]],
           IRMomentum[_IRLightConeDirection, _IRAlgebraSpace]]]];
   coefficients = rules[[All, 2]];
-  AllTrue[rules[[All, 1]], coordinateNonNegativeQ[First@FirstPosition[#, 1]] &] &&
-    (AllTrue[coefficients, loopScalarPositiveUnderAssumptionsQ[#, source] &] ||
-      AllTrue[coefficients, loopScalarPositiveUnderAssumptionsQ[-#, source] &])
+  If[! AllTrue[rules[[All, 1]],
+      coordinateNonNegativeQ[First@FirstPosition[#, 1]] &],
+    Return[0]
+  ];
+  Which[
+    AllTrue[coefficients, loopScalarPositiveUnderAssumptionsQ[#, source] &], 1,
+    AllTrue[coefficients, loopScalarPositiveUnderAssumptionsQ[-#, source] &], -1,
+    True, 0
+  ]
 ];
+
+loopScalarCutSupportSignDefiniteQ[
+  base_, loops_List, cutMomenta_List, source_Association
+] := loopScalarCutSupportOrientation[
+  base, loops, cutMomenta, source
+] =!= 0;
+
+(* Return the actual affine scalar D represented by a denominator object.  The
+   propagator heads themselves are inverse powers of D and therefore cannot be
+   used as the base of an Euler/Feynman interpolation. *)
+loopScalarDenominatorIRPolynomial[
+  IRScalarPropagatorDenominator[denominator_, 1, _IRPolePrescription]
+] := denominator;
+loopScalarDenominatorIRPolynomial[
+  propagator : IRPropagatorDenominator[
+    momentum_, mass_, 1, _IRPolePrescription
+  ]
+] := Module[{spaces},
+  spaces = DeleteDuplicates@Join[
+    Cases[momentum, IRMomentum[_, space_] :> space, {0, Infinity}],
+    Cases[momentum, IRExternalVector[_, space_, _Association] :> space,
+      {0, Infinity}]
+  ];
+  If[Length[spaces] =!= 1,
+    Return[loopScalarFailure[
+      "IBPProjectionPropagatorSpaceUnavailable",
+      <|"Propagator" -> HoldForm[propagator]|>
+    ]]
+  ];
+  loopScalarSum[{
+    IRScalarProduct[First[spaces], momentum, momentum],
+    loopScalarProduct[{IRScalar[-1], IRPower[mass, IRScalar[2]]}]
+  }]
+];
+loopScalarDenominatorIRPolynomial[base_] := base;
 
 (* Kira symbolic_ibp uses an algebraic base power on a propagator while every
    integral label remains an integer offset.  Extract a noninteger source power
@@ -933,7 +1187,8 @@ loopScalarSymbolicPowerData[
   source_Association
 ] := Module[
   {basePower, factors, independent, dependent, external, denominator,
-   denominatorPower, polynomial, rawUPolynomial},
+   denominatorPower, polynomial, rawUPolynomial, irUPolynomialBase,
+   algebraicDenominator, nestedPower, cutSupportOrientation},
   basePower = coefficientDomainToOrdinary[exponent];
   If[MissingQ[basePower] || IntegerQ[basePower] ||
       loopScalarContainsLoopQ[exponent, loops],
@@ -964,16 +1219,25 @@ loopScalarSymbolicPowerData[
     MatchQ[First[dependent],
       IRPropagatorDenominator[_, _, 1, IRPolePrescription[0]] |
       IRScalarPropagatorDenominator[_, 1, IRPolePrescription[0]]],
-      denominator = First[dependent]; denominatorPower = -1,
+      denominator = First[dependent]; denominatorPower = -1;
+      algebraicDenominator = loopScalarDenominatorIRPolynomial[denominator],
     MatchQ[First[dependent], IRPower[_, _]],
-      denominatorPower = coefficientDomainToOrdinary[First[dependent][[2]]];
-      If[denominatorPower =!= -1,
+      nestedPower = coefficientDomainToOrdinary[First[dependent][[2]]];
+      If[nestedPower =!= -1,
         Return[loopScalarFailure[
           "IBPProjectionSymbolicPowerAffineBaseRequired",
           <|"Power" -> HoldForm[power]|>
         ]]
       ];
-      denominator = First[dependent][[1]],
+      denominator = First[dependent][[1]];
+      If[MatchQ[denominator,
+          IRPropagatorDenominator[_, _, 1, IRPolePrescription[0]] |
+          IRScalarPropagatorDenominator[_, 1, IRPolePrescription[0]]],
+        denominatorPower = 1;
+        algebraicDenominator = loopScalarDenominatorIRPolynomial[denominator],
+        denominatorPower = -1;
+        algebraicDenominator = denominator
+      ],
     MatchQ[First[dependent],
       IRTensor[_, _List, _List,
         KeyValuePattern["AlgebraRole" -> ("LinearDenominator" | "ScalarDenominator")]]],
@@ -983,42 +1247,195 @@ loopScalarSymbolicPowerData[
           <|"Power" -> HoldForm[power]|>
         ]]
       ];
-      denominator = First[dependent]; denominatorPower = -1,
+      denominator = First[dependent]; denominatorPower = 1;
+      algebraicDenominator = denominator,
     True,
-      denominator = First[dependent]; denominatorPower = 1
+      denominator = First[dependent]; denominatorPower = 1;
+      algebraicDenominator = denominator
   ];
-  If[! loopScalarCutSupportSignDefiniteQ[
-      denominator, loops, cutMomenta, source],
+  If[FailureQ[algebraicDenominator], Return[algebraicDenominator]];
+  polynomial = loopScalarScalarBaseToU[
+    algebraicDenominator, loops, externalRecords, uVariables
+  ];
+  If[FailureQ[polynomial], Return[polynomial]];
+  cutSupportOrientation = loopScalarCutSupportOrientation[
+    algebraicDenominator, loops, cutMomenta, source
+  ];
+  If[cutSupportOrientation === 0,
     Return[loopScalarFailure[
       "IBPProjectionSymbolicPowerCutSupportRequired",
       <|"Power" -> HoldForm[power],
-        "Denominator" -> HoldForm[denominator]|>
+        "Denominator" -> HoldForm[denominator],
+        "UPolynomial" -> polynomial,
+        "Assumptions" -> loopScalarParameterAssumptions[source]|>
     ]]
   ];
-  polynomial = loopScalarScalarBaseToU[
-    denominator, loops, externalRecords, uVariables
-  ];
-  If[FailureQ[polynomial], Return[polynomial]];
   rawUPolynomial = Together[
     If[denominatorPower === -1, polynomial/external, external polynomial]
   ] // Expand;
+  irUPolynomialBase = If[
+    denominatorPower === -1,
+    loopScalarProduct[{
+      algebraicDenominator,
+      IRPower[IRScalar[external], IRScalar[-1]]
+    }],
+    loopScalarProduct[{IRScalar[external], algebraicDenominator}]
+  ];
   <|
     "Expression" -> power,
     "BasePower" -> Expand[-denominatorPower basePower],
     "RawUPolynomial" -> rawUPolynomial,
-    "SourceBase" -> denominator
+    "IRUPolynomialBase" -> irUPolynomialBase,
+    "SourceBase" -> denominator,
+    "CutSupportOrientation" -> cutSupportOrientation
+  |>
+];
+
+loopScalarSymbolicPowerKey[expression_, loopSpec_] := Module[{loops},
+  loops = loopScalarLoopList[loopSpec];
+  Sort@DeleteDuplicates@Cases[
+    expression,
+    power : IRPower[base_, exponent_] /; Module[
+        {value = coefficientDomainToOrdinary[exponent]},
+        ! MissingQ[value] && ! IntegerQ[value] &&
+          loopScalarContainsLoopQ[base, loops]
+      ] :> power,
+    {0, Infinity}
+  ]
+];
+
+(* Combine exactly two dependent, prescription-free symbolic-power lines by
+   the Euler/Feynman identity in its initial convergence domain.  The returned
+   parameter integral remains an explicit outer operation after IBP; no series
+   expansion or endpoint limit is taken here. *)
+loopScalarParameterizeDependentSymbolicPowers[
+  expression_, loopSpec_, externalRecords_List, uVariables_List,
+  source_Association, cutMomenta_List : {}, parameterSpec_ : Automatic
+] := Module[
+  {loops, symbolicPowers, symbolicData, failure, dependency, factors,
+   positions, parameter, first, second, a, b, totalPower, combinedBase,
+   weight, transformed, binding},
+  loops = loopScalarLoopList[loopSpec];
+  symbolicPowers = loopScalarSymbolicPowerKey[expression, loops];
+  If[Length[symbolicPowers] =!= 2,
+    Return[<|
+      "LoopIntegrand" -> expression,
+      "ParameterIntegral" -> None,
+      "ParameterDimensions" -> <||>,
+      "Assumptions" -> {},
+      "SymbolicPowerData" -> {}
+    |>, Module]
+  ];
+  symbolicData = loopScalarSymbolicPowerData[
+      #, loops, cutMomenta, externalRecords, uVariables, source
+    ] & /@ symbolicPowers;
+  failure = SelectFirst[symbolicData, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure, Module]];
+  dependency = polynomialAffineDependencyData[
+    Lookup[symbolicData, "RawUPolynomial"], uVariables
+  ];
+  If[FailureQ[dependency], Return[dependency, Module]];
+  If[dependency["Rank"] === Length[symbolicData],
+    Return[<|
+      "LoopIntegrand" -> expression,
+      "ParameterIntegral" -> None,
+      "ParameterDimensions" -> <||>,
+      "Assumptions" -> {},
+      "SymbolicPowerData" -> {}
+    |>, Module]
+  ];
+  factors = loopScalarTopFactors[expression];
+  positions = FirstPosition[factors, #, Missing["NotFound"], {1}] & /@
+    symbolicPowers;
+  If[AnyTrue[positions, MissingQ] || First[positions] === Last[positions],
+    Return[loopScalarFailure[
+      "IBPProjectionSymbolicPowerProductRequired",
+      <|"SymbolicPowers" -> HoldForm[symbolicPowers]|>
+    ], Module]
+  ];
+  parameter = If[parameterSpec === Automatic,
+    Unique["EFTrix`Private`ibpx$"], parameterSpec];
+  If[! MatchQ[parameter, _Symbol],
+    Return[loopScalarFailure[
+      "IBPProjectionFeynmanParameterSymbolRequired",
+      <|"Parameter" -> HoldForm[parameter]|>
+    ], Module]
+  ];
+  first = symbolicData[[1]];
+  second = symbolicData[[2]];
+  If[first["CutSupportOrientation"] =!= second["CutSupportOrientation"],
+    Return[loopScalarFailure[
+      "IBPProjectionFeynmanParameterCommonPhaseRequired",
+      <|"Orientations" -> Lookup[
+        symbolicData, "CutSupportOrientation", 0
+      ]|>
+    ], Module]
+  ];
+  a = first["BasePower"];
+  b = second["BasePower"];
+  totalPower = Expand[a + b];
+  If[IntegerQ[totalPower] && totalPower <= 0,
+    Return[loopScalarFailure[
+      "IBPProjectionFeynmanParameterConvergenceDomainEmpty",
+      <|"Powers" -> {a, b}, "TotalPower" -> totalPower|>
+    ], Module]
+  ];
+  combinedBase = loopScalarSum[{
+    loopScalarProduct[{IRScalar[parameter], first["IRUPolynomialBase"]}],
+    loopScalarProduct[{
+      IRScalar[1 - parameter], second["IRUPolynomialBase"]
+    }]
+  }];
+  weight = Gamma[totalPower]/(Gamma[a] Gamma[b]) *
+    parameter^(a - 1) (1 - parameter)^(b - 1);
+  transformed = loopScalarProduct@Join[
+    Delete[factors, List /@ Sort[First /@ positions]],
+    {
+      IRScalar[weight],
+      IRPower[combinedBase, IRScalar[-totalPower]]
+    }
+  ];
+  binding = <|
+    "Variables" -> {parameter},
+    "Domains" -> {{0, 1}},
+    "Properties" -> <|
+      "VariableDimensions" -> {0},
+      "Measure" -> "Lebesgue",
+      "ConvergenceConditions" -> {Re[a] > 0, Re[b] > 0},
+      "AnalyticContinuation" -> "MeromorphicContinuationFromConvergenceDomain"
+    |>
+  |>;
+  <|
+    "LoopIntegrand" -> transformed,
+    "ParameterIntegral" -> binding,
+    "ParameterDimensions" -> <|parameter -> 0|>,
+    "Assumptions" -> {0 < parameter < 1},
+    "SymbolicPowerData" -> {<|
+      "Expression" -> IRPower[combinedBase, IRScalar[-totalPower]],
+      "BasePower" -> totalPower,
+      "RawUPolynomial" -> Expand[
+        parameter first["RawUPolynomial"] +
+          (1 - parameter) second["RawUPolynomial"]
+      ],
+      "IRUPolynomialBase" -> combinedBase,
+      "SourceBase" -> combinedBase,
+      "CutSupportOrientation" -> first["CutSupportOrientation"]
+    |>}
   |>
 ];
 
 loopScalarDenominatorRecords[
   loopIntegrand_, loopSpec_, loopSymbolSpec_, externalRecords_List,
-  uVariables_List, source_Association, cutBases_List : {}, cutMomenta_List : {}
+  uVariables_List, source_Association, cutBases_List : {}, cutMomenta_List : {},
+  precomputedSymbolicData_List : {}
 ] := Module[
   {loops, loopSymbols, symbolicPowers, symbolicData, scanIntegrand,
    explicit, powered, bases, inputs, problemBasis, records, failure,
    rawUPolynomial, uPolynomial, coefficientRules, coefficients,
    normalizationFactor, prescription, normalizationPositive, groups, conflict,
-   branchConditions, orientationTarget, orientation, base, symbolicSources},
+   branchConditions, orientationTarget, orientation, base, symbolicSources,
+   canonicalRecords, record, match, cutSupportOrientation,
+   normalizationOrientation},
   loops = loopScalarLoopList[loopSpec];
   loopSymbols = loopScalarLoopList[loopSymbolSpec];
   If[
@@ -1046,9 +1463,22 @@ loopScalarDenominatorRecords[
       ] :> power,
     {0, Infinity}
   ];
-  symbolicData = loopScalarSymbolicPowerData[
-      #, loops, cutMomenta, externalRecords, uVariables, source
-    ] & /@ symbolicPowers;
+  symbolicData = Map[
+    Function[power,
+      With[{known = SelectFirst[
+          precomputedSymbolicData,
+          SameQ[Lookup[#, "Expression", Missing["NotSpecified"]], power] &,
+          Missing["NotFound"]
+        ]},
+        If[AssociationQ[known], known,
+          loopScalarSymbolicPowerData[
+            power, loops, cutMomenta, externalRecords, uVariables, source
+          ]
+        ]
+      ]
+    ],
+    symbolicPowers
+  ];
   failure = SelectFirst[symbolicData, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
   scanIntegrand = loopIntegrand /. Thread[symbolicPowers -> IRScalar[1]];
@@ -1076,6 +1506,7 @@ loopScalarDenominatorRecords[
         "SourceBase" -> #["SourceBase"],
         "RawUPolynomial" -> #["RawUPolynomial"],
         "Prescription" -> 0,
+        "CutSupportOrientation" -> Lookup[#, "CutSupportOrientation", 0],
         "SymbolicSources" -> {KeyTake[#, {"Expression", "BasePower"}]}
       |> &,
       symbolicData
@@ -1117,6 +1548,14 @@ loopScalarDenominatorRecords[
       prescription = Lookup[
         input, "Prescription", loopScalarDenominatorPrescription[base]
       ];
+      cutSupportOrientation = Lookup[
+        input,
+        "CutSupportOrientation",
+        loopScalarCutSupportOrientation[base, loops, cutMomenta, source]
+      ];
+      If[prescription === None && cutSupportOrientation =!= 0,
+        prescription = 0
+      ];
       (* 1/(B + i s 0) = -1/((-B) - i s 0): orient a linear denominator so its
          prescription agrees with the source's quadratic propagators. *)
       orientation = If[orientationTarget =!= None && ! MatchQ[base, _IRPropagatorDenominator] &&
@@ -1142,6 +1581,11 @@ loopScalarDenominatorRecords[
           <|"Denominator" -> HoldForm[base]|>
         ], Module]
       ];
+      normalizationOrientation = Which[
+        loopScalarPositiveUnderAssumptionsQ[normalizationFactor, source], 1,
+        loopScalarPositiveUnderAssumptionsQ[-normalizationFactor, source], -1,
+        True, 0
+      ];
       If[symbolicSources =!= {} &&
           ! loopScalarPositiveUnderAssumptionsQ[normalizationFactor, source],
         Return[loopScalarFailure[
@@ -1165,12 +1609,9 @@ loopScalarDenominatorRecords[
         NumericQ[normalizationFactor],
           {},
         MatchQ[prescription, 1 | -1] && normalizationPositive,
-          {<|"Condition" -> "PositiveDenominatorNormalization",
-              "Expression" -> normalizationFactor,
-              "Assumptions" -> loopScalarParameterAssumptions[source]|>},
+          {Greater[normalizationFactor, 0]},
         True,
-          {<|"Condition" -> "NonzeroDenominatorNormalization",
-              "Expression" -> normalizationFactor|>}
+          {Unequal[normalizationFactor, 0]}
       ];
       <|
         "SourceBase" -> base,
@@ -1181,6 +1622,8 @@ loopScalarDenominatorRecords[
         ],
         "CutQ" -> MemberQ[cutBases, base],
         "Prescription" -> prescription,
+        "CutSupportOrientation" ->
+          orientation normalizationOrientation cutSupportOrientation,
         "SymbolicSources" -> Map[
           Join[#, <|
             "NormalizationFactor" -> orientation normalizationFactor
@@ -1194,33 +1637,54 @@ loopScalarDenominatorRecords[
   ];
   failure = SelectFirst[records, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
-  groups = GatherBy[records, # ["UPolynomial"] &];
-  conflict = SelectFirst[
-    groups,
-    Length[DeleteDuplicates[Lookup[#, "Prescription"]]] > 1 &,
-    Missing["NotFound"]
+  (* Integer-power uncut lines related by U -> -U are one algebraic line.
+     For an explicit nonzero i0 the prescription reverses with the polynomial;
+     for zero or undeclared prescription it is unchanged.  Canonicalize before
+     boundary-value expansion so an undeclared line and its opposite do not
+     acquire two independent artificial boundary weights. *)
+  canonicalRecords = {};
+  Do[
+    match = If[
+      TrueQ[Lookup[record, "CutQ", False]] ||
+        Lookup[record, "SymbolicSources", {}] =!= {},
+      Missing["NotFound"],
+      SelectFirst[
+        canonicalRecords,
+        ! TrueQ[Lookup[#, "CutQ", False]] &&
+          Lookup[#, "SymbolicSources", {}] === {} &&
+          #["Prescription"] === Switch[
+            record["Prescription"],
+            1 | -1, -record["Prescription"],
+            0 | None, record["Prescription"],
+            _, Missing["Unsupported"]
+          ] &&
+          TrueQ[Expand[#["UPolynomial"] + record["UPolynomial"]] === 0] &,
+        Missing["NotFound"]
+      ]
+    ];
+    If[AssociationQ[match],
+      record = Join[record, <|
+        "NormalizationFactor" -> -record["NormalizationFactor"],
+        "UPolynomial" -> Expand[-record["UPolynomial"]],
+        "ProblemPolynomial" -> Expand[-record["ProblemPolynomial"]],
+        "CutSupportOrientation" -> -Lookup[
+          record, "CutSupportOrientation", 0
+        ],
+        "Prescription" -> Switch[
+          record["Prescription"],
+          1 | -1, -record["Prescription"],
+          _, record["Prescription"]
+        ]
+      |>]
+    ];
+    AppendTo[canonicalRecords, record],
+    {record, records}
   ];
-  If[! MissingQ[conflict],
-    Return[loopScalarFailure[
-      "IBPProjectionPrescriptionConflict",
-      <|
-        "UPolynomial" -> conflict[[1, "UPolynomial"]],
-        "Prescriptions" -> Lookup[conflict, "Prescription"],
-        "SourceBases" -> Lookup[conflict, "SourceBase"]
-      |>
-    ]]
-  ];
-  conflict = SelectFirst[
-    groups,
-    Length[DeleteDuplicates[Lookup[#, "CutQ"]]] > 1 &,
-    Missing["NotFound"]
-  ];
-  If[! MissingQ[conflict],
-    Return[loopScalarFailure[
-      "IBPProjectionCutAndUncutShellConflict",
-      <|"UPolynomial" -> conflict[[1, "UPolynomial"]]|>
-    ]]
-  ];
+  records = canonicalRecords;
+  (* A sum may contain distinct boundary values of the same polynomial.
+     Whether they conflict is a property of each multiplicative term. *)
+  groups = GatherBy[records,
+    {#["UPolynomial"], #["Prescription"], #["CutQ"]} &];
   Map[
     Function[group,
       Join[
@@ -1427,13 +1891,23 @@ loopScalarUserSymbols[expression_, excluded_List] := DeleteDuplicates@Cases[
 ];
 
 loopScalarParameterDimensions[parameters_List, source_Association] := Module[
-  {declarations, pairs, dimension},
+  {declarations, pairs, dimension, binding, bindingData},
   declarations = loopScalarParameterDeclarations[source];
+  binding = Lookup[Lookup[source, "Regulators", <||>], "Binding", None];
+  bindingData = If[
+    MatchQ[binding, RapidityRegulatorBinding[_, _Association]],
+    binding[[2]],
+    <||>
+  ];
   pairs = Map[
     Function[parameter,
-      dimension = Quiet@Check[
-        algebraMassDimension[IRScalar[parameter], declarations],
-        $Failed
+      dimension = If[
+        SameQ[parameter, Lookup[bindingData, "Scale", Missing["NotSpecified"]]],
+        Lookup[bindingData, "ScaleMassDimension", $Failed],
+        Quiet@Check[
+          algebraMassDimension[IRScalar[parameter], declarations],
+          $Failed
+        ]
       ];
       If[dimension === $Failed || FailureQ[dimension],
         loopScalarFailure[
@@ -1528,8 +2002,8 @@ loopScalarCovariantCutRepresentation[source_Association, familyRoles_List,
       MemberQ[cutVariables, momentum], Infinity];
   If[Sort[measures[[All, 3, 1]]] =!= Sort[cutVariables] ||
       ! AllTrue[measures, SameQ[#[[4]]["Dimension"], integration["Dimension"]] &] ||
-      ! AllTrue[terms, Function[term,
-        AllTrue[Join[shells, thetas, measures], Count[term, #, {0, Infinity}] === 1 &]]] ||
+      ! AllTrue[Join[shells, thetas, measures],
+        loopScalarBranchOccurrenceBounds[expression, #] === {1, 1} &] ||
       Complement[Cases[allShells, IROnShellDelta[q_, _] /; loopScalarContainsLoopQ[q, loops]],
         shells] =!= {} ||
       Complement[Cases[expression, IRPositiveEnergyTheta[q_] /; loopScalarContainsLoopQ[q, loops],

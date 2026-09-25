@@ -4,6 +4,16 @@
 
 模块解决的是当前积分的数学问题，路由完全按数学结构进行：结构索引给出候选，候选按优先级依次判断当前积分是否属于自己的形式，第一个接受的模块计算它。模块只回答“是本形式并计算”或“不是本形式”（`None`），不产生任何说明原因的对象。不能用测量名称、图号、RR/RV 或微扰圈阶替代数学结构。某个积分没有任何模块接受，说明流水线缺少对应的数学能力，应补充路由或模块，而不是在源码中记录原因。
 
+## IBP master 求值模块
+
+已经取得精确 IBP 关系后，使用独立入口 `EvaluateIBPMasters[problem, reduction, requirements]`；`requirements` 必须显式给出 `Normalization` 和 `KinematicConditions`。master 求值模块放在 `Kernel/Integration/MasterEvaluators/*.wl`，新 kernel 自动按文件名发现；模块通过 `ibpDefineMasterEvaluator` 声明整数优先级和一个三参数求值符号。该符号消费完整 `IBPReductionProblemIR`、当前 `IBPIntegralIR` 和已经合并族分支条件的 requirements，只能返回：结构不适用时的 `None`、匹配后真实失败的 `Failure`，或通过完整解析结果契约的 `FamilyIntegralEvaluationIR`。
+
+路由会先验证 problem、reduction、签名、目标闭合和约化系数，再逐 master 调度。候选不得按 family 名、图号或 Example 识别输入，也不得把未求值积分、有限阶展开或数值拟合包装成完成值。全部 master 完成时返回值列表；部分结构尚无能力时返回 `IBPMasterEvaluationRemainderIR`，其已完成值和剩余 master 必须精确分割约化声明的 master 基。这个余项是实际未解数学对象，不是状态或失败说明。
+
+生产 `IBPReduction` 对一个来源投影的每个 problem 调用同一入口。若只有部分 problem 完成，返回的 `IBPSourceEvaluationRemainderIR` 同时保存来源投影、已经得到的 Kira 约化、逐 problem 的 master 结果及外层积分数据；它可以进入显式约化阶段结果，也可以在以后新增求值模块后继续运行。接续只遍历 `RemainingMasters`，复用已有完成值和约化；若没有任何新值，准入返回 `None`，不得重新运行 Kira 或把同一余项当作进展。全部 master 完成后，来源重建先把 family 内部不变量符号还原成原 outer 动量的协变标量积，并在规范化代数时保持这些绑定 momentum 的身份；解析条件使用同一还原，随后才交给外层积分路由。
+
+`FullyConstrainedMasslessPhaseSpace` 是普通积分模块，不是 master 识别器。它仅在一个正能无质量 outer 动量的一个光锥投影和全部横向投影已被 delta 完全固定、光锥基显式声明该投影零向量的正能时间定向，且每个加法分支的表达式与约束元数据精确同步时接受。它使用全光锥测度的 \(1/(2k^+)\) Jacobian；缺少时间定向、残留任意动量分布或出现两个在壳 delta 时均返回 `None`，交由其他数学模块处理。
+
 ## 文件边界与依赖
 
 统一文件布局为：写明定理与适用形式的源码注释、模块专用符号的 `ClearAll`、一个 `DefineIntegralReduction` 声明、数学实现。声明使用唯一名称，建议与文件名一致；函数使用模块专属前缀。框架先加载全部定义，再编译声明，因此声明可放在函数定义前。
@@ -85,7 +95,7 @@ IntegralReductionRemainder[remainingIntegral]
 
 同一接续链中重复出现完全相同的准入状态或准备工作时，框架返回 `IntegralReductionCycle`，不重复执行该工作。这个检查只识别精确循环，不代替模块对数学变换进展的论证。进入框架的单来源表示适配器时，来源、目标和新增解析语义由当前继承上下文补齐；作者无需把这些记录复制到余项中。
 
-显式 `ReduceBareIntegralCollection` 请求在当前模块交付值或余项时结束独立阶段，而完整 `EvaluateBareIntegralCollection` 请求继续求值。两者使用同一模块声明与数学实现；作者不维护阶段路由。独立阶段的合法未约化输入原样保留，实际错误仍失败。新的局部表示若需要保存、跨内核继续和出具报告，需在表示边界提供只读结构校验及无歧义的数学记号；框架继承来源，不保存准备函数或执行回调。已完成值不会在后继请求中再次求值。
+显式 `ReduceBareIntegralCollection` 请求在当前模块交付值或余项时结束独立阶段，而完整 `EvaluateBareIntegralCollection` 请求继续求值。两者使用同一模块声明与数学实现；作者不维护阶段路由。独立阶段的合法未约化输入原样保留，实际错误仍失败。当前独立约化阶段只接受具备 `Expression`、`Integration`、参数、支撑和处方等完整字段的数学关联表余项；自定义 head 可在同次完整求值中接续，但独立阶段会以 `UnsupportedRemainingIntegralRepresentation` 失败。若新局部表示需要保存、跨内核继续和出具报告，须先实现其只读结构契约与无歧义数学记号；框架继承来源，不保存准备函数或执行回调。已完成值不会在后继请求中再次求值。
 
 默认目标是完整 Bare 积分。处理特定表示间数学变换的模块可声明 `Target -> outputHead`，返回 `IntegralReductionValue[mathematicalFields, additions]`，其中第一个参数是输出表示的数学字段关联表。框架构造 `outputHead[sourceID, data]`，自动加入来源、目标和解析上下文；数学字段中不填写这些记录。这个接口用于单来源表示变换，只完成相应数学操作。新的局部剩余积分也可用自己的 head 和数据布局，通过 `IntegralReductionRemainder` 继承来源，无需写来源访问器。
 

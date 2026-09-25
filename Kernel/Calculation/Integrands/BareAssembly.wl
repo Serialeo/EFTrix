@@ -81,7 +81,9 @@ ClearAll[
   assemblyPerturbativeOrder,
   assemblyContributionMetadata,
   assemblyResolvedBareIntegrandDimension,
-  assemblyReductionProvenance,
+  assemblyRealizationChoiceKeys,
+  assemblySelectedRecordMatchesProvenanceQ,
+  assemblyValidateRealizationSelection,
   assemblySharedBareIntegrandData,
   assemblyBareIntegrandAssemblyContextQ,
   assemblyBareIntegrandID,
@@ -91,6 +93,177 @@ ClearAll[
   BareIntegrandRealizationCount,
   AssembleBareIntegrandRealization,
   assemblyValidateBareIntegrandCoverage
+];
+
+assemblyRealizationChoiceKeys[key_List] := Join[
+  key[[2, 2]],
+  key[[3, 2]],
+  key[[4, 2]]
+];
+
+assemblySelectedRecordMatchesProvenanceQ[
+  selected_Association,
+  provenance_Association
+] := Module[{kind},
+  kind = Lookup[selected, "Kind", Missing["NotSpecified"]];
+  Switch[
+    kind,
+    "SourceVertex",
+      SameQ[
+        {
+          Lookup[provenance, "Kind", Missing[]],
+          Lookup[provenance, "SourceVertexLabel", Missing[]],
+          Lookup[provenance, "SourceVertexID", Missing[]],
+          Lookup[provenance, "SourceKernelTermID", Missing[]],
+          Lookup[provenance, "AssignmentPosition", Missing[]],
+          SortBy[Lookup[provenance, "TermRuleIDs", {}], ToString[FullForm[#], InputForm] &]
+        },
+        {
+          "SourceVertex",
+          Lookup[selected, "ComponentLabel", Missing[]],
+          Lookup[selected, "SourceVertexID", Missing[]],
+          Lookup[selected, "SourceKernelTermID", Missing[]],
+          Lookup[selected, "AssignmentPosition", Missing[]],
+          SortBy[Lookup[selected, "RuleIDs", {}], ToString[FullForm[#], InputForm] &]
+        }
+      ],
+    "BulkVertex",
+      SameQ[
+        {
+          Lookup[provenance, "Kind", Missing[]],
+          Lookup[provenance, "VertexLabel", Missing[]],
+          Lookup[provenance, "RuleID", Missing[]],
+          Lookup[provenance, "AssignmentPosition", Missing[]]
+        },
+        {
+          "BulkVertex",
+          Lookup[selected, "ComponentLabel", Missing[]],
+          Lookup[selected, "RuleID", Missing[]],
+          Lookup[selected, "AssignmentPosition", Missing[]]
+        }
+      ],
+    "VirtualEdge",
+      SameQ[
+        {
+          Lookup[provenance, "Kind", Missing[]],
+          Lookup[provenance, "EdgeLabel", Missing[]],
+          Lookup[provenance, "RuleID", Missing[]],
+          Lookup[provenance, "AssignmentPosition", Missing[]]
+        },
+        {
+          "VirtualEdge",
+          Lookup[selected, "ComponentLabel", Missing[]],
+          Lookup[selected, "RuleID", Missing[]],
+          Lookup[selected, "AssignmentPosition", Missing[]]
+        }
+      ],
+    _, False
+  ]
+];
+
+assemblyValidateRealizationSelection[data_Association] := Module[
+  {
+    key,
+    selected,
+    actual,
+    expectedChoiceKeys,
+    selectedChoiceKeys,
+    provenanceByKind,
+    allProvenance,
+    unmatched
+  },
+  key = data["RealizationKey"];
+  selected = data["SelectedSlotData"];
+  actual = data["ActualRuleProvenance"];
+  If[! bareIntegrandRealizationKeyQ[key],
+    Return[bareIntegrandFailure[
+      "InvalidBareIntegrandRealizationKey",
+      <|"RealizationKey" -> key|>
+    ]]
+  ];
+  If[! SameQ[First[key], data["CutGraphID"]],
+    Return[bareIntegrandFailure[
+      "BareIntegrandCutGraphRealizationMismatch",
+      <|"CutGraphID" -> data["CutGraphID"], "RealizationKey" -> key|>
+    ]]
+  ];
+  If[
+    ! ListQ[selected] ||
+      ! AllTrue[selected, AssociationQ] ||
+      ! AssociationQ[actual] ||
+      Sort[Keys[actual]] =!= Sort[{"SourceVertices", "BulkVertices", "VirtualEdges"}] ||
+      ! AllTrue[Values[actual], ListQ],
+    Return[bareIntegrandFailure[
+      "InvalidBareIntegrandRealizationProvenance",
+      <|"SelectedSlotData" -> selected, "ActualRuleProvenance" -> actual|>
+    ]]
+  ];
+  expectedChoiceKeys = assemblyRealizationChoiceKeys[key];
+  selectedChoiceKeys = If[
+    selected === {},
+    {},
+    Lookup[selected, "ChoiceKey", Missing["NotSpecified"]]
+  ];
+  If[
+    MemberQ[selectedChoiceKeys, _Missing] ||
+      ! DuplicateFreeQ[selectedChoiceKeys] ||
+      ! SameQ[expectedChoiceKeys, selectedChoiceKeys],
+    Return[bareIntegrandFailure[
+      "BareIntegrandRealizationChoiceMismatch",
+      <|
+        "RealizationChoiceKeys" -> expectedChoiceKeys,
+        "SelectedChoiceKeys" -> selectedChoiceKeys
+      |>
+    ]]
+  ];
+  provenanceByKind = <|
+    "SourceVertex" -> actual["SourceVertices"],
+    "BulkVertex" -> actual["BulkVertices"],
+    "VirtualEdge" -> actual["VirtualEdges"]
+  |>;
+  allProvenance = Join @@ Values[provenanceByKind];
+  If[selected === {} || allProvenance === {},
+    Return[bareIntegrandFailure[
+      "EmptyBareIntegrandActualProvenance",
+      <|"SelectedSlotData" -> selected, "ActualRuleProvenance" -> actual|>
+    ]]
+  ];
+  If[Length[allProvenance] =!= Length[selected],
+    Return[bareIntegrandFailure[
+      "BareIntegrandRealizationProvenanceCountMismatch",
+      <|
+        "SelectedCount" -> Length[selected],
+        "ProvenanceCount" -> Length[allProvenance]
+      |>
+    ]]
+  ];
+  unmatched = Select[
+    selected,
+    Function[record,
+      With[
+        {
+          candidates = Lookup[
+            provenanceByKind,
+            Lookup[record, "Kind", Missing["NotSpecified"]],
+            {}
+          ]
+        },
+        Count[
+          candidates,
+          provenance_Association /;
+            assemblySelectedRecordMatchesProvenanceQ[record, provenance]
+        ] =!= 1
+      ]
+    ]
+  ];
+  If[
+    unmatched === {},
+    True,
+    bareIntegrandFailure[
+      "BareIntegrandUnmatchedActualProvenance",
+      <|"SelectedRecords" -> unmatched, "ActualRuleProvenance" -> actual|>
+    ]
+  ]
 ];
 
 assemblyCompiledProblemDataQ[data_Association] := And @@ (
@@ -2220,52 +2393,12 @@ assemblyResolvedBareIntegrandDimension[routingData_Association, declaredSpace_] 
   ]
 ];
 
-assemblyReductionProvenance[measurementFactorizes_?BooleanQ, backend_] := <|
-  "Reducer" -> "ReduceAlgebraIR",
-  "CliffordBackendSelection" -> If[
-    backend === None,
-    <|"Engine" -> "Native"|>,
-    Join[
-      <|
-        "Engine" -> "FORM",
-        "Version" -> backend[[1]],
-        "Flavor" -> backend[[2, "Flavor"]]
-      |>,
-      If[
-        backend[[2, "Flavor"]] === "TFORM",
-        <|"Workers" -> backend[[2, "Workers"]]|>,
-        <||>
-      ],
-      <|
-        "Scope" -> "IndexConnectedClosedCliffordNetworks",
-        "CoefficientCollection" -> "ExactRationalAfterContractions"
-      |>
-    ]
-  ],
-  "GenericStages" -> {
-    "ResolveAlgebraIRBindings",
-    "ReduceColorAlgebraIR",
-    "ReduceDiracAlgebraIR",
-    "ReduceLorentzAlgebraIR",
-    "CanonicalizeAlgebraIR"
-  },
-  "MatrixElementReuse" -> If[
-    measurementFactorizes,
-    "ReducedMatrixElementTimesExpandedScalarMeasurement",
-    "None"
-  ],
-  "StateSums" -> "AppliedAfterGenericAlgebraReduction",
-  "RealizationAggregation" -> "None"
-|>;
-
 assemblySharedBareIntegrandData[
   problem : _[problemID_, problemData_Association],
   cutGraph : CutGraphIR[cutGraphID_, cutData_Association],
   routing : MomentumRoutingIR[routingID_, routingData_Association],
   CompiledMeasurementIR[measurementID_, measurementData_Association],
-  compiledKinematics : CompiledCutStateKinematicsIR[
-    compiledKinematicsData_Association
-  ]
+  compiledKinematics : CompiledCutStateKinematicsIR[_Association]
 ] := Module[
   {
     realizationGroups,
@@ -2372,7 +2505,6 @@ assemblySharedBareIntegrandData[
     "MeasuredCutKernel" -> measuredCutKernel,
     "VirtualMeasureNormalization" -> virtualMeasureNormalization,
     "CutStateKinematicsFactor" -> cutStateKinematicsFactor,
-    "CutStateKinematics" -> compiledKinematicsData["Provenance"],
     "Parameters" -> Join[modelParameters, measurementParameters],
     "KinematicRules" -> assemblyKinematicRules[problemData],
     "LightConeBasis" -> assemblyPhaseSpaceLightConeBasis[problemData],
@@ -2530,7 +2662,7 @@ assemblyBareIntegrandForRealization[
     canonicalMeasurementExpression,
     integrationMomenta,
     canonicalMomentumRules,
-    reductionProvenance,
+    provenanceValidation,
     bare,
     validation,
     realizationKey
@@ -2661,22 +2793,24 @@ assemblyBareIntegrandForRealization[
     tLoopBasis,
     antiTLoopBasis
   ];
-  reductionProvenance = assemblyReductionProvenance[
-    TrueQ[shared["MatrixElementReusableQ"]], shared["CliffordBackend"]
-  ];
+  provenanceValidation = assemblyValidateRealizationSelection[<|
+    "RealizationKey" -> realizationKey,
+    "CutGraphID" -> cutGraphID,
+    "ActualRuleProvenance" -> realization["ActualRuleProvenance"],
+    "SelectedSlotData" -> (realization["SelectedSlotData"] /. canonicalMomentumRules)
+  |>];
+  If[FailureQ[provenanceValidation], Return[provenanceValidation]];
   bare = BareIntegrandIR[
     assemblyBareIntegrandID[baseID, realizationKey],
     <|
       "Expression" -> expression,
       "IntegrationDomainExpression" -> integrationDomainExpression,
-      "ReductionProvenance" -> reductionProvenance,
       "CutStateMeasurementAppliedQ" ->
         TrueQ[shared["CutStateMeasurementAppliedQ"]],
       "IntegrationMomenta" -> integrationMomenta,
       "Dimension" -> shared["Dimension"],
       "KinematicRules" -> shared["KinematicRules"],
       "LightConeBasis" -> shared["LightConeBasis"],
-      "CutStateKinematics" -> (shared["CutStateKinematics"] /. canonicalMomentumRules),
       "Parameters" -> shared["Parameters"],
       "PerturbativeOrder" -> shared["PerturbativeOrder"],
       "EFTPower" -> shared["EFTPower"],
@@ -2711,9 +2845,7 @@ assemblyBareIntegrandForRealization[
       ]["PerturbativeOrder"],
       "MomentumRoutingID" -> routingID,
       "CanonicalCutContent" -> cutData["CanonicalContent"],
-      "RealizationKey" -> realizationKey,
-      "ActualRuleProvenance" -> realization["ActualRuleProvenance"],
-      "SelectedSlotData" -> (realization["SelectedSlotData"] /. canonicalMomentumRules)
+      "RealizationKey" -> realizationKey
     |>
   ];
   validation = ValidateBareIntegrandIR[bare];

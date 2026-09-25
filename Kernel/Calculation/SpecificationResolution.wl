@@ -26,6 +26,7 @@ ClearAll[
   resolveCalculationRequestContract,
   resolveCalculationPerturbativeDefinition,
   resolveCalculationPerturbativeOrder,
+  resolveCalculationModeScalingQ,
   resolveCalculationFieldModesAcceptedQ,
   resolveCalculationPowerCounting,
   resolvedPowerCountingData,
@@ -518,14 +519,31 @@ resolveCalculationPerturbativeOrder[
 resolveCalculationFieldModesAcceptedQ[
   fieldScalings_Association,
   modeScalings_Association
-] := AllTrue[
+] := fieldScalings =!= <||> && AllTrue[
   Values[fieldScalings],
   Function[fieldData,
     AssociationQ[fieldData] &&
       KeyExistsQ[fieldData, "Mode"] &&
-      KeyExistsQ[modeScalings, fieldData["Mode"]]
+      KeyExistsQ[modeScalings, fieldData["Mode"]] &&
+      Xor[KeyExistsQ[fieldData, "Power"], KeyExistsQ[fieldData, "Components"]] &&
+      If[KeyExistsQ[fieldData, "Power"],
+        MatchQ[fieldData["Power"], _Integer | _Rational],
+        AssociationQ[fieldData["Components"]] &&
+          Sort[Keys[fieldData["Components"]]] ===
+            Sort[Keys[modeScalings[fieldData["Mode"]]["Momentum"]]] &&
+          AllTrue[Values[fieldData["Components"]],
+            MatchQ[#, _Integer | _Rational] &]]
   ]
 ];
+
+resolveCalculationModeScalingQ[data_Association] :=
+  ContainsAll[Keys[data], {"Momentum", "Derivative"}] &&
+  AssociationQ[data["Momentum"]] && data["Momentum"] =!= <||> &&
+  AssociationQ[data["Derivative"]] &&
+  Sort[Keys[data["Momentum"]]] === Sort[Keys[data["Derivative"]]] &&
+  AllTrue[Join[Values[data["Momentum"]], Values[data["Derivative"]]],
+    MatchQ[#, _Integer | _Rational] &];
+resolveCalculationModeScalingQ[_] := False;
 
 resolveCalculationPowerCounting[
   modelID_,
@@ -572,11 +590,14 @@ resolveCalculationPowerCounting[
   convention = powerCounting["PowerConvention"];
   If[
     ! AssociationQ[modeScalings] || modeScalings === <||> ||
-      ! AllTrue[Values[modeScalings], AssociationQ] ||
+      ! AllTrue[Values[modeScalings], resolveCalculationModeScalingQ] ||
       ! AssociationQ[fieldScalings] ||
+      ! MatchQ[modelData["Fields"], {___EFTField}] ||
+      Sort[Keys[fieldScalings]] =!= Sort[First /@ modelData["Fields"]] ||
       ! resolveCalculationFieldModesAcceptedQ[fieldScalings, modeScalings] ||
-      ! StringQ[convention] ||
-      ! resolveCalculationEFTPowerQ[leadingPower],
+      Head[powerCounting["ExpansionParameter"]] =!= Symbol ||
+      ! StringQ[convention] || StringTrim[convention] === "" ||
+      ! MatchQ[leadingPower, _Integer | _Rational],
     Return[Failure[
       "InvalidPowerCountingDefinition",
       <|
