@@ -28,6 +28,18 @@ lorentzVectorSpace[IRMomentum[_, space_]] := space;
 lorentzVectorSpace[IRExternalVector[_, space_, _Association]] := space;
 lorentzVectorSpace[_IRRayMomentum] := None;
 
+lorentzVectorCompatibleQ[IRSum[terms_List], space_] := With[
+  {nonzero = DeleteCases[terms, IRScalar[0]]},
+  nonzero =!= {} && AllTrue[nonzero, lorentzVectorCompatibleQ[#, space] &]
+];
+lorentzVectorCompatibleQ[IRProduct[factors_List], space_] := Module[
+  {vectors = Select[factors, lorentzVectorQ], coefficients},
+  coefficients = Select[factors, ! lorentzVectorQ[#] &];
+  Length[vectors] === 1 && algebraIndices[coefficients] === {} &&
+    lorentzVectorCompatibleQ[First[vectors], space]
+];
+lorentzVectorCompatibleQ[IRPositionDifference[left_, right_], space_] :=
+  lorentzVectorCompatibleQ[left, space] && lorentzVectorCompatibleQ[right, space];
 lorentzVectorCompatibleQ[vector_, space_] := Module[{native},
   native = lorentzVectorSpace[vector];
   native === None || SameQ[native, space] ||

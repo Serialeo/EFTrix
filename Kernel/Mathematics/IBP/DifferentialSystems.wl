@@ -12,7 +12,8 @@
    dF/ds = A_s F.  Cut lines are formal propagators (reverse unitarity).
    Symbolic base powers enter through the effective indices. *)
 ClearAll[ibpDifferentialFailure, ibpDerivativeOperator, ibpPropagatorCoordinates,
-  ibpDerivativeTerms, ibpDifferentialTargets, ibpFamilyDifferentialSystem];
+  ibpDerivativeTerms, ibpDifferentialTargets, ibpDifferentialIndependentBasis,
+  ibpDifferentialFlatness, ibpFamilyDifferentialSystem];
 
 ibpDifferentialFailure[tag_, data_Association : <||>] := Failure[tag, data];
 
@@ -20,6 +21,8 @@ ibpDifferentialFailure[tag_, data_Association : <||>] := Failure[tag, data];
 ibpDerivativeOperator[externals_List, scalarRules_List, symbol_Symbol] := Module[
   {n, a, value, equations, solution},
   n = Length[externals];
+  (* Explicit propagator parameters can vary with the Gram matrix fixed. *)
+  If[FreeQ[Last /@ scalarRules, symbol], Return[ConstantArray[0, {n, n}]]];
   If[n === 0, Return[ibpDifferentialFailure["ExternalMomentaRequired"]]];
   a = Array[Unique["EFTrix`Private`ibpdo$"] &, {n, n}];
   value[k_, l_] := Replace[externals[[k]] externals[[l]] /. scalarRules,
@@ -37,7 +40,7 @@ ibpDerivativeOperator[externals_List, scalarRules_List, symbol_Symbol] := Module
 
 (* Loop scalar coordinates (l.l, l.p) as affine combinations of propagators. *)
 ibpPropagatorCoordinates[propagators_List, loops_List, externals_List, scalarRules_List] := Module[
-  {coordinates, variables, linear, matrix, constants, symbols},
+  {coordinates, variables, linear, matrix, constants, symbols, independent, rank},
   coordinates = DeleteDuplicates@Join[
     Flatten@Table[loops[[i]] loops[[j]], {i, Length[loops]}, {j, i, Length[loops]}],
     Flatten@Outer[Times, loops, externals]];
@@ -46,11 +49,18 @@ ibpPropagatorCoordinates[propagators_List, loops_List, externals_List, scalarRul
   matrix = Outer[Coefficient, linear, variables];
   constants = Expand[linear - matrix.variables];
   If[! FreeQ[{matrix, constants}, Alternatives @@ Join[loops, externals, variables]] ||
-      Length[propagators] =!= Length[variables] || MatrixRank[matrix] =!= Length[variables],
+      MatrixRank[matrix] =!= Length[variables],
     Return[ibpDifferentialFailure["CompletePropagatorBasisRequired"]]];
+  independent = {}; rank = 0;
+  Do[
+    If[MatrixRank[matrix[[Append[independent, i]]]] > rank,
+      AppendTo[independent, i]; rank++];
+    If[rank === Length[variables], Break[]],
+    {i, Length[propagators]}];
   symbols = Array[Unique["EFTrix`Private`ibpdD$"] &, Length[propagators]];
   <|"PropagatorSymbols" -> symbols,
-    "Rules" -> Thread[coordinates -> Expand[Inverse[matrix].(symbols - constants)]]|>
+    "Rules" -> Thread[coordinates -> Expand[
+      LinearSolve[matrix[[independent]], (symbols - constants)[[independent]]]]]|>
 ];
 
 (* O_s applied to one family integral: {coefficient, integer powers} terms.
@@ -64,6 +74,9 @@ ibpDerivativeTerms[problem_IBPReductionProblemIR, powers_List, invariant_Symbol,
   loops = data["LoopMomenta"]; externals = data["ExternalMomenta"];
   propagators = data["Propagators"];
   effective = ibpIntegralEffectivePowers[IBPIntegralIR[data["Family"], powers], data];
+  If[! FreeQ[effective, invariant],
+    Return[ibpDifferentialFailure["VariableDependentPropagatorPowers",
+      <|"Invariant" -> invariant, "Powers" -> effective|>]]];
   symbols = coordinates["PropagatorSymbols"];
   derivative[p_] := Expand[D[p, invariant] +
     Sum[operator[[i, j]] externals[[i]] D[p, externals[[j]]],
@@ -100,12 +113,49 @@ ibpDifferentialTargets[problem_IBPReductionProblemIR, masters_List, invariants_L
   terms
 ];
 
+(* A new IBP basis may simply be a different basis of the same space. Keep
+   the requested independent rows and add only genuinely missing directions. *)
+ibpDifferentialIndependentBasis[basis_List, backendMasters_List, rules_List] := Module[
+  {rows, rank, count, enlarged, candidate},
+  count = Length[backendMasters];
+  rows = Table[Coefficient[basis[[i]] /. rules, backendMasters[[j]]],
+    {i, Length[basis]}, {j, count}];
+  rank = MatrixRank[rows];
+  If[rank =!= Length[basis],
+    Return[ibpDifferentialFailure["DependentDifferentialMasters",
+      <|"Masters" -> basis|>]]];
+  enlarged = basis;
+  Do[
+    If[rank === count, Break[]];
+    candidate = Append[rows, UnitVector[count, j]];
+    If[MatrixRank[candidate] > rank,
+      rows = candidate; rank++;
+      AppendTo[enlarged, backendMasters[[j]]]],
+    {j, count}];
+  enlarged
+];
+
+(* For d_i F=A_i F, [d_i,d_j]F vanishes iff
+   d_i A_j-d_j A_i+A_j A_i-A_i A_j=0. *)
+ibpDifferentialFlatness[variables_List, matrices_Association] := Module[{residual},
+  Do[
+    residual = Together[D[matrices[variables[[j]]], variables[[i]]] -
+      D[matrices[variables[[i]]], variables[[j]]] +
+      matrices[variables[[j]]].matrices[variables[[i]]] -
+      matrices[variables[[i]]].matrices[variables[[j]]]];
+    If[! AllTrue[Flatten[residual], # === 0 &],
+      Return[ibpDifferentialFailure["InconsistentDifferentialConnection",
+        <|"Variables" -> variables[[{i, j}]], "Residual" -> residual|>], Module]],
+    {i, Length[variables]}, {j, i + 1, Length[variables]}];
+  True
+];
+
 (* dF/ds = A_s F for the given masters and invariants, using the IBP backend
    to reduce every shifted integral to the same masters. *)
 ibpFamilyDifferentialSystem[problem_IBPReductionProblemIR, masters : {__IBPIntegralIR},
     invariants : {__Symbol}, backend_] := Module[
   {data, basis, terms, targets, reductionProblem, job, reduction, rules, family,
-   matrices, backendMasters, enlarged, reduced, transform, inverse},
+   matrices, backendMasters, enlarged, reduced, transform, inverse, validation},
   data = problem[[2]]; family = data["Family"];
   If[! AllTrue[masters, #[[1]] === family &],
     Return[ibpDifferentialFailure["FamilyMastersRequired"]]];
@@ -124,14 +174,15 @@ ibpFamilyDifferentialSystem[problem_IBPReductionProblemIR, masters : {__IBPInteg
     reduction = RunKiraReduction[job];
     If[FailureQ[reduction], Return[reduction]];
     backendMasters = reduction[[2, "Masters"]];
-    enlarged = DeleteDuplicates[Join[basis, backendMasters]];
+    rules = reduction[[2, "Results"]];
+    enlarged = ibpDifferentialIndependentBasis[basis, backendMasters, rules];
+    If[FailureQ[enlarged], Return[enlarged]];
     If[Length[enlarged] === Length[basis], Break[]];
     basis = enlarged
   ];
   (* The backend chooses its masters M'; the given masters reduce as M = T M',
      the derivatives as dM = C M', hence dM = C T^-1 M when T is invertible. *)
-  rules = Association[reduction[[2, "Results"]]];
-  reduced[integral_] := Lookup[rules, Key[integral], integral];
+  reduced[integral_] := integral /. rules;
   transform = Table[Coefficient[reduced[basis[[k]]], backendMasters[[j]]],
     {k, Length[basis]}, {j, Length[backendMasters]}];
   If[Length[backendMasters] =!= Length[basis] ||
@@ -144,6 +195,9 @@ ibpFamilyDifferentialSystem[problem_IBPReductionProblemIR, masters : {__IBPInteg
           backendMasters[[j]]]) & /@ terms[[i, k]]],
         {k, Length[basis]}, {j, Length[backendMasters]}].inverse],
     {i, Length[invariants]}];
+  matrices = AssociationThread[invariants, matrices];
+  validation = ibpDifferentialFlatness[invariants, matrices];
+  If[FailureQ[validation], Return[validation]];
   <|"Family" -> family, "Masters" -> basis, "Invariants" -> invariants,
-    "Matrices" -> AssociationThread[invariants, matrices], "Dimension" -> data["Dimension"]|>
+    "Matrices" -> matrices, "Dimension" -> data["Dimension"]|>
 ];

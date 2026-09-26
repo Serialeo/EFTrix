@@ -60,6 +60,13 @@ ibpSourceScalarExpression[value_, outerRules_List] := Module[
           arguments
         ]
       ],
+    ListQ[value],
+      ibpSourceScalarExpression[#, outerRules] & /@ value,
+    With[{head = Head[value]}, Head[head] === Symbol && Context[head] === "System`" &&
+        MemberQ[Attributes[head], NumericFunction]],
+      arguments = ibpSourceScalarExpression[#, outerRules] & /@ (List @@ value);
+      If[! FreeQ[arguments, _Failure], FirstCase[arguments, _Failure, None, Infinity],
+        Apply[Head[value], arguments /. IRScalar[x_] :> x]],
     True,
       ibpSourceEvaluationFailure[
         "IBPOuterInvariantAnalyticFunctionUnsupported",
@@ -87,6 +94,13 @@ ibpSourceAnalyticCondition[
   If[AnyTrue[converted, FailureQ],
     SelectFirst[converted, FailureQ], Apply[Head[condition], converted]
   ]
+];
+ibpSourceAnalyticCondition[
+  Element[values_Alternatives, domain : (Reals | Complexes | Integers | Rationals)],
+  outerRules_List
+] := Module[{converted = ibpSourceAnalyticExpression[#, outerRules] & /@ (List @@ values)},
+  If[AnyTrue[converted, FailureQ], SelectFirst[converted, FailureQ],
+    And @@ (Element[#, domain] & /@ converted)]
 ];
 ibpSourceAnalyticCondition[
   Element[value_, domain : (Reals | Complexes | Integers | Rationals)],
@@ -442,7 +456,7 @@ ibpSourceEvaluationData[
       Return[ibpSourceEvaluationFailure[
         "IBPMasterAnalyticEvaluationProblemMissing"], Module]];
     permittedSymbols = Union[
-      matchingProblem[[2, "Parameters"]],
+      matchingProblem[[2, "Parameters"]], matchingProblem[[2, "ExternalMomenta"]],
       analyticExpressionScalarSymbols[matchingProblem[[2, "Dimension"]]]];
     resultSymbols = Union[
       analyticExpressionScalarSymbols[evaluation[[2, "Expression"]]],
@@ -461,7 +475,7 @@ ibpSourceEvaluationData[
     ],
     evaluatedObjects
   ];
-  outerRules = projectionData["OuterInvariants"];
+  outerRules = projectionData["ExternalKinematics"];
   outerMomenta = DeleteDuplicates@Cases[
     {projectionData["Components"], Last /@ outerRules},
     _IRMomentum?(
@@ -576,13 +590,20 @@ ibpSourceEvaluationConditionList[value_] := DeleteCases[
 
 ibpSourceEvaluationContextAdditions[
   source_IBPSourceEvaluationIR
-] := Module[{domains, conditions, branches},
+] := Module[{domains, conditions, branches, bound},
   domains = source[[2, "AnalyticDomain"]];
   conditions = DeleteDuplicates@Flatten[
     ibpSourceEvaluationConditionList /@
       Lookup[domains, "KinematicConditions", {}],
     1
   ];
+  (* Kinematic charts of masters use variables bound by the source integral.
+     They remain in AnalyticDomain, not as free conditions on the final Bare
+     value. The actual integration domains/support come from the source. *)
+  bound = Join[source[[2, "OuterMomenta"]], Flatten@Cases[
+    source[[2, "SourceIntegratedExpression"]], IRDeclaredIntegral[v_, _, _, _] :> v,
+    {0, Infinity}]];
+  conditions = Select[conditions, FreeQ[#, Alternatives @@ bound] &];
   branches = DeleteDuplicates@Lookup[domains, "AnalyticContinuation", {}];
   <|
     "Conditions" -> conditions,
@@ -635,7 +656,8 @@ ibpFinishSourceEvaluation[
   reductions_List,
   masterResults_List,
   remainingData_Association
-] := Module[{evaluations, source, expression, additions, outer},
+] := Module[{evaluations, source, expression, additions, outer, subintegrals,
+    remaining, momenta, measures},
   If[! AllTrue[masterResults, ListQ],
     Return[ibpSourceEvaluationFailure[
       "CompleteIBPSourceMasterEvaluationsRequired"
@@ -648,10 +670,25 @@ ibpFinishSourceEvaluation[
   If[FailureQ[expression], Return[expression, Module]];
   additions = ibpSourceEvaluationContextAdditions[source];
   outer = remainingData["Integration"]["Variables"];
-  If[outer === {},
+  momenta = Lookup[outer, "Variable", {}];
+  subintegrals = DeleteDuplicates@Cases[expression, _IRDeclaredIntegral, {0, Infinity}];
+  (* Scalar measure weights have already entered the reconstructed kernel.
+     Only the unperformed differentials belong to its remaining measure. *)
+  measures = DeleteDuplicates@Cases[expression,
+    t : IRTensor[_, {}, {p_IRMomentum}, properties_Association] /;
+      Lookup[properties, "AlgebraRole", None] === "MomentumMeasure" &&
+        MemberQ[momenta, p] :> t, {0, Infinity}];
+  remaining = Join[remainingData, <|
+    "CutCount" -> Length@DeleteDuplicates@Cases[expression, _IROnShellDelta, {0, Infinity}],
+    "MomentumBases" -> Map[Select[#, MemberQ[momenta, #[[2]]] &] &,
+      remainingData["MomentumBases"]],
+    "Integration" -> Join[remainingData["Integration"], <|
+      "Measure" -> canonicalizeIRProduct[measures],
+      "DeclaredSubintegrals" -> subintegrals|>]|>];
+  If[outer === {} && subintegrals === {},
     IntegralReductionValue[expression, additions],
     IntegralReductionRemainder[
-      Append[remainingData, "Expression" -> expression],
+      Append[remaining, "Expression" -> expression],
       additions
     ]
   ]

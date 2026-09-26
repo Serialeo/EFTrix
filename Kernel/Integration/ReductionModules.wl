@@ -105,11 +105,11 @@ integralCompileReductionModules[] := Module[{result,saved,tag},
 ];
 
 integralCompileReduction[name_String,spec_Association] := Module[
-  {required,allowed,scopes,fields,priority,definition,templates,contexts,forms,rule},
+  {required,allowed,scopes,fields,priority,definition,templates,contexts,forms,rule,collection},
   If[name==="" || KeyExistsQ[$integralReductionModules,name],
     Return[integralReductionDefinitionFailure[name,"UniqueNonemptyNameRequired"]]];
   required={"Input","Target"};
-  allowed=Join[required,{"Structure","Priority","Context","Prepare","Prepared","Evaluate","Rule","When"}];
+  allowed=Join[required,{"Structure","Priority","Context","Prepare","Prepared","Evaluate","Rule","When","Collection"}];
   If[!ContainsAll[Keys[spec],required] || Complement[Keys[spec],allowed]=!={} ||
       !MatchQ[Lookup[spec,"Input",None],_Symbol] || !MatchQ[Lookup[spec,"Target",None],_Symbol],
     Return[integralReductionDefinitionFailure[name,"InputAndTargetRequired"]]];
@@ -125,6 +125,12 @@ integralCompileReduction[name_String,spec_Association] := Module[
     Return[integralReductionDefinitionFailure[name,"MathematicalPreparationAndEvaluationRequired"]]];
   If[KeyExistsQ[spec,"When"] && (!KeyExistsQ[spec,"Rule"] || !MatchQ[spec["When"],_Symbol]),
     Return[integralReductionDefinitionFailure[name,"RulePredicateSymbolRequired"]]];
+  If[KeyExistsQ[spec,"Collection"],
+    collection=spec["Collection"];
+    If[!KeyExistsQ[spec,"Prepare"] || !AssociationQ[collection] ||
+        Sort[Keys[collection]]=!=Sort[{"Prepare","Evaluate","Assemble"}] ||
+        !AllTrue[Values[collection],MatchQ[#,_Symbol]&],
+      Return[integralReductionDefinitionFailure[name,"CollectionOperationsRequired"]]]];
   If[KeyExistsQ[spec,"Rule"],
     rule=integralCompileReductionRule[name,spec["Rule"]];
     If[FailureQ[rule],Return[integralReductionDefinitionFailure[name,rule[[1]]]]]];

@@ -13,7 +13,7 @@ ClearAll[
   algebraExpandProducts, algebraProductIndexComponents,
   algebraFreeIndexSignature, algebraIndexSignature, algebraIndexProductSignature,
   flattenIRSumTerms, flattenIRProductFactors, flattenIRNCFactors,
-  canonicalizeIR, canonicalizeIRSum, canonicalizeIRProduct,
+  canonicalizeIR, canonicalizeIRSum, canonicalizeIRProduct, canonicalizeIRProductValue,
   canonicalizeIRNCProduct, canonicalizeIRPower, alphaRenameAlgebraIR,
   algebraBindingRules, resolveAlgebraIRBindings, CanonicalizeAlgebraIR,
   ReduceAlgebraIR
@@ -21,6 +21,7 @@ ClearAll[
 
 algebraFail[tag_, data_Association] := Throw[Failure[tag, data], algebraFailureTag];
 algebraCheck[expression_] := Module[{failure},
+  If[FreeQ[expression, _Failure | $Failed], Return[expression]];
   failure = FirstCase[expression, f_Failure :> f, None, {0, Infinity}];
   If[FailureQ[failure], Throw[failure, algebraFailureTag]];
   If[! FreeQ[expression, $Failed],
@@ -165,7 +166,9 @@ algebraPowerData[IRPower[base_, exponent_]] := With[
 ];
 algebraPowerData[base_] := If[algebraMergeableScalarQ[base], {base, 1}, None];
 
-canonicalizeIRProduct[factors_List] := Module[
+canonicalizeIRProduct[factors_List] := canonicalizeIRProductValue[factors];
+
+canonicalizeIRProductValue[factors_List] := Module[
   {flat, coefficient, others, powers, remaining, combined},
   algebraCheck[factors];
   flat = flattenIRProductFactors[factors];
@@ -428,17 +431,25 @@ CanonicalizeAlgebraIR[expression_] := Catch[
    intermediate size rather than assuming a model-independent one-pass DAG.
    Dummy names remain scoped by the caller's coupled canonicalization. *)
 Options[ReduceAlgebraIR] = {"CliffordBackend" -> None};
-ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Module[
-  {current, next, backend = OptionValue["CliffordBackend"]},
-  If[backend =!= None, algebraCheck[formBackendValidation[backend]]];
-  current = algebraCheck[resolveAlgebraIRBindings[expression]];
-  While[True,
-    next = algebraCheck[ReduceColorAlgebraIR[current]];
-    next = algebraCheck[ReduceDiracAlgebraIR[next, "CliffordBackend" -> backend]];
-    next = algebraCheck[ReduceLorentzAlgebraIR[next]];
-    next = canonicalizeIR[next];
-    If[SameQ[current, next], Break[]];
-    current = next
-  ];
-  next
+ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRProduct},
+  (* Color, Clifford and Lorentz reduction repeatedly encounter the same
+     products. Their canonical form depends on the complete factor list,
+     including all space declarations. Share it only during this reduction;
+     Block restores the ordinary definition on return, Failure or abort. *)
+  canonicalizeIRProduct[factors_List] := canonicalizeIRProduct[factors] =
+    canonicalizeIRProductValue[factors];
+  Module[
+    {current, next, backend = OptionValue["CliffordBackend"]},
+    If[backend =!= None, algebraCheck[formBackendValidation[backend]]];
+    current = algebraCheck[resolveAlgebraIRBindings[expression]];
+    While[True,
+      next = algebraCheck[ReduceColorAlgebraIR[current]];
+      next = algebraCheck[ReduceDiracAlgebraIR[next, "CliffordBackend" -> backend]];
+      next = algebraCheck[ReduceLorentzAlgebraIR[next]];
+      next = canonicalizeIR[next];
+      If[SameQ[current, next], Break[]];
+      current = next
+    ];
+    next
+  ]
 ], algebraFailureTag];

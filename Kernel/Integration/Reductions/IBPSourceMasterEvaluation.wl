@@ -16,7 +16,7 @@ DefineIntegralReduction["IBPSourceMasterEvaluation", <|
 
 ibpSourceMasterEvaluationPrepare[
   input_IBPSourceEvaluationRemainderIR,
-  _Association
+  context_Association
 ] := Module[
   {validated, data, previous, updated, failure, remainder},
   validated = ValidateIBPSourceEvaluationRemainderIR[input];
@@ -25,7 +25,10 @@ ibpSourceMasterEvaluationPrepare[
   previous = data["MasterResults"];
   updated = Map[
     If[MatchQ[#, _IBPMasterEvaluationRemainderIR],
-      EvaluateIBPMasters[#],
+      EvaluateIBPMasters[
+        #,
+        KeyTake[context, {"IBPBackend", "AnalyticBackend"}]
+      ],
       #
     ] &,
     previous

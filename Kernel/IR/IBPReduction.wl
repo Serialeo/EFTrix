@@ -320,11 +320,11 @@ ValidateIBPReductionResultIR[result_] := ibpReductionFailure[
   <|"Result" -> HoldForm[result]|>
 ];
 
-(* OuterInvariants: family kinematic symbols standing for covariant scalar
-   products of outer momenta, {symbol -> IRScalarProduct[...]}. *)
+(* ExternalKinematics: family symbols standing for external vectors and scalar
+   products of outer momenta, with their original covariant expressions. *)
 ibpFamilyProjectionRequiredKeys = {
   "Problems", "Components", "FamilyMeasure",
-  "BoundaryValueWeights", "OuterInvariants"
+  "BoundaryValueWeights", "ExternalKinematics"
 };
 
 ibpFamilyParameterIntegralQ[None] := True;
@@ -374,7 +374,7 @@ ibpFamilyIntegralPolynomialQ[expression_] := Module[
 ibpFamilyProjectionValidation[id_, data_Association] := Module[
   {missing, unknown, problems, problemValidations, components, combinations,
    integrals, families,
-   familyCounts, targets, outerInvariants},
+   familyCounts, targets, externalKinematics},
   missing = Select[ibpFamilyProjectionRequiredKeys, ! KeyExistsQ[data, #] &];
   unknown = Complement[Keys[data], ibpFamilyProjectionRequiredKeys];
   If[missing =!= {} || unknown =!= {},
@@ -401,7 +401,7 @@ ibpFamilyProjectionValidation[id_, data_Association] := Module[
     ], Module]
   ];
   components = data["Components"];
-  outerInvariants = data["OuterInvariants"];
+  externalKinematics = data["ExternalKinematics"];
   If[! ListQ[components] ||
       ! AllTrue[components,
         AssociationQ[#] &&
@@ -414,13 +414,14 @@ ibpFamilyProjectionValidation[id_, data_Association] := Module[
       data["FamilyMeasure"] =!= "MinkowskiDMeasure" ||
       ! MatchQ[data["BoundaryValueWeights"],
         {KeyValuePattern[{"Weight" -> _Symbol, "Denominators" -> _List}] ...}] ||
-      ! MatchQ[outerInvariants, {Rule[_Symbol, _] ...}] ||
-      ! DuplicateFreeQ[First /@ outerInvariants] ||
+      ! MatchQ[externalKinematics, {Rule[_Symbol, _] ...}] ||
+      ! DuplicateFreeQ[First /@ externalKinematics] ||
       ! AllTrue[
-        Last /@ outerInvariants,
-        MatchQ[#, IRScalarProduct[_IRAlgebraSpace, _IRMomentum, _IRMomentum]] &
+        Last /@ externalKinematics,
+        (MatchQ[#, IRScalarProduct[_IRAlgebraSpace, _IRMomentum, _IRMomentum]] ||
+          TrueQ[lorentzVectorQ[#]]) &
       ] ||
-      ! ibpReductionExplicitQ[outerInvariants],
+      ! ibpReductionExplicitQ[externalKinematics],
     Return[ibpReductionFailure["InvalidIBPFamilyProjectionData", <|"ID" -> id|>], Module]
   ];
   families = (#[[2, "Family"]] &) /@ problems;

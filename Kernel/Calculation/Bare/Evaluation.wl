@@ -2,7 +2,7 @@
    same-invocation diagnostics. Integration derives the internal operation plan
    from mathematical structure; Execution owns worker scheduling. *)
 ClearAll[bareIntegralCollectionData,EvaluateBareIntegralCollection,
-  EvaluateBareIntegralCollectionWithLedger];
+  EvaluateBareIntegralCollectionWithLedger, bareExecutionContext];
 
 bareIntegralCollectionData[
   tasks_List,
@@ -68,13 +68,22 @@ bareIntegralCollectionData[
   ]
 ],bareIntegralCollectionReductionTag];
 
+(* Runtime capabilities supplied for this invocation do not enter a saved
+   mathematical remainder or replace its mathematical context. *)
+bareExecutionContext[context_Association, execution_] :=
+  If[! AssociationQ[execution] ||
+      Complement[Keys[execution], {"IBPBackend", "AnalyticBackend"}] =!= {},
+    Failure["InvalidBareExecution", <||>], Join[context, execution]];
+
 Options[EvaluateBareIntegralCollection] = {
-  "ParallelWorkers" -> 1
+  "ParallelWorkers" -> 1, "Execution" -> <||>
 };
 
-EvaluateBareIntegralCollection[result_BareIntegralAssemblyResult,OptionsPattern[]] := Module[{check},
+EvaluateBareIntegralCollection[result_BareIntegralAssemblyResult,OptionsPattern[]] := Module[{check,context},
   check=bareAssemblyResultCheck[result,False];If[FailureQ[check],Return[check]];
-  bareIntegralCollectionData[result[[1,"IntegralTasks"]],result[[1,"IntegrationContext"]],
+  context=bareExecutionContext[result[[1,"IntegrationContext"]],OptionValue["Execution"]];
+  If[FailureQ[context],Return[context]];
+  bareIntegralCollectionData[result[[1,"IntegralTasks"]],context,
     False,OptionValue["ParallelWorkers"]]
 ];
 
@@ -82,11 +91,9 @@ EvaluateBareIntegralCollection[
   tasks_List,
   context_Association,
   OptionsPattern[]
-] := bareIntegralCollectionData[
-  tasks,
-  context,
-  False,
-  OptionValue["ParallelWorkers"]
+] := Module[{runtime=bareExecutionContext[context,OptionValue["Execution"]]},
+  If[FailureQ[runtime],runtime,
+    bareIntegralCollectionData[tasks,runtime,False,OptionValue["ParallelWorkers"]]]
 ];
 
 Options[EvaluateBareIntegralCollectionWithLedger] =
@@ -94,8 +101,9 @@ Options[EvaluateBareIntegralCollectionWithLedger] =
 
 EvaluateBareIntegralCollectionWithLedger[
   tasks_List, graphs_GraphGenerationResult, context_Association, OptionsPattern[]
-] := Module[{data,ledger},
-  data=bareIntegralCollectionData[tasks,context,True,OptionValue["ParallelWorkers"]];
+] := Module[{data,ledger,runtime=bareExecutionContext[context,OptionValue["Execution"]]},
+  If[FailureQ[runtime],Return[runtime]];
+  data=bareIntegralCollectionData[tasks,runtime,True,OptionValue["ParallelWorkers"]];
   If[FailureQ[data],Return[data,Module]];
   ledger=bareContributionLedgerFromValidatedData[
     data["SourceValidationData"],graphs];

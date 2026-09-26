@@ -3,7 +3,7 @@
    it never repeats the integration or reconstructs its derivation. *)
 
 ClearAll[analyticTensorStructureQ, analyticScalarArgumentQ, analyticScalarStructureQ,
-  analyticExpressionStructureQ, completedFamilyIntegralExpressionQ,
+  analyticExpressionStructureQ, analyticExpressionArgumentQ, completedFamilyIntegralExpressionQ,
   analyticConditionStructureQ, ValidateFamilyIntegralEvaluationIR];
 
 (* These are representation checks, not evidence that integration was done.
@@ -75,7 +75,12 @@ analyticExpressionStructureQ[HoldPattern[Piecewise[pieces_List, default_]]] :=
 analyticExpressionStructureQ[value : (DiracDelta[__] | HeavisideTheta[__])] :=
   AllTrue[List @@ value, analyticExpressionStructureQ];
 analyticExpressionStructureQ[value_List] := value =!= {} && AllTrue[value, analyticExpressionStructureQ];
-analyticExpressionStructureQ[value_] := analyticScalarStructureQ[value];
+analyticExpressionArgumentQ[values_List] := AllTrue[values, analyticExpressionArgumentQ];
+analyticExpressionArgumentQ[value_] := analyticExpressionStructureQ[value];
+analyticExpressionStructureQ[value_] := analyticScalarStructureQ[value] || With[{head = Head[value]},
+  Head[head] === Symbol && Context[head] === "System`" &&
+    MemberQ[Attributes[head], NumericFunction] && Length[value] > 0 &&
+    AllTrue[List @@ value, analyticExpressionArgumentQ]];
 
 analyticTensorStructureQ[t : IRTensor[_, indices_List, arguments_List, data_Association]] := Module[
   {space=algebraTensorSpace[t], role=algebraTensorRole[t], position, ends, adjoint, slots},
@@ -129,8 +134,12 @@ analyticConditionStructureQ[conditions_List] := AllTrue[conditions, analyticCond
 analyticConditionStructureQ[condition : (And | Or | Not)[__]] :=
   AllTrue[List @@ condition, analyticConditionStructureQ];
 analyticConditionStructureQ[condition : (Equal | Unequal | Less | LessEqual | Greater | GreaterEqual)[__]] := AllTrue[List @@ condition, analyticExpressionStructureQ];
+analyticConditionStructureQ[HoldPattern[Inequality[arguments__]]] := With[{parts = {arguments}},
+  OddQ[Length[parts]] && Length[parts] >= 3 &&
+    AllTrue[parts[[1 ;; ;; 2]], analyticExpressionStructureQ] &&
+    AllTrue[parts[[2 ;; ;; 2]], MemberQ[{Equal, Unequal, Less, LessEqual, Greater, GreaterEqual}, #] &]];
 analyticConditionStructureQ[Element[value_, domain : (Reals | Complexes | Integers | Rationals)]] :=
-  analyticExpressionStructureQ[value];
+  AllTrue[If[Head[value] === Alternatives, List @@ value, {value}], analyticExpressionStructureQ];
 analyticConditionStructureQ[_] := False;
 
 (* A declared integral is a valid analytic representation for an actual

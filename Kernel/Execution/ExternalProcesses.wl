@@ -35,15 +35,13 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
   If[!AssociationQ[probe] || Lookup[probe,"ExitCode",None]=!=0,
     Return[Failure["BackendProcessCleanupUnavailable",<|"Probe"->probe|>]]];
   cleanup[] := AbortProtect[Module[{failures={},status},
+    If[MatchQ[process,_ProcessObject],
+      If[!TrueQ[Quiet@Check[KillProcess[process];True,False]],
+        AppendTo[failures,"ProcessRelease"]];
+      process=None];
     If[StringQ[directory],
       status=executionCleanupOwnedProcesses[ownershipToken,pythonExecutable];
       If[FailureQ[status],AppendTo[failures,status]]];
-    If[MatchQ[process,_ProcessObject],
-      If[Quiet@Check[ProcessStatus[process],$Failed]==="Running",
-        Quiet@Check[KillProcess[process],AppendTo[failures,"ProcessTermination"]]];
-      status=Quiet@Check[ProcessStatus[process],$Failed];
-      Which[status==="Running",AppendTo[failures,"ProcessStillRunning"],
-        !StringQ[status],AppendTo[failures,"ProcessCleanupStatusUnavailable"]]];
     If[MatchQ[stream,_OutputStream],
       Quiet@Check[Close[stream];stream=None,AppendTo[failures,"StreamClose"]]];
     If[StringQ[directory] && DirectoryQ[directory],
@@ -107,6 +105,13 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
       fail["BackendTimeLimit",<|"TimeConstraint"->limit|>]];
     code=Quiet@Check[ProcessInformation[process,"ExitCode"],$Failed];
     If[!IntegerQ[code],fail["BackendExitStatusUnavailable"]];
+    (* KillProcess also closes the managed streams and releases a finished
+       process. Dropping the Wolfram reference alone leaves those resources
+       registered. Preserve the exit code before releasing the handle. *)
+    AbortProtect[
+      If[!TrueQ[Quiet@Check[KillProcess[process];True,False]],
+        fail["BackendProcessReleaseFailed"]];
+      process=None];
     <|"ExitCode"->code,"Value"->value|>
   ];
   outcome=CheckAbort[Catch[Catch[

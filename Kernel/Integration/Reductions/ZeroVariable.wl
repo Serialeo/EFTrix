@@ -16,11 +16,11 @@ zeroVariableIntegralAdmission[d_Association] := Module[{expr},
       d["ResidualConstraints"] =!= {} || d["CutCount"] =!= 0 ||
       d["Integration"]["SupportFactors"] =!= {},
     Return[None, Module]];
-  expr = coefficientDomainToOrdinary[d["Expression"]];
-  If[! analyticExpressionStructureQ[expr] ||
+  expr = wolframScalarExpression[d["Expression"]];
+  If[expr === None || ! analyticExpressionStructureQ[expr] ||
       ! FreeQ[expr, _IRMomentum | _IRDeclaredIntegral | _IRIndex | _IRTensor | _IRPlusDistribution],
     Return[None, Module]];
-  <|"Expression" -> IRScalar[expr]|>
+  <|"Expression" -> ibpSourceAnalyticExpression[expr, {}]|>
 ];
 
 zeroVariableIntegralEvaluation[d_Association] := IntegralReductionValue[d["Expression"]];

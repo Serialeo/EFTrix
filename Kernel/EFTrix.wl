@@ -48,7 +48,7 @@ Scan[Symbol["EFTrix`" <> #] &, {
   "SourceVertexIR", "SourceVertexCatalog", "CompiledMatrixElementProblem", "TopologyVertexKey", "TopologyKernelMember",
   "CompiledTopologyVertex", "CompiledPropagatorTopology", "QGRAFBackend", "QGRAF4Job",
   "QGRAFVertexRecord", "QGRAFPropagatorRecord", "QGRAFDiagramRecord", "FORMBackend",
-  "FORMExactAlgebraJob", "FORMExactAlgebraResult", "BladeBackend", "BladeReductionJob", "KiraBackend", "LibraBackend",
+  "FORMExactAlgebraJob", "FORMExactAlgebraResult", "BladeBackend", "BladeReductionJob", "KiraBackend", "LibraBackend", "WolframAnalyticBackend",
   "KiraReductionJob", "NeatIBPBackend", "NeatIBPReductionJob", "GraphVertexIR", "GraphEdgeIR",
   "GraphGenerationResult", "GenerateMatrixElementGraphs",
   "WriteGraphGenerationResult", "ReadGraphGenerationResult", "WriteGraphGenerationReport",
@@ -164,6 +164,7 @@ $EFTrixImplementationFiles = Join[{
   {"Mathematics", "Integrals", "LoopScalarization.wl"},
   {"Mathematics", "IBP", "FamilyCoordinates.wl"},
   {"Mathematics", "IBP", "DifferentialSystems.wl"},
+  {"Mathematics", "IBP", "PositiveCuts.wl"},
   {"Mathematics", "IBP", "ReductionResults.wl"},
   {"Integration", "IBP", "FamilyProjection.wl"},
   {"Integration", "IBP", "FamilyInventory.wl"},
@@ -178,6 +179,7 @@ $EFTrixImplementationFiles = Join[{
   {"Integration", "IBP", "SourceEvaluation.wl"},
   {"IR", "IBPMasterEvaluations.wl"},
   {"Integration", "IBP", "MasterEvaluation.wl"},
+  {"Integration", "IBP", "DifferentialEvaluation.wl"},
   {"Integration", "IBP", "SourceReconstruction.wl"},
   {"Integration", "IBP", "InventoryConstruction.wl"},
   {"Integration", "Tasks", "MathematicalInput.wl"},
@@ -200,6 +202,8 @@ $EFTrixImplementationFiles = Join[{
   {"Backends", "IBP", "Blade.wl"},
   {"Backends", "IBP", "Kira.wl"},
   {"Backends", "IBP", "NeatIBP.wl"},
+  {"Backends", "ExactDifferentialEquations.wl"},
+  {"Backends", "WolframAnalytic.wl"},
   {"Backends", "Libra.wl"},
   {"Mathematics", "Asymptotics", "RegionExpansion.wl"},
   {"Calculation", "Contributions", "RegionExpansion.wl"},
@@ -335,14 +339,14 @@ BareIntegralAssemblyTasks::usage = "BareIntegralAssemblyTasks[result] reads the 
 WriteBareIntegralAssemblyResult::usage = "WriteBareIntegralAssemblyResult[path,result] explicitly saves the current assembly stage without overwriting an existing file or performing computation.";
 ReadBareIntegralAssemblyResult::usage = "ReadBareIntegralAssemblyResult[path] explicitly reads an assembly stage file as supplied, without re-validation; no graph generation, cut construction or assembly is performed.";
 WriteBareIntegralAssemblyReport::usage = "WriteBareIntegralAssemblyReport[path,result] writes an English HTML report with LaTeX formulas, shared physical notation/geometry and diagram/cut correspondence. InputReport supplies the explicit graph-report link; OverviewReport supplies the calculation-overview link. Both are optional. Unsupported notation fails before writing; program expressions are never a display fallback.";
-ReduceBareIntegralCollection::usage = "ReduceBareIntegralCollection[assemblyOrReduction] applies the admitted mathematical reductions to the complete collection, stopping at each module's analytic value or actual remaining integral. Already obtained values are carried forward without evaluation. ParallelWorkers bounds independent work.";
+ReduceBareIntegralCollection::usage = "ReduceBareIntegralCollection[assemblyOrReduction] applies the admitted mathematical reductions to the complete collection, stopping at each module's analytic value or actual remaining integral. Already obtained values are carried forward without evaluation. Execution supplies this invocation's IBPBackend and AnalyticBackend overrides without changing the saved context. ParallelWorkers bounds independent work.";
 BareIntegralReductionResult::usage = "BareIntegralReductionResult[data] contains analytic values and actual remaining integrals, with their domains, analytic context, compact source bindings and stable input integral numbers. It stores no graph/cut classification, worker state or executable continuation.";
 ValidateBareIntegralReductionResult::usage = "ValidateBareIntegralReductionResult[result] checks structure and exact source coverage without repeating an integration or rebuilding inputs.";
 BareIntegralReductionOutcomes::usage = "BareIntegralReductionOutcomes[result] reads the existing values and remaining mathematical integrals.";
 WriteBareIntegralReductionResult::usage = "WriteBareIntegralReductionResult[path,result] explicitly writes a reduction stage without overwriting files or performing computation.";
 ReadBareIntegralReductionResult::usage = "ReadBareIntegralReductionResult[path] explicitly reads a reduction stage file as supplied, without re-validation. ReduceBareIntegralCollection can advance its remaining mathematics; EvaluateBareIntegralCollection continues to the integrated Bare result.";
 WriteBareIntegralReductionReport::usage = "WriteBareIntegralReductionReport[path,result] writes an English HTML report of input integrals and their obtained values or actual remaining integrals. InputReport optionally supplies an explicit upstream-report link, including integral anchors; OverviewReport supplies the calculation-overview link. Physical notation is read from declarations; graph/cut interpretation and shared physical definitions remain in the upstream reports. It never executes an evaluator.";
-EvaluateBareIntegralCollection::usage = "EvaluateBareIntegralCollection[assemblyResult] consumes its saved tasks and explicit context; EvaluateBareIntegralCollection[tasks,context] also accepts a mathematical source collection directly. It computes the supplied Bare source collection and assembles the result only when all contributions are integrated. context supplies mathematical geometry and parameter definitions, not algorithm choices. Integration derives internal operations from current mathematics. \"ParallelWorkers\" bounds independent work; no regulator limit or expansion is performed.";
+EvaluateBareIntegralCollection::usage = "EvaluateBareIntegralCollection[assemblyResult] consumes its saved tasks and explicit context; EvaluateBareIntegralCollection[tasks,context] also accepts a mathematical source collection directly. It computes the supplied Bare source collection and assembles the result only when all contributions are integrated. context supplies mathematical geometry and parameter definitions, not algorithm choices. Integration derives internal operations from current mathematics. Execution supplies this invocation's IBPBackend and AnalyticBackend overrides. \"ParallelWorkers\" bounds independent work; no regulator limit or expansion is performed.";
 EvaluateBareIntegralCollectionWithLedger::usage = "EvaluateBareIntegralCollectionWithLedger[tasks,graphs,context] integrates once and returns BareMatrixElement and ContributionLedger. The graph-generation result supplies cuts and its existing Born-relative classification. ParallelWorkers controls bounded work. The ledger displays graph, cut and integrand records without rerunning evaluators or classification.";
 BuildBareContributionLedger::usage = "BuildBareContributionLedger[tasks,evaluations,graphs] builds per-cut Contributions from already-computed current objects after checking evaluation coverage. The graph-generation result supplies cuts and existing Born-relative classification. No internal source IDs or evaluation trees enter the ledger.";
 BareMatrixElementResult::usage = "BareMatrixElementResult[data] delivers the compact BareMatrixElementIR together with separate report context: requested loop/EFT order, declared notation and input integral count. No source/evaluation tree is retained.";
@@ -379,7 +383,8 @@ IBPMasterEvaluationRemainderIR::usage = "IBPMasterEvaluationRemainderIR[id,data]
 ValidateIBPMasterEvaluationRemainderIR::usage = "ValidateIBPMasterEvaluationRemainderIR[remainder] checks problem/reduction identity, exact master partition, normalization and completed evaluation contracts without rerunning any evaluator.";
 IBPSourceEvaluationRemainderIR::usage = "IBPSourceEvaluationRemainderIR[id,data] is the unresolved source-level IBP mathematics after exact family reduction. It retains the family projection, matched reductions, per-problem master results and the remaining outer-integration data so later master capabilities can continue without rerunning IBP.";
 ValidateIBPSourceEvaluationRemainderIR::usage = "ValidateIBPSourceEvaluationRemainderIR[remainder] checks exact projection/reduction coverage, every completed or remaining master partition, normalization and remaining outer-integration data without rerunning a reducer or evaluator.";
-EvaluateIBPMasters::usage = "EvaluateIBPMasters[problem,reduction,requirements] routes every declared master by its mathematical structure; EvaluateIBPMasters[remainder] continues only the RemainingMasters of a validated IBPMasterEvaluationRemainderIR. requirements contains exactly Normalization and KinematicConditions. The result is a complete list of FamilyIntegralEvaluationIR objects, an updated remainder for unsupported masters, or a real Failure; users do not select an algorithm.";
+EvaluateIBPMasters::usage = "EvaluateIBPMasters[problem,reduction,requirements,execution] routes every declared master by its mathematical structure; EvaluateIBPMasters[remainder,execution] continues only RemainingMasters. requirements contains exactly Normalization and KinematicConditions. execution explicitly supplies available IBPBackend and AnalyticBackend objects and is not stored in the remainder. Results are complete FamilyIntegralEvaluationIR values, an actual mathematical remainder, or Failure.";
+WolframAnalyticBackend::usage = "WolframAnalyticBackend[version,<|WolframKernel->executable,JobDirectory->directory,Packages-><|FeynCalc->file,HYPERDIRE->file|>|>] supplies an isolated general symbolic engine. Packages and TimeConstraint are optional. Integrate consumes complete scalar problems before package transformations. Only exact completed analytic expressions are returned.";
 RunLibraDifferentialSystem::usage = "RunLibraDifferentialSystem[system, LibraBackend[version, <|PackageFile -> path, ExpansionDimension -> d0|>]] transforms an exact IBP master differential system using Libra and returns epsilon-form matrices and the exact basis transformation. It does not determine analytic boundary values or evaluate master integrals.";
 EvaluateOneLoopNullScaleIntegral::usage = "EvaluateOneLoopNullScaleIntegral[task] establishes a full-dimensional one-loop source task is zero for either a loop-independent scaleless volume kernel or one unit-power massless quadratic propagator times a rational function of a single null external scalar product. The derivation uses loop dilation, plus Lorentz null-direction rescaling when required, and dimensional meromorphic continuation; it does not manufacture an IBP family.";
 AssembleIBPSourceEvaluation::usage = "AssembleIBPSourceEvaluation[projection, reductionResults, evaluations] substitutes FamilyIntegralEvaluationIR results for the actual declared masters after matching exactly one reduction result to every IBP subfamily problem in the projection, checking complete target reduction and all master identities. The source task measure is not reapplied because the exact projection already accounts for it.";

@@ -9,6 +9,7 @@ ClearAll[IntegralReductionValue,IntegralReductionRemainder,integralReductionChec
 IntegralReductionValue[expression_] := IntegralReductionValue[expression,<||>];
 IntegralReductionRemainder[integral_] := IntegralReductionRemainder[integral,<||>];
 $integralReductionWorkPath={};
+$integralReductionContinuation=None;
 
 integralReductionCheckFailure[name_String,value_,stage_String] := Module[{failure},
   failure=integralContextFieldFailure[name,value,stage];
@@ -82,7 +83,12 @@ integralReductionFinish[result_,target_Symbol,context_Association,origin_Associa
   If[target===IntegralReductionOutcome,Return[integralReductionOutcome[result,origin,name]]];
   If[MatchQ[result,IntegralReductionRemainder[_,_Association]],
     updated=integralReductionRemainderOrigin[result,origin];
-    Return[If[FailureQ[updated],updated,integralEvaluateMethod[result[[1]],target,context,updated]]]];
+    If[FailureQ[updated],Return[updated]];
+    (* A collection returns the next prepared operation to its controller.
+       All sources can then reach a shared operation before it is executed. *)
+    Return[If[$integralReductionContinuation===None,
+      integralEvaluateMethod[result[[1]],target,context,updated],
+      $integralReductionContinuation[result[[1]],target,context,updated]]]];
   If[target===BareIntegralEvaluationIR,
     If[!MatchQ[result,IntegralReductionValue[_,_Association]],
       Return[Failure["IntegralReductionValueOrRemainderRequired",<|"Method"->name,"Actual"->Head[result]|>]]];

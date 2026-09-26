@@ -12,7 +12,7 @@ opmcExecutionOptions[execution_Association, required_List] := Module[
   {allowed, threadPolicy, workers},
   allowed = Join[
     required,
-    {"IBPBackend", "CliffordBackend", "ParallelWorkers", "ThreadPolicy"}
+    {"IBPBackend", "AnalyticBackend", "CliffordBackend", "ParallelWorkers", "ThreadPolicy"}
   ];
   If[
     ! ContainsAll[Keys[execution], required] ||
@@ -42,7 +42,7 @@ opmcExecutionOptions[execution_Association, required_List] := Module[
         "LightConeFrame" -> SCETIIPowerCounting["LightConeBasis"],
         "SquaredDistance" -> OPMCSquaredImpactParameter
       |>,
-      KeyTake[execution, {"IBPBackend"}]
+      KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]
     ],
     "CliffordBackend" -> Lookup[execution, "CliffordBackend", None],
     "ParallelWorkers" -> workers|>

@@ -4,6 +4,7 @@
 ClearAll[
   ibpProjectionIneligible,
   ibpMergeParameterIntegralBindings,
+  ibpProjectionParameterTerms,
   ibpProjectionComponentData,
   ibpProjectionLoopSupport,
   ibpProjectionPositiveQuadraticQ,
@@ -54,47 +55,69 @@ ibpMergeParameterIntegralBindings[
   |>
 ];
 
+ibpProjectionParameterTerms[combination_, markers_List] := Module[
+  {rules, reconstruction, invalid},
+  (* CoefficientRules can leave a non-polynomial marker inside a coefficient. *)
+  If[markers =!= {} && ! PolynomialQ[combination, markers],
+    Return[ibpProjectionIneligible[
+      "IBPProjectionParameterComponentDecompositionFailed"
+    ], Module]
+  ];
+  rules = If[markers === {},
+    {{} -> combination},
+    Quiet@Check[CoefficientRules[combination, markers], $Failed]
+  ];
+  If[rules === $Failed || ! ListQ[rules],
+    Return[ibpProjectionIneligible[
+      "IBPProjectionParameterComponentDecompositionFailed"
+    ], Module]
+  ];
+  reconstruction = Total[Map[
+    Function[rule,
+      Last[rule] Times @@ MapThread[Power, {markers, First[rule]}]
+    ],
+    rules
+  ]];
+  If[! ibpFamilyExactZeroQ[combination - reconstruction],
+    Return[ibpProjectionIneligible[
+      "IBPProjectionParameterComponentReconstructionFailed",
+      <|"Residual" -> HoldForm[Expand[combination - reconstruction]]|>
+    ], Module]
+  ];
+  rules = Select[rules, Last[#] =!= 0 &];
+  invalid = SelectFirst[rules,
+    Function[rule, ! AllTrue[First[rule], MemberQ[{0, 1}, #] &]],
+    Missing["NotFound"]
+  ];
+  If[! MissingQ[invalid],
+    Return[ibpProjectionIneligible[
+      "IBPProjectionParameterMarkerPowerUnsupported",
+      <|"Powers" -> First[invalid]|>
+    ], Module]
+  ];
+  rules
+];
+
 ibpProjectionComponentData[
   externalFactors_List,
   combinations_List,
   bindings_List,
   parameterData_List
 ] := Module[
-  {markers, components = {}, rules, reconstruction, powers, coefficient,
-   binding, selected, merged},
+  {markers, distinctCombinations, decompositions, termsByCombination, failure,
+   components = {}, powers, coefficient, selected, merged},
   markers = Lookup[parameterData, "Marker", {}];
+  (* Parameter terms depend on the combination and its markers. External
+     factors and existing parameter bindings still belong to each source. *)
+  distinctCombinations = DeleteDuplicates[combinations];
+  decompositions = ibpProjectionParameterTerms[#, markers] & /@ distinctCombinations;
+  failure = SelectFirst[decompositions, FailureQ, Missing["NotFound"]];
+  If[FailureQ[failure], Return[failure, Module]];
+  termsByCombination = AssociationThread[distinctCombinations, decompositions];
   Do[
-    rules = If[markers === {},
-      {ConstantArray[0, 0] -> combinations[[i]]},
-      Quiet@Check[CoefficientRules[Expand[combinations[[i]]], markers], $Failed]
-    ];
-    If[rules === $Failed || ! ListQ[rules],
-      Return[ibpProjectionIneligible[
-        "IBPProjectionParameterComponentDecompositionFailed"
-      ], Module]
-    ];
-    reconstruction = Expand@Total[Map[
-      Last[#] Times @@ MapThread[Power, {markers, First[#]}] &,
-      rules
-    ]];
-    If[! ibpFamilyExactZeroQ[combinations[[i]] - reconstruction],
-      Return[ibpProjectionIneligible[
-        "IBPProjectionParameterComponentReconstructionFailed",
-        <|"Residual" -> HoldForm[
-          Expand[combinations[[i]] - reconstruction]
-        ]|>
-      ], Module]
-    ];
     Do[
       powers = First[rule];
       coefficient = Last[rule];
-      If[coefficient === 0, Continue[]];
-      If[! AllTrue[powers, MemberQ[{0, 1}, #] &],
-        Return[ibpProjectionIneligible[
-          "IBPProjectionParameterMarkerPowerUnsupported",
-          <|"Powers" -> powers|>
-        ], Module]
-      ];
       selected = Pick[parameterData, powers, 1];
       merged = Fold[
         ibpMergeParameterIntegralBindings,
@@ -107,7 +130,7 @@ ibpProjectionComponentData[
         "IntegralCombination" -> coefficient,
         "ParameterIntegral" -> merged
       |>],
-      {rule, rules}
+      {rule, termsByCombination[combinations[[i]]]}
     ],
     {i, Length[combinations]}
   ];
@@ -483,7 +506,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     cutBases, cutMomenta, precomputedSymbolicData
   ];
   If[FailureQ[denominatorRecords], Return[denominatorRecords, Module]];
-  decompositionData = ibpFamilyRelatedDenominatorDecomposition[
+  decompositionData = ibpFamilyDecomposeDenominators[
     markedComponentIntegrands,
     loops,
     loopSymbols,
@@ -507,9 +530,9 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     Function[{subfamily, index},
       Module[{family, componentIntegralData, integralData},
         family = "eftrix_ibp_" <> ToString[First[index]];
-        componentIntegralData =
-          ibpFamilyIntegralCombinationsFromScalarUComponents[
-          subfamily["ComponentScalarUBlocks"],
+        componentIntegralData = ibpFamilyIntegralCombinations[
+          subfamily["ComponentCoefficients"],
+          subfamily["ScalarUBasis"],
           uVariables,
           subfamily["FamilyData"],
           family
@@ -525,7 +548,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
           "BranchConditions" -> componentIntegralData["BranchConditions"]
         |>;
         Join[
-          KeyDrop[subfamily, "ComponentScalarUBlocks"],
+          KeyDrop[subfamily, {"ComponentCoefficients", "ScalarUBasis"}],
           <|
             "Family" -> family,
             "IntegralData" -> integralData,
@@ -613,6 +636,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
   parameters = With[{used = {
       dimension,
       familyPolynomials,
+      extraAssumptions,
       Lookup[components, "IntegralCombination", {}],
       Last /@ scalarRules,
       Values /@ Lookup[Lookup[subfamilies, "FamilyData"], "SymbolicIBP"]
@@ -635,6 +659,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
   kinematicDimensions = KeyTake[parameterDimensions, kinematicParameters];
   branchConditions = DeleteDuplicates@Join[
     externalData["BranchConditions"],
+    extraAssumptions,
     Flatten[Lookup[denominatorRecords, "BranchConditions"], 1],
     decompositionData["BranchConditions"],
     Flatten[
@@ -726,8 +751,10 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
       "Components" -> components,
       "FamilyMeasure" -> "MinkowskiDMeasure",
       "BoundaryValueWeights" -> decompositionData["BoundaryValueWeights"],
-      "OuterInvariants" -> Thread[Lookup[invariants, "Value", {}] ->
-        Lookup[invariants, "Expression", {}]]
+      "ExternalKinematics" -> Join[
+        Thread[Lookup[invariants, "Value", {}] -> Lookup[invariants, "Expression", {}]],
+        (#1["BackendMomentum"] -> canonicalizeIR[IRProduct[{
+          IRScalar[#1["Scale"]], #1["Primitive"]}]] & /@ externalRecords)]
     |>
   ];
   projectionValidation = ValidateIBPFamilyProjectionIR[projection];

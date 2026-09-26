@@ -8,7 +8,7 @@
 Get[FileNameJoin[{DirectoryName[$InputFileName], "QuarkDGLAPCalculation.wl"}]];
 
 Module[
-  {arguments, order, workers, executables, qgrafDirectory, formDirectory, kiraDirectory,
+  {arguments, order, workers, executables, qgrafDirectory, formDirectory, kiraDirectory, analyticDirectory,
    graphs, result, summary},
   arguments = Drop[$CommandLine,
     FirstPosition[$CommandLine, "-script", {Length[$CommandLine] - 1}][[1]] + 1];
@@ -30,6 +30,7 @@ Module[
 
   formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
+  analyticDirectory = CreateDirectory[];
   result = WithCleanup[
     OPMCQuarkDGLAPCalculation[graphs, <|
       "CliffordBackend" -> FORMBackend["5.0.2", <|
@@ -40,9 +41,15 @@ Module[
         "FermatExecutable" -> executables["Fermat"],
         "JobDirectory" -> kiraDirectory, "Parallel" -> workers,
         "FireFlyRevision" -> "kira-3.1-subproject"|>],
+      "AnalyticBackend" -> WolframAnalyticBackend[ToString[$VersionNumber, InputForm], <|
+        "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"],
+          {"FeynCalc", "HYPERDIRE", "SpecialFunctions"}],
+        "WolframKernel" -> executables["WolframKernel"],
+        "JobDirectory" -> analyticDirectory|>],
       "ParallelWorkers" -> workers|>],
     DeleteDirectory[formDirectory, DeleteContents -> True];
-    DeleteDirectory[kiraDirectory, DeleteContents -> True]];
+    DeleteDirectory[kiraDirectory, DeleteContents -> True];
+    DeleteDirectory[analyticDirectory, DeleteContents -> True]];
 
   If[FailureQ[result],
     summary = BareCalculationFailureSummary[result, graphs] /.

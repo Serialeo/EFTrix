@@ -7,6 +7,8 @@ ClearAll[
   ibpDefineMasterEvaluator,
   ibpMasterEvaluatorDefinitions,
   ibpMasterEvaluationRequirements,
+  ibpMasterExecutionContext,
+  ibpMasterIBPBackendValidation,
   ibpMasterCandidateResult,
   ibpEvaluateOneMaster,
   ibpOrderMasterEvaluations,
@@ -14,6 +16,26 @@ ClearAll[
 ];
 
 $ibpMasterEvaluators = <||>;
+
+ibpMasterIBPBackendValidation[backend_KiraBackend] := kiraBackendValidation[backend];
+ibpMasterIBPBackendValidation[backend_] :=
+  Failure["IBPBackendRequired", <|"Backend" -> HoldForm[backend]|>];
+
+ibpMasterExecutionContext[execution_Association] := Module[
+  {allowed = {"IBPBackend", "AnalyticBackend"}, validation},
+  If[Complement[Keys[execution], allowed] =!= {},
+    Return[Failure["InvalidIBPMasterExecution", <||>], Module]
+  ];
+  Do[
+    validation = Switch[key,
+      "IBPBackend", ibpMasterIBPBackendValidation[execution[key]],
+      "AnalyticBackend", wolframAnalyticBackendValidation[execution[key]]
+    ];
+    If[FailureQ[validation], Return[validation, Module]],
+    {key, Keys[execution]}
+  ];
+  execution
+];
 
 ibpDefineMasterEvaluator[name_String, declaration_Association] := Module[
   {required = {"Priority", "Evaluate"}},
@@ -78,9 +100,10 @@ ibpMasterCandidateResult[
   evaluator_Association,
   problem_IBPReductionProblemIR,
   master_IBPIntegralIR,
-  requirements_Association
+  requirements_Association,
+  execution_Association
 ] := Module[{result, validation},
-  result = evaluator["Evaluate"][problem, master, requirements];
+  result = evaluator["Evaluate"][problem, master, requirements, execution];
   If[result === None || FailureQ[result], Return[result, Module]];
   If[! MatchQ[result, _FamilyIntegralEvaluationIR],
     Return[Failure[
@@ -110,11 +133,12 @@ ibpMasterCandidateResult[
 ibpEvaluateOneMaster[
   problem_IBPReductionProblemIR,
   master_IBPIntegralIR,
-  requirements_Association
+  requirements_Association,
+  execution_Association
 ] := Module[{result},
   Do[
     result = ibpMasterCandidateResult[
-      evaluator, problem, master, requirements
+      evaluator, problem, master, requirements, execution
     ];
     If[result === None, Continue[]];
     Return[result, Module],
@@ -137,17 +161,20 @@ ibpOrderMasterEvaluations[masters_List, evaluations_List] := Map[
 EvaluateIBPMasters[
   problem_IBPReductionProblemIR,
   reduction_IBPReductionResultIR,
-  requirements_Association
+  requirements_Association,
+  execution_Association
 ] := Module[
-  {record, checkedRequirements, masters, routed,
+  {record, checkedRequirements, checkedExecution, masters, routed,
    failure, evaluations, remaining, remainder},
+  checkedExecution = ibpMasterExecutionContext[execution];
+  If[FailureQ[checkedExecution], Return[checkedExecution, Module]];
   record = ibpMasterEvaluationReductionRecord[problem, reduction];
   If[FailureQ[record], Return[record, Module]];
   checkedRequirements = ibpMasterEvaluationRequirements[problem, requirements];
   If[FailureQ[checkedRequirements], Return[checkedRequirements, Module]];
   masters = record["Masters"];
   If[masters === {}, Return[{}, Module]];
-  routed = ibpEvaluateOneMaster[problem, #, checkedRequirements] & /@ masters;
+  routed = ibpEvaluateOneMaster[problem, #, checkedRequirements, checkedExecution] & /@ masters;
   failure = SelectFirst[routed, FailureQ, None];
   If[FailureQ[failure], Return[failure, Module]];
   evaluations = DeleteCases[routed, None];
@@ -168,13 +195,16 @@ EvaluateIBPMasters[
 ];
 
 EvaluateIBPMasters[
-  input_IBPMasterEvaluationRemainderIR
+  input_IBPMasterEvaluationRemainderIR,
+  execution_Association
 ] := Module[
   {
     validated, data, problem, reduction, record, checkedRequirements,
-    routed, failure, newEvaluations, evaluations, remaining, ordered,
+    checkedExecution, routed, failure, newEvaluations, evaluations, remaining, ordered,
     remainder
   },
+  checkedExecution = ibpMasterExecutionContext[execution];
+  If[FailureQ[checkedExecution], Return[checkedExecution, Module]];
   validated = ValidateIBPMasterEvaluationRemainderIR[input];
   If[FailureQ[validated], Return[validated, Module]];
   data = validated[[2]];
@@ -190,9 +220,7 @@ EvaluateIBPMasters[
     |>
   ];
   If[FailureQ[checkedRequirements], Return[checkedRequirements, Module]];
-  routed = ibpEvaluateOneMaster[
-      problem, #, checkedRequirements
-    ] & /@ data["RemainingMasters"];
+  routed = ibpEvaluateOneMaster[problem, #, checkedRequirements, checkedExecution] & /@ data["RemainingMasters"];
   failure = SelectFirst[routed, FailureQ, None];
   If[FailureQ[failure], Return[failure, Module]];
   newEvaluations = DeleteCases[routed, None];
