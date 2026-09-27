@@ -90,12 +90,17 @@ ibpFamilyPartialFractionRelation[
   denominatorRecords_List,
   uVariables_List,
   protectedPositions_List : {}
+] := Module[{dependency=polynomialAffineDependencyData[
+    Lookup[denominatorRecords,"UPolynomial"],uVariables]},
+  If[FailureQ[dependency],dependency,
+    ibpFamilyPartialFractionRelation[denominatorRecords,uVariables,protectedPositions,dependency]]
+];
+ibpFamilyPartialFractionRelation[
+  denominatorRecords_List, uVariables_List, protectedPositions_List, dependency_Association
 ] := Module[
-  {polynomials, dependency, basis, constants, combinations, candidate,
+  {polynomials, basis, constants, combinations, candidate,
    coefficients, constant, normalized, residual},
   polynomials = Lookup[denominatorRecords, "UPolynomial"];
-  dependency = polynomialAffineDependencyData[polynomials, uVariables];
-  If[FailureQ[dependency], Return[dependency, Module]];
   If[dependency["Rank"] === Length[polynomials],
     Return[Missing["Independent"], Module]
   ];
@@ -269,9 +274,16 @@ ibpFamilyParameterizeDependentTerms[
   uVariables_List
 ] := Module[
   {records = denominatorRecords, prepared, parameterData = {},
-   pairCache = {}, markerCache = {}, prepare, parameterizedQ = False,
+   pairCache = {}, markerCache = {}, prepare, prepareUnit, stateCache=<||>, dependencyCache=<||>, parameterizedQ = False,
    padTerm, states, representatives, transformations, position},
-  prepare[current_Association] := Module[
+  prepare[current_Association] := Module[{key=ibpFamilyDenominatorKey[current],result},
+    If[!KeyExistsQ[stateCache,key],
+      result=prepareUnit[ibpFamilyUnitNumerator[current]];
+      If[FailureQ[result],Return[result]];
+      AssociateTo[stateCache,key->result]];
+    ibpFamilyRestoreNumerator[current,stateCache[key]]
+  ];
+  prepareUnit[current_Association] := Module[
     {active, symbolic, ordinary, candidates, pair, s, j, dependency,
      parameter, recordIndex, cacheEntry, powers, symbolicPowers, qs, qj,
      total, marker, markerEntry, binding, newPowers, newSymbolicPowers,
@@ -287,9 +299,12 @@ ibpFamilyParameterizeDependentTerms[
       Return[<|"Terms" -> {current}, "CutVanishing" -> {},
         "BranchConditions" -> {}|>, Module]
     ];
-    dependency = polynomialAffineDependencyData[
-      Lookup[records[[active]], "UPolynomial"], uVariables
-    ];
+    symbolic = Select[active, !ibpFamilyExactZeroQ[symbolicPowers[[#]]]&];
+    (* Ordinary partial fractions belong to the subsequent exact decomposition. *)
+    If[symbolic==={},Return[<|"Terms"->{current},"CutVanishing"->{},"BranchConditions"->{}|>]];
+    If[!KeyExistsQ[dependencyCache,active],AssociateTo[dependencyCache,
+      active->polynomialAffineDependencyData[Lookup[records[[active]],"UPolynomial"],uVariables]]];
+    dependency=dependencyCache[active];
     If[FailureQ[dependency], Return[dependency, Module]];
     If[dependency["Rank"] === Length[active],
       Return[<|"Terms" -> {current}, "CutVanishing" -> {},
@@ -299,7 +314,7 @@ ibpFamilyParameterizeDependentTerms[
       ! ibpFamilyExactZeroQ[symbolicPowers[[#]]] &];
     protectedPositions = Flatten[FirstPosition[active, #] & /@ symbolic];
     relation = ibpFamilyPartialFractionRelation[
-      records[[active]], uVariables, protectedPositions
+      records[[active]], uVariables, protectedPositions, dependency
     ];
     If[! FailureQ[relation],
       nonzeroPositions = Select[Range[Length[active]],
@@ -383,7 +398,7 @@ ibpFamilyParameterizeDependentTerms[
       pairCache, SameQ[#1["Pair"], pair] &, Missing["NotFound"]
     ];
     If[MissingQ[cacheEntry],
-      parameter = Unique["EFTrix`Private`ibpy$"];
+      parameter = Unique["EFTrix`Private`ibpy$", {Temporary}];
       problemPolynomial = Expand[
         parameter records[[s, "ProblemPolynomial"]] +
           (1 - parameter) records[[j, "ProblemPolynomial"]]
@@ -427,7 +442,7 @@ ibpFamilyParameterizeDependentTerms[
       Missing["NotFound"]
     ];
     If[MissingQ[markerEntry],
-      marker = Unique["EFTrix`Private`ibpParameterMarker$"];
+      marker = Unique["EFTrix`Private`ibpParameterMarker$", {Temporary}];
       binding = <|
         "Variables" -> {parameter}, "Domains" -> {{0, 1}},
         "Properties" -> <|
@@ -514,8 +529,16 @@ ibpFamilyDecomposeLaurentTerm[
   denominatorRecords_List,
   uVariables_List,
   markerVariables_List : {}
-] := Module[{decompose, result, sourceExpression, targetExpression, residual},
-  decompose[current_Association] := Module[
+] := Module[{decompose, decomposeUnit, stateCache=<||>, dependencyCache=<||>,
+    result, sourceExpression, targetExpression, residual},
+  decompose[current_Association] := Module[{key=ibpFamilyDenominatorKey[current],value},
+    If[!KeyExistsQ[stateCache,key],
+      value=decomposeUnit[ibpFamilyUnitNumerator[current]];
+      If[FailureQ[value],Return[value]];
+      AssociateTo[stateCache,key->value]];
+    ibpFamilyRestoreNumerator[current,stateCache[key]]
+  ];
+  decomposeUnit[current_Association] := Module[
     {powers, active, dependency, relation, nonzeroPositions, children,
      childPowers, child, protectedPositions},
     powers = current["DenominatorPowers"];
@@ -528,10 +551,10 @@ ibpFamilyDecomposeLaurentTerm[
       Return[<|"Terms" -> {Join[current, <|"ActiveDenominatorIndices" -> {}|>]},
         "BranchConditions" -> {}|>, Module]
     ];
-    dependency = polynomialAffineDependencyData[
-      Lookup[denominatorRecords[[active]], "UPolynomial"],
-      uVariables
-    ];
+    If[!KeyExistsQ[dependencyCache,active],AssociateTo[dependencyCache,
+      active->polynomialAffineDependencyData[
+        Lookup[denominatorRecords[[active]],"UPolynomial"],uVariables]]];
+    dependency=dependencyCache[active];
     If[FailureQ[dependency], Return[dependency, Module]];
     If[dependency["Rank"] === Length[active],
       Return[<|
@@ -548,7 +571,7 @@ ibpFamilyDecomposeLaurentTerm[
       ] &
     ];
     relation = ibpFamilyPartialFractionRelation[
-      denominatorRecords[[active]], uVariables, protectedPositions
+      denominatorRecords[[active]], uVariables, protectedPositions, dependency
     ];
     If[FailureQ[relation], Return[relation, Module]];
     nonzeroPositions = Select[
@@ -742,7 +765,7 @@ ibpFamilyBoundaryValueTerms[terms_List, records_List] := Module[
         record["Prescription"] === target, Missing["NotFound"], {1}, Heads -> False];
     If[MissingQ[index], AppendTo[extended, flipped]; index = Length[extended],
       index = First[index]];
-    weight = Unique["EFTrix`Private`ibpBoundaryWeight$"];
+    weight = Unique["EFTrix`Private`ibpBoundaryWeight$", {Temporary}];
     AppendTo[weights, <|"Weight" -> weight,
       "Denominators" -> Lookup[records[[i]], "SourceBases", {}],
       "Index" -> i, "FlipIndex" -> index|>],
@@ -819,7 +842,7 @@ ibpFamilyDecomposeDenominators[
   uCount = Length[uVariables];
   denominatorCount = Length[denominatorRecords];
   formalDenominators = Array[
-    Unique["EFTrix`Private`ibpDependentDenominator$"] &,
+    Unique["EFTrix`Private`ibpDependentDenominator$", {Temporary}] &,
     denominatorCount
   ];
   symbolicMarkers = Flatten@MapIndexed[
@@ -831,7 +854,7 @@ ibpFamilyDecomposeDenominators[
     denominatorRecords
   ];
   markerVariables = Array[
-    Unique["EFTrix`Private`ibpSymbolicPower$"] &,
+    Unique["EFTrix`Private`ibpSymbolicPower$", {Temporary}] &,
     Length[symbolicMarkers]
   ];
   symbolicMarkers = MapThread[
@@ -1174,7 +1197,7 @@ ibpFamilyIntegralCombinations[
    normalizeCoefficient, integralCombination, rows, rowIndex, integralRows,
    coefficients, normalizedCoefficients, combinations, components, failure},
   zVariables = Array[
-    Unique["EFTrix`Private`ibpz$"] &,
+    Unique["EFTrix`Private`ibpz$", {Temporary}] &,
     Length[familyData["UPolynomials"]]
   ];
   coordinateMap = polynomialAffineCoordinateMap[

@@ -31,6 +31,7 @@ ClearAll[
   combineOrderedPair,
   combineTensorPair,
   combineContributionTuple,
+  combineSourceProduct,
   compileSourceOperatorExpression,
   sourceLocalFieldFactor,
   sourceWilsonLineFactor,
@@ -780,6 +781,31 @@ compileSourceOperatorExpression[
   targetPerturbativeOrder_Association
 ] := {staticFactorContribution[factor[[1]], factor[[2]]]};
 
+(* Convolve only prefixes which can still meet the declared budget. The
+   suffix lower bound comes from the actual remaining factors, so a later
+   negative grade is not incorrectly discarded. Prefix kernels are shared;
+   factor order and the left-associated noncommutative product are unchanged. *)
+combineSourceProduct[factors_List, combine_Symbol, target_Association] := Module[
+  {names=Keys[target], orders, lower, states, next, bound, value, harvested},
+  If[AnyTrue[factors, SameQ[#, {}]&], Return[{}]];
+  orders = Map[Lookup[sourceFactorContributionData[#]["PerturbativeOrder"], names]&, factors, {2}];
+  lower = Reverse@FoldList[Plus, ConstantArray[0, Length[names]],
+    Reverse[(Min /@ Transpose[#])& /@ orders]];
+  states = {<|"Order"->ConstantArray[0, Length[names]], "Value"->None|>};
+  Do[
+    bound = Lookup[target,names] - lower[[i+1]];
+    harvested = Reap[Do[
+      next = state["Order"] + orders[[i,j]];
+      If[And@@MapThread[LessEqual,{next,bound}],
+        value = If[i===1, factors[[i,j]], combine[state["Value"],factors[[i,j]]]];
+        If[FailureQ[value], Return[value,Module]];
+        Sow[<|"Order"->next,"Value"->value|>]],
+      {state,states},{j,Length[factors[[i]]]}]][[2]];
+    states = If[harvested==={}, {},First[harvested]],
+    {i,Length[factors]}];
+  Lookup[states,"Value",{}]
+];
+
 compileSourceOperatorExpression[
   model_EFTModel,
   OrderedProduct[factors_List],
@@ -799,10 +825,7 @@ compileSourceOperatorExpression[
       <|"Factors" -> compiledFactors|>
     ]]
   ];
-  Map[
-    combineContributionTuple[#, combineOrderedPair] &,
-    Tuples[compiledFactors]
-  ]
+  combineSourceProduct[compiledFactors, combineOrderedPair, targetPerturbativeOrder]
 ];
 
 compileSourceOperatorExpression[
@@ -824,10 +847,7 @@ compileSourceOperatorExpression[
       <|"Factors" -> compiledFactors|>
     ]]
   ];
-  Map[
-    combineContributionTuple[#, combineTensorPair] &,
-    Tuples[compiledFactors]
-  ]
+  combineSourceProduct[compiledFactors, combineTensorPair, targetPerturbativeOrder]
 ];
 
 compileSourceOperatorExpression[

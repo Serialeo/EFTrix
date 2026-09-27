@@ -57,7 +57,7 @@ bladeReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
   reasons = ibpInputStructureReasons[problem];
   If[problem[[2, "SymbolicIBP"]] =!= <||>,
     AppendTo[reasons, <|"Code" -> "BladeSymbolicIBPUnsupported"|>]];
-  If[reasons =!= {}, Return[bladeBackendFailure["UnsupportedBladeIBPInput", <|"Reasons" -> reasons|>]]];
+  If[reasons =!= {}, Return[None]];
   aliases = bladeAliasData[problem];
   script = bladeBuildScript[problem, backend, aliases];
   If[FailureQ[script], Return[script]];
@@ -220,6 +220,7 @@ CompileBladeReductionJob[
 ] := Module[{context},
   context = bladeReductionContext[problem, backend];
   If[FailureQ[context], Return[context]];
+  If[context===None,Return[bladeBackendFailure["BladeIBPRepresentationRequired",<|"Problem"->problem|>]]];
   BladeReductionJob[workID, context]
 ];
 

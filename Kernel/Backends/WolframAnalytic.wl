@@ -1,7 +1,8 @@
 (* One isolated general symbolic engine. Explicitly configured packages
    parameterize ordinary integrals, evaluate fractional integral operators,
    and reduce contiguous hypergeometric functions inside this same process. *)
-ClearAll[wolframAnalyticBackendValidation, wolframAnalyticRun,
+ClearAll[wolframAnalyticBackendValidation,wolframAnalyticRun,wolframAnalyticBatch,
+  wolframAnalyticResult,
   wolframIntegrateParameters, wolframScalarExpression, wolframScalarNative,
   wolframScalarIntegralData, wolframInvariantMomentumData,
   wolframInvariantMomentumWeight];
@@ -29,12 +30,47 @@ wolframAnalyticBackendValidation[
 ];
 wolframAnalyticBackendValidation[_] := Failure["InvalidWolframAnalyticBackend", <||>];
 
+(* A finite batch has one owner, process and deadline. Common mathematical
+   fields are transmitted once; item order and independent conditions are
+   unchanged. This is local execution input, not a stored stage or a cache. *)
+wolframAnalyticBatch[inputs_List,backend_WolframAnalyticBackend] := Module[{keys,common},
+  If[!AllTrue[inputs,AssociationQ],Return[Failure["AnalyticBatchInputsRequired",<||>]]];
+  If[inputs==={},Return[{}]];
+  keys=Select[Intersection@@(Keys/@inputs),Function[key,SameQ@@Lookup[inputs,key]]];
+  common=KeyTake[First[inputs],keys];
+  wolframAnalyticRun[<|"Operation"->"Batch","CommonInput"->common,
+    "Inputs"->(KeyDrop[#,keys]&/@inputs)|>,backend]
+];
+
+wolframAnalyticResult[input_Association,result_] := Module[{inputs,checked,completed},
+  If[FailureQ[result],Return[result]];
+  If[result===$Failed,Return[Failure["AnalyticResultUnavailable",<||>]]];
+  If[input["Operation"]==="Batch",
+    inputs=input["Inputs"];
+    If[!ListQ[result] || Length[result]=!=Length[inputs],
+      Return[Failure["AnalyticBatchCoverageMismatch",<||>]]];
+    Do[checked=wolframAnalyticResult[Join[input["CommonInput"],inputs[[i]]],result[[i]]];
+      If[FailureQ[checked],Return[checked,Module]],{i,Length[inputs]}];Return[result]];
+  If[result===None,Return[None]];
+  If[MemberQ[{"DifferentialEquations","BoundaryDifferentialEquations"},input["Operation"]],
+    If[!ListQ[result] || Length[result]=!=Length[input["Functions"]],
+      Return[Failure["AnalyticDifferentialCoverageMismatch",<||>]]];
+    completed=DeleteCases[result,None];
+    If[!AllTrue[completed,completedFamilyIntegralExpressionQ] || !FreeQ[completed,_Real] ||
+        !ContainsAll[Complement[analyticExpressionScalarSymbols[Values[input]],input["Functions"]],
+          analyticExpressionScalarSymbols[completed]],
+      Return[Failure["InvalidWolframAnalyticResult",<|"Result"->result|>]]];
+    Return[If[completed==={},None,result]]];
+  If[!completedFamilyIntegralExpressionQ[result] || !FreeQ[result,_Real] ||
+      !ContainsAll[analyticExpressionScalarSymbols[Values[input]],analyticExpressionScalarSymbols[result]],
+    Failure["InvalidWolframAnalyticResult",<|"Result"->result|>],result]
+];
+
 wolframAnalyticRun[input_Association, backend_WolframAnalyticBackend] := Module[
-  {checked, data, permitted},
+  {checked, data},
   checked = wolframAnalyticBackendValidation[backend];
   If[FailureQ[checked], Return[checked]];
   data = backend[[2]];
-  permitted = analyticExpressionScalarSymbols[Values[input]];
   executionWithOwnedWorkspace[data["JobDirectory"], "analytic",
     Function[{directory, write, run}, Module[{request, process, path, result},
       request = Join[input, <|"Version" -> backend[[1]],
@@ -53,12 +89,7 @@ wolframAnalyticRun[input_Association, backend_WolframAnalyticBackend] := Module[
         Return[Failure["AnalyticProcessFailed", <|"ExitCode" -> process["ExitCode"],
           "Cause" -> result, "StandardError" -> process["StandardError"],
           "StandardOutput" -> process["StandardOutput"]|>], Module]];
-      If[result === None || FailureQ[result], Return[result, Module]];
-      If[result === $Failed, Return[Failure["AnalyticResultUnavailable", <||>], Module]];
-      If[! completedFamilyIntegralExpressionQ[result] || ! FreeQ[result, _Real] ||
-          ! ContainsAll[permitted, analyticExpressionScalarSymbols[result]],
-        Return[Failure["InvalidWolframAnalyticResult", <|"Result" -> result|>], Module]];
-      result
+      wolframAnalyticResult[input,result]
     ]]]
 ];
 
@@ -73,7 +104,8 @@ wolframScalarNative[value_] := value //. {
 
 wolframScalarExpression[value_] := Module[{converted = wolframScalarNative[value]},
   If[completedFamilyIntegralExpressionQ[converted] &&
-      FreeQ[converted, h_[___] /; Context[h] =!= "System`"], converted, None]
+      FreeQ[converted, h_[___] /; Context[h] =!= "System`" && h =!= KampeDeFeriet],
+    converted, None]
 ];
 
 (* An integral over declared scalar coordinates may depend on other, still
@@ -102,7 +134,7 @@ wolframScalarIntegralData[expression_, variables_List, conditions_] := Module[
             lorentzVectorCompatibleQ[#, value[[1]]] &],
         IRPositiveEnergyTheta[_IRMomentum], True,
         _, False]]], Return[None]];
-  symbols = Table[Unique["EFTrix`Private`analyticCoefficient$"], Length[constants]];
+  symbols = Table[Unique["EFTrix`Private`analyticCoefficient$",{Temporary}], Length[constants]];
   rules = Thread[constants -> symbols];
   scalar = wolframScalarExpression[converted[[1]] /. rules];
   assumptions = wolframScalarNative[converted[[2]] /. rules];
@@ -156,7 +188,7 @@ wolframInvariantMomentumWeight[value_, momentum_, directions_List] := Module[{ve
 wolframInvariantMomentumData[input_Association] := Module[
   {records, record, momentum, dimension, factors, measures, integrals, integral,
    variables = {}, domains = {}, properties = <||>, kernel, native, directions,
-   gram, normalization, regulators, weights, assumptions},
+   gram, normalization, regulators, weights, assumptions,validity,boundScalars,conditional},
   records = Lookup[input["Integration"], "Variables", {}];
   If[Length[records] =!= 1, Return[None]];
   record = First[records]; momentum = record["Variable"];
@@ -192,6 +224,12 @@ wolframInvariantMomentumData[input_Association] := Module[
     Lookup[Lookup[input, "AnalyticContext", <||>], "Conditions", {}];
   native = wolframScalarIntegralData[kernel, variables, assumptions];
   If[native === None || FailureQ[native], Return[native]];
+  conditional=analyticIntegralKernel[native["Expression"],variables,domains,native["Conditions"]];
+  If[conditional===None || FailureQ[conditional],Return[conditional]];
+  validity=Last[conditional];
+  boundScalars=First/@Select[native["RestoreRules"],!FreeQ[Last[#],momentum]&];
+  If[!FreeQ[validity,Alternatives@@boundScalars],Return[None]];
+  native=Join[native,<|"Expression"->First[conditional],"Conditions"->(native["Conditions"]&&validity)|>];
   directions = DeleteDuplicates@Cases[native["RestoreRules"],
     IRMomentum[_IRLightConeDirection, space_] /; space === momentum[[2]], Infinity];
   If[Length[directions] =!= 2, Return[None]];
@@ -215,6 +253,6 @@ wolframInvariantMomentumData[input_Association] := Module[
     "ScalarWeights" -> Thread[(First /@ native["RestoreRules"]) -> weights],
     "ScalarObjects" -> native["RestoreRules"], "Dimension" -> dimension,
     "MomentumDomain" -> record["Domain"], "NullGramMatrix" -> gram,
-    "Regulators" -> regulators, "Conditions" -> native["Conditions"],
+    "Regulators" -> regulators, "Conditions" -> native["Conditions"],"ResultConditions"->validity,
     "EFTrixSource" -> FileNameJoin[{$EFTrixKernelDirectory, "EFTrix.wl"}]|>
 ];

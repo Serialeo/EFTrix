@@ -25,7 +25,7 @@ integralPipelineContracts[inputHead_,steps_List] := Module[
 ];
 
 integralPipelineApply[operation_,input_,arguments_List,_Association] := Apply[operation,Prepend[arguments,input]];
-integralPipelineRun[input_,steps_List,contracts_List,context_Association] := Module[
+integralPipelineRun[input_,steps_List,contracts_List,context_Association] := integralWithEvaluationScope[Module[
   {current=input,result,operation},
   Do[
     operation=steps[[i,1]];
@@ -36,7 +36,7 @@ integralPipelineRun[input_,steps_List,contracts_List,context_Association] := Mod
         "ExecutedOperations"->Take[steps[[All,1]],i-1]|>],Module]];
     current=result,{i,Length[steps]}];
   current
-];
+]];
 
 RunIntegralPipeline[input_,steps_List,context_Association:<||>] := Module[{contracts,prepared},
   contracts=integralPipelineContracts[Head[input],steps];

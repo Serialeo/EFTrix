@@ -4,7 +4,7 @@
 
 ClearAll[
   declaredIntegralFailure,
-  declaredIntegralExplicitQ,
+  declaredIntegralExplicitQ, declaredIntegralDomainQ,
   declaredIntegralValidation,
   ValidateIRDeclaredIntegral,
   integralTaskRequiredKeys,
@@ -26,6 +26,11 @@ declaredIntegralExplicitQ[value_] := FreeQ[
   _Missing | _Failure | $Failed | Indeterminate | _DirectedInfinity
 ];
 
+(* Infinite bounds are endpoints, not divergent calculated values. *)
+declaredIntegralDomainQ[domains_List] := AllTrue[domains,
+  MatchQ[#,{_,_}] && AllTrue[#, #===Infinity || #===-Infinity || declaredIntegralExplicitQ[#]&]&];
+declaredIntegralDomainQ[_] := False;
+
 declaredIntegralValidation[
   variables_List,
   domains_List,
@@ -41,7 +46,7 @@ declaredIntegralValidation[
   ];
   If[
     ! declaredIntegralExplicitQ[variables] ||
-      ! declaredIntegralExplicitQ[domains] ||
+      ! declaredIntegralDomainQ[domains] ||
       ! declaredIntegralExplicitQ[integrand],
     Return[declaredIntegralFailure[
       "IncompleteDeclaredIntegral",

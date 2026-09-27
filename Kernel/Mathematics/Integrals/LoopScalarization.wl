@@ -713,7 +713,7 @@ loopScalarOuterInvariants[source_Association, records_List] := Module[
     outerQ[primitives[[#[[1]]]]] || outerQ[primitives[[#[[2]]]]] &];
   Map[Function[pair, With[{a = primitives[[pair[[1]]]], b = primitives[[pair[[2]]]]},
     <|"Pair" -> {a, b},
-      "Value" -> If[a === b && MemberQ[onShell, a], 0, Unique["EFTrix`Private`ibpv$"]],
+      "Value" -> If[a === b && MemberQ[onShell, a], 0, Unique["EFTrix`Private`ibpv$", {Temporary}]],
       "Expression" -> IRScalarProduct[a[[2]], a, b],
       "MassDimension" -> dimension[a] + dimension[b]|>]], pairs]
 ];
@@ -1083,7 +1083,7 @@ loopScalarCutSupportLinearOrientation[
   If[findRepresentationQ[target], Return[1, Module]];
   If[findRepresentationQ[-target], Return[-1, Module]];
   If[! AllTrue[Flatten[{target, rows}], NumericQ], Return[0, Module]];
-  alpha = Array[Unique["EFTrix`Private`ibpa$"] &, Length[rows]];
+  alpha = Array[Unique["EFTrix`Private`ibpa$", {Temporary}] &, Length[rows]];
   feasibleQ[t_List] := With[
     {equations = MapThread[Equal, {Transpose[rows].alpha, t}]},
     ! MemberQ[equations, False] &&
@@ -1110,10 +1110,10 @@ loopScalarCutSupportOrientation[
   If[orientation =!= 0, Return[orientation]];
   If[! SubsetQ[cutMomenta, Select[loops, ! FreeQ[base, #] &]], Return[0]];
   records = <|"Primitive" -> #, "Scale" -> 1,
-      "BackendMomentum" -> Unique["EFTrix`Private`ibps$"]|> & /@
+      "BackendMomentum" -> Unique["EFTrix`Private`ibps$", {Temporary}]|> & /@
     DeleteDuplicates@Cases[base, momentum_IRMomentum /; ! MemberQ[loops, momentum], Infinity];
   pairs = loopScalarLoopLoopPairs[Length[loops]];
-  uVariables = Array[Unique["EFTrix`Private`ibps$"] &,
+  uVariables = Array[Unique["EFTrix`Private`ibps$", {Temporary}] &,
     loopScalarScalarCoordinateCount[loops, records]];
   polynomial = loopScalarScalarBaseToU[base, loops, records, uVariables];
   If[FailureQ[polynomial], Return[0]];
@@ -1354,7 +1354,7 @@ loopScalarParameterizeDependentSymbolicPowers[
     ], Module]
   ];
   parameter = If[parameterSpec === Automatic,
-    Unique["EFTrix`Private`ibpx$"], parameterSpec];
+    Unique["EFTrix`Private`ibpx$", {Temporary}], parameterSpec];
   If[! MatchQ[parameter, _Symbol],
     Return[loopScalarFailure[
       "IBPProjectionFeynmanParameterSymbolRequired",

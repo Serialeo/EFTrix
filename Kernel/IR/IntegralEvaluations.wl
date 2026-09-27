@@ -19,6 +19,11 @@ analyticScalarStructureQ[value : (Root[_Function, _Integer] | AlgebraicNumber[_,
   FreeQ[value, _Real | _Failure | _Missing] && NumericQ[value];
 analyticScalarStructureQ[HypergeometricPFQ[a_List, b_List, z_]] :=
   AllTrue[Join[a,b,{z}], analyticScalarStructureQ];
+analyticScalarStructureQ[KampeDeFeriet[
+    {upperBoth_List,upperX_List,upperY_List},
+    {lowerBoth_List,lowerX_List,lowerY_List},x_,y_]] :=
+  AllTrue[Join[upperBoth,upperX,upperY,lowerBoth,lowerX,lowerY,{x,y}],
+    analyticScalarStructureQ];
 analyticScalarStructureQ[value_] := With[{head=Head[value]},
   Head[head] === Symbol && Context[head] === "System`" &&
     MemberQ[Attributes[head], NumericFunction] && Length[value] > 0 &&
@@ -62,7 +67,7 @@ analyticExpressionStructureQ[
   conditions = Lookup[properties, "ConvergenceConditions", {}];
   ! FailureQ[validation] &&
     variables =!= {} && AllTrue[variables, MatchQ[#, _Symbol] &] &&
-    AllTrue[domains, analyticExpressionStructureQ] &&
+    AllTrue[Flatten[domains,1], #===Infinity || #===-Infinity || analyticExpressionStructureQ[#]&] &&
     analyticExpressionStructureQ[integrand] &&
     ListQ[dimensions] && AllTrue[dimensions, analyticScalarStructureQ] &&
     ListQ[conditions] && AllTrue[conditions, analyticConditionStructureQ]
@@ -147,7 +152,11 @@ analyticConditionStructureQ[_] := False;
    semantic boundary stricter than the shared expression grammar. *)
 completedFamilyIntegralExpressionQ[expression_] :=
   analyticExpressionStructureQ[expression] &&
-    FreeQ[HoldComplete[expression], _IRDeclaredIntegral];
+    FreeQ[HoldComplete[expression], _IRDeclaredIntegral | _IBPIntegralIR |
+      _IRDummyMomentum | _Integrate | _Sum | _Inactive | _DSolve | _DSolveValue |
+      _DifferentialRoot | _InterpolatingFunction | _SeriesData | _C |
+      _Missing | _Failure | $Failed | $Aborted | Undefined | Indeterminate |
+      _DirectedInfinity | (t_IRTensor /; Lookup[t[[-1]],"AlgebraRole",None]==="MomentumMeasure")];
 
 ValidateFamilyIntegralEvaluationIR[
   object : FamilyIntegralEvaluationIR[_, data_Association]

@@ -1,24 +1,54 @@
 (* Scalar coordinates for a two-particle positive-energy cut. This is a
    change of integration variables, not a table of evaluated integrals.
    Virtualities and angular variables remain local native expressions. *)
-ClearAll[ibpPositiveCutCoordinates, ibpPositiveCutRieszData,
-  ibpPositiveCutAngularData, ibpPositiveCutEuclideanData,
+ClearAll[ibpWithPositiveCutGeometry,ibpPositiveCutGeometry,ibpPositiveCutCoordinateData,
+  ibpPositiveCutExpression,ibpPositiveCutAngularInput,ibpPositiveCutAngularDomain,
+  ibpPositiveCutRieszParameters,ibpPositiveCutIntegralDomain,
+  ibpPositiveCutCoordinates, ibpPositiveCutRieszData,
+  ibpPositiveCutEuclideanData,
   ibpPositiveCutIntegralData, ibpConstantBoundaryRules];
 
+(* Geometry depends on the active propagators and the actual anchor, not on
+   their powers. The callback is local to one family operation and never
+   escapes in prepared data, an IR, or a worker record. *)
+ibpWithPositiveCutGeometry[problem_IBPReductionProblemIR, body_Function] := Module[
+  {cache=<||>, coordinates, cut=Flatten@Position[problem[[2,"Cut"]],1]},
+  coordinates[integral_IBPIntegralIR, replacements_List:{}] := Module[
+    {powers=ibpIntegralEffectivePowers[integral,problem[[2]]], active, key, geometry},
+    If[!AllTrue[powers[[cut]],IntegerQ[#] && #>0&],Return[None]];
+    active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
+    key=With[{a=active,r=replacements},HoldComplete[a,r]];
+    If[!KeyExistsQ[cache,key],AssociateTo[cache,key->ibpPositiveCutGeometry[problem,active,replacements]]];
+    geometry=cache[key];
+    If[geometry===None || FailureQ[geometry],geometry,ibpPositiveCutCoordinateData[geometry,powers]]
+  ];
+  WithCleanup[body[coordinates],Clear[cache,coordinates]]
+];
+
 ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
-    replacements_List : {}] := Module[
-  {data = problem[[2]], cut, powers, loops, external, loop, q, total, scale,
+    replacements_List:{}] := ibpWithPositiveCutGeometry[problem,
+  Function[coordinates,coordinates[integral,replacements]]];
+
+ibpPositiveCutCoordinateData[geometry_Association,powers_List] := Join[
+  KeyDrop[geometry,{"CutIndices","NoncutIndices","CutScales","UncutPolynomials"}],
+  <|"CutOrders"->(powers[[geometry["CutIndices"]]]-1),
+    "CutNormalization"->Times@@MapThread[Power,{geometry["CutScales"],-powers[[geometry["CutIndices"]]]}],
+    "UncutFactors"->Transpose[{geometry["UncutPolynomials"],powers[[geometry["NoncutIndices"]]]}]|>
+];
+
+ibpPositiveCutGeometry[problem_IBPReductionProblemIR, noncut_List,
+    replacements_List] := Module[
+  {data = problem[[2]], cut, loops, external, loop, q, total, scale,
    shift, s, scalar, gram, polynomials, coefficient, masses, cutScale, virtual,
-   energy, radial, dimension, noncut, directions, uncutDirections, basis = {}, norms = {}, vector,
-   norm, roots, angles, components, momentumRules, angularMeasure, kernel, conditions,
+   energy, radial, dimension, directions, uncutDirections, basis = {}, norms = {}, vector,
+   norm, roots, angles, components, momentumRules, conditions,
    fixedVariables, sourceConditions, result},
+  WithCleanup[
   loops = data["LoopMomenta"]; external = data["ExternalMomenta"];
   cut = Flatten@Position[data["Cut"], 1];
   If[Length[loops] =!= 1 || Length[cut] =!= 2 ||
       ! KeyExistsQ[data, "CutEnergyMomenta"], Return[None]];
   loop = First[loops];
-  powers = ibpIntegralEffectivePowers[integral, data];
-  If[! AllTrue[powers[[cut]], IntegerQ[#] && # > 0 &], Return[None]];
   q = Expand[data["CutEnergyMomenta"][[cut]] /. replacements];
   total = Expand[Total[q]];
   scale = Coefficient[q[[1]], loop];
@@ -35,7 +65,6 @@ ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
   (* Shift the loop variable to the first positive-energy momentum. *)
   polynomials = Expand[Expand[data["Propagators"] /. replacements /.
     loop -> (loop - shift)/scale] /. data["ScalarProducts"] /. replacements];
-  noncut = Select[Complement[Range[Length[polynomials]], cut], powers[[#]] =!= 0 &];
   If[AnyTrue[data["Prescription"][[noncut]], # =!= 0 &], Return[None]];
   uncutDirections = Expand[Coefficient[polynomials[[noncut]], loop]];
   directions = DeleteCases[uncutDirections, 0];
@@ -59,8 +88,8 @@ ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
      power in the integration kernel or change a propagator branch. *)
   roots = Function[n, With[{root = PowerExpand[Sqrt[n]]},
     If[Together[root^2 - n] === 0, root, Sqrt[n]]]] /@ norms;
-  virtual = {Unique["EFTrix`Private`cutVirtuality$"], Unique["EFTrix`Private`cutVirtuality$"]};
-  angles = Table[Unique["EFTrix`Private`cutAngle$"], Length[basis]];
+  virtual = {Unique["EFTrix`Private`cutVirtuality$",{Temporary}], Unique["EFTrix`Private`cutVirtuality$",{Temporary}]};
+  angles = Table[Unique["EFTrix`Private`cutAngle$",{Temporary}], Length[basis]];
   energy = (s + virtual[[1]] - virtual[[2]])/(2 Sqrt[s]);
   radial = Together[energy^2 - virtual[[1]]];
   components = Table[angles[[j]] Times @@ (Sqrt[1 - #^2] & /@ Take[angles, j - 1]),
@@ -71,12 +100,6 @@ ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
     {e, external}]];
   polynomials = Together /@ (Expand[polynomials] /. momentumRules);
   If[! FreeQ[polynomials, Alternatives @@ Join[loops, external]], Return[None]];
-  angularMeasure = 2 Pi^((dimension - 1 - Length[angles])/2)/
-    Gamma[(dimension - 1 - Length[angles])/2] Times @@ Table[
-      (1 - angles[[j]]^2)^((dimension - 3 - j)/2), {j, Length[angles]}];
-  kernel = Abs[scale]^-dimension radial^((dimension - 3)/2)/(4 Sqrt[s]) *
-    angularMeasure Times @@ (polynomials[[#]]^-powers[[#]] & /@ noncut) *
-    HeavisideTheta[energy, Sqrt[s] - energy, radial];
   fixedVariables = First /@ replacements;
   (* An algebraic anchor may lie outside the original parameter interval.
      Its new chart is derived from the original kernel above. Retain the
@@ -87,11 +110,10 @@ ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
   conditions = And @@ sourceConditions && s > 0 && And @@ (# > 0 & /@ norms) &&
     Element[Join[{scale}, coefficient], Reals] && scale != 0 && And @@ (# > 0 & /@ cutScale) &&
     And @@ (# >= 0 & /@ masses);
-  result = <|"Expression" -> kernel, "Coordinates" -> angles,
+  result = <|"Coordinates" -> angles,
     "Domains" -> ConstantArray[{-1, 1}, Length[angles]],
     "Virtualities" -> virtual, "MassesSquared" -> masses,
-    "CutOrders" -> (powers[[cut]] - 1),
-    "CutNormalization" -> Times @@ MapThread[#1^-#2 &, {cutScale, powers[[cut]]}],
+    "CutIndices" -> cut, "NoncutIndices" -> noncut, "CutScales" -> cutScale,
     "Invariant" -> s, "Dimension" -> dimension, "Jacobian" -> Abs[scale]^-dimension,
     "ScaleFactors" -> Prepend[cutScale, scale],
     "MomentumCoefficients" -> Flatten[Last /@ CoefficientRules[Expand[#], external] & /@
@@ -100,7 +122,7 @@ ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
       Or @@ (# != 0 & /@ (Last /@ CoefficientRules[Expand[direction], external]))] /@ directions),
     "KinematicSymbols" -> analyticExpressionScalarSymbols[Last /@ data["ScalarProducts"]],
     "RealityConditions" -> Element[Join[{scale}, coefficient], Reals],
-    "UncutFactors" -> Transpose[{polynomials[[noncut]], powers[[noncut]]}],
+    "UncutPolynomials" -> polynomials[[noncut]],
     "UncutProjections" -> (scalar[total, #] & /@ uncutDirections),
     "UncutDirectionSquares" -> (scalar[#, #] & /@ uncutDirections),
     "AngularConstants" -> (Together /@ (polynomials[[noncut]] /.
@@ -111,7 +133,27 @@ ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
     "Support" -> IRProduct[{IRPositiveEnergyTheta[total], IRTheta[IRScalar[s]]}]|>;
   If[Length[directions] === 1 && scalar[First[directions], First[directions]] === 0,
     AssociateTo[result, "NullProjection" -> scalar[total, First[directions]]]];
-  result
+  result, Clear[scalar, gram]]
+];
+
+(* Construct the angular integrand only when that representation is consumed.
+   Domain tests and Riesz conversion do not need this full expression. *)
+ibpPositiveCutExpression[data_Association] := Module[
+  {s=data["Invariant"],dimension=data["Dimension"],virtual=data["Virtualities"],
+   angles=data["Coordinates"],energy,radial,angularMeasure},
+  energy=(s+virtual[[1]]-virtual[[2]])/(2 Sqrt[s]);
+  radial=Together[energy^2-virtual[[1]]];
+  angularMeasure=2 Pi^((dimension-1-Length[angles])/2)/Gamma[(dimension-1-Length[angles])/2] *
+    Times@@Table[(1-angles[[j]]^2)^((dimension-3-j)/2),{j,Length[angles]}];
+  data["Jacobian"] radial^((dimension-3)/2)/(4 Sqrt[s]) angularMeasure *
+    Times@@(First[#]^-Last[#]&/@data["UncutFactors"]) *
+    HeavisideTheta[energy,Sqrt[s]-energy,radial]
+];
+
+ibpPositiveCutAngularInput[data_Association] := Join[
+  KeyTake[data,{"Coordinates","Domains","Virtualities","MassesSquared","CutOrders",
+    "CutNormalization","Support","Conditions"}],
+  <|"Operation"->"CutIntegral","Expression"->ibpPositiveCutExpression[data]|>
 ];
 
 (* The original simple-shell measure already has scalar angular coordinates.
@@ -124,7 +166,7 @@ ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
 
    Higher cut orders are distributions rather than Radon measures and must
    use the normalized cone family below, not this simple-shell bound. *)
-ibpPositiveCutAngularData[data_Association] := Module[
+ibpPositiveCutAngularDomain[data_Association] := Module[
   {dimension, powers, constants, gram, projections, ratios, indices,
    principalMinors, domain},
   If[data["MassesSquared"] =!= {0, 0} || data["CutOrders"] =!= {0, 0}, Return[None]];
@@ -143,28 +185,34 @@ ibpPositiveCutAngularData[data_Association] := Module[
     Element[ratios, Reals] && And @@ (#^2 >= 1/4 & /@ ratios) &&
     And @@ (Re[#] > 0 & /@ powers) &&
     Re[dimension] > 6 + Length[powers] + 2 Total[Re /@ powers];
-  Join[KeyTake[data, {"Expression", "Coordinates", "Domains", "Virtualities",
-      "MassesSquared", "CutOrders", "CutNormalization", "Support"}],
-    (* The spatial Gram is positive on the timelike chart of the real
-       supported Lorentz integral. Its P-dependent inequalities are chart
-       conditions, not restrictions on the full external integration domain. *)
-    <|"Operation" -> "CutIntegral", "Conditions" ->
-      (data["Conditions"] && domain && And @@ (# >= 0 & /@ principalMinors)),
-      "ConvergenceDomain" -> domain|>]
+  <|"Conditions"->(data["Conditions"] && domain && And@@(#>=0&/@principalMinors)),
+    "ConvergenceDomain"->domain|>
 ];
 
 (* Choose a complete mathematical representation, not a formula for its
    value. No backend outcome participates in this selection. *)
-ibpPositiveCutIntegralData[data_Association, packages_Association] := Module[{input, euclidean},
-  input = ibpPositiveCutRieszData[data];
-  If[AssociationQ[input] && KeyExistsQ[input, "ConvergenceDomain"] &&
-      ! TrueQ[FullSimplify[Not[input["ConvergenceDomain"]],
-        Assumptions -> data["Conditions"]]], Return[input]];
-  input = ibpPositiveCutAngularData[data];
-  If[AssociationQ[input] && KeyExistsQ[packages, "FeynCalc"],
-    euclidean = ibpPositiveCutEuclideanData[data, input];
-    If[AssociationQ[euclidean], Return[euclidean]]];
-  input
+ibpPositiveCutIntegralDomain[data_Association] := Module[{parameters},
+  parameters=ibpPositiveCutRieszParameters[data];
+  If[FailureQ[parameters],Return[parameters]];
+  If[AssociationQ[parameters] && KeyExistsQ[parameters,"ConvergenceDomain"] &&
+      !TrueQ[FullSimplify[Not[parameters["ConvergenceDomain"]],Assumptions->data["Conditions"]]],
+    Return[KeyTake[parameters,{"ConvergenceDomain"}]]];
+  ibpPositiveCutAngularDomain[data]
+];
+
+ibpPositiveCutIntegralData[data_Association, packages_Association] := Module[{parameters,input,euclidean},
+  parameters=ibpPositiveCutRieszParameters[data];
+  If[FailureQ[parameters],Return[parameters]];
+  If[AssociationQ[parameters] && KeyExistsQ[parameters,"ConvergenceDomain"] &&
+      !TrueQ[FullSimplify[Not[parameters["ConvergenceDomain"]],Assumptions->data["Conditions"]]],
+    Return[ibpPositiveCutRieszData[data,parameters]]];
+  input=ibpPositiveCutAngularDomain[data];
+  If[input===None || FailureQ[input],Return[input]];
+  If[KeyExistsQ[packages,"FeynCalc"],
+    euclidean=ibpPositiveCutEuclideanData[data,input];
+    If[FailureQ[euclidean],Return[euclidean]];
+    If[AssociationQ[euclidean],Return[euclidean]]];
+  Join[ibpPositiveCutAngularInput[data],input]
 ];
 
 (* Stereographic coordinates convert the FULL simple-shell sphere measure
@@ -193,8 +241,8 @@ ibpPositiveCutEuclideanData[data_Association, angular_Association] := Module[
         Together[gram[[i, #]] - longitudinal[[i]] longitudinal[[#]]] === 0 &]]],
     Return[None]];
   indices = Complement[Range[Length[powers]], constantIndices];
-  loop = Unique["EFTrix`Private`stereographicLoop$"];
-  external = Table[Unique["EFTrix`Private`stereographicDirection$"], Length[indices]];
+  loop = Unique["EFTrix`Private`stereographicLoop$",{Temporary}];
+  external = Table[Unique["EFTrix`Private`stereographicDirection$",{Temporary}], Length[indices]];
   scalarProducts = Flatten[Table[external[[i]] external[[j]] ->
     Together[(gram[[indices[[i]], indices[[j]]]] -
       longitudinal[[indices[[i]]]] longitudinal[[indices[[j]]]])/
@@ -236,24 +284,33 @@ ibpPositiveCutEuclideanData[data_Association, angular_Association] := Module[
 
    The return value is local mathematical input. Its support and joint
    distributional continuation must accompany any subsequently built master. *)
-ibpPositiveCutRieszData[data_Association] := Module[
-  {s, dimension, virtual, t, z, lambda, energy, radial, factors, conditions,
-   replacements, powers, endpoints, constants, kernel, initial,
-   continuation, orders, result, ratios, cutDegree, globalConditions},
+ibpPositiveCutRieszParameters[data_Association] := Module[
+  {s, dimension, virtual, t, energy, radial, factors, conditions,
+   replacements, powers, endpoints, constants,
+   continuation, orders, result, ratios, cutDegree, globalConditions, polynomial, monomials, variables},
   If[data["MassesSquared"] =!= {0, 0} || Length[data["Coordinates"]] > 1,
     Return[None]];
   s = data["Invariant"]; dimension = data["Dimension"];
   virtual = data["Virtualities"]; orders = data["CutOrders"];
-  t = Unique["EFTrix`Private`coneFraction$"];
-  z = Table[Unique["EFTrix`Private`coneCoordinate$"], 2];
-  lambda = Table[Unique["EFTrix`Private`conePower$"], 2];
+  t = Unique["EFTrix`Private`coneFraction$",{Temporary}];
   energy = (s + virtual[[1]] - virtual[[2]])/(2 Sqrt[s]);
   radial = Together[energy^2 - virtual[[1]]];
   replacements = If[data["Coordinates"] === {}, {},
     {First[data["Coordinates"]] -> (energy - t Sqrt[s])/Sqrt[radial]}];
-  factors = Map[{FullSimplify[Together[#[[1]] /. replacements],
-      Assumptions -> data["Conditions"] && radial > 0 && Element[virtual, Reals]], #[[2]]} &,
-    data["UncutFactors"]];
+  (* On this affine chart the radial square roots cancel algebraically.
+     Collect in the actual virtualities/fraction first, and simplify only
+     their scalar coefficients in the original kinematic domain. Passing
+     fresh coordinate symbols to FullSimplify would retain them in its
+     process-wide transformation cache even after the local input is gone. *)
+  variables=Prepend[virtual,t];
+  factors=Table[
+    polynomial=Cancel[Together[factor[[1]]/.replacements]];
+    If[!PolynomialQ[polynomial,variables],Return[None,Module]];
+    monomials=CoefficientRules[polynomial,variables];
+    {Total[Function[term,
+       FullSimplify[Last[term],Assumptions->data["Conditions"]] *
+         Times@@MapThread[Power,{variables,First[term]}]]/@monomials],factor[[2]]},
+    {factor,data["UncutFactors"]}];
   (* This light-front chart integrates the remaining transverse sphere only
      when the actual kernel is independent of it and of the virtualities.
      Affine factors have no interior zero exactly when their real endpoint
@@ -280,24 +337,8 @@ ibpPositiveCutRieszData[data_Association] := Module[
      distributional continuation when constructing a completed master. *)
   continuation = conditions && Re[dimension] >
     2 (Total[orders + 1] + Total[Abs[Re[#]] & /@ powers]);
-  initial = continuation && And @@ (Re[#] > 0 & /@ lambda);
-  (* All cube coordinates, their complements, and s are positive here.
-     Write the Jacobian and cone powers with those positive bases separated;
-     this does not split a signed uncut denominator or its complex power. *)
-  kernel = data["Jacobian"] Pi^(dimension/2 - 1)/(2 Gamma[dimension/2 - 1]) *
-    s^(dimension/2 + Total[lambda] - 2) *
-    t^(dimension/2 + lambda[[1]] - 2) (1 - t)^(dimension/2 + lambda[[2]] - 2) *
-    z[[1]]^(lambda[[1]] - 1) (1 - z[[1]])^(dimension/2 + lambda[[2]] - 2) *
-    z[[2]]^(lambda[[2]] - 1) (1 - z[[2]])^(dimension/2 - 2) /
-    Times @@ (Gamma /@ lambda) *
-    Times @@ MapThread[#1^-#2 &, {constants, powers}] *
-    Times @@ (First[#]^-Last[#] & /@ factors);
-  result = <|"Operation" -> "RieszCutIntegral", "Expression" -> kernel,
-    "Coordinates" -> Prepend[z, t], "Domains" -> ConstantArray[{0, 1}, 3],
-    "Specializations" -> Thread[lambda -> -orders],
-    "Prefactor" -> data["CutNormalization"] (-1)^Total[orders]/Times @@ (Factorial /@ orders),
-    "Conditions" -> initial, "ContinuationConditions" -> continuation,
-    "Support" -> data["Support"]|>;
+  result=<|"Fraction"->t,"Factors"->factors,"Constants"->constants,
+    "Powers"->powers,"ContinuationConditions"->continuation|>;
   (* For one null projection, strictly nonzero same-sign endpoints make the
      angular factor bounded above and below on compact parameter subsets.
      Ratios independent of external invariants exclude arbitrary P-only
@@ -330,6 +371,31 @@ ibpPositiveCutRieszData[data_Association] := Module[
            Re[First[powers]] < -cutDegree &&
            Re[dimension] > 2 (cutDegree + Abs[Re[First[powers]]]))]]]];
   result
+];
+
+ibpPositiveCutRieszData[data_Association] := Module[{parameters=ibpPositiveCutRieszParameters[data]},
+  If[parameters===None || FailureQ[parameters],parameters,ibpPositiveCutRieszData[data,parameters]]
+];
+
+ibpPositiveCutRieszData[data_Association,parameters_Association] := Module[
+  {s=data["Invariant"],dimension=data["Dimension"],orders=data["CutOrders"],
+   t=parameters["Fraction"],factors=parameters["Factors"],constants=parameters["Constants"],
+   powers=parameters["Powers"],z,lambda,kernel},
+  z=Table[Unique["EFTrix`Private`coneCoordinate$",{Temporary}],2];
+  lambda=Table[Unique["EFTrix`Private`conePower$",{Temporary}],2];
+  kernel=data["Jacobian"] Pi^(dimension/2-1)/(2 Gamma[dimension/2-1]) *
+    s^(dimension/2+Total[lambda]-2) *
+    t^(dimension/2+lambda[[1]]-2) (1-t)^(dimension/2+lambda[[2]]-2) *
+    z[[1]]^(lambda[[1]]-1) (1-z[[1]])^(dimension/2+lambda[[2]]-2) *
+    z[[2]]^(lambda[[2]]-1) (1-z[[2]])^(dimension/2-2) / Times@@(Gamma/@lambda) *
+    Times@@MapThread[#1^-#2&,{constants,powers}] * Times@@(First[#]^-Last[#]&/@factors);
+  Join[<|"Operation"->"RieszCutIntegral","Expression"->kernel,
+    "Coordinates"->Prepend[z,t],"Domains"->ConstantArray[{0,1},3],
+    "Specializations"->Thread[lambda->-orders],
+    "Prefactor"->data["CutNormalization"] (-1)^Total[orders]/Times@@(Factorial/@orders),
+    "Conditions"->(parameters["ContinuationConditions"] && And@@(Re[#]>0&/@lambda)),
+    "ContinuationConditions"->parameters["ContinuationConditions"],"Support"->data["Support"]|>,
+    KeyTake[parameters,{"ConvergenceDomain"}]]
 ];
 
 (* Find anchors by asking Solve where a loop-dependent coefficient vanishes.

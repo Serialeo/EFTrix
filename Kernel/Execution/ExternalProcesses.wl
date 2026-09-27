@@ -19,7 +19,7 @@ executionCleanupOwnedProcesses[token_String,python_String] := Module[{result},
 
 executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := Module[
   {directory=None, stream=None, process=None, write, run, read, check, fail,
-   cleanup, cleaned, outcome, tag=Unique["backendExecution"],
+   cleanup, cleaned, outcome, tag=Unique["backendExecution",{Temporary}],
    ownershipToken=StringReplace[CreateUUID[],"-"->""],
    envExecutable=None,pythonExecutable=None,probe},
   fail[name_,data_:<||>] := Throw[Failure[name,data],tag];

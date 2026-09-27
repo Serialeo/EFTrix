@@ -113,7 +113,7 @@ ibpReductionExpressionQ[
     Return[False]
   ];
   If[integrals === {}, Return[TrueQ[PossibleZeroQ[expression]], Module]];
-  variables = Table[Unique["ibpMaster"], Length[integrals]];
+  variables = Table[Unique["ibpMaster",{Temporary}], Length[integrals]];
   converted = expression /. Thread[integrals -> variables];
   decomposition = ibpAffineMasterDecomposition[converted, variables];
   If[decomposition === $Failed,
@@ -141,7 +141,7 @@ ibpValidateReductionRules[
   parameters = problemData["Parameters"];
   If[
     ! ListQ[rules] || ! AllTrue[rules, MatchQ[#, _Rule] &] ||
-      Sort[First /@ rules] =!= Sort[targets],
+      !DuplicateFreeQ[First/@rules] || !ContainsAll[First/@rules,targets],
     Return[Failure[
       "IBPReductionTargetsMismatch",
       <|"ExpectedTargets" -> targets, "Rules" -> HoldForm[rules]|>

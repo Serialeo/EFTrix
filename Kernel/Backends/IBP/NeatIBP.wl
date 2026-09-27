@@ -213,7 +213,7 @@ neatIBPReductionContext[problem_IBPReductionProblemIR, backend_NeatIBPBackend] :
   checked = ValidateIBPReductionProblemIR[problem];
   If[FailureQ[checked], Return[checked]];
   reasons = neatIBPInputReasons[problem];
-  If[reasons =!= {}, Return[neatIBPBackendFailure["UnsupportedNeatIBPInput", <|"Reasons" -> reasons|>]]];
+  If[reasons =!= {}, Return[None]];
   aliases = neatIBPAliasData[problem];
   point = neatIBPGenericPointRules[problem, backend[[2,"FiniteFieldModulus"]]];
   If[FailureQ[point], Return[point]];
@@ -350,6 +350,7 @@ CompileNeatIBPReductionJob[
 ] := Module[{context},
   context = neatIBPReductionContext[problem, backend];
   If[FailureQ[context], Return[context]];
+  If[context===None,Return[neatIBPBackendFailure["NeatIBPIBPRepresentationRequired",<|"Problem"->problem|>]]];
   NeatIBPReductionJob[workID, context]
 ];
 

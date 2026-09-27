@@ -7,7 +7,8 @@ hypergeometricData[HypergeometricPFQ[a_List, b_List, z_]] := {a, b, z};
 hypergeometricReduce[expression_, assumptions_] := Module[
   {functions, groups, value = expression, base, upper, lower, variable,
    abstract, restore, shifts, reduced, path, displacements, reference,
-   replacements, candidates, candidate, width, score, factors, coefficient, kernel},
+   replacements, candidates, candidate, width, score, factors, coefficient,
+   kernel,rankOne},
   functions = DeleteDuplicates[Cases[expression,
     _Hypergeometric2F1 | _HypergeometricPFQ, {0, Infinity}]];
   functions = Select[functions, With[{data = hypergeometricData[#]},
@@ -27,9 +28,9 @@ hypergeometricReduce[expression_, assumptions_] := Module[
   Do[
     If[Length[group] < 2, Continue[]];
     base = hypergeometricData[First[group]];
-    upper = Table[Unique["hyperUpper$"], Length[base[[1]]]];
-    lower = Table[Unique["hyperLower$"], Length[base[[2]]]];
-    variable = Unique["hyperArgument$"];
+    upper = Table[Unique["hyperUpper$",{Temporary}], Length[base[[1]]]];
+    lower = Table[Unique["hyperLower$",{Temporary}], Length[base[[2]]]];
+    variable = Unique["hyperArgument$",{Temporary}];
     abstract = {upper, 1 + lower, variable};
     width = Length[upper] + Length[lower];
     (* A fixed contiguous basis can hide cancellation of its derivative
@@ -41,7 +42,7 @@ hypergeometricReduce[expression_, assumptions_] := Module[
     factors = If[Head[value] === Times, List @@ value, {value}];
     coefficient = Times @@ Select[factors, FreeQ[#, Alternatives @@ group] &];
     kernel = Times @@ Select[factors, ! FreeQ[#, Alternatives @@ group] &];
-    candidates = {value};
+    candidates = {value};rankOne=False;
     Do[
       reference = Take[base, 2] + {Take[displacement, Length[upper]],
         Drop[displacement, Length[upper]]};
@@ -57,32 +58,19 @@ hypergeometricReduce[expression_, assumptions_] := Module[
         {function, group}];
       If[Length[replacements] === Length[group],
         candidate = coefficient Factor[Together[kernel /. replacements]];
-        If[completeQ[candidate], AppendTo[candidates, candidate]]],
+        If[completeQ[candidate],
+          (* The relation itself is still generated entirely by HYPERDIRE.
+             Once it has expressed a multi-function contiguous group through
+             one function, no further reference-basis search is needed for
+             downstream exact special-function routing. *)
+          If[Length[DeleteDuplicates[Cases[candidate,
+                _Hypergeometric2F1|_HypergeometricPFQ,{0,Infinity}]]]===1,
+            value=candidate;rankOne=True;Break[],
+            AppendTo[candidates,candidate]]]],
       {displacement, displacements}];
-    value = First[SortBy[candidates, score]],
+    If[!rankOne,value = First[SortBy[candidates, score]]],
     {group, groups}];
   value
-];
-
-(* DSolve's quadratures retain their original bounds and dummy binders.
-   Reduction changes only their integrands; native Integrate still performs
-   the complete definite integration in the supplied domain. *)
-analyticQuadratures[expression_, assumptions_] := Module[{failure, value},
-  value = expression /. HoldPattern[Inactive[Integrate][integrand_, iterators__List]] :>
-    Module[{limits = {iterators}, coordinates, variables, rules, kernel, result},
-      If[! AllTrue[limits, Length[#] === 3 &],
-        Return[Inactive[Integrate][integrand, iterators]]];
-      coordinates = First /@ limits;
-      variables = Table[Unique["quadrature$"], Length[coordinates]];
-      rules = Thread[coordinates -> variables];
-      kernel = hypergeometricReduce[integrand /. rules, assumptions /. rules];
-      If[FailureQ[kernel], Return[kernel]];
-      result = nativeIntegrate[kernel, variables, (Rest /@ limits) /. rules,
-        assumptions /. rules];
-      If[result === None, Inactive[Integrate][integrand, iterators], result]];
-  failure = Cases[value, _Failure, {0, Infinity}];
-  If[failure =!= {}, Return[First[failure]]];
-  Block[{$Assumptions = assumptions}, Activate[value, Sum]]
 ];
 
 analyticIdentities[equations_List, assumptions_] := Module[{identity, reduced, failure},

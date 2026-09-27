@@ -184,6 +184,18 @@ reportTeX[HypergeometricPFQ[a_List,b_List,z_]] := reportHypergeometric[a,b,z];
 reportTeX[Hypergeometric2F1[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z];
 reportTeX[Hypergeometric1F1[a_,b_,z_]] := reportHypergeometric[{a},{b},z];
 reportTeX[Hypergeometric0F1[b_,z_]] := reportHypergeometric[{},{b},z];
+reportTeX[KampeDeFeriet[
+    {upperBoth_List,upperX_List,upperY_List},
+    {lowerBoth_List,lowerX_List,lowerY_List},x_,y_]] := Module[{group},
+  group[values_List] := If[values==={},"-",
+    StringRiffle[reportTeX[reportAffineScalar[#]]&/@values,","]];
+  "F_{"<>ToString[Length[lowerBoth]]<>":"<>ToString[Length[lowerX]]<>";"<>
+    ToString[Length[lowerY]]<>"}^{"<>ToString[Length[upperBoth]]<>":"<>
+    ToString[Length[upperX]]<>";"<>ToString[Length[upperY]]<>"}"<>
+    "\\!\\left(\\begin{matrix}"<>group[upperBoth]<>" : "<>group[upperX]<>" ; "<>
+    group[upperY]<>"\\\\"<>group[lowerBoth]<>" : "<>group[lowerX]<>" ; "<>
+    group[lowerY]<>"\\end{matrix};\\,"<>reportTeX[x]<>",\\,"<>reportTeX[y]<>"\\right)"
+];
 reportTeX[IRDelta[x_]] := reportFunction["\\delta",{x}];
 reportTeX[IRTheta[x_]] := reportFunction["\\theta",{x}];
 reportTeX[IRPositiveEnergyTheta[x_]] := reportFunction["\\theta_+",{x}];

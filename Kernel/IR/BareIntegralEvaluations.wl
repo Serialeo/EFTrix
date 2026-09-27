@@ -31,7 +31,7 @@ bareAnalyticContextQ[data_] := AssociationQ[data] &&
   AllTrue[Values[data],ListQ] &&
   AllTrue[data["Parameters"],MatchQ[#,_IRScalarParameter|_IRExternalVector]&] &&
   bareAnalyticDefinitionsQ[data["Definitions"]] &&
-  FreeQ[data,_Missing|_Failure|$Failed|$Aborted] && FreeQ[data["Conditions"],False];
+  FreeQ[data,_Missing|_Failure|$Failed|$Aborted] && analyticConditionStructureQ[data["Conditions"]];
 
 (* Read scalar dependencies from mathematical operands, never from names or
    declaration metadata. Context parameters bind symbolic coefficients. *)
@@ -45,20 +45,14 @@ analyticExpressionScalarSymbols[IRTensor[_,_List,arguments_List,data_Association
 analyticExpressionScalarSymbols[IRNCProduct[_,values_List]] := Union@@(analyticExpressionScalarSymbols/@values);
 analyticExpressionScalarSymbols[IRTrace[_,body_] | IRMatrixElement[_,_List,body_]] := analyticExpressionScalarSymbols[body];
 analyticExpressionScalarSymbols[
-  IRDeclaredIntegral[variables_List, domains_List, integrand_, properties_Association]
-] := Complement[
-  Union[
-    analyticExpressionScalarSymbols[domains],
-    analyticExpressionScalarSymbols[integrand],
-    analyticExpressionScalarSymbols[
-      Lookup[properties, "VariableDimensions", {}]
-    ],
-    analyticExpressionScalarSymbols[
-      Lookup[properties, "ConvergenceConditions", {}]
-    ]
-  ],
-  variables
+    IRDeclaredIntegral[variables_List,domains_List,integrand_,properties_Association]] := Module[
+  {bound={},free={}},
+  Do[free=Union[free,Complement[analyticExpressionScalarSymbols[domains[[i]]],bound]];
+    AppendTo[bound,variables[[i]]],{i,Length[variables]}];
+  Union[free,Complement[analyticExpressionScalarSymbols[{integrand,
+    Lookup[properties,"VariableDimensions",{}],Lookup[properties,"ConvergenceConditions",{}]}],variables]]
 ];
+
 analyticExpressionScalarSymbols[HoldPattern[Function[variables_,body_]]] :=
   Complement[analyticExpressionScalarSymbols[body],
     Cases[HoldComplete[variables], symbol_Symbol /;
@@ -70,17 +64,20 @@ analyticExpressionScalarSymbols[_?AtomQ] := {};
 analyticExpressionScalarSymbols[value_] := Union@@(analyticExpressionScalarSymbols /@ (List@@value));
 
 bareAnalyticExpressionQ[expression_,context_Association] := Module[{declared,definitions},
-  If[!analyticExpressionStructureQ[expression],Return[False]];
+  If[!completedFamilyIntegralExpressionQ[expression] ||
+      !analyticDomainConsistentQ[Join[context["Conditions"],
+        {Last[analyticConditionalData[expression]]},
+        (First[#]==Last[#]&)/@context["Definitions"]]],Return[False]];
   declared=Union@@(analyticExpressionScalarSymbols /@ context["Parameters"]);
   definitions=context["Definitions"];
   (* Only explicit scalar assignments introduce an additional named value. *)
   declared=Union[declared,Cases[definitions,Rule[left_Symbol,_] :> left]];
-  ContainsAll[declared,analyticExpressionScalarSymbols[expression]] &&
-    AllTrue[definitions,MatchQ[#,Rule[_Symbol,_]] && analyticExpressionStructureQ[Last[#]] &&
+  ContainsAll[declared,analyticExpressionScalarSymbols[{expression,context["Conditions"]}]] &&
+    AllTrue[definitions,MatchQ[#,Rule[_Symbol,_]] && completedFamilyIntegralExpressionQ[Last[#]] &&
       ContainsAll[declared,analyticExpressionScalarSymbols[Last[#]]] &]
 ];
 
-bareMergeAnalyticContexts[contexts_List] := Module[{merged,groups},
+bareMergeAnalyticContexts[contexts_List] := Module[{merged,groups,condition},
   If[! AllTrue[contexts,bareAnalyticContextQ],
     Return[bareEvaluationFailure["InvalidBareAnalyticContext"]]];
   merged=AssociationMap[DeleteDuplicates[Flatten[Lookup[contexts,#],1]]&,
@@ -90,7 +87,11 @@ bareMergeAnalyticContexts[contexts_List] := Module[{merged,groups},
     Return[bareEvaluationFailure["ConflictingBareParameterDefinitions"]]];
   If[! bareAnalyticDefinitionsQ[merged["Definitions"]],
     Return[bareEvaluationFailure["ConflictingBareAnalyticDefinitions"]]];
-  merged
+  condition=analyticDomainCondition[merged["Conditions"]];
+  If[!analyticDomainConsistentQ[Join[{condition},(First[#]==Last[#]&)/@merged["Definitions"]]],
+    Return[bareEvaluationFailure["InconsistentBareAnalyticDomain",
+    <|"Conditions"->merged["Conditions"]|>]]];
+  Append[merged,"Conditions"->analyticConditionList[condition]]
 ];
 
 (* A content binding connects a result to this exact input; it is not a

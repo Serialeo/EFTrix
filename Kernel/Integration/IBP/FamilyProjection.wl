@@ -11,6 +11,7 @@ ClearAll[
   ibpProjectionIndependentLoopBlockData,
   ibpProjectionFactorIndependentLoopBlocks,
   ibpFamilyProjection,
+  ibpProjectionCollectComponents,
   BuildIBPFamilyProjection
 ];
 
@@ -383,6 +384,25 @@ ibpProjectionFactorIndependentLoopBlocks[
   |>
 ];
 
+(* Add only coefficients with exactly the same external factor and bound
+   parameter integral. This is finite linearity inside one source, never a
+   cancellation between independently reported physical cuts. Zero targets
+   are removed before any family inventory or native backend is constructed. *)
+ibpProjectionCollectComponents[projection_IBPFamilyProjectionIR] := Module[
+  {data=projection[[2]],components,groups,combined,used,problems},
+  components=data["Components"];
+  groups=GatherBy[components,{#["ExternalFactor"],#["ParameterIntegral"]}&];
+  combined=Map[Function[group,With[{coefficient=Cancel@Together[
+      Total[Lookup[group,"IntegralCombination"]]]},
+    If[coefficient===0,Nothing,
+      Append[First[group],"IntegralCombination"->coefficient]]]],groups];
+  used=DeleteDuplicates@Cases[Lookup[combined,"IntegralCombination",{}],_IBPIntegralIR,{0,Infinity}];
+  problems=Map[Function[problem,With[{targets=Select[problem[[2,"Targets"]],MemberQ[used,#]&]},
+    If[targets==={},Nothing,IBPReductionProblemIR[problem[[1]],
+      Append[problem[[2]],"Targets"->targets]]]]],data["Problems"]];
+  IBPFamilyProjectionIR[projection[[1]],Join[data,<|"Problems"->problems,"Components"->combined|>]]
+];
+
 (* The mathematical input of a source integral (as consumed by integral
    reduction modules) determines the projection; the task boundary converts
    once. *)
@@ -438,7 +458,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
   componentExternalFactors =
     loopScalarProduct[{externalFactor, #["ExternalFactor"]}] & /@ factorComponents;
   loopSymbols = Array[
-    Unique["EFTrix`Private`ibpl$"] &,
+    Unique["EFTrix`Private`ibpl$", {Temporary}] &,
     Length[loops]
   ];
   externalData = loopScalarExternalData[input, loops, loopIntegrand];
@@ -448,7 +468,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
   scalarRules = loopScalarExternalScalarRules[externalRecords, externalData["Invariants"]];
   If[FailureQ[scalarRules], Return[scalarRules, Module]];
   uVariables = Array[
-    Unique["EFTrix`Private`ibpu$"] &,
+    Unique["EFTrix`Private`ibpu$", {Temporary}] &,
     loopScalarScalarCoordinateCount[loops, externalRecords]
   ];
   componentPowerKeys = loopScalarSymbolicPowerKey[
@@ -459,7 +479,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     componentPowerKeys[[#]] &];
   Do[
     If[Length[componentPowerKeys[[First[group]]]] === 2,
-      sharedParameter = Unique["EFTrix`Private`ibpx$"];
+      sharedParameter = Unique["EFTrix`Private`ibpx$", {Temporary}];
       componentParameters[[group]] = sharedParameter
     ],
     {group, parameterGroups}
@@ -493,7 +513,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     "LocalParameterAssumptions" -> extraAssumptions
   |>];
   componentMarkers = Array[
-    Unique["EFTrix`Private`ibpc$"] &,
+    Unique["EFTrix`Private`ibpc$", {Temporary}] &,
     Length[factorComponents]
   ];
   markedComponentIntegrands = MapThread[
@@ -740,10 +760,6 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
   ];
   problems = blockFactorization["Problems"];
   components = blockFactorization["Components"];
-  problemValidations = ValidateIBPReductionProblemIR /@ problems;
-  If[AnyTrue[problemValidations, FailureQ],
-    Return[SelectFirst[problemValidations, FailureQ], Module]
-  ];
   projection = IBPFamilyProjectionIR[
     {sourceID, "IBPFamilyProjection"},
     <|
@@ -757,6 +773,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
           IRScalar[#1["Scale"]], #1["Primitive"]}]] & /@ externalRecords)]
     |>
   ];
+  projection=ibpProjectionCollectComponents[projection];
   projectionValidation = ValidateIBPFamilyProjectionIR[projection];
   If[FailureQ[projectionValidation], projectionValidation, projection]
 ];

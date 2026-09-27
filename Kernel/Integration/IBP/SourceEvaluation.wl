@@ -13,7 +13,6 @@ ClearAll[
   ibpSourceCanonicalizeWithOuterMomenta,
   ibpSourceComponentExpression,
   ibpSourceEvaluationData,
-  ibpSourceEvaluationConditionList,
   ibpSourceEvaluationContextAdditions,
   ibpSourceRemainingIntegralData,
   ibpSourceEvaluationRemainder,
@@ -197,7 +196,7 @@ ibpSourceCanonicalizeWithOuterMomenta[expression_, outerMomenta_List] := Module[
     Function[momentum,
       momentum -> IRMomentum[
         IRExternalMomentum[
-          Unique["EFTrix`Private`ibpSourceCanonicalOuter$"]
+          Unique["EFTrix`Private`ibpSourceCanonicalOuter$",{Temporary}]
         ],
         momentum[[2]]
       ]
@@ -242,315 +241,79 @@ ibpSourceEvaluationIntegral[
   FamilyIntegralEvaluationIR[_, data_Association]
 ] := Lookup[data, "Integral", Missing["NotSpecified"]];
 
+(* Joining already obtained objects checks identity and current coverage,
+   not the algebra or source data which their producers already computed. *)
 ibpSourceEvaluationReductionRecord[
-  problem : IBPReductionProblemIR[problemID_, problemData_Association],
-  reduction : IBPReductionResultIR[_, reductionData_Association]
-] := Module[
-  {family, masters, masterValidations, resultRules, invalidRules, resultLeft,
-   allowedReducedIntegrals, incompleteTargets},
-  If[! SameQ[reductionData["ProblemID"], problemID],
-    Return[ibpSourceEvaluationFailure[
-      "IBPMasterReductionProblemMismatch",
-      <|"ProjectionProblemID" -> problemID,
-        "ReductionProblemID" -> reductionData["ProblemID"]|>
-    ], Module]
-  ];
-  If[reductionData["ProblemSignature"] =!= Hash[problem,"SHA256"],
-    Return[ibpSourceEvaluationFailure["IBPReductionProblemMismatch",
-      <|"ProblemID"->problemID,"ReductionID"->reduction[[1]]|>],Module]];
-  family = problemData["Family"];
-  masters = DeleteDuplicates[reductionData["Masters"]];
-  If[Length[masters] =!= Length[reductionData["Masters"]],
-    Return[ibpSourceEvaluationFailure[
-      "UniqueIBPMastersRequired",
-      <|"ProblemID" -> problemID, "Masters" -> reductionData["Masters"]|>
-    ], Module]
-  ];
-  masterValidations = ValidateIBPIntegralIR /@ masters;
-  If[AnyTrue[masterValidations, FailureQ],
-    Return[SelectFirst[masterValidations, FailureQ], Module]
-  ];
-  If[! AllTrue[
-      masters,
-      MatchQ[#, IBPIntegralIR[family, powers_List] /;
-        Length[powers] === Length[problemData["Propagators"]]] &
-    ],
-    Return[ibpSourceEvaluationFailure[
-      "IBPMasterFamilyMismatch",
-      <|"ProblemID" -> problemID, "Family" -> family,
-        "Masters" -> masters|>
-    ], Module]
-  ];
-  resultRules = reductionData["Results"];
-  invalidRules = Select[
-    resultRules,
-    ! MatchQ[#, Rule[_IBPIntegralIR, _]] &
-  ];
-  If[invalidRules =!= {},
-    Return[ibpSourceEvaluationFailure[
-      "InvalidIBPReductionRulesForMasterEvaluation",
-      <|"ProblemID" -> problemID, "Rules" -> invalidRules|>
-    ], Module]
-  ];
-  resultLeft = First /@ resultRules;
-  If[
-    ! DuplicateFreeQ[resultLeft] ||
-      ! AllTrue[
-        resultLeft,
-        MatchQ[#, IBPIntegralIR[family, powers_List] /;
-          Length[powers] === Length[problemData["Propagators"]]] &
-      ],
-    Return[ibpSourceEvaluationFailure[
-      "InvalidIBPReductionRuleTargets",
-      <|"ProblemID" -> problemID, "Targets" -> resultLeft|>
-    ], Module]
-  ];
-  allowedReducedIntegrals = Join[resultLeft, masters];
-  incompleteTargets = Select[
-    problemData["Targets"],
-    ! MemberQ[allowedReducedIntegrals, #] &
-  ];
-  If[incompleteTargets =!= {},
-    Return[ibpSourceEvaluationFailure[
-      "IBPReductionDoesNotCoverProjectionTargets",
-      <|"ProblemID" -> problemID, "Targets" -> incompleteTargets|>
-    ], Module]
-  ];
-  If[
-    ! AllTrue[
-      resultRules,
-      Function[rule,
-        Complement[
-          DeleteDuplicates@Cases[
-            Last[rule], _IBPIntegralIR, {0, Infinity}
-          ],
-          masters
-        ] === {}
-      ]
-    ],
-    Return[ibpSourceEvaluationFailure[
-      "IBPReductionNotClosedOnDeclaredMasters",
-      <|"ProblemID" -> problemID, "Results" -> resultRules,
-        "Masters" -> masters|>
-    ], Module]
-  ];
-  <|
-    "ProblemID" -> problemID,
-    "ProblemSignature" -> reductionData["ProblemSignature"],
-    "Masters" -> masters,
-    "ResultRules" -> resultRules
-  |>
+    problem:IBPReductionProblemIR[problemID_,problemData_Association],
+    reduction:IBPReductionResultIR[_,reductionData_Association]] := Module[
+  {rules=reductionData["Results"],masters=reductionData["Masters"]},
+  If[reductionData["ProblemID"]=!=problemID ||
+      reductionData["ProblemSignature"]=!=Hash[problem,"SHA256"],
+    Return[ibpSourceEvaluationFailure["IBPReductionProblemMismatch",<|"ProblemID"->problemID|>]]];
+  If[!ContainsAll[Join[First/@rules,masters],problemData["Targets"]],
+    Return[ibpSourceEvaluationFailure["IBPReductionDoesNotCoverProjectionTargets",<|"ProblemID"->problemID|>]]];
+  <|"ProblemID"->problemID,"ProblemSignature"->reductionData["ProblemSignature"],
+    "Masters"->masters,"ResultRules"->rules|>
 ];
 
 ibpSourceEvaluationData[
-  projection : IBPFamilyProjectionIR[_, projectionData_Association],
-  reductions_List,
-  evaluations_List
-] := Module[
-  {projectionValidation, problems, reductionValidations, problemIDs,
-   reductionProblemIDs, orderedReductions, reductionRecords, failure,
-   normalization, masters, evaluatedObjects, badEvaluation, evaluationIntegrals,
-   groups, missingMasters, extraMasters, masterRules, resultRules,
-   components, reducedCombinations, remainingMasters, evaluatedCombinations,
-   evaluatedResults,
-   sourceExpression, boundaryData, matchingProblem, permittedSymbols,
-   resultSymbols, outerRules, outerMomenta},
-  projectionValidation = ValidateIBPFamilyProjectionIR[projection];
-  If[FailureQ[projectionValidation], Return[projectionValidation, Module]];
-  problems = projectionData["Problems"];
-  If[Length[reductions] =!= Length[problems],
-    Return[ibpSourceEvaluationFailure[
-      "IBPMasterReductionProblemCoverageMismatch",
-      <|"ProjectionProblemIDs" -> (#[[1]] &) /@ problems,
-        "ReductionProblemIDs" -> Cases[
-          reductions,
-          IBPReductionResultIR[_, reductionData_Association] :>
-            Lookup[reductionData, "ProblemID", Missing["NotSpecified"]],
-          {1}
-        ]|>
-    ], Module]
-  ];
-  reductionValidations = ValidateIBPReductionResultIR /@ reductions;
-  If[AnyTrue[reductionValidations, FailureQ],
-    Return[SelectFirst[reductionValidations, FailureQ], Module]
-  ];
-  problemIDs = (#[[1]] &) /@ problems;
-  reductionProblemIDs = (#[[2, "ProblemID"]] &) /@ reductions;
-  If[
-    ! DuplicateFreeQ[reductionProblemIDs] ||
-      ! AllTrue[problemIDs, Count[reductionProblemIDs, #, {1}] === 1 &],
-    Return[ibpSourceEvaluationFailure[
-      "IBPMasterReductionProblemCoverageMismatch",
-      <|"ProjectionProblemIDs" -> problemIDs,
-        "ReductionProblemIDs" -> reductionProblemIDs|>
-    ], Module]
-  ];
-  orderedReductions = Map[
-    Function[problemID,
-      SelectFirst[
-        reductions,
-        SameQ[#[[2, "ProblemID"]], problemID] &
-      ]
-    ],
-    problemIDs
-  ];
-  reductionRecords = MapThread[
-    ibpSourceEvaluationReductionRecord,
-    {problems, orderedReductions}
-  ];
-  failure = SelectFirst[reductionRecords, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure, Module]];
-  normalization = projectionData["FamilyMeasure"];
-  If[
-    normalization =!= "MinkowskiDMeasure",
-    Return[ibpSourceEvaluationFailure[
-      "UnsupportedIBPMasterIntegralNormalization",
-      <|"IntegralNormalization" -> normalization|>
-    ], Module]
-  ];
-  masters = DeleteDuplicates@Flatten[(#["Masters"] &) /@ reductionRecords, 1];
-  evaluatedObjects = ValidateFamilyIntegralEvaluationIR /@ evaluations;
-  badEvaluation = SelectFirst[evaluatedObjects, FailureQ, Missing["NotFound"]];
-  If[FailureQ[badEvaluation], Return[badEvaluation, Module]];
-  evaluationIntegrals = ibpSourceEvaluationIntegral /@ evaluatedObjects;
-  groups = GatherBy[evaluatedObjects, ibpSourceEvaluationIntegral];
-  If[AnyTrue[groups, Length[#] =!= 1 &],
-    Return[ibpSourceEvaluationFailure[
-      "DuplicateIBPMasterAnalyticEvaluation",
-      <|"Integrals" -> evaluationIntegrals|>
-    ], Module]
-  ];
-  missingMasters = Complement[masters, evaluationIntegrals];
-  extraMasters = Complement[evaluationIntegrals, masters];
-  If[missingMasters =!= {} || extraMasters =!= {},
-    Return[ibpSourceEvaluationFailure[
-      "IncompleteIBPMasterAnalyticEvaluations",
-      <|"MissingMasters" -> missingMasters,
-        "ExtraIntegrals" -> extraMasters|>
-    ], Module]
-  ];
-  If[
-    ! AllTrue[
-      evaluatedObjects,
-      Function[evaluation,
-        evaluation[[2, "Normalization"]] === normalization &&
-          AnyTrue[
-            reductionRecords,
-            Function[record,
-              SameQ[evaluation[[2, "ProblemID"]], record["ProblemID"]] &&
-                evaluation[[2,"ProblemSignature"]] === record["ProblemSignature"] &&
-                MemberQ[record["Masters"], evaluation[[2, "Integral"]]]
-            ]
-          ]
-      ]
-    ],
-    Return[ibpSourceEvaluationFailure[
-      "IBPMasterAnalyticEvaluationConventionMismatch",
-      <|"FamilyMeasure" -> normalization|>
-    ], Module]
-  ];
+    projection:IBPFamilyProjectionIR[_,data_Association],
+    reductions_List,evaluations_List] := Module[
+  {problems=data["Problems"],problemIndex,reductionIndex,records,normalization=data["FamilyMeasure"],
+   allMasters,components,used,evaluationIndex,selected,matching,permitted,actual,
+   outerRules=data["ExternalKinematics"],outerMomenta,masterRules,sourceExpression,domains,failure},
+  If[!AllTrue[reductions,MatchQ[#,_IBPReductionResultIR]&] ||
+      !AllTrue[evaluations,MatchQ[#,_FamilyIntegralEvaluationIR]&],
+    Return[ibpSourceEvaluationFailure["IBPSourceObjectsRequired"]]];
+  If[!DuplicateFreeQ[First/@problems] || !DuplicateFreeQ[(#[[2,"ProblemID"]]&)/@reductions] ||
+      Sort[First/@problems]=!=Sort[(#[[2,"ProblemID"]]&)/@reductions],
+    Return[ibpSourceEvaluationFailure["IBPMasterReductionProblemCoverageMismatch"]]];
+  problemIndex=AssociationThread[First/@problems,problems];
+  reductionIndex=AssociationThread[(#[[2,"ProblemID"]]&)/@reductions,reductions];
+  records=Table[With[{value=ibpSourceEvaluationReductionRecord[p,reductionIndex[p[[1]]]]},
+    If[FailureQ[value],Return[value,Module]];value],{p,problems}];
+  If[normalization=!="MinkowskiDMeasure",
+    Return[ibpSourceEvaluationFailure["UnsupportedIBPMasterIntegralNormalization"]]];
+  allMasters=DeleteDuplicates@Flatten[Lookup[records,"Masters",{}],1];
+  components=ibpReducedSourceComponents[data["Components"],Flatten[Lookup[records,"ResultRules",{}],1]];
+  used=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination",{}],_IBPIntegralIR,{0,Infinity}];
+  If[!ContainsAll[allMasters,used],Return[ibpSourceEvaluationFailure["ProjectionCombinationNotReducedToDeclaredMasters"]]];
+  If[!DuplicateFreeQ[ibpSourceEvaluationIntegral/@evaluations],
+    Return[ibpSourceEvaluationFailure["DuplicateIBPMasterAnalyticEvaluation"]]];
+  evaluationIndex=AssociationThread[ibpSourceEvaluationIntegral/@evaluations,evaluations];
+  If[!ContainsAll[Keys[evaluationIndex],used],Return[ibpSourceEvaluationFailure[
+    "IncompleteIBPMasterAnalyticEvaluations",<|"MissingMasters"->Complement[used,Keys[evaluationIndex]]|>]]];
+  selected=Lookup[evaluationIndex,used];
   Do[
-    matchingProblem = SelectFirst[problems,
-      SameQ[#[[1]], evaluation[[2, "ProblemID"]]] &, None];
-    If[matchingProblem === None,
-      Return[ibpSourceEvaluationFailure[
-        "IBPMasterAnalyticEvaluationProblemMissing"], Module]];
-    permittedSymbols = Union[
-      matchingProblem[[2, "Parameters"]], matchingProblem[[2, "ExternalMomenta"]],
-      analyticExpressionScalarSymbols[matchingProblem[[2, "Dimension"]]]];
-    resultSymbols = Union[
-      analyticExpressionScalarSymbols[evaluation[[2, "Expression"]]],
-      analyticExpressionScalarSymbols[evaluation[[2, "KinematicConditions"]]],
-      analyticExpressionScalarSymbols[evaluation[[2, "ConvergenceDomain"]]]];
-    If[! ContainsAll[permittedSymbols, resultSymbols],
-      Return[ibpSourceEvaluationFailure[
-        "IBPMasterAnalyticEvaluationUndeclaredParameters", <|
-          "Integral" -> evaluation[[2, "Integral"]],
-          "Undeclared" -> Complement[resultSymbols, permittedSymbols]|>], Module]],
-    {evaluation, evaluatedObjects}
-  ];
-  masterRules = Map[
-    Function[evaluation,
-      evaluation[[2, "Integral"]] -> evaluation[[2, "Expression"]]
-    ],
-    evaluatedObjects
-  ];
-  outerRules = projectionData["ExternalKinematics"];
-  outerMomenta = DeleteDuplicates@Cases[
-    {projectionData["Components"], Last /@ outerRules},
-    _IRMomentum?(
-      MatchQ[#, IRMomentum[_IRDummyMomentum, _IRAlgebraSpace]] &
-    ),
-    {0, Infinity}
-  ];
-  resultRules = Flatten[(#["ResultRules"] &) /@ reductionRecords, 1];
-  components = projectionData["Components"];
-  reducedCombinations =
-    (#["IntegralCombination"] /. resultRules) & /@ components;
-  remainingMasters = DeleteDuplicates@Cases[
-    reducedCombinations, _IBPIntegralIR, {0, Infinity}
-  ];
-  If[Complement[remainingMasters, masters] =!= {},
-    Return[ibpSourceEvaluationFailure[
-      "ProjectionCombinationNotReducedToDeclaredMasters",
-      <|"RemainingIntegrals" -> remainingMasters|>
-    ], Module]
-  ];
-  evaluatedCombinations = (# /. masterRules) & /@ reducedCombinations;
-  If[! FreeQ[evaluatedCombinations, _IBPIntegralIR],
-    Return[ibpSourceEvaluationFailure[
-      "UnevaluatedIBPMasterRemains",
-      <|"Expression" -> HoldForm[evaluatedCombinations]|>
-    ], Module]
-  ];
-  evaluatedResults = resultRules /. Rule[left_, right_] :>
-    Rule[left, right /. masterRules];
-  If[
-    ! AllTrue[evaluatedResults, FreeQ[Last[#], _IBPIntegralIR] &],
-    Return[ibpSourceEvaluationFailure[
-      "UnevaluatedIBPMasterInReductionRules",
-      <|"Results" -> evaluatedResults|>
-    ], Module]
-  ];
-  sourceExpression = loopScalarSum[
-    MapThread[
-      ibpSourceComponentExpression[#1, #2, outerRules] &,
-      {components, evaluatedCombinations}
-    ]
-  ];
-  failure = FirstCase[sourceExpression, item_Failure :> item, None, Infinity];
-  If[FailureQ[failure], Return[failure, Module]];
-  sourceExpression = ibpSourceCanonicalizeWithOuterMomenta[
-    sourceExpression, outerMomenta
-  ];
-  If[FailureQ[sourceExpression], Return[sourceExpression, Module]];
-  (* An undeclared-i0 denominator's boundary-value weight may cancel only
-     after all external-coefficient components have been reassembled. *)
-  With[{weights = Lookup[projectionData["BoundaryValueWeights"], "Weight"]},
-    If[weights =!= {} &&
-        ! FreeQ[sourceExpression, Alternatives @@ weights],
-      Return[ibpSourceEvaluationFailure["UndeclaredDistributionDependence"], Module]]];
-  boundaryData = Map[
-    Function[evaluation,
-      <|
-        "ConvergenceDomain" -> ibpSourceAnalyticCondition[
-          evaluation[[2, "ConvergenceDomain"]], outerRules
-        ],
-        "KinematicConditions" -> ibpSourceAnalyticCondition[
-          evaluation[[2, "KinematicConditions"]], outerRules
-        ],
-        "AnalyticContinuation" -> evaluation[[2, "AnalyticContinuation"]]
-      |>
-    ],
-    evaluatedObjects
-  ];
-  failure = FirstCase[boundaryData, item_Failure :> item, None, Infinity];
-  If[FailureQ[failure], Return[failure, Module]];
-  <|
-    "SourceIntegratedExpression" -> sourceExpression,
-    "AnalyticDomain" -> DeleteDuplicates[boundaryData],
-    "OuterMomenta" -> outerMomenta
-  |>
+    matching=Lookup[problemIndex,value[[2,"ProblemID"]],None];
+    If[matching===None || value[[2,"Normalization"]]=!=normalization ||
+        value[[2,"ProblemSignature"]]=!=Hash[matching,"SHA256"],
+      Return[ibpSourceEvaluationFailure["IBPMasterAnalyticEvaluationConventionMismatch"],Module]];
+    permitted=Union[matching[[2,"Parameters"]],matching[[2,"ExternalMomenta"]],
+      analyticExpressionScalarSymbols[matching[[2,"Dimension"]]]];
+    actual=analyticExpressionScalarSymbols[Lookup[value[[2]],{"Expression","KinematicConditions","ConvergenceDomain"}]];
+    If[!ContainsAll[permitted,actual],Return[ibpSourceEvaluationFailure[
+      "IBPMasterAnalyticEvaluationUndeclaredParameters",<|"Undeclared"->Complement[actual,permitted]|>],Module]],
+    {value,selected}];
+  masterRules=(#[[2,"Integral"]]->ConditionalExpression[#[[2,"Expression"]],
+      And@@#[[2,"KinematicConditions"]]]&)/@selected;
+  outerMomenta=DeleteDuplicates@Cases[{components,Last/@outerRules},
+    IRMomentum[_IRDummyMomentum,_IRAlgebraSpace],{0,Infinity}];
+  sourceExpression=loopScalarSum[Table[With[{value=ibpSourceComponentExpression[
+      component,component["IntegralCombination"]/.masterRules,outerRules]},
+    If[FailureQ[value],Return[value,Module]];value],{component,components}]];
+  sourceExpression=ibpSourceCanonicalizeWithOuterMomenta[sourceExpression,outerMomenta];
+  If[FailureQ[sourceExpression],Return[sourceExpression]];
+  With[{weights=Lookup[data["BoundaryValueWeights"],"Weight"]},
+    If[weights=!={} && !FreeQ[sourceExpression,Alternatives@@weights],
+      Return[ibpSourceEvaluationFailure["UndeclaredDistributionDependence"]]]];
+  domains=Map[Function[value,<|
+    "ConvergenceDomain"->ibpSourceAnalyticCondition[value[[2,"ConvergenceDomain"]],outerRules],
+    "KinematicConditions"->ibpSourceAnalyticCondition[value[[2,"KinematicConditions"]],outerRules],
+    "AnalyticContinuation"->value[[2,"AnalyticContinuation"]]|>],selected];
+  failure=FirstCase[domains,_Failure,None,Infinity];If[FailureQ[failure],Return[failure]];
+  <|"SourceIntegratedExpression"->sourceExpression,"AnalyticDomain"->DeleteDuplicates[domains],
+    "OuterMomenta"->outerMomenta|>
 ];
 
 AssembleIBPSourceEvaluation[
@@ -580,26 +343,20 @@ AssembleIBPSourceEvaluation[projection_, reductions_, evaluations_] :=
     |>
   ];
 
-ibpSourceEvaluationConditionList[value_] := DeleteCases[
-  DeleteDuplicates@FixedPoint[
-    Flatten[Replace[#, condition_And :> List @@ condition, {1}], 1] &,
-    If[ListQ[value], value, {value}]
-  ],
-  True
-];
 
 ibpSourceEvaluationContextAdditions[
   source_IBPSourceEvaluationIR
 ] := Module[{domains, conditions, branches, bound},
   domains = source[[2, "AnalyticDomain"]];
   conditions = DeleteDuplicates@Flatten[
-    ibpSourceEvaluationConditionList /@
+    analyticConditionList /@
       Lookup[domains, "KinematicConditions", {}],
     1
   ];
-  (* Kinematic charts of masters use variables bound by the source integral.
-     They remain in AnalyticDomain, not as free conditions on the final Bare
-     value. The actual integration domains/support come from the source. *)
+  (* Bound validity conditions have already been attached to the corresponding
+     master expression INSIDE each parameter integral by source assembly.
+     They also remain in the outer remainder's AnalyticDomain. Only genuinely
+     free conditions enter the final parameter context here. *)
   bound = Join[source[[2, "OuterMomenta"]], Flatten@Cases[
     source[[2, "SourceIntegratedExpression"]], IRDeclaredIntegral[v_, _, _, _] :> v,
     {0, Infinity}]];
@@ -619,7 +376,7 @@ ibpSourceRemainingIntegralData[input_Association] := Module[
   ];
   remaining = KeyDrop[
     input,
-    {"Expression", "Sources", "SourceBinding", "CalculationTarget",
+    {"Expression", "Sources", "SourceBinding", "ContributionKey", "CalculationTarget",
       "AnalyticContext"}
   ];
   Join[
@@ -679,6 +436,7 @@ ibpFinishSourceEvaluation[
       Lookup[properties, "AlgebraRole", None] === "MomentumMeasure" &&
         MemberQ[momenta, p] :> t, {0, Infinity}];
   remaining = Join[remainingData, <|
+    "AnalyticDomain"->source[[2,"AnalyticDomain"]],
     "CutCount" -> Length@DeleteDuplicates@Cases[expression, _IROnShellDelta, {0, Infinity}],
     "MomentumBases" -> Map[Select[#, MemberQ[momenta, #[[2]]] &] &,
       remainingData["MomentumBases"]],

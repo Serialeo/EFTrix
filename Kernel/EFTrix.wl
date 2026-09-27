@@ -48,7 +48,7 @@ Scan[Symbol["EFTrix`" <> #] &, {
   "SourceVertexIR", "SourceVertexCatalog", "CompiledMatrixElementProblem", "TopologyVertexKey", "TopologyKernelMember",
   "CompiledTopologyVertex", "CompiledPropagatorTopology", "QGRAFBackend", "QGRAF4Job",
   "QGRAFVertexRecord", "QGRAFPropagatorRecord", "QGRAFDiagramRecord", "FORMBackend",
-  "FORMExactAlgebraJob", "FORMExactAlgebraResult", "BladeBackend", "BladeReductionJob", "KiraBackend", "LibraBackend", "WolframAnalyticBackend",
+  "FORMExactAlgebraJob", "FORMExactAlgebraResult", "BladeBackend", "BladeReductionJob", "KiraBackend", "LibraBackend", "WolframAnalyticBackend", "KampeDeFeriet",
   "KiraReductionJob", "NeatIBPBackend", "NeatIBPReductionJob", "GraphVertexIR", "GraphEdgeIR",
   "GraphGenerationResult", "GenerateMatrixElementGraphs",
   "WriteGraphGenerationResult", "ReadGraphGenerationResult", "WriteGraphGenerationReport",
@@ -103,6 +103,7 @@ $EFTrixImplementationFiles = Join[{
   {"IR", "IBPReduction.wl"},
   {"IR", "IntegralEvaluations.wl"},
   {"IR", "IBPFamilyInventory.wl"},
+  {"Mathematics", "Integrals", "KampeDeFeriet.wl"},
   {"Mathematics", "Algebra", "Expressions.wl"},
   {"Mathematics", "Algebra", "Dimensions.wl"},
   {"Mathematics", "Algebra", "Conjugation.wl"},
@@ -160,11 +161,15 @@ $EFTrixImplementationFiles = Join[{
   {"Calculation", "Bare", "Requests.wl"},
   {"Mathematics", "IBP", "FamilyEquivalence.wl"},
   {"Mathematics", "Algebra", "CoefficientDomains.wl"},
+  {"Mathematics", "Integrals", "Bindings.wl"},
+  {"Mathematics", "Integrals", "RealDomains.wl"},
+  {"Mathematics", "Integrals", "AnalyticDomains.wl"},
   {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
   {"Mathematics", "Integrals", "LoopScalarization.wl"},
   {"Mathematics", "IBP", "FamilyCoordinates.wl"},
   {"Mathematics", "IBP", "DifferentialSystems.wl"},
   {"Mathematics", "IBP", "PositiveCuts.wl"},
+  {"Mathematics", "IBP", "FamilyIntegrals.wl"},
   {"Mathematics", "IBP", "ReductionResults.wl"},
   {"Integration", "IBP", "FamilyProjection.wl"},
   {"Integration", "IBP", "FamilyInventory.wl"},
@@ -177,6 +182,8 @@ $EFTrixImplementationFiles = Join[{
   {"IO", "BareMatrixElementResults.wl"},
   {"IR", "IBPSourceEvaluations.wl"},
   {"Integration", "IBP", "SourceEvaluation.wl"},
+  {"Integration", "IBP", "SourceCoefficients.wl"},
+  {"Integration", "IBP", "FamilyIntegration.wl"},
   {"IR", "IBPMasterEvaluations.wl"},
   {"Integration", "IBP", "MasterEvaluation.wl"},
   {"Integration", "IBP", "DifferentialEvaluation.wl"},
@@ -202,6 +209,7 @@ $EFTrixImplementationFiles = Join[{
   {"Backends", "IBP", "Blade.wl"},
   {"Backends", "IBP", "Kira.wl"},
   {"Backends", "IBP", "NeatIBP.wl"},
+  {"Backends", "IBP", "Dispatch.wl"},
   {"Backends", "ExactDifferentialEquations.wl"},
   {"Backends", "WolframAnalytic.wl"},
   {"Backends", "Libra.wl"},
@@ -237,8 +245,11 @@ ClearAll[
   eftCurrentSourceStamp
 ];
 
-eftSourceFiles[] :=
-  Prepend[$EFTrixImplementationFiles, {"EFTrix.wl"}];
+eftSourceFiles[] := DeleteDuplicates@Join[
+  Prepend[$EFTrixImplementationFiles,{"EFTrix.wl"}],
+  ({"Backends","WolframAnalytic",FileNameTake[#]}& /@
+    Sort[FileNames["*.wl",FileNameJoin[{$EFTrixKernelDirectory,"Backends","WolframAnalytic"}]]])
+];
 
 eftSourceFilePaths[files_List] :=
   FileNameJoin[Prepend[#, $EFTrixKernelDirectory]] & /@ files;
@@ -385,6 +396,7 @@ IBPSourceEvaluationRemainderIR::usage = "IBPSourceEvaluationRemainderIR[id,data]
 ValidateIBPSourceEvaluationRemainderIR::usage = "ValidateIBPSourceEvaluationRemainderIR[remainder] checks exact projection/reduction coverage, every completed or remaining master partition, normalization and remaining outer-integration data without rerunning a reducer or evaluator.";
 EvaluateIBPMasters::usage = "EvaluateIBPMasters[problem,reduction,requirements,execution] routes every declared master by its mathematical structure; EvaluateIBPMasters[remainder,execution] continues only RemainingMasters. requirements contains exactly Normalization and KinematicConditions. execution explicitly supplies available IBPBackend and AnalyticBackend objects and is not stored in the remainder. Results are complete FamilyIntegralEvaluationIR values, an actual mathematical remainder, or Failure.";
 WolframAnalyticBackend::usage = "WolframAnalyticBackend[version,<|WolframKernel->executable,JobDirectory->directory,Packages-><|FeynCalc->file,HYPERDIRE->file|>|>] supplies an isolated general symbolic engine. Packages and TimeConstraint are optional. Integrate consumes complete scalar problems before package transformations. Only exact completed analytic expressions are returned.";
+KampeDeFeriet::usage = "KampeDeFeriet[{{aBoth...},{aX...},{aY...}},{{bBoth...},{bX...},{bY...}},x,y] is the Kampé-de-Fériet function defined by the double hypergeometric series at x=y=0 and its meromorphic analytic continuation.";
 RunLibraDifferentialSystem::usage = "RunLibraDifferentialSystem[system, LibraBackend[version, <|PackageFile -> path, ExpansionDimension -> d0|>]] transforms an exact IBP master differential system using Libra and returns epsilon-form matrices and the exact basis transformation. It does not determine analytic boundary values or evaluate master integrals.";
 EvaluateOneLoopNullScaleIntegral::usage = "EvaluateOneLoopNullScaleIntegral[task] establishes a full-dimensional one-loop source task is zero for either a loop-independent scaleless volume kernel or one unit-power massless quadratic propagator times a rational function of a single null external scalar product. The derivation uses loop dilation, plus Lorentz null-direction rescaling when required, and dimensional meromorphic continuation; it does not manufacture an IBP family.";
 AssembleIBPSourceEvaluation::usage = "AssembleIBPSourceEvaluation[projection, reductionResults, evaluations] substitutes FamilyIntegralEvaluationIR results for the actual declared masters after matching exactly one reduction result to every IBP subfamily problem in the projection, checking complete target reduction and all master identities. The source task measure is not reapplied because the exact projection already accounts for it.";

@@ -7,7 +7,7 @@ fractionalDomainQ[required_, conditions_] := Module[
   If[conditions === False, Return[False]];
   If[TrueQ[Simplify[required, Assumptions -> conditions]], Return[True]];
   realParts = DeleteDuplicates@Cases[{required, conditions}, _Re | _Im, Infinity];
-  parts = Table[Unique["realPart$"], Length[realParts]];
+  parts = Table[Unique["realPart$",{Temporary}], Length[realParts]];
   rules = Thread[realParts -> parts];
   assumption = (conditions /. rules) && Element[parts, Reals];
   conclusion = required /. rules;
@@ -23,7 +23,7 @@ fractionalDomainQ[required_, conditions_] := Module[
   TrueQ[Reduce[realDomain && Not[conclusion], symbols, Reals] === False]
 ];
 
-fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_] := Module[
+fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_, evaluate_] := Module[
   {x, width, kernel, factors, endpoint, order, body, value, path, domain,
    bases, powers, coefficients, upperCoefficients, multiplicities, positive, symbols,
    polynomial, condition, initial, activated},
@@ -32,7 +32,7 @@ fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_]
   width = upper - lower;
   If[! TrueQ[Simplify[Element[{lower, upper}, Reals] && width > 0,
       Assumptions -> conditions]], Return[None]];
-  x = Unique["fractionalCoordinate$"];
+  x = Unique["fractionalCoordinate$",{Temporary}];
   kernel = expression /. variable -> lower + width x;
   (* Collect only polynomial bases, without expanding or cancelling their
      principal powers. Cancel of the whole integrand can split a symbolic
@@ -57,7 +57,7 @@ fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_]
     AppendTo[multiplicities, {
       First[FirstPosition[(# =!= 0 &) /@ coefficients, True]] - 1,
       First[FirstPosition[(# =!= 0 &) /@ upperCoefficients, True]] - 1}];
-    symbols = Table[Unique["polynomialCoefficient$"], Length[coefficients]];
+    symbols = Table[Unique["polynomialCoefficient$",{Temporary}], Length[coefficients]];
     positive = Resolve[ForAll[x, 0 < x < 1,
       Sum[symbols[[j]] x^(j - 1), {j, Length[symbols]}] > 0], Reals];
     condition = positive /. Thread[symbols -> coefficients];
@@ -87,8 +87,18 @@ fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_]
      limits or package calls remain unresolved and cannot become a value. *)
   activated = Activate[value, AppellF1 | Hypergeometric2F1 | HypergeometricPFQ |
     Hypergeometric2F1Regularized | HypergeometricPFQRegularized];
-  If[! completeQ[activated] ||
-      ! FreeQ[activated, head_[___] /; Context[head] =!= "System`"], Return[None]];
-  value = width Gamma[order] (activated /. x -> 1);
-  If[completeQ[value] && FreeQ[value, x], value, None]
+  (* The package may provide exact native sums or integrals rather than
+     an already evaluated special function. Consume those actual operations
+     with the same scoped evaluator before specializing the upper endpoint.
+     No package-private call or the known incorrect Meijer conversion is used. *)
+  activated=evaluate[activated,conditions&&0<x<1];
+  If[FailureQ[activated],Return[activated]];
+  If[!completeQ[activated] ||
+      !FreeQ[activated,head_[___] /; Head[head]===Symbol && Context[head]=!="System`"],Return[None]];
+  value=If[FreeQ[activated,ConditionalExpression[_,condition_] /; !FreeQ[condition,x]],
+    activated/.x->1,
+    Limit[activated,x->1,Direction->"FromBelow",Assumptions->conditions]];
+  If[FailureQ[value],Return[value]];
+  value=width Gamma[order] value;
+  If[completeQ[value] && FreeQ[value,x|_Limit],value,None]
 ];

@@ -10,9 +10,9 @@ ClearAll[
   ReconstructIBPFamilySources
 ];
 
-(* The recorded source->representative permutation is bijective. Its inverse
+(* The recorded source->representative signed permutation is bijective. Its inverse
    acts on propagator powers and momentum labels, not on source coefficients.
-   No loop shift, rescaling, Jacobian or change of prescription is inferred. *)
+   Only the recorded unit-Jacobian signed permutation is inverted; no shift, scale or prescription change is inferred. *)
 ibpFamilySourceBackMap[expression_, member_Association, class_Association] := Module[
   {integrals, mapped, sourceCore, representativeCore, mapping, inverseRules},
   sourceCore = member["Core"];
@@ -28,7 +28,7 @@ ibpFamilySourceBackMap[expression_, member_Association, class_Association] := Mo
       <|"InputIndex" -> member["InputIndex"], "ProblemID" -> member["ProblemID"]|>
     ], Module]
   ];
-  inverseRules = Reverse /@ Join[
+  inverseRules = ibpFamilyInverseMomentumRules@Join[
     mapping["LoopMomentumRules"], mapping["ExternalMomentumRules"]
   ];
   (* Integral labels contain only family names and integer powers, so their

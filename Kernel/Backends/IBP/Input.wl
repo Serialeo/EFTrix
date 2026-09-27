@@ -291,12 +291,6 @@ kiraIBPInputReasons[
       MatchQ[DeleteDuplicates@DeleteCases[Pick[data["Prescription"], uncutTopQ], 0],
         {} | {1} | {-1}]
   ];
-  If[data["ExternalMomenta"] === {},
-    AppendTo[reasons, <|
-      "Code" -> "KiraExternalMomentumRequiredInCurrentAdapter",
-      "RequiredRepresentation" -> "At least one independent external momentum"
-    |>]
-  ];
   If[data["MomentumConservation"] =!= {},
     AppendTo[reasons, <|
       "Code" -> "KiraMomentumConservationUnsupportedInCurrentAdapter",

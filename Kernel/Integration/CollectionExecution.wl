@@ -32,17 +32,18 @@ integralExecutionState[target_Symbol:BareIntegralEvaluationIR] := <|"ResultHead"
 integralExecutionBinding[packet_Association] :=
   KeyTake[packet,{"Kind","SourceIndices","CollectionID","ItemIndex"}];
 
-integralExecutionSourcePackets[state_,inputs_List] := Module[{indices,bindings},
+integralExecutionSourcePackets[state_,inputs_List] := Module[{indices,bindings,work},
   If[TrueQ[state["SourceComplete"]] || inputs==={},
     Return[Failure["OpenNonemptyIntegralSourcesRequired",<||>]]];
-  bindings=Lookup[integralReductionOrigin/@inputs,"Sources"];
+  work=integralCollectCutSources[inputs];If[!FreeQ[work,_Failure],Return[FirstCase[work,_Failure,None,Infinity]]];
+  bindings=Lookup[integralReductionOrigin/@work,"Sources"];
   If[!AllTrue[bindings,MatchQ[#,{__Association}]&] ||
       !DuplicateFreeQ[Lookup[Flatten[bindings,1],"ID"]],
     Return[Failure["DistinctIntegralSourceBindingsRequired",<||>]]];
-  indices=Range[state["NextSource"]+1,state["NextSource"]+Length[inputs]];
-  state[["NextSource"]]+=Length[inputs];
+  indices=Range[state["NextSource"]+1,state["NextSource"]+Length[work]];
+  state[["NextSource"]]+=Length[work];
   integralExecutionAssociate[state[["PendingAdmissions"]],AssociationThread[indices,bindings]];
-  MapThread[Function[{i,input},<|"Kind"->"Admission","SourceIndices"->{i},"Input"->input|>],{indices,inputs}]
+  MapThread[Function[{i,input},<|"Kind"->"Admission","SourceIndices"->{i},"Input"->input|>],{indices,work}]
 ];
 
 (* Finish ordinary work before collecting shared operations. A source may
@@ -56,12 +57,13 @@ integralExecutionCollect[state_] := Module[{packets,entries,id,indices,group},
     indices=Lookup[entries,"SourceIndex"];
     id=++state[["NextCollection"]];
     group=<|"Method"->name,"SourceIndices"->indices,
-      "Works"->Lookup[entries,"Input"],"ReductionPaths"->Lookup[entries,"ReductionPath"]|>;
+      "Works"->Lookup[entries,"Input"],"ReductionPaths"->Lookup[entries,"ReductionPath"],
+      "UnresolvedWork"->DeleteDuplicates[Flatten[Lookup[entries,"UnresolvedWork"],1]]|>;
     integralExecutionAssociate[state[["ActiveCollections"]],id->group];
     integralExecutionAssociate[state[["PendingEvaluations"]],
       AssociationThread[indices,ConstantArray[True,Length[indices]]]];
     <|"Kind"->"CollectionPrepare","SourceIndices"->indices,"CollectionID"->id,
-      "Input"->(#[[2]]&/@group["Works"]),"Definition"-><|"Method"->name|>|>
+      "Input"->(#[[2]]&/@group["Works"]),"Definition"-><|"Method"->name,"UnresolvedWork"->group["UnresolvedWork"]|>|>
   ],state["Collections"]];
   state[["Collections"]]=<||>;packets
 ];
@@ -71,7 +73,7 @@ integralExecutionSealSources[state_] := If[TrueQ[state["SourceComplete"]],
   state[["SourceComplete"]]=True;integralExecutionCollect[state]
 ];
 
-integralExecutionPlan[state_,entry_Association,index_Integer,path_List:{}] := Module[
+integralExecutionPlan[state_,entry_Association,index_Integer,path_List:{},unresolved_List:{}] := Module[
   {contracts,definition,input,name,records},
   If[!integralMethodPlanQ[entry],Return[Failure["InvalidIntegralMethodPlan",<||>]]];
   contracts=integralPipelineContracts[Head[entry["Input"]],entry["Steps"]];
@@ -87,9 +89,9 @@ integralExecutionPlan[state_,entry_Association,index_Integer,path_List:{}] := Mo
       KeyExistsQ[$integralReductionModules[input[[1]]],"Collection"],
     name=input[[1]];records=Lookup[state["Collections"],name,{}];
     integralExecutionAssociate[state[["Collections"]],name->Append[records,
-      <|"SourceIndex"->index,"Input"->input,"ReductionPath"->path|>]];
+      <|"SourceIndex"->index,"Input"->input,"ReductionPath"->path,"UnresolvedWork"->unresolved|>]];
     Return[{}]];
-  definition=<|"Steps"->entry["Steps"],"Contracts"->contracts,"ReductionPath"->path|>;
+  definition=<|"Steps"->entry["Steps"],"Contracts"->contracts,"ReductionPath"->path,"UnresolvedWork"->unresolved|>;
   integralExecutionAssociate[state[["PendingEvaluations"]],index->True];
   {<|"Kind"->"Evaluate","SourceIndices"->{index},"Input"->input,"Definition"->definition|>}
 ];
@@ -108,8 +110,8 @@ integralExecutionComplete[state_,indices_List,values_List] := Module[{ready={},n
   integralExecutionDrop[state[["PendingEvaluations"]],indices];
   Do[
     index=indices[[i]];value=values[[i]];
-    If[AssociationQ[value] && Sort[Keys[value]]==={"Continuation","ReductionPath"},
-      next=integralExecutionPlan[state,value["Continuation"],index,value["ReductionPath"]];
+    If[AssociationQ[value] && Sort[Keys[value]]==={"Continuation","ReductionPath","UnresolvedWork"},
+      next=integralExecutionPlan[state,value["Continuation"],index,value["ReductionPath"],value["UnresolvedWork"]];
       If[FailureQ[next],Return[next,Module]];ready=Join[ready,next],
       If[Head[value]=!=state["ResultHead"] ||
           Lookup[value[[2]],"Sources",None]=!=state["Bindings"][index],
@@ -126,7 +128,8 @@ integralExecutionAssemblePacket[group_Association,id_Integer,target_Symbol] := <
   "Kind"->"CollectionAssemble","SourceIndices"->group["SourceIndices"],"CollectionID"->id,
   "Input"-><|"Context"->group["Context"],"Results"->Values[KeySort[group["Results"]]],
     "Works"->group["Works"],"ReductionPaths"->group["ReductionPaths"]|>,
-  "Definition"-><|"Method"->group["Method"],"Target"->target|>|>;
+  "Definition"-><|"Method"->group["Method"],"Target"->target,
+    "UnresolvedWork"->group["UnresolvedWork"]|>|>;
 
 integralExecutionAcceptCollection[state_,work_Association,value_] := Module[
   {id=work["CollectionID"],group,inputs,count,index},
@@ -146,7 +149,7 @@ integralExecutionAcceptCollection[state_,work_Association,value_] := Module[
       If[count===0,Return[{integralExecutionAssemblePacket[group,id,state["ResultHead"]]}]];
       Table[<|"Kind"->"CollectionEvaluate","SourceIndices"->group["SourceIndices"],
         "CollectionID"->id,"ItemIndex"->i,"Input"->inputs[[i]],
-        "Definition"-><|"Method"->group["Method"]|>|>,{i,count}],
+        "Definition"-><|"Method"->group["Method"],"UnresolvedWork"->group["UnresolvedWork"]|>|>,{i,count}],
     "CollectionEvaluate",
       index=work["ItemIndex"];
       If[!IntegerQ[index] || !TrueQ[1<=index<=group["ItemCount"]] ||
@@ -196,11 +199,13 @@ integralExecutionFinish[state_Association] := Module[{evaluations,actual,expecte
 integralCollectionContinue[input_,target_Symbol,context_Association,origin_Association] := Module[{plan},
   plan=integralAdmitSource[IntegralReductionInput[input,origin],context,target];
   If[FailureQ[plan],Return[plan]];
-  Throw[<|"Continuation"->plan,"ReductionPath"->$integralReductionWorkPath|>,integralCollectionTag]
+  Throw[<|"Continuation"->plan,"ReductionPath"->$integralReductionWorkPath,
+    "UnresolvedWork"->Keys[$integralUnresolvedWork]|>,integralCollectionTag]
 ];
 
-integralCollectionWork[packet_Association,context_Association,target_Symbol:BareIntegralEvaluationIR] := Module[
-  {definition,value,operations,input,results,works,paths,method,resultTarget,work},
+integralCollectionWork[packet_Association,context_Association,target_Symbol:BareIntegralEvaluationIR] := integralWithEvaluationScope[Module[
+  {definition,value,operations,input,results,works,paths,method,resultTarget,work,item,continued={}},
+  Scan[integralRecordUnresolvedWork,Lookup[Lookup[packet,"Definition",<||>],"UnresolvedWork",{}]];
   value=Switch[packet["Kind"],
     "Admission",integralAdmitSource[packet["Input"],context,target],
     "Evaluate",
@@ -215,21 +220,23 @@ integralCollectionWork[packet_Association,context_Association,target_Symbol:Bare
         "CollectionPrepare",operations["Prepare"][input],
         "CollectionEvaluate",operations["Evaluate"][input],
         "CollectionAssemble",
-          results=operations["Assemble"][input["Context"],input["Results"]];
+          works=input["Works"];
+          results=operations["Assemble"][input["Context"],input["Results"],#[[2]]& /@ works];
           If[FailureQ[results],Return[results]];
-          works=input["Works"];paths=input["ReductionPaths"];resultTarget=definition["Target"];
+          paths=input["ReductionPaths"];resultTarget=definition["Target"];
           If[!ListQ[results] || Length[results]=!=Length[works],
             Return[Failure["IntegralCollectionResultCoverageMismatch",<||>]]];
-          Table[work=works[[i]];
-            Catch[Block[{$integralReductionContinuation=integralCollectionContinue,
+          Do[work=works[[i]];
+            item=Catch[Block[{$integralReductionContinuation=integralCollectionContinue,
                 $integralReductionWorkPath=Append[paths[[i]],IntegralReductionCall[work,resultTarget]]},
-              integralReductionFinish[results[[i]],resultTarget,context,work[[3]],method]],integralCollectionTag],
-            {i,Length[works]}]],
+              integralReductionFinish[results[[i]],resultTarget,context,work[[3]],method]],integralCollectionTag];
+            If[FailureQ[item],Return[item,Module]];
+            AppendTo[continued,item],{i,Length[works]}];continued],
     _,Failure["UnknownIntegralCollectionWork",<||>]];
   If[!FreeQ[value,_Failure|$Failed|$Aborted],
     If[FailureQ[value],value,Failure["IntegralCollectionWorkFailed",<|"Cause"->value|>]],
     <|"Kind"->packet["Kind"],"Value"->value|>]
-];
+]];
 
 integralExecuteCollection[inputs_List,context_Association,workers_Integer,target_Symbol:BareIntegralEvaluationIR] := Module[
   {state=integralExecutionState[target],units=<||>,expected=<||>,nextID=0,nextItems={},

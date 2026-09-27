@@ -84,7 +84,7 @@ ibpFamilyInventoryProjection[item_IntegralTaskIR] := Module[
       Module
     ]
   ];
-  projection = BuildIBPFamilyProjection[item];
+  projection = ibpFamilyProjection[input];
   If[
     FailureQ[projection],
     <|"Stage" -> "Projection", "Failure" -> projection|>,
@@ -97,7 +97,7 @@ ibpFamilyInventoryProjection[item_IBPFamilyProjectionIR] := Module[{validated},
   If[
     FailureQ[validated],
     <|"Stage" -> "Input", "Failure" -> validated|>,
-    <|"Stage" -> "Projection", "Projection" -> validated|>
+    <|"Stage" -> "Projection", "Projection" -> ibpProjectionCollectComponents[validated]|>
   ]
 ];
 
@@ -207,7 +207,7 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
     keyToClass, inputIndex, item, projected, projection, problems, inputID,
     problem, core, canonical, key, classIndex, representativeCore,
     representativeCanonical, compared,
-    mapping, member, identity, problemIndex
+    mapping, member, identity, problemIndex, canonicalCache=<||>, coreKey, externalKinematics, externalIdentities
   },
   inputOffset = baseData["InputOffset"] + baseData["InputCount"];
   classes = baseData["Classes"];
@@ -218,6 +218,10 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
   projectionCount = baseData["ProjectionCount"];
   problemCount = baseData["ProblemCount"];
   keyToClass = baseData["KeyToClass"];
+  (* Reuse already constructed cores when appending within this invocation.
+     The table is transient, not part of the inventory or a cross-run cache. *)
+  Do[AssociateTo[canonicalCache,{ibpFamilyCanonicalCoreKey[member["Core"]],member["CanonicalData"]["ExternalIdentities"]}->member["CanonicalData"]],
+    {class,classes},{member,class["Members"]}];
   Do[
     inputIndex = inputOffset + itemPosition;
     progress["Attempt",inputIndex];
@@ -244,6 +248,7 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
       Continue[]
     ];
     projection = projected["Projection"];
+    externalKinematics=Association[projection[[2,"ExternalKinematics"]]];
     projectionCount++;
     problems = IBPFamilyProjectionProblems[projection];
     If[FailureQ[problems],
@@ -278,7 +283,11 @@ ibpFamilyInventoryAccumulateItems[baseData_Association, items_List,
         |>];
         Continue[]
       ];
-      canonical = ibpFamilyCanonicalDataFromCore[core];
+      externalIdentities=Lookup[externalKinematics,#,#]& /@ core["ExternalMomenta"];
+      coreKey={ibpFamilyCanonicalCoreKey[core],externalIdentities};
+      If[!KeyExistsQ[canonicalCache,coreKey],
+        AssociateTo[canonicalCache,coreKey->ibpFamilyCanonicalDataFromCore[core,externalIdentities]]];
+      canonical=canonicalCache[coreKey];
       If[FailureQ[canonical],
         AppendTo[unclassified, <|
           "InputIndex" -> inputIndex,
@@ -441,7 +450,8 @@ ibpFamilyInventoryMappingShapeQ[
   ListQ[loopRules] && ListQ[externalRules] && ListQ[indexMap] &&
     AllTrue[Join[loopRules, externalRules], MatchQ[#, _Rule] &] &&
     Sort[First /@ loopRules] === Sort[source["LoopMomenta"]] &&
-    Sort[Last /@ loopRules] === Sort[target["LoopMomenta"]] &&
+    AllTrue[Last /@ loopRules,MatchQ[#,_Symbol|Times[-1,_Symbol]]&] &&
+    Sort[ibpFamilySignedMomentumSymbol /@ (Last /@ loopRules)] === Sort[target["LoopMomenta"]] &&
     Sort[First /@ externalRules] === Sort[source["ExternalMomenta"]] &&
     Sort[Last /@ externalRules] === Sort[target["ExternalMomenta"]] &&
     Sort[indexMap] === Range[n] &&

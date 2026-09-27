@@ -22,7 +22,7 @@ symbolicIntegrationCombine[IRProduct[factors_List]] :=
 symbolicIntegrationCombine[expression_IRSum] := Module[
   {terms, variables, records, groups},
   terms = If[MatchQ[expression, IRSum[_List]], expression[[1]], {expression}];
-  variables = Table[Unique["EFTrix`Private`parameter$"],
+  variables = Table[Unique["EFTrix`Private`parameter$",{Temporary}],
     Max[Prepend[Cases[expression, IRDeclaredIntegral[v_List, _, _, _] :> Length[v],
       {0, Infinity}], 0]]];
   records = Map[Function[term, Module[{factors, positions, integral, rename},
@@ -31,12 +31,12 @@ symbolicIntegrationCombine[expression_IRSum] := Module[
       i_IRDeclaredIntegral /; FreeQ[i[[3]], _IRDeclaredIntegral], {1}];
     If[Length[positions] =!= 1, Return[<|"Term" -> term|>, Module]];
     integral = factors[[First[positions]]];
-    rename = Thread[integral[[1]] -> Take[variables, Length[integral[[1]]]]];
-    <|"Term" -> term, "Key" -> {Length[integral[[1]]], integral[[2]] /. rename,
-        integral[[4]] /. rename},
-      "Integrand" -> (integral[[3]] /. rename),
+    rename=integralRenameDeclared[integral,Take[variables,Length[integral[[1]]]]];
+    <|"Term" -> term, "Key" -> {Length[integral[[1]]], rename[[2]],rename[[4]]},
+      "Integrand" -> rename[[3]],
       "Factors" -> Delete[factors, First[positions]]|>]], terms];
-  groups = GatherBy[records, Lookup[#, "Key", Unique[]] &];
+  groups = GatherBy[MapIndexed[Append[#1,"GroupKey"->
+    If[KeyExistsQ[#1,"Key"],#1["Key"],First[#2]]]& ,records],#["GroupKey"]&];
   canonicalizeIRSum[Map[Function[group, Module[{common, coefficients, body, key},
     If[Length[group] === 1, Return[First[group]["Term"], Module]];
     key = First[group]["Key"];
@@ -57,7 +57,7 @@ symbolicIntegrationCombine[expression_] := expression;
 symbolicIntegrationPrepare[input_Association, context_Association] := Module[
   {integrals, rules = {}, branches = {}, assumptions, properties, scalar, native,
    momentumProblem,
-   initialDomain, value, expression, remaining},
+   initialDomain, value, expression, remaining, valid, kernel},
   If[! KeyExistsQ[context, "AnalyticBackend"], Return[None]];
   expression = symbolicIntegrationCombine[input["Expression"]];
   If[FailureQ[expression], Return[expression]];
@@ -87,9 +87,13 @@ symbolicIntegrationPrepare[input_Association, context_Association] := Module[
     If[native === None, Continue[]];
     scalar = native["Expression"];
     {assumptions, initialDomain} = native["Conditions"];
+    kernel=analyticIntegralKernel[scalar,integral[[1]],integral[[2]],assumptions];
+    If[FailureQ[kernel],Return[kernel,Module]];
+    If[kernel===None,Continue[]];
+    {scalar,valid}=kernel;
     If[Block[{$Assumptions = True}, TrueQ[FullSimplify[Not[initialDomain]]]], Continue[]];
     value = wolframIntegrateParameters[scalar, integral[[1]], integral[[2]],
-      If[KeyExistsQ[properties, "AnalyticContinuation"], initialDomain, assumptions],
+      If[KeyExistsQ[properties, "AnalyticContinuation"], initialDomain, assumptions]&&valid,
       context["AnalyticBackend"]];
     If[FailureQ[value], Return[value, Module]];
     If[value === None, Continue[]];
@@ -99,7 +103,7 @@ symbolicIntegrationPrepare[input_Association, context_Association] := Module[
     If[KeyExistsQ[properties, "AnalyticContinuation"],
       value = FullSimplify[value, Assumptions -> initialDomain];
       AppendTo[branches, properties["AnalyticContinuation"]]];
-    value = ibpSourceAnalyticExpression[value, native["RestoreRules"]];
+    value = ibpSourceAnalyticExpression[ConditionalExpression[value,valid], native["RestoreRules"]];
     If[FailureQ[value], Return[value, Module]];
     AppendTo[rules, integral -> value],
     {integral, integrals}];

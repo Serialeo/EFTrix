@@ -6,6 +6,7 @@
    bounded interval, then closes only owned kernels. *)
 ClearAll[
   executionFailure, executionWorkerCount, executionWorkerValue,
+  executionWorkerPacket, executionWorkerPacketValue,
   executionInitializeWorker, executionSendWork, executionCleanupWorkers,
   executionRunBoundedQueue, executionQueueInSession, executionQueueWork,
   $executionQueueRunning, executionMapBounded
@@ -49,10 +50,32 @@ executionInitializeWorker[kernel_, root_String, identity_Association, threads_] 
           {"Initialized",$KernelID}]]
     ]]]];
 
-executionSendWork[kernel_, index_Integer, item_] := With[{i = index, packet = item},
+(* WSTP transfers expressions, not symbol attributes. Carry only the
+   Temporary attributes of symbols actually present in the returned value;
+   this is transport metadata, never a scientific field or a stored stage.
+   Held symbols are inspected without evaluating any owned definitions.
+   Association keys require their own traversal. *)
+executionWorkerPacket[index_Integer,value_] := Module[{keys,symbols,temporary},
+  keys=Cases[HoldComplete[value],a_Association :> Keys[a],{0,Infinity},Heads->True];
+  symbols=DeleteDuplicates@Join[
+    Cases[HoldComplete[value],s_Symbol :> HoldComplete[s],{0,Infinity},Heads->True],
+    Cases[keys,s_Symbol :> HoldComplete[s],{0,Infinity},Heads->True]];
+  temporary=Select[symbols,Replace[#,HoldComplete[s_Symbol] :>
+    MemberQ[Attributes[s],Temporary]]&];
+  {index,value,temporary}
+];
+executionWorkerPacketValue[{index_Integer,value_,temporary:{HoldComplete[_Symbol]...}}] := (
+  Scan[Replace[#,HoldComplete[s_Symbol] :> SetAttributes[s,Temporary]]&,temporary];
+  {index,value}
+);
+executionWorkerPacketValue[value_] := value;
+
+executionSendWork[kernel_, index_Integer, item_] := With[
+  {i=index,packet=executionWorkerPacket[index,item]},
   Parallel`Developer`Send[kernel,
-    {i, EFTrix`Private`executionWorkerValue[
-      EFTrix`Private`$EFTrixWorkerFunction, packet]}
+    EFTrix`Private`executionWorkerPacket[i,EFTrix`Private`executionWorkerValue[
+      EFTrix`Private`$EFTrixWorkerFunction,
+      EFTrix`Private`executionWorkerPacketValue[packet][[2]]]]
   ]
 ];
 
@@ -81,6 +104,7 @@ executionCleanupWorkers[owned_List, active_List, seconds_] := Module[
           "ExternalResourceCleanup" -> "Unconfirmed"|>]; False,
         value = Check[Parallel`Developer`ReceiveIfReady[entry["Kernel"]], $Failed];
         If[value === Parallel`Developer`$NotReady || value === $Failed, True,
+          value=executionWorkerPacketValue[value];
           AppendTo[cancellations, <|"Work" -> KeyDrop[entry, "Kernel"], "Result" -> value|>];
           cleanupFailures = Cases[value, failure : Failure[
             "BackendCleanupFailed" | "BackendAbortCleanupFailed" | "BackendResultCleanupFailed" |
@@ -226,7 +250,7 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
         If[position===None,Pause[0.01],
           kernel=$executionActiveWorkers[[position,"Kernel"]];index=$executionActiveWorkers[[position,"Index"]];
           If[!MatchQ[response,{"Returned",_}],stop[executionFailure["ParallelWorkerReceiveFailed",<|"Index"->index|>]]];
-          $executionActiveWorkers=Delete[$executionActiveWorkers,position];AppendTo[available,kernel];response=response[[2]];
+          $executionActiveWorkers=Delete[$executionActiveWorkers,position];AppendTo[available,kernel];response=executionWorkerPacketValue[response[[2]]];
           If[!MatchQ[response,{_Integer,_}] || response[[1]]=!=index,
             stop[executionFailure["ParallelWorkerResponseMismatch",<|"Index"->index,"Cause"->response|>]]];
           value=response[[2]];response=.;If[FailureQ[value],stop[value]];
@@ -246,8 +270,14 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
         $executionSession["CleanupTimeSeconds"]];
       $executionActiveWorkers={}],
     cleanup=executionWorkerValue[Function[ignored,workerCleanup[]],Null]];
-  If[FailureQ[outcome] || FailureQ[cleanup],
-    executionFailure["ParallelExecutionIncomplete",Join[progress[],<|"Cause"->outcome,"Cleanup"->cleanup|>]],outcome]
+  With[{result=If[FailureQ[outcome] || FailureQ[cleanup],
+      executionFailure["ParallelExecutionIncomplete",Join[progress[],<|"Cause"->outcome,"Cleanup"->cleanup|>]],outcome]},
+    (* Mutation callbacks can keep the local association symbol reachable.
+       Transfer the completed value first, then release its private owner;
+       this never clears a result or an input still held by the caller. *)
+    Clear[results,queue,unconfirmed,packet,response,value,
+      run,finish,progress,poll,stop,acceptWork,enqueue,bindPacket,workerCleanup];
+    result]
 ];
 
 executionMapBounded[items_List, function_Function, requestedWorkers_Integer] := Module[{run},

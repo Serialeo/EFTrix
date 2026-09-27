@@ -1,18 +1,25 @@
-(* This process owns all third-party state and exits after one exact call. *)
+(* This process owns one finite mathematical batch and all third-party state. *)
 Begin["EFTrixAnalyticRunner`Private`"];
 $ContextPath = {"System`"};
+$HistoryLength=0;
 request = Import["request.wxf", "WXF"];
 finish[value_, code_] := (Export["result.wxf", value, "WXF"]; Exit[code]);
 If[! AssociationQ[request], finish[Failure["InvalidAnalyticRequest", <||>], 1]];
 If[request["Version"] =!= ToString[$VersionNumber, InputForm],
   finish[Failure["WolframVersionMismatch", <|"Actual" -> $VersionNumber|>], 1]];
+Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","Bindings.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","RealDomains.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","KampeDeFeriet.wl"}]];
+realCells=<||>;
 Get[FileNameJoin[{DirectoryName[$InputFileName], "HypergeometricReduction.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName], "FractionalIntegration.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName], "KampeDeFerietIntegration.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName], "ExactOperations.wl"}]];
 
 completeQ[value_] := FreeQ[value, _Integrate | _Sum | _SeriesData | _Real |
   _Inactive | _DifferentialRoot | _InterpolatingFunction | _Failure | _Missing |
-  $Failed | $Aborted | Indeterminate | _DirectedInfinity];
-nativeIntegrate[expression_, variables_List, domains_List, conditions_] := Module[
+  $Failed | $Aborted | Undefined | Indeterminate | _DirectedInfinity];
+nativeIntegral[expression_, variables_List, domains_List, conditions_, options_List, evaluate_] := Module[
   {value, iterators, factors, independent, coefficient, kernel, dependencies, values},
   If[variables === {}, Return[expression]];
   iterators = MapThread[Prepend[#2, #1] &, {variables, domains}];
@@ -25,8 +32,11 @@ nativeIntegrate[expression_, variables_List, domains_List, conditions_] := Modul
   independent = FreeQ[#, Alternatives @@ variables] & /@ factors;
   coefficient = Times @@ Pick[factors, independent];
   kernel = Times @@ Pick[factors, independent, False];
-  If[Length[variables] === 1,
-    value = fractionalIntegrate[kernel, First[variables], First[domains], conditions];
+  If[options === {} && Length[variables] === 1,
+    value = fractionalIntegrate[kernel, First[variables], First[domains], conditions,evaluate];
+    If[FailureQ[value], Return[value]];
+    If[value =!= None, Return[coefficient value]];
+    value = kampeDeFerietIntegrate[kernel, First[variables], First[domains], conditions];
     If[FailureQ[value], Return[value]];
     If[value =!= None, Return[coefficient value]]];
   (* A product of independent finite-interval factors can be passed to the
@@ -34,20 +44,20 @@ nativeIntegrate[expression_, variables_List, domains_List, conditions_] := Modul
      establishes absolute integrability on its interval before returning;
      only if ALL calls do so does Fubini justify the product. Coupled factors
      or an unresolved factor leave the full original native call intact. *)
-  If[Length[variables] > 1 && FreeQ[{domains, conditions}, Alternatives @@ variables],
+  If[options === {} && Length[variables] > 1 && FreeQ[{domains, conditions}, Alternatives @@ variables],
     factors = If[Head[kernel] === Times, List @@ kernel, {kernel}];
     dependencies = Function[factor, Select[variables, ! FreeQ[factor, #] &]] /@ factors;
     If[AllTrue[dependencies, Length[#] === 1 &],
       values = MapThread[Function[{variable, domain},
         fractionalIntegrate[Times @@ Pick[factors, MemberQ[#, variable] & /@ dependencies],
-          variable, domain, conditions]], {variables, domains}];
+          variable, domain, conditions,evaluate]], {variables, domains}];
       If[AnyTrue[values, FailureQ], Return[SelectFirst[values, FailureQ]]];
       If[FreeQ[values, None], Return[coefficient Times @@ values]]]];
   value = Integrate[kernel, Evaluate[Sequence @@ iterators],
-    Assumptions -> conditions, GenerateConditions -> True];
+    Assumptions -> conditions, GenerateConditions -> True, Evaluate[Sequence@@options]];
   If[value === $Failed || value === $Aborted,
     Return[Failure["SymbolicIntegrationFailed", <||>]]];
-  If[! completeQ[value] || ! FreeQ[value, Alternatives @@ variables], None, coefficient value]
+  coefficient value
 ];
 
 (* The family convention represents p.q by an ordinary degree-two monomial.
@@ -59,20 +69,21 @@ feynmanScalar[polynomial_, momenta_List] := Total[Map[Function[term,
     _, Throw[Failure["NonScalarFeynmanPolynomial", <||>], parameterTag]]],
   CoefficientRules[Expand[polynomial], momenta]]];
 
-feynmanIntegrate[] := Catch[Module[
+feynmanIntegrate[evaluate_] := Catch[Module[
   {momenta, denominators, rules, active, kernel, parameters, fp, coordinates,
    simplex, jacobian, value},
-  Block[{$Context = "Global`", $ContextPath = {"Global`", "System`"},
-      Global`$FeynCalcStartupMessages = False, FeynCalc`$FeynCalcStartupMessages = False},
-    Get[request["Packages"]["FeynCalc"]]];
-  If[! StringQ[FeynCalc`$FeynCalcVersion], Return[Failure["FeynCalcPackageLoadFailed", <||>]]];
+  If[!MemberQ[$Packages,"FeynCalc`"],
+    Block[{$Context="Global`",$ContextPath={"Global`","System`"},
+        Global`$FeynCalcStartupMessages=False,FeynCalc`$FeynCalcStartupMessages=False},
+      Get[request["Packages"]["FeynCalc"]]]];
+  If[!StringQ[FeynCalc`$FeynCalcVersion],Return[Failure["FeynCalcPackageLoadFailed",<||>]]];
   momenta = Join[request["LoopMomenta"], request["ExternalMomenta"]];
   denominators = feynmanScalar[#, momenta] & /@ request["Propagators"];
   rules = (feynmanScalar[First[#], momenta] -> Last[#]) & /@ request["ScalarProducts"];
   active = Select[Range[Length[denominators]], request["Powers"][[#]] =!= 0 &];
   kernel = Times @@ Map[Function[i, FeynCalc`GFAD[
     {{denominators[[i]], request["Prescription"][[i]]}, request["Powers"][[i]]}]], active];
-  parameters = Unique["feynmanParameter$"];
+  parameters = Unique["feynmanParameter$",{Temporary}];
   fp = FeynCalc`FCFeynmanParametrize[kernel, request["LoopMomenta"],
     FeynCalc`Names -> parameters, FeynCalc`FinalSubstitutions -> rules,
     "Euclidean" -> Lookup[request, "Euclidean", False],
@@ -83,24 +94,70 @@ feynmanIntegrate[] := Catch[Module[
      Successive fractions map that simplex to a cube, with its full
      Jacobian. In particular, sum x_i=1 eliminates a unit-mass U polynomial
      before asking the engine to evaluate the parameter integral. *)
-  coordinates = Table[Unique["feynmanCoordinate$"], Max[0, Length[fp[[3]]] - 1]];
+  coordinates = Table[Unique["feynmanCoordinate$",{Temporary}], Max[0, Length[fp[[3]]] - 1]];
   simplex = Table[coordinates[[i]] Times @@ (1 - Take[coordinates, i - 1]),
     {i, Length[coordinates]}];
   AppendTo[simplex, Times @@ (1 - coordinates)];
   jacobian = Times @@ Table[(1 - coordinates[[i]])^(Length[coordinates] - i),
     {i, Length[coordinates]}];
   value = jacobian (fp[[1]] /. Thread[fp[[3]] -> Take[simplex, Length[fp[[3]]]]]);
-  value = nativeIntegrate[value, coordinates, ConstantArray[{0, 1}, Length[coordinates]],
-    request["Conditions"]];
-  If[value === None || FailureQ[value], value, fp[[2]] value]
+  value = analyticIntegrate[value, coordinates, ConstantArray[{0, 1}, Length[coordinates]],
+    request["Conditions"],evaluate];
+  If[FailureQ[value],value,If[value===None || !completeQ[value],None,fp[[2]] value]]
 ], parameterTag];
+
+(* After every cut derivative has acted, an ordinary scalar density may be
+   integrated on its exact real support. Do not replace theta factors by a
+   region while Dirac distributions remain: their endpoint terms matter.
+   This is a representation choice before integration, never a failed-call
+   fallback. Bounds and principal powers stay in the original kernel. *)
+nativeCutIntegrate[expression_,variables_List,domains_List,conditions_,evaluate_] := Module[
+  {factors,support,arguments,region,body,reduced,value,rectangular,parameters,cell,key,transformed},
+  If[variables==={} || !FreeQ[expression,_DiracDelta|_Derivative] ||
+      !AllTrue[domains,TrueQ[Simplify[#[[1]]<#[[2]],Assumptions->conditions]]&],
+    Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
+  factors=If[Head[expression]===Times,List@@expression,{expression}];
+  support=Select[factors,Head[#]===HeavisideTheta && !FreeQ[#,Alternatives@@variables]&];
+  If[support==={},Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
+  arguments=Flatten[List@@#&/@support];
+  If[!TrueQ[Refine[Element[arguments,Reals],conditions&&Element[variables,Reals]]],
+    Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
+  rectangular=And@@MapThread[#2[[1]]<#1<#2[[2]]&,{variables,domains}];
+  region=rectangular&&And@@Thread[arguments>0];
+  key=With[{r=region,v=variables,c=conditions},HoldComplete[r,v,c]];
+  If[!KeyExistsQ[realCells,key],
+    parameters=DeleteDuplicates@Cases[region,symbol_Symbol /; Context[symbol]=!="System`",Infinity];
+    parameters=Complement[parameters,variables];cell=None;
+    If[parameters==={} || TrueQ[Refine[Element[parameters,Reals],conditions]],
+      reduced=CylindricalDecomposition[region,variables];
+      If[FreeQ[reduced,_CylindricalDecomposition],
+        (* Keep the cylindrical bounds themselves. Logical minimization may
+           remove an outer bound implied by a later interval, destroying the
+           triangular coordinate map without changing the region. *)
+        region=reduced;
+        cell=integralCellCoordinates[region,variables,conditions]]];
+    AssociateTo[realCells,key->{region,cell}]];
+  {region,cell}=realCells[key];
+  body=Times@@Select[factors,!MemberQ[support,#]&];
+  If[AssociationQ[cell],
+    transformed=Refine[Factor[body/.cell["Rules"]] cell["Jacobian"],conditions&&cell["Interior"]];
+    value=analyticIntegrate[transformed,cell["Coordinates"],ConstantArray[{0,1},Length[variables]],conditions,evaluate],
+    value=With[{v=variables,r=region},Integrate[body,Element[v,ImplicitRegion[r,v]],
+      Assumptions->conditions,GenerateConditions->True]]];
+  If[value===$Failed || value===$Aborted,Return[Failure["SymbolicIntegrationFailed",<||>]]];
+  If[value===None || FailureQ[value],Return[value]];
+  If[!FreeQ[value,_Integrate|_Sum|Inactive[Integrate]|Inactive[Sum]],
+    value=With[{pending=value},evaluate[Inactivate[pending,Integrate|Sum],conditions]]];
+  If[FailureQ[value],Return[value]];
+  If[!completeQ[value] || !FreeQ[value,Alternatives@@variables],None,value]
+];
 
 (* A cut of order r is (-1)^(r-1) delta^(r-1)/(r-1)!.
    Its pairing is therefore a positive mass-squared derivative of the
    ordinary cut measure. Differentiate the FULL measure, including the
    theta factors, before specializing the virtualities. Mathematica performs
    the derivatives, simplification, and remaining integrations. *)
-cutIntegrate[] := Module[{kernel, conditions, derivativeVariables, value},
+cutIntegrate[evaluate_] := Module[{kernel,conditions,derivativeVariables,value,auxiliary,limitConditions},
   conditions = request["Conditions"];
   derivativeVariables = MapThread[List, {request["Virtualities"], request["CutOrders"]}];
   kernel = D[request["Expression"], Evaluate[Sequence @@ derivativeVariables]] /
@@ -114,8 +171,17 @@ cutIntegrate[] := Module[{kernel, conditions, derivativeVariables, value},
     Thread[request["Virtualities"] -> request["MassesSquared"]]], conditions],
     Assumptions -> conditions];
   If[! completeQ[kernel], Return[None]];
-  value = nativeIntegrate[kernel, request["Coordinates"], request["Domains"], conditions];
-  If[value === None || FailureQ[value], value, request["CutNormalization"] value]
+  value = nativeCutIntegrate[kernel, request["Coordinates"], request["Domains"], conditions,evaluate];
+  If[value===None || FailureQ[value],Return[value]];
+  auxiliary=Lookup[request,"AuxiliaryLimits",{}];
+  Do[limitConditions=And@@Select[If[Head[conditions]===And,List@@conditions,{conditions}],FreeQ[#,First[rule]]&];
+    value=Limit[value,rule,Direction->"FromAbove",Assumptions->limitConditions];
+    If[value===$Failed || value===$Aborted,Return[Failure["CausalBoundaryLimitFailed",<||>],Module]];
+    If[!FreeQ[value,_Integrate|_Sum|Inactive[Integrate]|Inactive[Sum]],
+      value=With[{pending=value},evaluate[Inactivate[pending,Integrate|Sum],limitConditions]]];
+    If[FailureQ[value],Return[value,Module]];
+    If[!completeQ[value] || !FreeQ[value,_Limit|First[rule]],Return[None,Module]],{rule,auxiliary}];
+  request["CutNormalization"] value
 ];
 
 (* The input is the original future-cone integral in an open convergence
@@ -124,11 +190,12 @@ cutIntegrate[] := Module[{kernel, conditions, derivativeVariables, value},
    Only auxiliary cone exponents are specialized; physical regulators and D
    stay general. Do not specialize a conditional result unless its initial
    domain was actually established by the supplied integration conditions. *)
-rieszCutIntegrate[] := Module[{value, conditions, auxiliaries},
+rieszCutIntegrate[evaluate_] := Module[{value, conditions, auxiliaries},
   conditions = request["Conditions"];
-  value = nativeIntegrate[request["Expression"], request["Coordinates"],
-    request["Domains"], conditions];
+  value = analyticIntegrate[request["Expression"], request["Coordinates"],
+    request["Domains"], conditions,evaluate];
   If[value === None || FailureQ[value], Return[value]];
+  If[!completeQ[value],Return[None]];
   If[Head[value] === ConditionalExpression,
     If[! TrueQ[FullSimplify[value[[2]], Assumptions -> conditions]], Return[None]];
     value = value[[1]]];
@@ -137,6 +204,9 @@ rieszCutIntegrate[] := Module[{value, conditions, auxiliaries},
   Do[
     value = Limit[value, specialization,
       Assumptions -> request["ContinuationConditions"]];
+    If[!FreeQ[value,_Integrate|_Sum|Inactive[Integrate]|Inactive[Sum]],
+      value=With[{pending=value},evaluate[Inactivate[pending,Integrate|Sum],request["ContinuationConditions"]]]];
+    If[FailureQ[value],Return[value,Module]];
     If[! completeQ[value] || ! FreeQ[value, _Limit], Return[None, Module]],
     {specialization, request["Specializations"]}];
   If[! FreeQ[value, Alternatives @@ auxiliaries], Return[None]];
@@ -145,11 +215,76 @@ rieszCutIntegrate[] := Module[{value, conditions, auxiliaries},
     Assumptions -> request["ContinuationConditions"]], request["ContinuationConditions"]]
 ];
 
-solveDifferential[] := Module[{},
-  Get[request["EFTrixSource"]];
+loadEFTrix[] := Module[{source=Lookup[request,"EFTrixSource",None]},
+  If[!StringQ[source],Throw[Failure["EFTrixAnalyticSourceRequired",<||>],operationTag]];
+  source=ExpandFileName[source];
+  If[TrueQ[eftLoaded],
+    If[source=!=eftSource,Throw[Failure["EFTrixAnalyticSourceMismatch",<||>],operationTag]];
+    Return[Null]];
+  Block[{$Context="Global`",$ContextPath={"Global`","System`"}},Get[source]];
+  eftLoaded=AssociationQ[EFTrix`Private`$EFTrixLoadedSourceIdentity];
+  If[!TrueQ[eftLoaded],Throw[Failure["EFTrixAnalyticLoadFailed",<||>],operationTag]];
+  eftSource=source
+];
+
+(* Boundary values and the coupled system stay in this same process. Every
+   original limit direction and conditional boundary is retained. An unsolved
+   required boundary stops this operation; no other algorithm is tried. *)
+boundaryDifferential[evaluate_] := Module[
+  {inputs=request["BoundaryInputs"],limits=request["BoundaryLimits"],
+   conditions=request["Conditions"],extra=True,boundaries={},value,system,result,
+   pending={},symbol,dependencies,values={}},
+  If[!ListQ[inputs] || !ListQ[limits] || Length[inputs]=!=Length[limits],
+    Return[Failure["AnalyticBoundaryCoverageMismatch",<||>]]];
+  Do[
+    value=analyticOperation[Join[inputs[[i]],KeyTake[request,{"Version","Packages"}]],evaluate];
+    If[FailureQ[value],Return[Failure["AnalyticBoundaryFailed",<|
+      "Index"->i,"Cause"->value,"Values"->values|>],Module]];
+    AppendTo[values,value];
+    If[value===None,
+      (* An unresolved boundary is an unknown value/function, never zero.
+         Formal boundary symbols remain local and any result depending on
+         them is discarded below; independent completed components survive. *)
+      symbol=Unique["unresolvedBoundary$",{Temporary}];AppendTo[pending,symbol];
+      dependencies=Select[request["Variables"],!FreeQ[Values[inputs[[i]]],#]&];
+      value=If[dependencies==={},symbol,Apply[symbol,dependencies]]];
+    If[Head[value]===ConditionalExpression,
+      extra=extra&&value[[2]];conditions=conditions&&value[[2]];value=value[[1]]];
+    AppendTo[boundaries,limits[[i]]==value],{i,Length[inputs]}];
+  If[inputs=!={} && Length[pending]===Length[inputs],Return[None]];
+  system=Join[KeyDrop[request,{"BoundaryInputs","BoundaryLimits"}],
+    <|"Operation"->"DifferentialEquations","Boundaries"->boundaries,"Conditions"->conditions|>];
+  inputs=.;value=.;values=.;
+  (* Formal unresolved boundary parameters cannot cross the mathematical
+     result boundary, so this one call uses the solver before output checks. *)
+  result=Block[{request=system},solveDifferential[evaluate]];
+  If[result===None || FailureQ[result],Return[result]];
+  If[!ListQ[result] || Length[result]=!=Length[request["Functions"]],
+    Return[Failure["AnalyticDifferentialCoverageMismatch",<||>]]];
+  result=Map[If[#===None || !FreeQ[#,Alternatives@@pending],None,#]&,result];
+  extra=Block[{$Assumptions=True},Simplify[extra,Assumptions->request["Conditions"]]];
+  If[extra===False,Return[Failure["InconsistentDifferentialBoundaryDomain",<||>]]];
+  If[AllTrue[result,#===None&],None,
+    Map[If[#===None,None,ConditionalExpression[#,extra]]&,result]]
+];
+
+analyticBatch[evaluate_] := Module[{inputs=request["Inputs"],common=request["CommonInput"],values={},value,item},
+  If[!ListQ[inputs] || !AssociationQ[common] || !AllTrue[inputs,AssociationQ],
+    Return[Failure["InvalidAnalyticBatch",<||>]]];
+  Do[
+    item=Join[common,inputs[[i]],KeyTake[request,{"Version","Packages"}]];
+    value=analyticOperation[item,evaluate];
+    If[FailureQ[value],Return[Failure["AnalyticBatchFailed",<|
+      "Index"->i,"Cause"->value,"Values"->values|>],Module]];
+    AppendTo[values,value];item=.;value=.,{i,Length[inputs]}];
+  values
+];
+
+solveDifferential[evaluate_] := Module[{},
+  loadEFTrix[];
   EFTrix`Private`ibpSolveExactDifferentialEquations[request["Equations"],
-    request["Functions"], request["Variables"], request["Boundaries"], request["Conditions"],
-    analyticIdentities, analyticQuadratures]
+    request["Functions"],request["Variables"],request["Boundaries"],request["Conditions"],
+    analyticIdentities,evaluate]
 ];
 
 (* A full dimensionally/analytically regularized momentum integral is a
@@ -166,11 +301,11 @@ solveDifferential[] := Module[{},
    Full-domain change-of-variables invariance supplies w F(1)=0. DSolve
    fixes the integration constant; the general meromorphic value, rather than
    a finite part at an exceptional regulator value, is returned. *)
-invariantMomentumIntegral[] := Module[
+invariantMomentumIntegral[evaluate_] := Module[
   {scale, function, kernel, scaleRules, abbreviate, transformed, rate,
    residual, values, conditions},
-  Get[request["EFTrixSource"]];
-  scale = Unique["lorentzScale$"]; function = Unique["momentumIntegral$"];
+  loadEFTrix[];
+  scale = Unique["lorentzScale$",{Temporary}]; function = Unique["momentumIntegral$",{Temporary}];
   kernel = request["Expression"];
   scaleRules = First[#] -> First[#] scale^Last[#] & /@ request["ScalarWeights"];
   If[! TrueQ[FullSimplify[Equivalent[request["Conditions"],
@@ -181,9 +316,10 @@ invariantMomentumIntegral[] := Module[
      their regulator relations remain available to the engine. Treating each
      abbreviation as an arbitrary independent constant strengthens the check;
      it does not assume a value or a branch for the original expression. *)
+  WithCleanup[
   abbreviate[value_?AtomQ] := value;
   abbreviate[value_] := abbreviate[value] = Which[
-    SameQ[value, value /. scaleRules], Unique["invariantCoefficient$"],
+    SameQ[value, value /. scaleRules], Unique["invariantCoefficient$",{Temporary}],
     Head[value] === Power, abbreviate[value[[1]]]^value[[2]],
     True, Map[abbreviate, value]];
   kernel = abbreviate[kernel];
@@ -201,19 +337,40 @@ invariantMomentumIntegral[] := Module[
       Assumptions -> scale > 0 && request["Conditions"]]], Return[None]];
   conditions = request["Conditions"] && scale > 0 && rate != 0;
   values = EFTrix`Private`ibpSolveExactDifferentialEquations[
-    {scale function'[scale] == rate function[scale]}, {function}, {scale},
-    {rate function[1] == 0}, conditions, analyticIdentities, analyticQuadratures];
+      {scale function'[scale] == rate function[scale]}, {function}, {scale},
+      {rate function[1] == 0}, conditions, analyticIdentities, evaluate];
   If[values === None || FailureQ[values], Return[values]];
-  First[values] /. scale -> 1
+  ConditionalExpression[First[values]/.scale->1,Lookup[request,"ResultConditions",True]],Clear[abbreviate]]
 ];
 
-result = CheckAbort[Switch[request["Operation"],
-  "Integrate", nativeIntegrate[request["Expression"], request["Coordinates"],
-    request["Domains"], request["Conditions"]],
-  "FeynmanIntegral", feynmanIntegrate[],
-  "CutIntegral", cutIntegrate[],
-  "RieszCutIntegral", rieszCutIntegrate[],
-  "DifferentialEquations", solveDifferential[],
-  "InvariantMomentumIntegral", invariantMomentumIntegral[],
-  _, Failure["UnknownAnalyticOperation", <||>]], Failure["AnalyticBackendAborted", <||>]];
-finish[result, If[FailureQ[result], 1, 0]];
+(* Reset ambient assumptions for every member; mathematical conditions come
+   only from its explicit input. No scientific result survives process exit. *)
+analyticOperation[input_Association,evaluate_] := Block[{request=input,$Assumptions=True},
+  Catch[Module[{value,failure},
+    value=Switch[request["Operation"],
+      "Integrate",analyticIntegrate[request["Expression"],request["Coordinates"],request["Domains"],request["Conditions"],evaluate],
+      "FeynmanIntegral",feynmanIntegrate[evaluate],
+      "CutIntegral",cutIntegrate[evaluate],
+      "RieszCutIntegral",rieszCutIntegrate[evaluate],
+      "DifferentialEquations",solveDifferential[evaluate],
+      "BoundaryDifferentialEquations",boundaryDifferential[evaluate],
+      "InvariantMomentumIntegral",invariantMomentumIntegral[evaluate],
+      "Batch",analyticBatch[evaluate],
+      _,Failure["UnknownAnalyticOperation",<||>]];
+    If[FailureQ[value],Return[value,Module]];
+    failure=FirstCase[value,item_Failure:>item,None,{0,Infinity}];
+    If[FailureQ[failure],Return[failure,Module]];
+    If[value===$Failed || value===$Aborted,
+      Return[Failure["AnalyticOperationFailed",<|"Cause"->value|>],Module]];
+    (* Validate each computed member before starting the next. The parent
+       additionally checks its full scalar structure and declared symbols. *)
+    If[value=!=None && request["Operation"]=!="Batch" && !completeQ[value],
+      If[!FreeQ[value,_Integrate|_Sum|_Inactive|_DSolve|_DSolveValue],Return[None,Module]];
+      Return[Failure["InvalidAnalyticOperationResult",<|"Result"->value|>],Module]];
+    value
+  ],operationTag]
+];
+result=analyticWithExactOperations[Function[evaluate,
+  CheckAbort[analyticOperation[request,evaluate],Failure["AnalyticBackendAborted",<||>]]]];
+request=.;
+finish[result,If[FailureQ[result],1,0]];

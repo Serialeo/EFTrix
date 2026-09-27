@@ -72,12 +72,8 @@ ibpMasterEvaluationRemainderValidation[id_, data_Association] := Module[
   ];
   problem = data["Problem"];
   reduction = data["Reduction"];
-  If[FailureQ[ValidateIBPReductionProblemIR[problem]] ||
-      FailureQ[ValidateIBPReductionResultIR[reduction]],
-    Return[ibpMasterEvaluationFailure[
-      "InvalidIBPMasterEvaluationRemainderInputs"
-    ], Module]
-  ];
+  If[!MatchQ[problem,_IBPReductionProblemIR] || !MatchQ[reduction,_IBPReductionResultIR],
+    Return[ibpMasterEvaluationFailure["InvalidIBPMasterEvaluationRemainderInputs"],Module]];
   If[id =!= {problem[[1]], "IBPMasterEvaluationRemainder"},
     Return[ibpMasterEvaluationFailure[
       "InvalidIBPMasterEvaluationRemainderID",
@@ -123,7 +119,7 @@ ibpMasterEvaluationRemainderValidation[id_, data_Association] := Module[
       "DuplicateIBPMasterEvaluations"
     ], Module]
   ];
-  masters = record["Masters"];
+  masters = ibpRequiredMasters[problem,reduction];
   If[Sort[Join[evaluationIntegrals, remaining]] =!= Sort[masters] ||
       Length[evaluationIntegrals] + Length[remaining] =!= Length[masters] ||
       ! AllTrue[
@@ -171,7 +167,7 @@ ibpSourceMasterResultValidation[
   If[FailureQ[badEvaluation], Return[badEvaluation, Module]];
   integrals = ibpMasterEvaluationIntegral /@ evaluations;
   If[! DuplicateFreeQ[integrals] ||
-      Sort[integrals] =!= Sort[record["Masters"]] ||
+      Sort[integrals] =!= Sort[ibpRequiredMasters[problem,reduction]] ||
       ! AllTrue[
         evaluations,
         Function[evaluation,

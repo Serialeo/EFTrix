@@ -11,6 +11,22 @@ IntegralReductionRemainder[integral_] := IntegralReductionRemainder[integral,<||
 $integralReductionWorkPath={};
 $integralReductionContinuation=None;
 
+(* Only exact keys of unresolved operations live in this dynamic request
+   scope. No computed values, scientific cache, or persistent stage fields.
+   The collection executor transports the frontier with its continuation,
+   not with the mathematical remainder. A fresh public call gets a new scope. *)
+ClearAll[integralWithEvaluationScope,integralUnresolvedWorkQ,
+  integralRecordUnresolvedWork,$integralUnresolvedWork];
+$integralUnresolvedWork=None;
+SetAttributes[integralWithEvaluationScope,HoldAll];
+integralWithEvaluationScope[body_] := If[AssociationQ[$integralUnresolvedWork],body,
+  Block[{$integralUnresolvedWork=<||>},body]];
+integralUnresolvedWorkQ[key_] := AssociationQ[$integralUnresolvedWork] &&
+  KeyExistsQ[$integralUnresolvedWork,key];
+integralRecordUnresolvedWork[key_] := If[AssociationQ[$integralUnresolvedWork],
+  AssociateTo[$integralUnresolvedWork,key->True];Null,Null];
+
+
 integralReductionCheckFailure[name_String,value_,stage_String] := Module[{failure},
   failure=integralContextFieldFailure[name,value,stage];
   If[FailureQ[failure],Failure["IntegralReductionFailed",
@@ -21,7 +37,8 @@ integralReductionCheckFailure[name_String,value_,stage_String] := Module[{failur
    representation inherits provenance from its caller and needs no accessor. *)
 integralReductionOrigin[data_Association] := Join[
   KeyTake[data,{"Sources","CalculationTarget","AnalyticContext"}],
-  If[KeyExistsQ[data,"SourceBinding"],<|"Sources"->{data["SourceBinding"]}|>,<||>]];
+  If[!KeyExistsQ[data,"Sources"] && KeyExistsQ[data,"SourceBinding"],
+    <|"Sources"->{data["SourceBinding"]}|>,<||>]];
 integralReductionOrigin[_[_,data_Association]] := integralReductionOrigin[data];
 integralReductionOrigin[IntegralReductionInput[_,origin_Association]] := origin;
 integralReductionOrigin[_] := <||>;

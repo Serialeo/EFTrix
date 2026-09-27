@@ -113,7 +113,7 @@ integralSelectMethod[input_,target_Symbol,context_Association,origin_Association
    head. There is no speculative execution, repeated integration or path search. *)
 integralEvaluateMethod[input_,target_Symbol,context_Association] :=
   integralEvaluateMethod[input,target,context,integralReductionOrigin[input]];
-integralEvaluateMethod[input_,target_Symbol,context_Association,origin_Association] := Module[
+integralEvaluateMethod[input_,target_Symbol,context_Association,origin_Association] := integralWithEvaluationScope[Module[
   {plan,contracts},
   plan=integralSelectMethod[input,target,context,origin];
   If[FailureQ[plan],Return[plan]];
@@ -127,7 +127,7 @@ integralEvaluateMethod[input_,target_Symbol,context_Association,origin_Associati
   If[Last[contracts][[2]]=!=target,
     Return[Failure["IntegralMethodTargetMismatch",<|"TargetHead"->target|>]]];
   integralPipelineRun[plan["Input"],plan["Steps"],contracts,context]
-];
+]];
 
 (* Continuations consume the same prepared execution context as admission.
    Steps contain only their mathematical target, never a copied context. *)

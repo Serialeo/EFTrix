@@ -26,10 +26,11 @@ executionWorkerExchange[kernels_List,send_Function,label_String,seconds_] := Mod
 ];
 
 executionWorkerStage[kernels_List,work_Function,cleanup_Function] :=
-  With[{function=work,release=cleanup},executionWorkerExchange[kernels,
+  With[{stage=executionWorkerPacket[0,{work,cleanup}]},executionWorkerExchange[kernels,
     Function[k,Parallel`Developer`Send[k,
-      EFTrix`Private`$EFTrixWorkerFunction=function;
-      EFTrix`Private`$EFTrixWorkerCleanup=release;
+      With[{payload=EFTrix`Private`executionWorkerPacketValue[stage][[2]]},
+        EFTrix`Private`$EFTrixWorkerFunction=payload[[1]];
+        EFTrix`Private`$EFTrixWorkerCleanup=payload[[2]]];
       {"StageReady",$KernelID}]],"StageReady",$executionSession["InitializationTimeSeconds"]]];
 
 executionReleaseWorkerStage[kernels_List] := executionWorkerExchange[kernels,
@@ -42,7 +43,7 @@ executionReleaseWorkerStage[kernels_List] := executionWorkerExchange[kernels,
 
 WithExecutionSession[settings_Association,body_] := Module[
   {workers,workerThreads,controllerThreads,cleanupSeconds,initSeconds,
-   existing={},owned={},launchAttempted=False,launchComplete=False,saved=None,cleanup=True,restored=True,outcome,initialized,launched,identity,fail,tag=Unique["executionSession"]},
+   existing={},owned={},launchAttempted=False,launchComplete=False,saved=None,cleanup=True,restored=True,outcome,initialized,launched,identity,fail,tag=Unique["executionSession",{Temporary}]},
   fail[cause_] := Throw[cause,tag];
   If[$KernelID=!=0 || AssociationQ[$executionSession],Return[Failure["ControllerExecutionSessionRequired",<||>]]];
   If[Complement[Keys[settings],{"ParallelWorkers","WorkerThreads","ControllerThreads",
