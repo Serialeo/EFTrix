@@ -115,8 +115,10 @@ ibpExactDELimitRelation[equation_Equal, symbols_List, assumptions_, limitEvaluat
      Limit knows. Keep this boundary pending while other boundaries fix
      constants; if quadratures remain, the caller evaluates them first. *)
   If[! FreeQ[residual, Inactive[Integrate] | Inactive[Sum]], Return[None]];
-  If[! PolynomialQ[residual, symbols] ||
-      ! AllTrue[CoefficientRules[residual, symbols], Total[First[#]] <= 1 &],
+  (* Once no constants remain, the whole residual is one coefficient.
+     It need not be polynomial in the external parameters. *)
+  If[symbols =!= {} && (! PolynomialQ[residual, symbols] ||
+      ! AllTrue[CoefficientRules[residual, symbols], Total[First[#]] <= 1 &]),
     Return[None]];
   coefficients = Together[Coefficient[residual, #]] & /@ symbols;
   offset = residual /. Thread[symbols -> 0];
@@ -144,12 +146,16 @@ ibpExactDELimitRelation[equation_Equal, symbols_List, assumptions_, limitEvaluat
 ];
 ibpExactDELimitRelation[equation : (True | False), _, _, _] := equation;
 
+(* Return {constant rules, remaining parameter condition}. Eliminating the
+   last constant does not consume the remaining boundary equations: they may
+   restrict parameters, contradict one another, or still contain a limit or
+   quadrature that the caller must evaluate. *)
 ibpExactDEFitConstants[boundaries_List,symbols_List,assumptions_] :=
   ibpExactDEWithLimits[Function[limit,
     ibpExactDEFitConstants[boundaries,symbols,assumptions,limit]]];
 ibpExactDEFitConstants[boundaries_List, symbols_List, assumptions_, limit_] := Module[
   {remaining = symbols, rules = {}, current = boundaries, relations, fixed, step,
-   relation, cache=<||>, result = None},
+   relation, cache=<||>, result = None, unresolved, condition},
   (* An unchanged boundary depends only on the constants it actually contains.
      Eliminating an unrelated constant cannot change that boundary relation. *)
   relation[equation_] := Module[{active,key,value},
@@ -160,10 +166,19 @@ ibpExactDEFitConstants[boundaries_List, symbols_List, assumptions_, limit_] := M
     AssociateTo[cache,key->value];value
   ];
   WithCleanup[
-  While[remaining =!= {},
-    relations = DeleteCases[relation /@ current, None];
-    relations = DeleteCases[Simplify[relations, Assumptions -> assumptions], True];
-    If[MemberQ[relations, False], Break[]];
+  While[True,
+    relations = relation /@ current;
+    unresolved = MemberQ[relations, None];
+    relations = DeleteCases[Simplify[DeleteCases[relations, None],
+      Assumptions -> assumptions], True];
+    If[MemberQ[relations, False],
+      result = Failure["InconsistentDifferentialBoundary", <||>]; Break[]];
+    If[remaining === {},
+      condition = Simplify[And @@ relations, Assumptions -> assumptions];
+      If[! unresolved && ibpExactDEFiniteQ[condition] && analyticConditionStructureQ[condition],
+        result = If[analyticDomainConsistentQ[assumptions && condition],
+          {rules, condition}, Failure["InconsistentDifferentialBoundary", <||>]]];
+      Break[]];
     If[relations === {}, Break[]];
     (* Eliminate affine constants one relation at a time. Solve otherwise
        treats redundant transcendental coefficients (for example shifted
@@ -184,7 +199,7 @@ ibpExactDEFitConstants[boundaries_List, symbols_List, assumptions_, limit_] := M
     current = DeleteCases[current /. step, True];
     remaining = Complement[remaining, First /@ step];
   ];
-  If[remaining === {}, rules, result],
+  result,
   Clear[relation,cache]]
 ];
 
@@ -425,7 +440,9 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
     values = ConstantArray[None, Length[functions]];
     Do[
       blockFunctions = functions[[block[[1]]]];
-      blockBoundaries = Select[boundaries, ! FreeQ[#, Alternatives @@ blockFunctions] &];
+      (* Parameter-only boundaries belong to every block, not to none. *)
+      blockBoundaries = Select[boundaries, ! FreeQ[#, Alternatives @@ blockFunctions] ||
+        FreeQ[#, Alternatives @@ functions] &];
       externalFunctions=Complement[functions,Join[blockFunctions,First/@solved]];
       If[!FreeQ[{equations[[block[[2]]]],blockBoundaries},Alternatives@@externalFunctions],Continue[]];
       blockValues = ibpExactDESolve[equations[[block[[2]]]] /. solved,
@@ -523,6 +540,9 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
       fixed = ibpExactDEFitConstants[boundaryWork, symbols,
         workingAssumptions, limit]];
     If[fixed === None || FailureQ[fixed], Return[fixed]];
+    resultCondition = resultCondition && Last[fixed];
+    workingAssumptions = workingAssumptions && Last[fixed];
+    fixed = First[fixed];
     operationData = ibpExactDEOperationData[
       Simplify[general /. fixed, Assumptions -> workingAssumptions],
       workingAssumptions, operationEvaluator];
