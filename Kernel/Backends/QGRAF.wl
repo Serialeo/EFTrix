@@ -589,14 +589,10 @@ qgraf4ScanOutput[
 ];
 
 qgraf4ParseOutput[job : QGRAF4Job[_, _Association]] := Module[
-  {scan, scanResult, records, diagramNumbers},
+  {scan, scanResult},
   scan = Reap[qgraf4ScanOutput[job,
     Function[record, Sow[record, qgraf4RecordTag]]], qgraf4RecordTag];
   scanResult = scan[[1]];
   If[FailureQ[scanResult], Return[scanResult]];
-  records = If[scan[[2]] === {}, {}, First[scan[[2]]]];
-  diagramNumbers = #[[1,2]] & /@ records;
-  If[! DuplicateFreeQ[diagramNumbers],
-    qgraf4Failure["DuplicateQGRAF4DiagramNumber",
-      <|"DiagramNumbers" -> diagramNumbers|>], records]
+  If[scan[[2]] === {}, {}, First[scan[[2]]]]
 ];

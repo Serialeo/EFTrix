@@ -12,6 +12,7 @@ ClearAll[
   compileRapidityPrescriptionIndex,
   compileRuleDatabaseFromContext,
   compileValidateSourceContract,
+  compileValidatePresentation,
   compileSourceEmissionRules,
   compileSourceRapidityResolution,
   compileRapidityContext,
@@ -477,6 +478,51 @@ compileValidateSourceContract[contract_] := Failure[
   <|"SourceContract" -> contract|>
 ];
 
+(* Presentation is user-declared input. Validate it once before any stage
+   result carries it to the report renderer. *)
+compileValidatePresentation[modelData_Association,contractData_Association,specification_] := Module[
+  {titleQ,notationQ,modelPresentation,sourcePresentation,fields,spaces,parameters,
+   invalidField,invalidSpace,invalidParameter},
+  titleQ[p_] := irPresentationQ[p] &&
+    StringQ[Lookup[p,"Name",None]] && StringTrim[p["Name"]]=!="";
+  notationQ[p_] := irPresentationQ[p] &&
+    (p===<||> || ContainsAll[Keys[p],{"TeX","Name"}]);
+  modelPresentation=Lookup[modelData,"Presentation",<||>];
+  sourcePresentation=Lookup[contractData,"Presentation",<||>];
+  If[!titleQ[modelPresentation],
+    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"Model"|>]]];
+  If[!titleQ[sourcePresentation],
+    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"SourceContract"|>]]];
+  fields=modelData["Fields"];
+  If[!ListQ[fields],
+    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"Fields"|>]]];
+  invalidField=SelectFirst[fields,
+    !MatchQ[#,EFTField[_,_Association]] ||
+      !irPresentationQ[Lookup[#[[2]],"Presentation",<||>]]&,Missing["NotFound"]];
+  If[!MissingQ[invalidField],
+    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"Field",
+      "Object"->HoldForm[invalidField]|>]]];
+  spaces=modelData["AlgebraSpaces"];
+  If[!ListQ[spaces],
+    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"AlgebraSpaces"|>]]];
+  invalidSpace=SelectFirst[spaces,
+    !MatchQ[#,IRAlgebraSpace[_,_Association]] ||
+      !irPresentationQ[Lookup[#[[2]],"Presentation",<||>]]&,Missing["NotFound"]];
+  If[!MissingQ[invalidSpace],
+    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"AlgebraSpace",
+      "Object"->HoldForm[invalidSpace]|>]]];
+  parameters=Cases[
+    {Lookup[modelData,"Parameters",<||>],Lookup[specification[[2]],"Parameters",{}],
+     Lookup[specification[[2]],"Regulators",{}],contractData},
+    _IRScalarParameter|_IRExternalVector,Infinity];
+  invalidParameter=SelectFirst[parameters,
+    !notationQ[Lookup[Last[#],"Presentation",<||>]]&,Missing["NotFound"]];
+  If[!MissingQ[invalidParameter],
+    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"ParameterOrVector",
+      "Object"->HoldForm[invalidParameter]|>]]];
+  True
+];
+
 compileSourceEmissionRules[
   modelData_Association,
   SourceContract[contractID_, contractData_Association]
@@ -854,6 +900,7 @@ compileMatrixElementProblemWithContext[
     specification,
     specificationID,
     sourceContractValidation,
+    presentationValidation,
     sourceEmissionRules,
     candidateModelData,
     candidateModel,
@@ -874,6 +921,8 @@ compileMatrixElementProblemWithContext[
   specificationID = context["SpecificationID"];
   sourceContractValidation = compileValidateSourceContract[contract];
   If[FailureQ[sourceContractValidation], Return[sourceContractValidation]];
+  presentationValidation = compileValidatePresentation[modelData,contract[[2]],specification];
+  If[FailureQ[presentationValidation], Return[presentationValidation]];
   sourceEmissionRules = compileSourceEmissionRules[modelData, contract];
   If[FailureQ[sourceEmissionRules], Return[sourceEmissionRules]];
   candidateModelData = Join[

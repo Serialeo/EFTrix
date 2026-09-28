@@ -20,7 +20,7 @@
    not of this form; no approximation is made. *)
 
 ClearAll[ibpLightConeVectorDot, ibpLightConeBasisDot, ibpLightConeFrame,
-  ibpLightConeQuadraticForm, ibpLightConeFormSign, ibpLightConeSector,
+  ibpLightConeQuadraticForm, ibpLightConeFormSign, ibpLightConeSector, ibpLightConeTransverseContraction,
   ibpLightConeKK, ibpLightConeKE];
 
 ibpLightConeBasisDot[ibpLightConeN, ibpLightConeNb, alpha_, _] := alpha;
@@ -36,6 +36,9 @@ ibpLightConeBasisDot[ibpLightConeE[m_], ibpLightConeE[k_], _, gram_] := gram[[m,
 ibpLightConeVectorDot[u_Association, v_Association, alpha_, gram_] := Total[Flatten[
   KeyValueMap[Function[{bu, cu}, KeyValueMap[Function[{bv, cv},
     cu cv ibpLightConeBasisDot[bu, bv, alpha, gram]], v]], u]]];
+
+ibpLightConeTransverseContraction[left_,matrix_,right_,gram_] :=
+  If[gram==={},0,Tr[Transpose[left].matrix.right.gram]];
 
 (* Euclidean quadratic form kappa.A.kappa + 2 Sum_i (B_i,kappa_i) + constant, with
    B_i = Sum_b F[[i,b]]/2 e_b over the independent transverse externals. *)
@@ -66,9 +69,10 @@ ibpLightConeFormSign[form_Association, gram_, assumptions_] := Module[
     # === 0 || TrueQ[Simplify[# >= 0, assumptions]] &];
   block = Last@SortBy[Select[Subsets[rows, {1, Length[rows]}], Together[Det[A[[#, #]]]] =!= 0 &], Length];
   rest = Complement[Range[Length[A]], block];
-  If[rest =!= {} && Together[F[[rest]] - A[[rest, block]].Inverse[A[[block, block]]].F[[block]]] =!=
+  If[rest =!= {} && gram =!= {} && Together[F[[rest]] - A[[rest, block]].Inverse[A[[block, block]]].F[[block]]] =!=
       ConstantArray[0, {Length[rest], Length[First[F]]}], Return[None]];
-  min = Together[constant - Tr[(F[[block]].gram.Transpose[F[[block]]]/4).Inverse[A[[block, block]]]]];
+  min = Together[constant - ibpLightConeTransverseContraction[
+    F[[block]],Inverse[A[[block,block]]],F[[block]],gram]/4];
   Which[
     semidefinite[A] && (min === 0 || TrueQ[Simplify[min >= 0, assumptions]]), 1,
     semidefinite[-A] && (min === 0 || TrueQ[Simplify[min <= 0, assumptions]]), -1,
@@ -120,9 +124,9 @@ ibpLightConeFrame[problem_IBPReductionProblemIR, integral_IBPIntegralIR, choice_
   basis = {};
   Do[If[MatrixRank[transverseGram[[Append[basis, m], Append[basis, m]]]] > Length[basis], AppendTo[basis, m]],
     {m, externalCount}];
-  transverse = Table[If[MemberQ[basis, m], <|ibpLightConeE[m] -> 1|>,
+  transverse = If[basis==={},ConstantArray[<||>,externalCount],Table[If[MemberQ[basis, m], <|ibpLightConeE[m] -> 1|>,
       AssociationThread[ibpLightConeE /@ basis,
-        Together /@ (Inverse[transverseGram[[basis, basis]]].transverseGram[[basis, m]])]], {m, externalCount}];
+        Together /@ (Inverse[transverseGram[[basis, basis]]].transverseGram[[basis, m]])]], {m, externalCount}]];
   nComponents = Table[Unique["EFTrix`Private`lightConeNE$", {Temporary}], externalCount];
   vectors = Table[Join[<|ibpLightConeN -> dot[external[[m]], nb]/alpha,
       ibpLightConeNb -> nComponents[[m]]/alpha|>, transverse[[m]]], {m, externalCount}];
@@ -210,7 +214,7 @@ ibpLightConeFrame[problem_IBPReductionProblemIR, integral_IBPIntegralIR, choice_
   <|"NullDirection" -> nb, "Alpha" -> alpha, "Free" -> free, "ASolution" -> aSolution,
     "Energies" -> energies, "CutJacobian" -> jacobian, "Mellin" -> mellin, "Linear" -> linearForms,
     "Uncut" -> forms, "Constraint" -> constraint, "BasisA" -> (aSymbols /. aSolution),
-    "CutScales" -> cutScales, "LoopJacobian" -> 1/Abs[Det[cutMatrix[[chosen]]]],
+    "CutScales" -> cutScales, "LoopJacobian" -> Abs[Det[cutMatrix[[chosen]]]]^-data["Dimension"],
     "Gram" -> euclidean, "Loops" -> loopCount, "Dimension" -> data["Dimension"]|>,
   ibpLightConeFrame]
 ];
@@ -266,10 +270,10 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
   If[U === 0, Return[None]];
   adjugate = Together[U Inverse[A]];
   m = Length[linear];
-  W = Table[Together[Tr[Transpose[linear[[i, "F"]]].adjugate.linear[[j, "F"]].gram]], {i, m}, {j, m}];
-  v = Table[Together[U linear[[i, "C"]] - Tr[Transpose[linear[[i, "F"]]].adjugate.B.gram]], {i, m}];
+  W = Table[Together[ibpLightConeTransverseContraction[linear[[i,"F"]],adjugate,linear[[j,"F"]],gram]], {i, m}, {j, m}];
+  v = Table[Together[U linear[[i, "C"]] - ibpLightConeTransverseContraction[linear[[i,"F"]],adjugate,B,gram]], {i, m}];
   V = If[m === 0, 1, Together[Det[W]]];
-  F = Together[V (U constant - Tr[Transpose[B].adjugate.B.gram]) + If[m === 0, 0, v.(Together[Det[W] Inverse[W]]).v]];
+  F = Together[V (U constant - ibpLightConeTransverseContraction[B,adjugate,B,gram]) + If[m === 0, 0, v.(Together[Det[W] Inverse[W]]).v]];
   total = Total[Lookup[schwinger, "Power"]];
   omega = total - loops d/2 + m/2;
   integrand = Times @@ MapThread[#1^(#2 - 1) &, {xi, Lookup[schwinger, "Power"]}] *
@@ -278,6 +282,8 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
   {<|"Conditions" -> analyticConditionList[And @@ parameterConditions],
     "Support" -> IRPositiveEnergyTheta[Expand[orientation frame["NullDirection"]]],
     "Prefactor" -> prefactor scalar, "Integrand" -> integrand, "Projective" -> xi,
+    "ConvergenceConditions" -> Re[d]>0 && Re[omega]>0 &&
+      And@@Thread[(Re /@ Lookup[schwinger,"Power"])>0],
     "Fraction" -> If[frame["Free"] === {}, None, {a, First[lower], First[upper]}],
     "Mellin" -> If[frame["Mellin"] === None, None,
       <|"Variable" -> ibpLightConeMellin, "Scale" -> constraintSign frame["Mellin"]["Scale"]|>],

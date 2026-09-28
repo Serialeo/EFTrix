@@ -2,7 +2,7 @@
    The renderer has no model/process-name dispatch and never evaluates an
    integral. Unsupported semantic objects fail rather than leaking program
    names into a report. *)
-ClearAll[reportKey,reportPresentation,reportDeclarations,reportDeclarationsQ,
+ClearAll[reportKey,reportPresentation,reportDeclarations,
   reportInitialize,reportRegister,reportName,reportLocalName,reportTeX,
   reportFactors,reportProduct,reportSum,reportBoundary,reportFunction,reportHypergeometric,reportAffineScalar,
   reportMath,reportDisplay,reportHTMLTable,reportDocument,reportNavigation,reportSource,
@@ -34,24 +34,10 @@ reportDeclarations[problem_CompiledMatrixElementProblem] := Module[
     "Symbols"->DeleteDuplicates@Flatten[Lookup[reportPresentation[#],"Symbols",{}]&/@spaces,1],
     "Fields"->fields,
     "Spaces"->Select[spaces,Lookup[#[[2]],"AlgebraKind",None]==="Bilinear"&]|>;
-  If[reportDeclarationsQ[result],result,Failure["InvalidStagePresentationDeclarations",<||>]]
+  result
 ];
-reportDeclarationsQ[d_Association] :=
-  Sort[Keys[d]]===Sort[{"Model","Source","Positions","Parameters","Symbols","Fields","Spaces"}] &&
-  irPresentationQ[d["Model"]] && irPresentationQ[d["Source"]] &&
-  AssociationQ[d["Positions"]] && Sort[Keys[d["Positions"]]]==={"AntiT","T"} &&
-  MatchQ[d["Parameters"],{(_IRScalarParameter|_IRExternalVector)...}] &&
-  AllTrue[d["Parameters"],irPresentationQ[reportPresentation[#]]&] &&
-  ListQ[d["Symbols"]] && AllTrue[d["Symbols"],irPresentationSymbolQ] &&
-  MatchQ[d["Fields"],{___Association}] &&
-  AllTrue[d["Fields"],Sort[Keys[#]]==={"Field","Presentation"} && irPresentationQ[#["Presentation"]]&] &&
-  MatchQ[d["Spaces"],{___IRAlgebraSpace}] &&
-  AllTrue[d["Spaces"],irPresentationQ[reportPresentation[#]]&];
-reportDeclarationsQ[_] := False;
 
 reportRegister[expression_,p_Association] := Module[{key=reportKey[expression],previous},
-  If[!irPresentationQ[KeyDrop[p,"Expression"]] || !ContainsAll[Keys[p],{"TeX","Name"}],
-    Throw[Failure["DeclaredPhysicalNotationRequired",<|"Object"->HoldForm[expression]|>],reportTag]];
   previous=Lookup[$reportNames,key,None];
   If[AssociationQ[previous] && previous["TeX"]=!=p["TeX"],
     Throw[Failure["ConflictingDeclaredNotation",<||>],reportTag]];
@@ -300,8 +286,6 @@ reportFieldLegend[fields_List,d_Association] := Module[{rows},
 ];
 
 reportSource[d_Association] := Module[{s=d["Source"],model=d["Model"]},
-  If[!KeyExistsQ[s,"Name"] || !KeyExistsQ[model,"Name"],
-    Throw[Failure["DeclaredPhysicalReportTitleRequired",<||>],reportTag]];
   "<p class='eyebrow'>"<>graphReportEscape[model["Name"]]<>"</p><h1>"<>
     graphReportEscape[s["Name"]]<>"</h1><p>"<>graphReportEscape[Lookup[s,"Description",""]]<>"</p>"<>
     StringJoin[reportDisplay/@Lookup[s,"Definitions",{}]]<>

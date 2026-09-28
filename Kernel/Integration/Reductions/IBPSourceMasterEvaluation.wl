@@ -3,19 +3,28 @@
    only equivalent mathematical family data share a job. *)
 ClearAll[ibpSourceMasterEvaluationPrepare,ibpSourceMasterEvaluationEvaluate,
   ibpSourceMasterCollectionPrepare,ibpSourceMasterCollectionEvaluate,ibpSourceMasterAssemblyData,
-  ibpSourceMasterAssembleSource];
+  ibpSourceMasterCollectionContinue,ibpSourceMasterAssembleSource,
+  ibpSourceMasterExhaustedKey,ibpSourceMasterExhaustedWork];
 DefineIntegralReduction["IBPSourceMasterEvaluation",<|
   "Input"->IBPSourceEvaluationRemainderIR,"Priority"->50,
   "Prepare"->ibpSourceMasterEvaluationPrepare,"Evaluate"->ibpSourceMasterEvaluationEvaluate,
   "Collection"-><|"Prepare"->ibpSourceMasterCollectionPrepare,
-    "Evaluate"->ibpSourceMasterCollectionEvaluate,"AssemblyData"->ibpSourceMasterAssemblyData,
+    "Evaluate"->ibpSourceMasterCollectionEvaluate,"Continue"->ibpSourceMasterCollectionContinue,
+    "AssemblyData"->ibpSourceMasterAssemblyData,
     "Assemble"->ibpSourceMasterAssembleSource|>|>];
+
+(* The outer source router may decline its own unchanged, fully exhausted
+   operation. This is recorded only AFTER all master candidates have run;
+   it is never consulted by the master scheduler or by individual methods. *)
+ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=
+  ibpSourceMasterExhaustedWork[ibpMasterWorkKey[problem,reduction,
+    SortBy[known,ibpMasterEvaluationIntegral],requirements,execution,ibpMasterEvaluatorDefinitions[]]];
 
 ibpSourceMasterEvaluationPrepare[input_IBPSourceEvaluationRemainderIR,context_Association] := Module[
   {data=input[[2]],execution=KeyTake[context,{"IBPBackend","AnalyticBackend"}],net,requirements,known},
   If[!KeyExistsQ[execution,"AnalyticBackend"],Return[None]];
   If[AllTrue[data["MasterResults"],ListQ[#] || integralUnresolvedWorkQ[
-      ibpMasterWorkKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
+      ibpSourceMasterExhaustedKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
         KeyTake[#[[2]],{"Normalization","KinematicConditions"}],execution]]&],Return[None]];
   (* The current source producer already contracted these coefficients.
      Admission only consumes them; a later basis change is contracted at
@@ -81,10 +90,16 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
 
 ibpSourceMasterCollectionEvaluate[input_Association] := ibpMasterEvaluationJob[input];
 
+ibpSourceMasterCollectionContinue[context_Association,results_List] := integralWithEvaluationScope[Module[{plan},
+  plan=ibpMasterEvaluationAccept[context["Plan"],results];If[FailureQ[plan],Return[plan]];
+  <|"Inputs"->plan["Jobs"],"Context"->Append[context,"Plan"->plan],
+    "UnresolvedWork"->Keys[$integralUnresolvedWork]|>
+]];
+
 (* Each source needs only the shared evaluations of its own member problems. *)
 ibpSourceMasterAssemblyData[context_Association,results_List,count_Integer] := Module[
   {entries=ConstantArray[{},count],classes=context["Classes"],member,itemResults,items=context["Plan"]["Items"]},
-  itemResults=ibpMasterEvaluationAssemble[context["Plan"],results];
+  itemResults=ibpMasterEvaluationAssemble[context["Plan"]];
   If[FailureQ[itemResults],Return[itemResults]];
   Do[member=classes[[c,"Members",j]];
     AppendTo[entries[[member["InputIndex"]]],<|"Member"->member,
@@ -119,7 +134,8 @@ ibpSourceMasterAssembleSource[data_Association,prepared_Association] := Module[
       ev=IBPMasterEvaluationRemainderIR[{problem[[1]],"IBPMasterEvaluationRemainder"},<|
         "Problem"->problem,"Reduction"->newData[[j]],"Evaluations"->known,"RemainingMasters"->remaining,
         "Normalization"->requirements[[pidx,"Normalization"]],"KinematicConditions"->requirements[[pidx,"KinematicConditions"]]|>];
-      ibpRememberMasterRemainder[ev,prepared["Execution"]];ev],
+      integralRecordUnresolvedWork[ibpSourceMasterExhaustedKey[problem,newData[[j]],known,
+        requirements[[pidx]],prepared["Execution"]]];ev],
     {j,Length[newData]},{problem,{projection[[2,"Problems",j]]}}];masterResults=Flatten[masterResults,1];
   If[FreeQ[masterResults,_IBPMasterEvaluationRemainderIR,{1}],
     ibpFinishSourceEvaluation[projection,newData,masterResults,prepared["RemainingIntegralData"]],
@@ -130,7 +146,9 @@ ibpSourceMasterAssembleSource[data_Association,prepared_Association] := Module[
 
 ibpSourceMasterEvaluationEvaluate[prepared_Association] := integralWithEvaluationScope[Module[{collection,results},
   collection=ibpSourceMasterCollectionPrepare[{prepared}];If[FailureQ[collection],Return[collection]];
-  results=Table[With[{value=ibpSourceMasterCollectionEvaluate[item]},If[FailureQ[value],Return[value,Module]];value],{item,collection["Inputs"]}];
-  With[{data=ibpSourceMasterAssemblyData[collection["Context"],results,1]},
+  While[collection["Inputs"]=!={},
+    results=Table[With[{value=ibpSourceMasterCollectionEvaluate[item]},If[FailureQ[value],Return[value,Module]];value],{item,collection["Inputs"]}];
+    collection=ibpSourceMasterCollectionContinue[collection["Context"],results];If[FailureQ[collection],Return[collection]]];
+  With[{data=ibpSourceMasterAssemblyData[collection["Context"],{},1]},
     If[FailureQ[data],data,ibpSourceMasterAssembleSource[First[data],prepared]]]
 ]];

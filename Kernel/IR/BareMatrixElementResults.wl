@@ -3,6 +3,5 @@
 ClearAll[BareMatrixElementValue];
 
 BareMatrixElementValue[BareMatrixElementResult[data_Association]] :=
-  If[MatchQ[Lookup[data,"MatrixElement",None],BareMatrixElementIR["IntegratedBareMatrixElement",_Association]],
-    data["MatrixElement"],Failure["BareMatrixElementValueRequired",<||>]];
+  data["MatrixElement"];
 BareMatrixElementValue[___] := Failure["BareMatrixElementResultRequired",<||>];

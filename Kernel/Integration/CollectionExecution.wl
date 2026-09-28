@@ -6,10 +6,12 @@ ClearAll[integralExecutionState,integralExecutionSourcePackets,integralExecution
   integralExecuteCollection,integralExecutionAssociate,integralExecutionDrop,
   integralExecutionBinding,integralExecutionPlan,integralExecutionCollect,integralExecutionComplete,
   integralExecutionAcceptCollection,integralExecutionAssemblePackets,integralCollectionContinue,
+  integralExecutionContinueCollection,
   integralExecutionRun,integralExecutionRuntimeRules,integralResumeCollections];
 SetAttributes[{integralExecutionSourcePackets,integralExecutionSealSources,
   integralExecutionRegister,integralExecutionAccept,integralExecutionPlan,integralExecutionCollect,
   integralExecutionComplete,integralExecutionAcceptCollection,
+  integralExecutionContinueCollection,
   integralExecutionAssociate,integralExecutionDrop},HoldFirst];
 
 (* Bare forwards a nested Part of its streaming state. Normalize that lvalue
@@ -120,6 +122,27 @@ integralExecutionAssemblePackets[group_Association,id_Integer,target_Symbol] := 
       "UnresolvedWork"->group["UnresolvedWork"]|>|>,{k,Length[data]}]
 ];
 
+(* A collection may have dependent rounds. The controller accepts a complete
+   round before exposing the next batch; workers still run independent items
+   through the same bounded queue. Final source assembly remains separate. *)
+integralExecutionContinueCollection[state_,group_Association,id_Integer] := integralWithEvaluationScope[Module[
+  {current=group,operations,continued,inputs},
+  operations=$integralReductionModules[current["Method"]]["Collection"];
+  Scan[integralRecordUnresolvedWork,current["UnresolvedWork"]];
+  If[KeyExistsQ[operations,"Continue"],
+    continued=operations["Continue"][current["Context"],Values[KeySort[current["Results"]]]];
+    If[FailureQ[continued],Return[continued]];
+    inputs=continued["Inputs"];
+    current=Join[current,<|"Context"->continued["Context"],"ItemCount"->Length[inputs],"Results"-><||>,
+      "UnresolvedWork"->DeleteDuplicates@Join[current["UnresolvedWork"],Lookup[continued,"UnresolvedWork",{}]]|>];
+    integralExecutionAssociate[state[["ActiveCollections"]],id->current];
+    If[inputs=!={},Return[Table[<|"Kind"->"CollectionEvaluate","SourceIndices"->current["SourceIndices"],
+      "CollectionID"->id,"ItemIndex"->i,"Input"->inputs[[i]],
+      "Definition"-><|"Method"->current["Method"],"UnresolvedWork"->current["UnresolvedWork"]|>|>,
+      {i,Length[inputs]}]]]];
+  integralExecutionAssemblePackets[current,id,state["ResultHead"]]
+]];
+
 integralExecutionAcceptCollection[state_,work_Association,value_] := Module[
   {id=work["CollectionID"],group,inputs,count,index},
   group=state["ActiveCollections"][id];
@@ -134,7 +157,7 @@ integralExecutionAcceptCollection[state_,work_Association,value_] := Module[
           id->Join[KeyDrop[group,{"ItemCount","Results","Assembled"}],<|"Inputs"->inputs|>]];
         Return[{}]];
       integralExecutionAssociate[state[["ActiveCollections"]],id->group];
-      If[count===0,Return[integralExecutionAssemblePackets[group,id,state["ResultHead"]]]];
+      If[count===0,Return[integralExecutionContinueCollection[state,group,id]]];
       Table[<|"Kind"->"CollectionEvaluate","SourceIndices"->group["SourceIndices"],
         "CollectionID"->id,"ItemIndex"->i,"Input"->inputs[[i]],
         "Definition"-><|"Method"->group["Method"],"UnresolvedWork"->group["UnresolvedWork"]|>|>,{i,count}],
@@ -143,7 +166,7 @@ integralExecutionAcceptCollection[state_,work_Association,value_] := Module[
       AssociateTo[group[["Results"]],index->value];
       integralExecutionAssociate[state[["ActiveCollections"]],id->group];
       If[Length[group["Results"]]===group["ItemCount"],
-        integralExecutionAssemblePackets[group,id,state["ResultHead"]],{}],
+        integralExecutionContinueCollection[state,group,id],{}],
     "CollectionAssemble",
       index=work["ItemIndex"];
       AssociateTo[group[["Assembled"]],index->value];
@@ -280,7 +303,7 @@ integralResumeCollections[paused_Association,context_Association,workers_Integer
     state[["PendingEvaluations"]]=Join[state["PendingEvaluations"],
       AssociationThread[group["SourceIndices"],True]];
     If[c["Inputs"]==={},
-      With[{assembly=integralExecutionAssemblePackets[group,id,target]},
+      With[{assembly=integralExecutionContinueCollection[state,group,id]},
         If[FailureQ[assembly],Return[assembly,Module]];packets=Join[packets,assembly]];Continue[]];
     packets=Join[packets,
       Table[<|"Kind"->"CollectionEvaluate","SourceIndices"->group["SourceIndices"],

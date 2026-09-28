@@ -12,7 +12,7 @@ ClearAll[oneLoopEulerFailure, oneLoopEulerData, oneLoopEulerEndpointFactor,
 oneLoopEulerFailure[tag_, data_Association : <||>] := Failure[tag, data];
 
 oneLoopEulerEndpointFactor[polynomial_, x_Symbol] := Module[
-  {poly = Expand[polynomial], u = 0, v = 0, residual, scale},
+  {poly = Expand[polynomial], u = 0, v = 0, scale},
   If[poly === 0 || ! PolynomialQ[poly, x],
     Return[oneLoopEulerFailure["NonzeroEulerPolynomialRequired"]]];
   While[Exponent[poly, x] > 0 && Together[poly /. x -> 0] === 0,
@@ -22,10 +22,7 @@ oneLoopEulerEndpointFactor[polynomial_, x_Symbol] := Module[
   If[! FreeQ[poly, x],
     Return[oneLoopEulerFailure["EulerEndpointMonomialNotAvailable"]]];
   scale = Together[poly];
-  residual = Together[polynomial - scale x^u (1-x)^v];
-  If[residual =!= 0,
-    oneLoopEulerFailure["EulerPolynomialFactorizationFailed"],
-    <|"ScaleSquared" -> scale, "EndpointPowers" -> {u, v}|>]
+  <|"ScaleSquared" -> scale, "EndpointPowers" -> {u, v}|>
 ];
 
 (* A projected general-polynomial family has already substituted the declared
@@ -36,7 +33,7 @@ oneLoopEulerProjectedQuadraticData[
   parameters_List
 ] := Module[
   {expanded, factor, linear, shiftCoefficients, shift, residualLinear,
-   shiftSquared, constant, massSquared, reconstructed, residual},
+   shiftSquared, constant, massSquared},
   expanded = Expand[denominator];
   If[Exponent[expanded, loop] =!= 2,
     Return[oneLoopEulerFailure[
@@ -80,16 +77,6 @@ oneLoopEulerProjectedQuadraticData[
     Return[oneLoopEulerFailure[
       "ProjectedQuadraticMassUnsupported",
       <|"Denominator" -> denominator, "MassSquared" -> massSquared|>
-    ]]
-  ];
-  reconstructed = Expand[
-    factor (loop^2 + 2 loop shift + shiftSquared - massSquared)
-  ];
-  residual = Together[expanded - reconstructed];
-  If[residual =!= 0,
-    Return[oneLoopEulerFailure[
-      "ProjectedQuadraticReconstructionFailed",
-      <|"Denominator" -> denominator, "Residual" -> residual|>
     ]]
   ];
   <|

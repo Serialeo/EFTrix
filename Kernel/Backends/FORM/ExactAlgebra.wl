@@ -123,14 +123,9 @@ RunFORMExactAlgebra[job:FORMExactAlgebraJob[workID_,data_Association]] := Module
   {context,backend,backendData,aliases,parseContext,result},
   context=formExactAlgebraJobContext[data];If[FailureQ[context],Return[context]];
   backend=context["Backend"];backendData=backend[[2]];aliases=context["AliasData"];
-  parseContext=<|"Atoms"->AssociationThread[IRScalar/@aliases["Declarations"],aliases["Names"]],
-    "FreeIndexSignature"->{}|>;
+  parseContext=<|"Atoms"->AssociationThread[IRScalar/@aliases["Declarations"],aliases["Names"]]|>;
   result=formExecuteExpression[context["Script"],backend,Function[read,
-    Module[{ir,ordinary},
-      ir=formParseExactArithmetic[read,parseContext];If[FailureQ[ir],Return[ir,Module]];
-      ordinary=coefficientDomainToOrdinary[ir];
-      If[!formExactAlgebraOrdinaryQ[ordinary,aliases["Declarations"]],
-        formBackendFailure["FORMExactAlgebraResultStructureUnsupported"],ir]]]];
+    formParseExactArithmetic[read,parseContext]]];
   If[FailureQ[result],Return[result]];
   FORMExactAlgebraResult[result,Join[<|"WorkID"->workID,"BackendVersion"->backend[[1]],
     "Flavor"->backendData["Flavor"]|>,

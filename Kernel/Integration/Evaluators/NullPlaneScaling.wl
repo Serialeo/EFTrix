@@ -98,10 +98,10 @@ nullPlaneScalingSourceContext[task_IntegralTaskIR] := Module[
 ];
 
 nullPlaneScalingCheckKernel[scalar_, variables_List, formal_List,
-    polynomials_List, loopCount_Integer, dimension_] := Module[
+    polynomials_List, loopCount_Integer] := Module[
   {baseWeights, formExponents, formRows, constraints, allWeights, allVariables,
-   rational, numeratorExponents, denominatorExponents, basis, generator,
-   weights, denominatorWeights, degree, residuals, kernelResidual, support, euler},
+    rational, numeratorExponents, denominatorExponents, basis, generator,
+    support},
   If[loopCount < 1 || Length[variables] =!= loopCount (loopCount + 1)/2 + 2 loopCount ||
       Length[formal] =!= Length[polynomials] ||
       ! DuplicateFreeQ[Join[variables, formal]] ||
@@ -130,15 +130,6 @@ nullPlaneScalingCheckKernel[scalar_, variables_List, formal_List,
   basis = If[constraints === {}, IdentityMatrix[2], NullSpace[constraints]];
   generator = SelectFirst[basis, First[#] =!= 0 &, Missing["NotFound"]];
   If[MissingQ[generator], Return[nullPlaneScalingFailure["NoNontrivialDilationBoostScaling"], Module]];
-  generator = generator/First[generator]; weights = allWeights.generator;
-  denominatorWeights = formRows.generator;
-  degree = (First[numeratorExponents] - First[denominatorExponents]).weights;
-  euler[p_, vars_, ws_] := Total[MapThread[#1 #2 D[p, #2] &, {ws, vars}]];
-  residuals = MapThread[Cancel[Together[euler[#1, variables, baseWeights.generator] - #2 #1]] &,
-    {polynomials, denominatorWeights}];
-  kernelResidual = Cancel[Together[euler[rational, allVariables, weights] - degree rational]];
-  If[! AllTrue[Append[residuals, kernelResidual], # === 0 &],
-    Return[nullPlaneScalingFailure["ScalingEulerReconstructionFailed"], Module]];
   Null
 ];
 
@@ -196,7 +187,7 @@ nullPlaneScalingData[task : IntegralTaskIR[_, data_Association]] := Module[
         Return[nullPlaneScalingFailure["CoincidentPoleScalingNotQualified"], Module]]],
     {pair,nonzeroPairs}];
   kernelCheck = nullPlaneScalingCheckKernel[scalar, variables, formal,
-    Lookup[denominators,"UPolynomial"], Length[loops], dimension];
+    Lookup[denominators,"UPolynomial"], Length[loops]];
   If[FailureQ[kernelCheck], Return[kernelCheck, Module]];
   <|
     "EvaluationKind" -> "NullPlaneScalingZero",

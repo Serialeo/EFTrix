@@ -8,7 +8,7 @@ ClearAll[formCliffordContext, formCliffordExecute,
   formReduceClosedCliffordNetwork];
 
 formCliffordContext[expression_] := Catch[Module[
-  {spaces = {}, collect, vectorSpaces, vs, dimension, signature, freeIndices,
+  {spaces = {}, collect, vectorSpaces, vs, dimension, freeIndices,
    atoms = <||>, vectors = <||>, indices = <||>, scalarSymbols = <||>,
    namesBySymbol = <||>, coefficientAtom, scalarSymbol, atom, vector, index,
    ordinaryScalar, ordinary, ordinaryRender, coefficient, render, slashed,
@@ -30,9 +30,7 @@ formCliffordContext[expression_] := Catch[Module[
     fail["FORMCliffordSymmetricBilinearSpaceRequired", <|"Space" -> vs|>]];
   dimension = Lookup[algebraSpaceData[vs], "Dimension", Missing["NotDeclared"]];
   If[MissingQ[dimension], fail["FORMCliffordDimensionRequired", <|"Space" -> vs|>]];
-  signature = algebraIndexSignature[expression];
-  freeIndices = signature["Free"];
-
+  freeIndices = algebraIndexSignature[expression]["Free"];
   atom[e_] := If[KeyExistsQ[atoms, e], atoms[e],
     With[{name = "ec" <> ToString[Length[atoms] + 1]},
       AssociateTo[atoms, e -> name]; name]];
@@ -115,9 +113,9 @@ formCliffordContext[expression_] := Catch[Module[
   ];
   (* Materialize source-ordered subwords from children to parents. Each
      occurrence keeps its own trace line and index names; no cross-line
-     sharing, reordering or cyclic trace identity is used. The full source
-     index signature above rejects conflicting bound scopes before any
-     subword can be evaluated. Shared free indices remain available for
+     sharing, reordering or cyclic trace identity is used. The source
+     algebra signature rejects conflicting bound scopes before any
+     subword can be evaluated and supplies the shared free indices for
      contraction when the parent word is assembled. *)
   bindWord[body_String] := With[{name = "eftSub" <> ToString[++dagIndex]},
     AppendTo[dagDefinitions, <|"Name" -> name, "Body" -> body|>]; name];
@@ -218,8 +216,7 @@ formCliffordContext[expression_] := Catch[Module[
     pairRules, {"id " <> dim <> "=efrat(" <> dim <> ",1);"}, vectorRules, metricRules,
     {".sort", "PolyRatFun efrat;", "Multiply efrat(1,1);", ".sort",
       "#write \"EFTrixFORMBEGIN:%E:EFTrixFORMEND\",EFTrixExpression", ".end", ""}], "\n"];
-  <|"Script" -> script, "Atoms" -> atoms, "FreeIndexSignature" ->
-    algebraFreeIndexSignature[freeIndices], "TraceCount" -> traceCount|>
+  <|"Script" -> script, "Atoms" -> atoms, "TraceCount" -> traceCount|>
 ], algebraFailureTag];
 
 (* Execution and the arithmetic stream parser are shared with exact algebra. *)

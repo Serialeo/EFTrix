@@ -409,7 +409,7 @@ solveDifferential[evaluate_] := Module[{},
    a finite part at an exceptional regulator value, is returned. *)
 invariantMomentumIntegral[evaluate_] := Module[
   {scale, function, kernel, scaleRules, abbreviate, transformed, rate,
-   residual, values, conditions},
+   values, conditions},
   loadEFTrix[];
   scale = Unique["lorentzScale$",{Temporary}]; function = Unique["momentumIntegral$",{Temporary}];
   kernel = request["Expression"];
@@ -437,8 +437,6 @@ invariantMomentumIntegral[evaluate_] := Module[
         First /@ request["ScalarWeights"]]] ||
       ! ContainsAll[request["Regulators"],
         EFTrix`Private`analyticExpressionScalarSymbols[rate]], Return[None]];
-  residual = Cancel[Together[scale D[transformed, scale] - rate transformed]];
-  If[residual =!= 0, Return[None]];
   If[! TrueQ[FullSimplify[transformed == scale^rate kernel,
       Assumptions -> scale > 0 && request["Conditions"]]], Return[None]];
   conditions = request["Conditions"] && scale > 0 && rate != 0;

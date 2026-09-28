@@ -1,7 +1,7 @@
 (* Structure-driven analytic evaluation of the masters declared by exact IBP
    reductions. A set of reductions is first planned in memory, without any
    backend call: whole-basis methods declare whether their mathematical form
-   applies, and every remaining master is identified with its canonical
+   applies, and every master is identified with its canonical
    integral so that equal integrals of different families are evaluated once.
    The planned backend work then runs in bounded batches, and each value is
    mapped back to every member through the canonical symbol bijection.
@@ -12,16 +12,24 @@ ClearAll[
   ibpDefineMasterEvaluator,
   ibpDefineMasterIntegralEvaluator,
   ibpMasterEvaluatorDefinitions,
-  ibpMasterIntegralEvaluatorDefinitions,
   ibpMasterEvaluationRequirements,
   ibpMasterEvaluationConditions,
   ibpMasterExecutionContext,
-  ibpMasterWorkKey, ibpRememberMasterRemainder,
-  ibpMasterEvaluationWork,
+  ibpMasterWorkKey, ibpMasterJobWorkKey, ibpMasterEvaluationWork, ibpMasterWorkSymbol,
   ibpMasterEvaluationPlan, ibpMasterEvaluationJob, ibpMasterEvaluationAssemble,
+  ibpMasterEvaluationNext, ibpMasterEvaluationAccept, ibpMasterEvaluationValues,
+  ibpMasterEvaluationRefresh,
   ibpMasterEvaluate, ibpMasterPlanLog, ibpMapCanonicalEvaluation,
   ibpOrderMasterEvaluations,
   EvaluateIBPMasters
+];
+
+ibpMasterJobWorkKey[job_Association] := If[job["Kind"]==="Basis",
+  With[{item=job["ItemData"]},ibpMasterWorkKey["Basis",job["Method"],item["Problem"][[2]],item["Reduction"][[2]],
+    SortBy[item["Known"],ibpMasterEvaluationIntegral],item["Requirements"],item["Execution"],
+    $ibpMasterEvaluators[job["Method"]],job["Plan"]]],
+  ibpMasterWorkKey["Integrals",job["Method"],job["Class"],$ibpMasterIntegralEvaluators[job["Method"]],job["Input"],
+    job["Prepared"],job["Requirements"],job["Backend"]]
 ];
 
 $ibpMasterEvaluators = <||>;
@@ -58,12 +66,9 @@ ibpDefineMasterIntegralEvaluator[name_String, declaration_Association] :=
   (AssociateTo[$ibpMasterIntegralEvaluators, name -> declaration]; name);
 
 ibpMasterEvaluatorDefinitions[] := SortBy[
-  KeyValueMap[Append[#2, "Name" -> #1] &, $ibpMasterEvaluators],
-  {Lookup[#, "Priority"] &, Lookup[#, "Name"] &}
-];
-ibpMasterIntegralEvaluatorDefinitions[] := SortBy[
-  KeyValueMap[Append[#2, "Name" -> #1] &, $ibpMasterIntegralEvaluators],
-  {Lookup[#, "Priority"] &, Lookup[#, "Name"] &}
+  Join[KeyValueMap[Join[#2,<|"Name"->#1,"Kind"->"Basis"|>]&, $ibpMasterEvaluators],
+    KeyValueMap[Join[#2,<|"Name"->#1,"Kind"->"Integrals"|>]&, $ibpMasterIntegralEvaluators]],
+  {Lookup[#, "Priority"] &, Lookup[#, "Name"] &, Lookup[#, "Kind"] &}
 ];
 
 (* The problem's branch conditions join the requested kinematic conditions. *)
@@ -108,23 +113,23 @@ ibpMasterEvaluationRequirements[
   Join[requirements, <|"KinematicConditions" -> conditions|>]
 ];
 
-(* Include the actual remaining mathematics, completed values and configured
-   capabilities. Different conditions, a new basis or new capabilities cannot
-   collide merely because a source ID or family name happens to agree. *)
-ibpMasterWorkKey[problem_,reduction_,known_List,requirements_,execution_] := With[
-  {capabilities=Map[Function[backend,Replace[backend,
-    WolframAnalyticBackend[version_,data_Association]:>
-      With[{configuration=KeyDrop[data,"LogDirectory"]},WolframAnalyticBackend[version,configuration]]]],execution]},
-  ibpMasterEvaluationWork[problem,reduction,
-    SortBy[known,ibpMasterEvaluationIntegral],requirements,capabilities,
-    {ibpMasterEvaluatorDefinitions[],ibpMasterIntegralEvaluatorDefinitions[]}]];
-
-ibpRememberMasterRemainder[input_IBPMasterEvaluationRemainderIR,execution_Association] :=
- Module[{data=input[[2]],requirements},
-  requirements=ibpMasterEvaluationConditions[data["Problem"],
-    KeyTake[data,{"Normalization","KinematicConditions"}]];
-  integralRecordUnresolvedWork[ibpMasterWorkKey[data["Problem"],data["Reduction"],
-    data["Evaluations"],requirements,execution]]
+(* An attempt belongs to its mathematics, method, actual representation and
+   conditions. Alpha-renaming locally generated coordinates does not create
+   new work. Values newly known to a basis method DO change its input. *)
+ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
+  data=HoldComplete[arguments]/.WolframAnalyticBackend[version_,configuration_Association]:>
+    WolframAnalyticBackend[version,KeyDrop[configuration,"LogDirectory"]];
+  (* Expose association keys syntactically, including inside held functions,
+     without evaluating a method's body to obtain Keys. *)
+  data=data/.Association->Inactive[Association];
+  symbols=DeleteDuplicates@Cases[data,s_Symbol:>HoldComplete[s],{0,Infinity},Heads->True];
+  temporary=Select[symbols,Replace[#,HoldComplete[s_Symbol]:>MemberQ[Attributes[s],Temporary]]&];
+  rules=MapIndexed[Function[{symbol,index},Replace[symbol,
+    HoldComplete[s_Symbol]:>Rule[s,ibpMasterWorkSymbol[First[index]]]]],temporary];
+  (* Explicit contexts give the same textual key on controller and workers.
+     A held method's unchosen Failure branch stays outside result traversal. *)
+  ibpMasterEvaluationWork[Block[{$Context="System`",$ContextPath={"System`"}},
+    ToString[data/.rules,InputForm,PageWidth->Infinity]]]
 ];
 
 ibpOrderMasterEvaluations[masters_List,evaluations_List] :=
@@ -150,81 +155,128 @@ ibpMapCanonicalEvaluation[value_FamilyIntegralEvaluationIR,from_List,to_List,
     "AnalyticContinuation"->data["AnalyticContinuation"]|>]
 ];
 
-(* items: <|"Problem","Reduction","Known","Requirements","Execution"|>. *)
+(* items: <|"Problem","Reduction","Known","Requirements","Execution"|>.
+   Build every candidate before any execution. A matching representation
+   reserves nothing; canonical classes are shared by basis and direct work. *)
 ibpMasterEvaluationPlan[items_List] := ibpMasterPlanLog[items,Module[
-  {masters,remaining,jobs={},covered,plan,basisJobs={},forms=<||>,classes=<||>,key,form,
-   seeds,representatives,inputs,admitted={},byBackend,unadmitted,event,settled,evaluators,
-   pending,results,counts=<||>},
+  {masters,remaining,forms=<||>,classes=<||>,classValues=<||>,key,form,representatives,
+   candidates={},jobs,prepared,results,pending,integrals,member,event,plan,known},
   masters=ibpRequiredMasters[#["Problem"],#["Reduction"]]&/@items;
   remaining=MapThread[Complement[#1,ibpMasterEvaluationIntegral/@#2["Known"]]&,{masters,items}];
-  settled=Table[remaining[[i]]==={} || integralUnresolvedWorkQ[ibpMasterWorkKey[items[[i,"Problem"]],
-    items[[i,"Reduction"]],items[[i,"Known"]],items[[i,"Requirements"]],items[[i,"Execution"]]]],
-    {i,Length[items]}];
-  covered=settled;
-  (* Whole-basis methods: static admission only. *)
-  Do[If[covered[[i]],Continue[]];
-    Do[plan=Block[{$executionLogContext=Join[$executionLogContext,<|
-          "ProblemID"->ToString[items[[i,"Problem"]][[1]],InputForm],"Method"->evaluator["Name"]|>]},
-        executionLogSpan["MasterPlan",<||>,evaluator["Plan"][items[[i,"Problem"]],items[[i,"Reduction"]],
-          items[[i,"Known"]],items[[i,"Requirements"]],items[[i,"Execution"]]]]];
-      If[FailureQ[plan],Return[plan,Module]];
-      If[plan=!=None,AppendTo[basisJobs,<|"Kind"->"Basis","Item"->i,"Method"->evaluator["Name"],
-        "Plan"->plan,"ItemData"->items[[i]]|>];covered[[i]]=True;Break[]],
-      {evaluator,ibpMasterEvaluatorDefinitions[]}],
-    {i,Length[items]}];
-  (* Canonical integrals of all uncovered masters, seeded by known values. *)
-  seeds=<||>;
-  Do[Do[If[MemberQ[masters[[i]],ibpMasterEvaluationIntegral[value]],
-      form=ibpIntegralCanonicalForm[items[[i,"Problem"]],ibpMasterEvaluationIntegral[value],
-        items[[i,"Requirements","KinematicConditions"]]];
-      key=items[[i,"Requirements","Normalization"]]<>":"<>form["Key"];
-      If[!KeyExistsQ[seeds,key],AssociateTo[seeds,key-><|"Value"->value,"Symbols"->form["Symbols"]|>]]],
-    {value,items[[i,"Known"]]}],{i,Length[items]}];
-  Do[If[covered[[i]],Continue[]];
-    Do[form=ibpIntegralCanonicalForm[items[[i,"Problem"]],master,items[[i,"Requirements","KinematicConditions"]]];
-      key=items[[i,"Requirements","Normalization"]]<>":"<>form["Key"];
-      AssociateTo[forms,{i,master}-><|"Key"->key,"Symbols"->form["Symbols"]|>];
-      If[!KeyExistsQ[classes,key],AssociateTo[classes,key-><|"Members"->{},"Seed"->Lookup[seeds,Key[key],None]|>]];
-      classes[key,"Members"]=Append[classes[key,"Members"],{i,master}],
-      {master,remaining[[i]]}],
-    {i,Length[items]}];
-  (* Direct integral inputs for the representative of every unseeded class. *)
-  pending=Select[Keys[classes],classes[#,"Seed"]===None&];
-  representatives=GroupBy[pending,classes[#,"Members"][[1,1]]&];
-  evaluators=ibpMasterIntegralEvaluatorDefinitions[];
-  Do[Module[{i=First[entry],open=Last[entry],integrals},
-    Do[If[open==={},Break[]];
-      integrals=classes[#,"Members"][[1,2]]&/@open;
-      results=evaluator["Inputs"][items[[i,"Problem"]],integrals,items[[i,"Requirements"]],items[[i,"Execution"]]];
-      If[FailureQ[results],Break[]];
-      Do[If[AssociationQ[results[[k]]],
-          AppendTo[admitted,<|"Class"->open[[k]],"Item"->i,"Integral"->integrals[[k]],
-            "Method"->evaluator["Name"],"Input"->results[[k,"Input"]],"Backend"->results[[k,"Backend"]],
-            "Prepared"->KeyDrop[results[[k]],{"Input","Backend"}]|>]],{k,Length[open]}];
-      open=Pick[open,AssociationQ/@results,False],
-      {evaluator,evaluators}]];
-    If[FailureQ[results],Return[results,Module]],
-    {entry,List@@@Normal[representatives]}];
-  byBackend=GatherBy[admitted,#["Backend"]&];
-  jobs=Join[basisJobs,Flatten[Map[Function[group,Map[Function[batch,
-      <|"Kind"->"Integrals","Classes"->Lookup[batch,"Class"],"Inputs"->Lookup[batch,"Input"],
-        "Backend"->First[batch]["Backend"]|>],
-      Partition[group,UpTo[$ibpMasterIntegralBatchSize]]]],byBackend],1]];
-  unadmitted=Complement[pending,Lookup[admitted,"Class",{}]];
-  Scan[(counts[#["Method"]]=Lookup[counts,#["Method"],0]+1)&,admitted];
+  Do[Do[
+    form=ibpIntegralCanonicalForm[items[[i,"Problem"]],master,items[[i,"Requirements","KinematicConditions"]]];
+    key=items[[i,"Requirements","Normalization"]]<>":"<>form["Key"];
+    AssociateTo[forms,{i,master}-><|"Key"->key,"Symbols"->form["Symbols"]|>];
+    If[!KeyExistsQ[classes,key],AssociateTo[classes,key->{}]];
+    classes[key]=Append[classes[key],{i,master}],{master,masters[[i]]}];
+    Do[member=Lookup[forms,Key[{i,ibpMasterEvaluationIntegral[value]}],None];
+      If[member=!=None && !KeyExistsQ[classValues,member["Key"]],
+        AssociateTo[classValues,member["Key"]-><|"Value"->value,"Symbols"->member["Symbols"]|>]],
+      {value,items[[i,"Known"]]}],{i,Length[items]}];
+  plan=ibpMasterEvaluationValues[<|"Items"->items,"Masters"->masters,"Forms"->forms,"Classes"->classes,
+    "ClassValues"->classValues,"Evaluations"->Lookup[items,"Known"]|>];
+  remaining=MapThread[Complement[#1,ibpMasterEvaluationIntegral/@#2]&,{masters,plan["Evaluations"]}];
+  pending=Select[Keys[classes],!KeyExistsQ[classValues,#]&];
+  representatives=GroupBy[pending,classes[#][[1,1]]&];
+  Do[jobs={};
+    Switch[evaluator["Kind"],
+      "Basis",Do[If[remaining[[i]]==={},Continue[]];
+        known=plan["Evaluations"][[i]];
+        prepared=Block[{$executionLogContext=Join[$executionLogContext,<|
+            "ProblemID"->ToString[items[[i,"Problem"]][[1]],InputForm],"Method"->evaluator["Name"]|>]},
+          executionLogSpan["MasterPlan",<||>,evaluator["Plan"][items[[i,"Problem"]],items[[i,"Reduction"]],
+            known,items[[i,"Requirements"]],items[[i,"Execution"]]]]];
+        If[FailureQ[prepared],Return[prepared,Module]];
+        AppendTo[jobs,<|"Kind"->"Basis","Item"->i,"Method"->evaluator["Name"],
+          "Plan"->prepared,"PreparedKnown"->known|>],{i,Length[items]}],
+      "Integrals",Do[With[{i=First[entry],keys=Last[entry]},
+        integrals=classes[#][[1,2]]&/@keys;
+        results=evaluator["Inputs"][items[[i,"Problem"]],integrals,items[[i,"Requirements"]],items[[i,"Execution"]]];
+        If[FailureQ[results],Return[results,Module]];
+        Do[If[AssociationQ[results[[k]]],AppendTo[jobs,<|"Kind"->"Integrals",
+          "Class"->keys[[k]],"Item"->i,"Integral"->integrals[[k]],"Method"->evaluator["Name"],
+          "Input"->results[[k,"Input"]],"Backend"->results[[k,"Backend"]],
+          "Prepared"->KeyDrop[results[[k]],{"Input","Backend"}]|>]],{k,Length[keys]}]],
+        {entry,List@@@Normal[representatives]}]];
+    AppendTo[candidates,<|"Method"->evaluator["Name"],"Kind"->evaluator["Kind"],"Jobs"->jobs|>],
+    {evaluator,ibpMasterEvaluatorDefinitions[]}];
+  plan=ibpMasterEvaluationNext[Append[plan,"Candidates"->candidates]];
   event=executionLogEvent["MasterEvaluationPlan",<|"Items"->Length[items],
     "MasterEntries"->Total[Length/@masters],"RemainingEntries"->Total[Length/@remaining],
-    "SettledItems"->Count[settled,True],"BasisJobs"->Counts[Lookup[basisJobs,"Method",{}]],
-    "CanonicalIntegrals"->Length[classes],"SeededIntegrals"->Count[Values[classes],c_/;c["Seed"]=!=None],
-    "AdmittedIntegrals"->counts,"UnadmittedIntegrals"->Length[unadmitted],
-    "UnadmittedMasters"->(ToString[classes[#,"Members"][[1,2]],InputForm]&/@unadmitted),
-    "IntegralJobs"->Count[jobs,j_/;j["Kind"]==="Integrals"]|>];
-  If[FailureQ[event],Return[event]];
-  <|"Jobs"->jobs,"Items"->items,"Masters"->masters,"Covered"->covered,"Forms"->forms,
-    "Classes"->classes,"Admitted"->Association[#["Class"]->#&/@admitted]|>
+    "CanonicalIntegrals"->Length[classes],"SeededIntegrals"->Length[classValues],
+    "Candidates"->Map[<|"Method"->#["Method"],"Kind"->#["Kind"],"Count"->Length[#["Jobs"]]|>&,candidates],
+    "ReadyJobs"->Length[plan["Jobs"]]|>];
+  If[FailureQ[event],event,plan]
 ]];
 
-(* One planned unit of backend work; it carries exactly its own input. *)
+(* Feed every completed canonical value into all equivalent family members.
+   This runs between methods, before deciding which mathematics remains. *)
+ibpMasterEvaluationValues[initial_Association] := Module[
+  {plan=initial,items=initial["Items"],evaluations=initial["Evaluations"],member,key,value},
+  Do[Do[If[MemberQ[ibpMasterEvaluationIntegral/@evaluations[[i]],master],Continue[]];
+      member=plan["Forms"][{i,master}];key=member["Key"];
+      If[!KeyExistsQ[plan["ClassValues"],key],Continue[]];
+      value=plan["ClassValues"][key];
+      AppendTo[evaluations[[i]],ibpMapCanonicalEvaluation[value["Value"],value["Symbols"],
+        member["Symbols"],items[[i,"Problem"]],master,items[[i,"Requirements"]]]],
+    {master,plan["Masters"][[i]]}],{i,Length[items]}];
+  Append[plan,"Evaluations"->evaluations]
+];
+
+(* New completed values change a basis method's mathematical input. Refresh
+   every affected basis representation before scheduling another round,
+   including methods whose earlier Plan returned None. Direct inputs do not
+   depend on Known and keep their already constructed representations. *)
+ibpMasterEvaluationRefresh[initial_Association] := ibpMasterPlanLog[initial["Items"],Module[
+  {plan=initial,candidates=initial["Candidates"],job,item,known,prepared},
+  Do[If[candidates[[m,"Kind"]]=!="Basis",Continue[]];
+    Do[job=candidates[[m,"Jobs",j]];item=plan["Items"][[job["Item"]]];
+      known=plan["Evaluations"][[job["Item"]]];
+      If[known===job["PreparedKnown"],Continue[]];
+      prepared=If[Complement[plan["Masters"][[job["Item"]]],ibpMasterEvaluationIntegral/@known]==={},None,
+        Block[{$executionLogContext=Join[$executionLogContext,<|
+            "ProblemID"->ToString[item["Problem"][[1]],InputForm],"Method"->job["Method"]|>]},
+          executionLogSpan["MasterPlan",<|"KnownCount"->Length[known]|>,
+            $ibpMasterEvaluators[job["Method"]]["Plan"][item["Problem"],item["Reduction"],known,
+              item["Requirements"],item["Execution"]]]]];
+      If[FailureQ[prepared],Return[prepared,Module]];
+      candidates[[m,"Jobs",j]]=Join[job,<|"Plan"->prepared,"PreparedKnown"->known|>],
+      {j,Length[candidates[[m,"Jobs"]]]}],{m,Length[candidates]}];
+  Append[plan,"Candidates"->candidates]
+]];
+
+(* Choose the first method with untried work on the current remainder.
+   A newly known value changes a basis operation, so an earlier method may
+   become useful again without repeating an identical unsuccessful call. *)
+ibpMasterEvaluationNext[initial_Association] := Module[
+  {plan=initial,jobs={},item,key,job,known,remaining,selected},
+  Do[selected={};
+    Do[job=candidate;
+      item=plan["Items"][[job["Item"]]];known=plan["Evaluations"][[job["Item"]]];
+      Switch[job["Kind"],
+        "Basis",
+          If[job["Plan"]===None,Continue[]];
+          remaining=Complement[plan["Masters"][[job["Item"]]],ibpMasterEvaluationIntegral/@known];
+          If[remaining==={},Continue[]];
+          item=Append[item,"Known"->known];
+          job=Append[job,"ItemData"->item],
+        "Integrals",
+          If[KeyExistsQ[plan["ClassValues"],job["Class"]],Continue[]];
+          job=Append[job,"Requirements"->item["Requirements"]]];
+      key=ibpMasterJobWorkKey[job];
+      If[integralUnresolvedWorkQ[key],Continue[]];
+      AppendTo[selected,job],{candidate,method["Jobs"]}];
+    If[selected==={},Continue[]];
+    jobs=If[method["Kind"]==="Basis",selected,
+      Flatten[Map[Function[group,Map[Function[batch,<|"Kind"->"Integrals","Members"->batch,
+          "Inputs"->Lookup[batch,"Input"],"Backend"->First[batch]["Backend"]|>],
+        Partition[group,UpTo[$ibpMasterIntegralBatchSize]]]],GatherBy[selected,#["Backend"]&]],1]];
+    Break[],{method,plan["Candidates"]}];
+  Append[plan,"Jobs"->jobs]
+];
+
+(* One planned unit of backend work; normal incomplete values are returned
+   to the controller. A real process or mathematical Failure stops routing. *)
 ibpMasterEvaluationJob[job_Association] := Switch[job["Kind"],
   "Basis",Module[{item=job["ItemData"],evaluator=$ibpMasterEvaluators[job["Method"]],result},
     result=Block[{$executionLogDirectory=wolframAnalyticLogDirectory[Lookup[item["Execution"],"AnalyticBackend",None]],
@@ -236,70 +288,76 @@ ibpMasterEvaluationJob[job_Association] := Switch[job["Kind"],
     If[result===None,result={}];
     With[{check=integralReductionCheckFailure[job["Method"],result,"MasterBasis"]},
       If[FailureQ[check],Return[check,Module]]];
-    <|"Values"->result|>],
+    <|"Values"->result,"WorkKeys"->{ibpMasterJobWorkKey[job]}|>],
   "Integrals",Module[{result},
     result=Block[{$executionLogDirectory=wolframAnalyticLogDirectory[job["Backend"]]},
-      executionLogSpan["MasterIntegrals",<|"Count"->Length[job["Inputs"]]|>,
+      executionLogSpan["MasterIntegrals",<|"Count"->Length[job["Inputs"]],
+          "Members"->Map[<|"Method"->#["Method"],"Integral"->ToString[#["Integral"],InputForm]|>&,job["Members"]]|>,
         wolframAnalyticBatch[job["Inputs"],job["Backend"]]]];
-    If[FailureQ[result],Failure["IBPMasterEvaluationFailed",<|"Cause"->result|>],<|"Values"->result|>]]
+    If[FailureQ[result],Failure["IBPMasterEvaluationFailed",<|"Cause"->result|>],
+      <|"Values"->result,"WorkKeys"->(ibpMasterJobWorkKey/@job["Members"])|>]]
 ];
 
-(* Map every planned value to its items and state each item's result: the
-   ordered completed values, or the actual master remainder. *)
-ibpMasterEvaluationAssemble[plan_Association,results_List] := Module[
-  {items=plan["Items"],classValues=<||>,job,value,admitted,rep,basisValues=<||>,output,known,evaluations,
-   member,remaining,result,classKey,completed=0,event},
-  Do[job=plan["Jobs"][[j]];
+(* Accept only completed mathematics and remember each operation actually
+   executed. Neither a matching Plan nor a prepared Input is a completion. *)
+ibpMasterEvaluationAccept[initial_Association,results_List] := Module[
+  {plan=initial,job,admitted,item,value,member,key,values,event},
+  Do[If[FailureQ[results[[j]]],Return[results[[j]],Module]];
+    job=plan["Jobs"][[j]];
     Switch[job["Kind"],
-      "Basis",AssociateTo[basisValues,job["Item"]->results[[j,"Values"]]],
+      "Basis",
+        key=results[[j,"WorkKeys",1]];integralRecordUnresolvedWork[key];
+        values=results[[j,"Values"]];
+        plan[["Evaluations",job["Item"]]]=DeleteDuplicatesBy[
+          Join[plan["Evaluations"][[job["Item"]]],values],ibpMasterEvaluationIntegral];
+        Do[member=Lookup[plan["Forms"],Key[{job["Item"],ibpMasterEvaluationIntegral[value]}],None];
+          If[member=!=None && !KeyExistsQ[plan["ClassValues"],member["Key"]],
+            AssociateTo[plan[["ClassValues"]],member["Key"]-><|"Value"->value,"Symbols"->member["Symbols"]|>]],
+          {value,values}],
       "Integrals",Do[
-        admitted=plan["Admitted"][job["Classes"][[k]]];
-        rep=items[[admitted["Item"]]];
-        value=$ibpMasterIntegralEvaluators[admitted["Method"]]["Value"][rep["Problem"],admitted["Integral"],
-          rep["Requirements"],admitted["Prepared"],results[[j,"Values",k]]];
+        admitted=job["Members"][[k]];item=plan["Items"][[admitted["Item"]]];
+        value=$ibpMasterIntegralEvaluators[admitted["Method"]]["Value"][item["Problem"],admitted["Integral"],item["Requirements"],
+          admitted["Prepared"],results[[j,"Values",k]]];
         If[FailureQ[value],Return[value,Module]];
-        If[MatchQ[value,_FamilyIntegralEvaluationIR],
-          AssociateTo[classValues,job["Classes"][[k]]-><|"Value"->value,
+        key=results[[j,"WorkKeys",k]];integralRecordUnresolvedWork[key];
+        If[MatchQ[value,_FamilyIntegralEvaluationIR],AssociateTo[plan[["ClassValues"]],
+          admitted["Class"]-><|"Value"->value,
             "Symbols"->plan["Forms"][{admitted["Item"],admitted["Integral"]}]["Symbols"]|>]],
-        {k,Length[job["Classes"]]}]],
-    {j,Length[plan["Jobs"]]}];
-  KeyValueMap[Function[{key,class},If[class["Seed"]=!=None && !KeyExistsQ[classValues,key],
-    AssociateTo[classValues,key->class["Seed"]]]],plan["Classes"]];
+        {k,Length[job["Members"]]}]],{j,Length[plan["Jobs"]]}];
+  plan=ibpMasterEvaluationRefresh[ibpMasterEvaluationValues[plan]];
+  If[FailureQ[plan],Return[plan]];
+  plan=ibpMasterEvaluationNext[plan];
+  event=ibpMasterPlanLog[plan["Items"],executionLogEvent["MasterEvaluationRound",<|
+    "CompletedEntries"->Total[Length/@plan["Evaluations"]],"ReadyJobs"->Length[plan["Jobs"]]|>]];
+  If[FailureQ[event],event,plan]
+];
+
+(* Final assembly runs only when every candidate on the remaining mathematics
+   has been exhausted. It never declares an entire problem unworkable. *)
+ibpMasterEvaluationAssemble[plan_Association] := Module[
+  {items=plan["Items"],evaluations,remaining,output,event},
   output=Table[
-    known=items[[i,"Known"]];
-    evaluations=Join[known,Lookup[basisValues,i,{}]];
-    Do[If[MemberQ[ibpMasterEvaluationIntegral/@evaluations,master],Continue[]];
-      member=Lookup[plan["Forms"],Key[{i,master}],None];
-      If[member===None,Continue[]];
-      classKey=member["Key"];
-      If[!KeyExistsQ[classValues,classKey],Continue[]];
-      AppendTo[evaluations,ibpMapCanonicalEvaluation[classValues[classKey,"Value"],
-        classValues[classKey,"Symbols"],member["Symbols"],items[[i,"Problem"]],master,items[[i,"Requirements"]]]],
-      {master,plan["Masters"][[i]]}];
-    evaluations=DeleteDuplicatesBy[evaluations,ibpMasterEvaluationIntegral];
-    remaining=Select[plan["Masters"][[i]],!MemberQ[ibpMasterEvaluationIntegral/@evaluations,#]&];
-    completed+=Length[plan["Masters"][[i]]]-Length[remaining];
-    evaluations=DeleteCases[ibpOrderMasterEvaluations[plan["Masters"][[i]],evaluations],_Missing];
+    evaluations=DeleteCases[ibpOrderMasterEvaluations[plan["Masters"][[i]],plan["Evaluations"][[i]]],_Missing];
+    remaining=Complement[plan["Masters"][[i]],ibpMasterEvaluationIntegral/@evaluations];
     If[remaining==={},evaluations,
-      result=IBPMasterEvaluationRemainderIR[{items[[i,"Problem"]][[1]],"IBPMasterEvaluationRemainder"},<|
+      IBPMasterEvaluationRemainderIR[{items[[i,"Problem"]][[1]],"IBPMasterEvaluationRemainder"},<|
         "Problem"->items[[i,"Problem"]],"Reduction"->items[[i,"Reduction"]],"Evaluations"->evaluations,
         "RemainingMasters"->remaining,"Normalization"->items[[i,"Requirements","Normalization"]],
-        "KinematicConditions"->items[[i,"Requirements","KinematicConditions"]]|>];
-      (* This exact partition introduces no new reduction rules. *)
-      ibpRememberMasterRemainder[result,items[[i,"Execution"]]];result],
-    {i,Length[items]}];
+        "KinematicConditions"->items[[i,"Requirements","KinematicConditions"]]|>]],{i,Length[items]}];
   event=ibpMasterPlanLog[items,executionLogEvent["MasterEvaluationAssembled",<|
-    "CompletedIntegrals"->Length[classValues],"CompletedEntries"->completed,
+    "CompletedIntegrals"->Length[plan["ClassValues"]],"CompletedEntries"->Total[Length/@plan["Evaluations"]],
     "MasterEntries"->Total[Length/@plan["Masters"]]|>]];
   If[FailureQ[event],event,output]
 ];
 
-ibpMasterEvaluate[items_List] := Module[{plan,results},
+ibpMasterEvaluate[items_List] := integralWithEvaluationScope[Module[{plan,results},
   plan=ibpMasterEvaluationPlan[items];If[FailureQ[plan],Return[plan]];
-  results=Table[With[{value=ibpMasterEvaluationJob[job]},
-    If[FailureQ[value],Return[value,Module]];value],{job,plan["Jobs"]}];
-  ibpMasterEvaluationAssemble[plan,results]
-];
+  While[plan["Jobs"]=!={},
+    results=Table[With[{value=ibpMasterEvaluationJob[job]},
+      If[FailureQ[value],Return[value,Module]];value],{job,plan["Jobs"]}];
+    plan=ibpMasterEvaluationAccept[plan,results];If[FailureQ[plan],Return[plan]]];
+  ibpMasterEvaluationAssemble[plan]
+]];
 
 EvaluateIBPMasters[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
     requirements_Association,execution_Association] := integralWithEvaluationScope[Module[
@@ -317,8 +375,6 @@ EvaluateIBPMasters[input_IBPMasterEvaluationRemainderIR,execution_Association] :
   checkedExecution=ibpMasterExecutionContext[execution];If[FailureQ[checkedExecution],Return[checkedExecution]];
   data=input[[2]];
   requirements=ibpMasterEvaluationConditions[data["Problem"],KeyTake[data,{"Normalization","KinematicConditions"}]];
-  If[integralUnresolvedWorkQ[ibpMasterWorkKey[data["Problem"],data["Reduction"],data["Evaluations"],
-      requirements,checkedExecution]],Return[input]];
   result=ibpMasterEvaluate[{<|"Problem"->data["Problem"],"Reduction"->data["Reduction"],
     "Known"->data["Evaluations"],"Requirements"->requirements,"Execution"->checkedExecution|>}];
   If[FailureQ[result],result,First[result]]

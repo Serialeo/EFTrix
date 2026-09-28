@@ -31,8 +31,6 @@ calculationReportHTML[result_,links_List] := Catch[Block[
   data=calculationReportData[result];If[FailureQ[data],Return[data,Module]];
   navigation=calculationReportLinks[links];If[FailureQ[navigation],Return[navigation,Module]];
   presentation=data["Presentation"];source=presentation["Source"];model=presentation["Model"];
-  If[!AllTrue[{source,model},StringQ[Lookup[#,"Name",None]] && StringTrim[#["Name"]]=!=""&],
-    Return[Failure["DeclaredPhysicalReportTitleRequired",<||>],Module]];
   If[data["MatrixElement"]=!=None,
     reportInitialize[presentation,<|"AnalyticContext"->data["MatrixElement"][[2,"AnalyticContext"]]|>];
     formula="<section id='result'><h2>Result</h2>"<>reportBareExpression[data["MatrixElement"],data]<>"</section>"];

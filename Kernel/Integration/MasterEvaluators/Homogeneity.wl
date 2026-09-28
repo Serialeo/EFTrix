@@ -35,7 +35,10 @@ ibpHomogeneousMasterPlan[problem_IBPReductionProblemIR,reduction_IBPReductionRes
 ibpHomogeneousMasterExecute[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
     known_List,requirements_Association,execution_Association,plan_Association] := Module[
   {masters=plan["Masters"],scaling=plan["Scaling"],unknown=plan["Unknown"],prepared=plan["Prepared"],
-   conditions,slots={},t,functions,equations,limits,inputs,solution,restore,returned={},data,value,positions},
+   conditions,slots={},t,functions,equations,limits,inputs,solution,restore,returned={},data,value,positions,active},
+  active=Select[Range[Length[unknown]],!MemberQ[ibpMasterEvaluationIntegral/@known,masters[[unknown[[#]]]]]&];
+  prepared=prepared[[active]];unknown=unknown[[active]];
+  If[unknown==={},Return[{}]];
   Do[data=prepared[[j]];
     inputs=If[data["Input"]["Operation"]==="Batch",
       (Join[data["Input"]["CommonInput"],#]&/@data["Input"]["Inputs"]),{data["Input"]}];

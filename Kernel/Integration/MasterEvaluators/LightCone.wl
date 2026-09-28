@@ -15,17 +15,28 @@ ibpLightConeMaximumBlock[mb_Association] := Module[{vars=mb["Variables"],args,gr
 ];
 
 ibpLightConeMasterInputs[problem_IBPReductionProblemIR,integrals_List,requirements_Association,
-    execution_Association] := Module[{backend=Lookup[execution,"AnalyticBackend",None]},
+    execution_Association] := Module[{backend=Lookup[execution,"AnalyticBackend",None],results},
   If[backend===None,Return[ConstantArray[None,Length[integrals]]]];
-  Map[Function[integral,Module[{frames,sectors={},representations={},inputs,alternatives,best},
+  results=Map[Function[integral,Block[{$executionLogDirectory=wolframAnalyticLogDirectory[backend],
+      $executionLogContext=Join[$executionLogContext,<|"ProblemID"->ToString[problem[[1]],InputForm],
+        "Integral"->ToString[integral,InputForm],"Method"->"LightCone"|>]},
+    Module[{frames,sectors={},representations={},inputs,alternatives,best},
     (* every parton basis is an exact representation; each sign sector keeps
        the one with the smallest Barnes blocks *)
-    frames=Module[{list={},f,c=1},While[(f=ibpLightConeFrame[problem,integral,c])=!=None,AppendTo[list,f];c++];list];
+    frames=Module[{list={},f,c=1},While[(f=executionLogSpan["LightConeFrame",<|"Choice"->c|>,
+        ibpLightConeFrame[problem,integral,c]])=!=None,
+      If[FailureQ[f],Return[f,Module]];AppendTo[list,f];c++];list];
+    If[FailureQ[frames],Return[frames,Module]];
     If[frames==={},Return[None,Module]];
-    Do[alternatives=ibpLightConeSector[#,s,sigma,requirements["KinematicConditions"]]&/@frames;
+    Do[alternatives=MapIndexed[Function[{frame,index},executionLogSpan["LightConeSector",
+        <|"Choice"->First[index],"Orientation"->s,"AlphaSign"->sigma|>,
+        ibpLightConeSector[frame,s,sigma,requirements["KinematicConditions"]]]],frames];
+      If[AnyTrue[alternatives,FailureQ],Return[SelectFirst[alternatives,FailureQ],Module]];
       If[MemberQ[alternatives,{}],Continue[]];
-      alternatives=Cases[alternatives,{sector_Association}:>With[{mb=eulerMellinBarnes[sector]},
-        If[AssociationQ[mb],{sector,mb},Nothing]]];
+      alternatives=Cases[alternatives,{sector_Association}:>With[{mb=executionLogSpan["EulerMellinBarnes",
+          <|"Orientation"->s,"AlphaSign"->sigma,"ProjectiveVariables"->Length[sector["Projective"]]|>,
+          eulerMellinBarnes[sector]]},If[FailureQ[mb],mb,If[AssociationQ[mb],{sector,mb},Nothing]]]];
+      If[AnyTrue[alternatives,FailureQ],Return[SelectFirst[alternatives,FailureQ],Module]];
       If[alternatives==={},Return[None,Module]];
       best=First@SortBy[alternatives,{ibpLightConeMaximumBlock[#[[2]]],Length[#[[2,"Variables"]]]}&];
       AppendTo[sectors,best[[1]]];AppendTo[representations,best[[2]]],
@@ -42,8 +53,9 @@ ibpLightConeMasterInputs[problem_IBPReductionProblemIR,integrals_List,requiremen
       "Prefactor"->1,"KinematicConditions"->requirements["KinematicConditions"],
       "Support"->If[Length[inputs]===1,First[sectors]["Support"],Lookup[sectors,"Support"]],
       "Backend"->backend,
-      "AnalyticContinuation"->"MeromorphicContinuationOfTheLightConeMellinBarnesRepresentation"|>]],
-    integrals]
+      "AnalyticContinuation"->"MeromorphicContinuationOfTheLightConeMellinBarnesRepresentation"|>]]],
+    integrals];
+  SelectFirst[results,FailureQ,results]
 ];
 
 ibpDefineMasterIntegralEvaluator["LightCone",<|"Priority"->-5,

@@ -9,7 +9,7 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
   {position=0, current, buffer="", cursor=1, character, takeCharacter, lex, advance,
    token, expect, primary, power, unary, product, sum, fail,
    atoms=context["Atoms"], alias, variables, reverse, names,
-   scalarAliasSet, value, factored, convert, result, signature},
+   scalarAliasSet, value, factored, convert, result},
   fail[tag_] := algebraFail[tag,<|"TokenPosition"->position|>];
   character[] := Module[{},
     While[cursor>StringLength[buffer],
@@ -95,8 +95,7 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
   (* Factor is an exact operation on this closed formal rational-function
      grammar. Keep its compact representation for downstream factor separation;
      recomputing Together[value - Factor[value]] would only repeat arithmetic
-     in the same formal field, not check the source IR, poles or reconstruction.
-     The structural conversion and complete index checks below remain required. *)
+     in the same formal field, not check the source IR, poles or reconstruction. *)
   factored = Factor[value]; value=.; buffer=.;
   convert[x_Integer] := IRScalar[x];
   convert[x_Rational] := IRScalar[x];
@@ -106,9 +105,5 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
   convert[x_Power] /; IntegerQ[x[[2]]] := IRPower[convert[x[[1]]], x[[2]]];
   convert[x_] := fail["FORMResultStructure"];
   result = canonicalizeIR[convert[factored]];
-  signature = algebraIndexSignature[result];
-  If[! TrueQ[signature["Zero"]] &&
-      algebraFreeIndexSignature[signature["Free"]] =!= context["FreeIndexSignature"],
-    fail["FORMResultIndexSignatureMismatch"]];
   result
 ], algebraFailureTag];

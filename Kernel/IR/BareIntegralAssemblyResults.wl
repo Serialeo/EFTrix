@@ -3,6 +3,5 @@
 ClearAll[BareIntegralAssemblyTasks];
 
 BareIntegralAssemblyTasks[BareIntegralAssemblyResult[data_Association]] :=
-  If[MatchQ[Lookup[data,"IntegralTasks",None],{___IntegralTaskIR}],data["IntegralTasks"],
-    Failure["BareAssemblyIntegralTasksRequired",<||>]];
+  data["IntegralTasks"];
 BareIntegralAssemblyTasks[___] := Failure["BareIntegralAssemblyResultRequired",<||>];

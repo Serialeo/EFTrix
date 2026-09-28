@@ -18,7 +18,7 @@
 
 ClearAll[eulerFactorStructure, eulerMellinBarnes, eulerMellinBarnesDimension,
   eulerMellinBarnesAddFactor, eulerMellinBarnesIntegrate, eulerMellinBarnesCancel, eulerMellinBarnesLemmas,
-  eulerMellinBarnesChengWu];
+  eulerMellinBarnesChengWu, eulerMellinBarnesContourDomain];
 
 (* {{constant, exponent}..}, x-exponents, {{polynomial, exponent}..}} of a
    positive product. Constants keep their exponents, which may contain the
@@ -62,11 +62,28 @@ eulerMellinBarnes[data_Association] := Module[{candidates},
   If[candidates === {}, None, First@SortBy[candidates, Length[#["Variables"]] &]]
 ];
 
+(* Only contour coordinates are real integration variables. Replace real
+   and imaginary parts of external parameters during real elimination so
+   Resolve does not silently restrict those parameters to the real axis. *)
+eulerMellinBarnesContourDomain[arguments_List,variables_List,conditions_] := Module[
+  {contour,domain,parts,parameters,rules},
+  contour=Table[Unique["EFTrix`Private`contour$",{Temporary}],Length[variables]];
+  domain=Refine[(conditions && And@@Thread[(Re /@ arguments)>0])/.
+    Thread[variables->contour],Element[contour,Reals]];
+  parts=DeleteDuplicates@Cases[domain,_Re|_Im,Infinity];
+  parameters=Table[Unique["EFTrix`Private`realParameter$",{Temporary}],Length[parts]];
+  rules=Thread[parts->parameters];
+  domain=domain/.rules;
+  domain=If[contour==={},Reduce[domain,Reals],
+    Resolve[Exists[Evaluate[contour],domain],Reals]];
+  domain/.Thread[parameters->parts]
+];
+
 eulerMellinBarnesChengWu[data_Association] := Module[
   {xi = data["Projective"], fraction = data["Fraction"], mellin = data["Mellin"], assumptions = data["Assumptions"],
    integrand, variables, t, structure, constant, exponents, polynomials, z = {}, numerator = {}, denominator = {},
    remaining, scales, prefactor, domain, best,
-   contour, terms, split, sVariable, positive, factors, kept},
+   terms, split, sVariable, positive, factors, kept},
   sVariable = If[mellin === None, None, mellin["Variable"]];
   integrand = data["Prefactor"] data["Integrand"] /. Last[xi] -> 1;
   variables = Most[xi];
@@ -98,11 +115,16 @@ eulerMellinBarnesChengWu[data_Association] := Module[
         "Exponents" -> AssociationThread[variables, exponents],
         "Scale" -> If[sVariable === None, constant, Append[constant, {mellin["Scale"], -sVariable}]],
         "Numerator" -> numerator, "Denominator" -> denominator,
+        "ConvergenceConditions" -> data["ConvergenceConditions"],
         "Variables" -> If[sVariable === None, {}, {sVariable}]|>, positive]},
       If[AssociationQ[state] && (best === None || Length[state["Variables"]] < Length[best["Variables"]]),
         best = state]],
     {order, Permutations[variables]}];
   If[best === None, Return[None]];
+  best = eulerMellinBarnesCancel[best];
+  domain = eulerMellinBarnesContourDomain[best["Numerator"],best["Variables"],
+    best["ConvergenceConditions"]];
+  If[domain === False, Return[None]];
   best = eulerMellinBarnesLemmas[best];
   remaining = best["Variables"];
   (* a constant raised to a Barnes variable must be positive *)
@@ -111,12 +133,6 @@ eulerMellinBarnesChengWu[data_Association] := Module[
   (* scales: the positive constants raised to the remaining variables *)
   scales = Table[Times @@ (#[[1]]^Coefficient[#[[2]], v] & /@ best["Scale"]), {v, remaining}];
   prefactor = Times @@ (#[[1]]^(#[[2]] /. Thread[remaining -> 0]) & /@ best["Scale"]);
-  (* a straight contour exists where every numerator argument is positive *)
-  contour = Table[Unique["EFTrix`Private`contour$", {Temporary}], Length[remaining]];
-  domain = If[remaining === {}, Reduce[And @@ Thread[best["Numerator"] > 0], Reals],
-    Resolve[Exists[Evaluate[contour], Element[contour, Reals],
-      And @@ Thread[(best["Numerator"] /. Thread[remaining -> contour]) > 0]], Reals]];
-  If[domain === False, Return[None]];
   <|"Prefactor" -> prefactor, "Variables" -> remaining, "Scales" -> scales,
     "Numerator" -> Together[best["Numerator"]], "Denominator" -> Together[best["Denominator"]],
     "Conditions" -> domain|>

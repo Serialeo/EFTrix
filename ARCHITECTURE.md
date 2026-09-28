@@ -175,17 +175,24 @@ IBP 给出
 
 ### 5.4 master 解析求值
 
-`EvaluateIBPMasters[problem, reduction, requirements, execution]` 为整组 master 选择求值方法；`requirements` 给出归一化与运动学条件，`execution` 给出 `IBPBackend` 与 `AnalyticBackend`。[MasterEvaluators](Kernel/Integration/MasterEvaluators) 中的候选以整组基为单位，按声明的 `Priority` 升序排列：
+`EvaluateIBPMasters[problem, reduction, requirements, execution]` 为整组 master 选择求值方法；`requirements` 给出归一化与运动学条件，`execution` 给出 `IBPBackend` 与 `AnalyticBackend`。共享来源入口先对全体任务构造所有候选的数学表示与直接求值输入，跨族规范化并合并相同积分。[MasterEvaluators](Kernel/Integration/MasterEvaluators) 中整组与直接候选统一按 `Priority`、方法名排序；每轮只执行当前余项上尚未尝试的最高优先级方法，同后端的直接输入按批执行。
+
+`Plan` 或输入匹配不占有 master。每轮只移除实际完成的积分，并立即把完成值逆映射到所有等价来源，作为后续整族方法的已知值；正常返回的空结果或未求值成员继续路由，`Failure` 直接传播。去重键包含数学输入、方法、实际表示、条件与后端配置，局部生成坐标按 alpha 重命名；已知值改变时，先更新所有受影响的整族表示，包括先前 `Plan` 返回 `None` 的方法，再选择下一轮，直接积分输入继续复用。全部候选耗尽后才构造最终 master 余项。外层 source 路由仅在此时记住自身已耗尽的操作，避免原样重入；该记录不阻断 master 方法。
+
+collection 的可选 `Continue[context, results]` 在控制器收齐一轮结果后返回下一轮 `Inputs`、`Context` 和作用域内的工作键；独立任务仍由同一有界队列并行执行。没有下一轮时才调用 `AssemblyData` 和各 source 的回装；暂停后恢复沿用已构造的候选输入。
 
 | 候选 | 方法 |
 | --- | --- |
 | `Differential` | 对运动学参数构造精确微分方程，导数目标经同一 IBP 入口约化，边界由原积分在常数化锚点处构造，整组交给 `DSolveValue` |
 | `Homogeneity` | 正尺度伸缩方程加单位尺度边界 |
+| `LightCone` | 正能 cut 的光锥分区、横向高斯积分与 Euler／MB 表示；独立 Barnes 块至多二维时交给解析后端 |
 | `Symbolic` | 把每个 master 构造成完整积分输入，交给 Wolfram 隔离后端；FeynCalc 参数化，Euler 型输入经 MBConicHulls 留数与 FeynGKZ 闭式求和 |
 
 微分方程由 [DifferentialSystems](Kernel/Mathematics/IBP/DifferentialSystems.wl) 增量构造，[DifferentialEvaluation](Kernel/Integration/IBP/DifferentialEvaluation.wl) 选择锚点、构造边界并先用已知成员消元；cut 积分的锥域、Riesz 表示与角积分由 [PositiveCuts](Kernel/Mathematics/IBP/PositiveCuts.wl) 构造，直接求值与边界共用 [FamilyIntegration](Kernel/Integration/IBP/FamilyIntegration.wl) 的输入与值装配；方程在 [ExactDifferentialEquations](Kernel/Backends/ExactDifferentialEquations.wl) 中求解。只有求解需要 Fuchsian／epsilon 形式时才经 [Libra](Kernel/Backends/Libra.wl) 变换。
 
 完成的 master 值是 `FamilyIntegralEvaluationIR`，未求出的 master 构成余项，由 `EvaluateIBPMasters[remainder, execution]` 接续。完成表达式不含未执行积分、IBP 标签、待定常数、绑定动量或截断展开；值条件以 `ConditionalExpression` 传回，由 [AnalyticDomains](Kernel/Mathematics/Integrals/AnalyticDomains.wl) 合并。
+
+[LightConeCuts](Kernel/Mathematics/IBP/LightConeCuts.wl) 保留完整维数下的动量变换 Jacobian、cut Jacobian、正能支撑与分区条件；没有横向外部方向时，相关收缩为零。[EulerMellinBarnes](Kernel/Mathematics/Integrals/EulerMellinBarnes.wl) 在内存中构造 Gamma 型表示，合并 Schwinger 幂、径向积分与 MB 轮廓的初始收敛条件；轮廓消元保留外部参数的实部，不把维数或 regulator 限为实数。独立一维块经 Meijer G 求值，二维块由 MBConicHulls 取留数后交给 FeynGKZ 求闭式；适配器只映射包返回的特殊函数并保留绝对收敛域，不自行从级数系数拼接答案。没有附加条件的解析值与 `ConditionalExpression` 使用同一 sector 回装路径。
 
 ### 5.5 来源回装与外层积分
 

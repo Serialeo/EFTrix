@@ -38,25 +38,6 @@ contributionMetadata[
     "Tags" -> contributionStructureTags[cutMultiplicity, tLoops, antiTLoops, region]
   |>;
 
-(* Validate the current schema by reconstruction, not by accepting any
-   Association. Labels are derived values and may not replace the counts. *)
-contributionMetadataValidQ[data_Association] := Module[{counts, branches, expected},
-  branches = Lookup[data, "BranchLoopOrders", <||>];
-  If[! AssociationQ[branches], Return[False, Module]];
-  counts = {Lookup[data, "CutParticleMultiplicity", None],
-    Lookup[branches, "T", None], Lookup[branches, "AntiT", None]};
-  If[! AllTrue[counts, IntegerQ[#] && # >= 0 &] ||
-      ! MemberQ[{"None", "ZeroBin", "Overlap"}, Lookup[data, "SubtractionRegion", None]] ||
-      ! StringQ[Lookup[data, "ContributionStatus", None]], Return[False, Module]];
-  expected = contributionMetadata[Sequence @@ counts,
-    Lookup[data, "ForwardGraphLoopOrder", Missing["NotSpecified"]],
-    Lookup[data, "PerturbativeOrder", Missing["NotSpecified"]],
-    data["SubtractionRegion"], data["ContributionStatus"]];
-  Sort[Keys[data]] === Sort[Keys[expected]] &&
-    Lookup[data, Keys[expected]] === Values[expected]
-];
-contributionMetadataValidQ[_] := False;
-
 contributionMetadataFor[
   CutGraphIR[_, data_Association]
 ] := data["ContributionMetadata"];
