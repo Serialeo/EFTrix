@@ -155,11 +155,16 @@ ibpLightConeFrame[problem_IBPReductionProblemIR, integral_IBPIntegralIR, choice_
     Do[With[{ce = Coefficient[c, external[[m]]]}, If[ce =!= 0, add[vectors[[m]], ce]]], {m, externalCount}];
     Map[Together, sum]];
   (* Invariant symbols defined by exactly one scalar product are restored to
-     that product, so every propagator is a polynomial in vectors. *)
+     that product. For an affine relation P = a s + b the inverse is
+     s = (P - b)/a on its nonsingular chart, not P/a. Nonpolynomial
+     dependence is not an affine coordinate change. *)
   invariants = Module[{symbols = Map[Cases[Last[#], y_Symbol /; Context[y] =!= "System`", {0, Infinity}] &, products], own},
     Flatten@Table[own = Select[DeleteDuplicates[symbols[[k]]], Count[Flatten[symbols], #] === 1 &];
-      If[Length[own] === 1 && Exponent[Last[products[[k]]], First[own]] === 1,
-        First[own] -> Together[First[products[[k]]]/Coefficient[Last[products[[k]]], First[own]]], {}],
+      If[Length[own] === 1 && PolynomialQ[Last[products[[k]]], First[own]] &&
+          Exponent[Last[products[[k]]], First[own]] === 1,
+        First[own] -> Together[(First[products[[k]]] -
+          Coefficient[Last[products[[k]]], First[own], 0])/
+          Coefficient[Last[products[[k]]], First[own]]], {}],
       {k, Length[products]}]];
   scalar[p0_] := Module[{p = Expand[p0 /. invariants], variables = Join[loops, external]},
     Total[Map[Function[rule, Module[{degree = Total[rule[[1]]], index},

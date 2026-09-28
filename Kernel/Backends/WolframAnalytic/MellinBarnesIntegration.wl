@@ -163,7 +163,8 @@ mellinBarnesUnitSlopes[numerator_List,denominator_List,variable_,scale_] := Modu
 ];
 
 (* (1/2 Pi i) Int du x^u Prod Gamma(num)/Prod Gamma(den), unit slopes. *)
-mellinBarnesMeijer[data_Association] := Module[{u=data["Variable"],a1={},a2={},b1={},b2={},value},
+mellinBarnesMeijer[data_Association,originalScale_,conditions_] := Module[
+  {u=data["Variable"],a1={},a2={},b1={},b2={},value},
   Do[If[Coefficient[g,u]===1,AppendTo[a1,1-(g/.u->0)],AppendTo[b1,g/.u->0]],{g,data["Numerator"]}];
   Do[If[Coefficient[g,u]===1,AppendTo[b2,1-(g/.u->0)],AppendTo[a2,g/.u->0]],{g,data["Denominator"]}];
   value=executionLogSpan["MeijerG",<|"Order"->{Length[b1],Length[a1],Length[a1]+Length[a2],Length[b1]+Length[b2]}|>,
@@ -171,8 +172,12 @@ mellinBarnesMeijer[data_Association] := Module[{u=data["Variable"],a1={},a2={},b
   (* The default of an expanded G-function is its value on the measure-zero
      boundary of the listed regions, where the MB integral itself diverges;
      as an integrable function it is irrelevant there. *)
-  value=value/.Piecewise[pieces_,Indeterminate]:>Piecewise[pieces,0];
-  If[!FreeQ[value,MeijerG] || !completeQ[value],Return[None]];
+  value=value/.HoldPattern[Piecewise[pieces_,Indeterminate]]:>Piecewise[pieces,0];
+  (* A retained G is already an exact value of this one-fold contour. The
+     original positive scale fixes the branch before slope rescaling. *)
+  If[!FreeQ[value,MeijerG] &&
+      !TrueQ[Simplify[originalScale>0,Assumptions->conditions]],Return[None]];
+  If[!completeQ[value],Return[None]];
   data["Factor"] value
 ];
 
@@ -195,7 +200,8 @@ mellinBarnesRepresentationValue[data_Association,conditions_] := Module[
   blocks=mellinBarnesBlocks[data];
   values=Table[Switch[Length[block["Variables"]],
       1,With[{unit=mellinBarnesUnitSlopes[block["Numerator"],block["Denominator"],
-          First[block["Variables"]],First[block["Scales"]]]},If[unit===None,None,mellinBarnesMeijer[unit]]],
+          First[block["Variables"]],First[block["Scales"]]]},If[unit===None,None,
+          mellinBarnesMeijer[unit,First[block["Scales"]],conditions&&data["Conditions"]]]],
       _,mellinBarnesSeriesValue[block,conditions]],
     {block,blocks}];
   If[AnyTrue[values,FailureQ],Return[SelectFirst[values,FailureQ]]];

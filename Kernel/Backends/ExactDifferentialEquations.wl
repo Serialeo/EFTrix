@@ -115,6 +115,13 @@ ibpExactDELimitRelation[equation_Equal, symbols_List, assumptions_, limitEvaluat
      Limit knows. Keep this boundary pending while other boundaries fix
      constants; if quadratures remain, the caller evaluates them first. *)
   If[! FreeQ[residual, Inactive[Integrate] | Inactive[Sum]], Return[None]];
+  If[symbols === {},
+    domain = And @@ Select[If[Head[assumptions] === And,
+      List @@ assumptions, {assumptions}], FreeQ[#, First[rule]] &];
+    limit = Block[{$Assumptions = True},
+      Simplify[limitEvaluator[residual, rule, options, assumptions],
+        Assumptions -> domain]];
+    Return[If[ibpExactDEFiniteQ[limit], limit == 0, None]]];
   If[! PolynomialQ[residual, symbols] ||
       ! AllTrue[CoefficientRules[residual, symbols], Total[First[#]] <= 1 &],
     Return[None]];
@@ -138,54 +145,111 @@ ibpExactDELimitRelation[equation_Equal, symbols_List, assumptions_, limitEvaluat
       If[ibpExactDEFiniteQ[limits[[First[#2]]]], 0,
         limit[Cancel[#1/scale]]]] &, coefficients];
     If[AllTrue[normalized, ibpExactDEFiniteQ],
-      relation = First[normalized] + Rest[normalized].symbols == 0; Break[]],
+      relation = (First[normalized] + Rest[normalized].symbols == 0); Break[]],
     {i, Length[coefficients]}];
   relation
 ];
 ibpExactDELimitRelation[equation : (True | False), _, _, _] := equation;
 
+(* Return {constant rules, remaining parameter condition}. Eliminating the
+   last constant does not consume the remaining boundary equations: they may
+   restrict parameters, contradict one another, or still contain a limit or
+   quadrature that the caller must evaluate. *)
 ibpExactDEFitConstants[boundaries_List,symbols_List,assumptions_] :=
   ibpExactDEWithLimits[Function[limit,
     ibpExactDEFitConstants[boundaries,symbols,assumptions,limit]]];
 ibpExactDEFitConstants[boundaries_List, symbols_List, assumptions_, limit_] := Module[
-  {remaining = symbols, rules = {}, current = boundaries, relations, fixed, step,
-   relation, cache=<||>, result = None},
-  (* An unchanged boundary depends only on the constants it actually contains.
-     Eliminating an unrelated constant cannot change that boundary relation. *)
-  relation[equation_] := Module[{active,key,value},
-    active=Select[remaining,!FreeQ[equation,#]&];
-    key=With[{v=active},HoldComplete[equation,v]];
-    If[KeyExistsQ[cache,key],Return[cache[key]]];
-    value=ibpExactDELimitRelation[equation,active,assumptions,limit];
-    AssociateTo[cache,key->value];value
+  {relation, search, cache = <||>, unresolved = False, branches, condition, tag},
+  tag = Unique["EFTrix`Private`deBoundaryFailure$", {Temporary}];
+  relation[equation_, remaining_, domain_] := Module[{active, key, value},
+    active = Select[remaining, ! FreeQ[equation, #] &];
+    key = HoldComplete[equation, active, domain];
+    If[KeyExistsQ[cache, key], Return[cache[key]]];
+    value = ibpExactDELimitRelation[equation, active, domain, limit];
+    AssociateTo[cache, key -> value]; value
+  ];
+  (* Each affine pivot has a nonzero and a zero-coefficient parameter branch.
+     Keeping both avoids treating a failed generic Solve pivot as a proof of
+     inconsistency. The original boundary rows are reconsidered on every
+     branch after each constant substitution. *)
+  search[remaining_, rules_, parameterCondition_, skipped_] := Module[
+    {domain = assumptions && parameterCondition, current, relations, known,
+     candidate, row, variable, coefficient, offset, step, nonzero = {},
+     zero = {}, fixed, extra, cleaned, resolvedCondition},
+    If[! analyticDomainConsistentQ[domain], Return[{}]];
+    current = boundaries /. rules;
+    relations = relation[#, remaining, domain] & /@ current;
+    known = Block[{$Assumptions = True},
+      Simplify[DeleteCases[relations, None], Assumptions -> domain]];
+    If[MemberQ[known, False], Return[{}]];
+    If[remaining === {},
+      If[MemberQ[relations, None], unresolved = True; Return[{}]];
+      resolvedCondition = Block[{$Assumptions = True},
+        Simplify[parameterCondition && And @@ known, Assumptions -> assumptions]];
+      If[resolvedCondition === False, Return[{}]];
+      If[! analyticConditionStructureQ[resolvedCondition],
+        unresolved = True; Return[{}]];
+      Return[{{rules, resolvedCondition}}]];
+    candidates = {};
+    Do[
+      row = known[[i]];
+      If[MatchQ[row, _Equal] &&
+          PolynomialQ[row[[1]] - row[[2]], remaining] &&
+          AllTrue[CoefficientRules[row[[1]] - row[[2]], remaining],
+            Total[First[#]] <= 1 &],
+        Do[
+          coefficient = Coefficient[row[[1]] - row[[2]], variable];
+          If[coefficient =!= 0 && ! MemberQ[skipped, {i, variable}],
+            AppendTo[candidates, {i, variable, coefficient,
+              (row[[1]] - row[[2]]) /. variable -> 0}]],
+          {variable, remaining}]],
+      {i, Length[known]}];
+    If[candidates =!= {},
+      candidates = SortBy[candidates,
+        If[TrueQ[Simplify[#[[3]] != 0, Assumptions -> domain]], 0, 1] &];
+      candidate = First[candidates];
+      {row, variable, coefficient, offset} = candidate;
+      If[analyticDomainConsistentQ[domain && coefficient != 0],
+        step = variable -> Together[-offset/coefficient];
+        nonzero = search[DeleteCases[remaining, variable],
+          Join[rules /. step, {step}],
+          parameterCondition && coefficient != 0, {}]];
+      If[analyticDomainConsistentQ[domain && coefficient == 0],
+        zero = search[remaining, rules, parameterCondition && coefficient == 0,
+          Append[skipped, {row, variable}]]];
+      Return[Join[nonzero, zero]]];
+    If[known === {} || FreeQ[known, Alternatives @@ remaining],
+      unresolved = True; Return[{}]];
+    (* Non-affine relations retain the existing symbolic fallback. Its
+       conditions are carried into the same boundary-solving problem. *)
+    fixed = Solve[And @@ known, remaining, MaxExtraConditions -> All];
+    If[fixed === $Failed || FailureQ[fixed],
+      Throw[Failure["ExactDifferentialBoundarySolveFailed",
+        <|"Result" -> fixed|>], tag]];
+    (* This API returns one value per DE function. Distinct roots on the
+       same parameter domain leave the boundary problem underdetermined. *)
+    If[! MatchQ[fixed, {{__Rule}}], unresolved = True; Return[{}]];
+    fixed = First[fixed];
+    extra = And @@ Cases[fixed, ConditionalExpression[_, c_] :> c, Infinity];
+    cleaned = fixed /. ConditionalExpression[value_, _] :> value;
+    If[! AllTrue[First /@ cleaned, MemberQ[remaining, #] &],
+      unresolved = True; Return[{}]];
+    search[Complement[remaining, First /@ cleaned],
+      Join[rules /. cleaned, cleaned], parameterCondition && extra, {}]
   ];
   WithCleanup[
-  While[remaining =!= {},
-    relations = DeleteCases[relation /@ current, None];
-    relations = DeleteCases[Simplify[relations, Assumptions -> assumptions], True];
-    If[MemberQ[relations, False], Break[]];
-    If[relations === {}, Break[]];
-    (* Eliminate affine constants one relation at a time. Solve otherwise
-       treats redundant transcendental coefficients (for example shifted
-       Gamma values) as independent parameters and can reject a consistent
-       overdetermined system. Every original boundary stays in current and
-       supplies the next relation; none is discarded by this elimination. *)
-    If[AllTrue[relations, MatchQ[#, _Equal] &&
-        PolynomialQ[#[[1]] - #[[2]], remaining] &&
-        AllTrue[CoefficientRules[#[[1]] - #[[2]], remaining], Total[First[#]] <= 1 &] &],
-      relations = Take[Select[relations, ! FreeQ[#, Alternatives @@ remaining] &], UpTo[1]]];
-    If[relations === {}, Break[]];
-    fixed = Solve[And @@ relations, remaining];
-    If[fixed === $Failed || FailureQ[fixed],
-      result = Failure["ExactDifferentialBoundarySolveFailed", <|"Result" -> fixed|>]; Break[]];
-    If[! MatchQ[fixed, {{__Rule}}], Break[]];
-    step = First[fixed];
-    rules = Join[rules /. step, step];
-    current = DeleteCases[current /. step, True];
-    remaining = Complement[remaining, First /@ step];
-  ];
-  If[remaining === {}, rules, result],
-  Clear[relation,cache]]
+    branches = Catch[search[symbols, {}, True, {}], tag];
+    If[FailureQ[branches], Return[branches]];
+    If[branches === {},
+      Return[If[unresolved, None,
+        Failure["InconsistentDifferentialBoundary", <||>]]]];
+    If[Length[branches] === 1, Return[First[branches]]];
+    condition = Block[{$Assumptions = True},
+      Simplify[Or @@ (Last /@ branches), Assumptions -> assumptions]];
+    {Table[symbol -> Piecewise[Table[
+        {symbol /. branch[[1]], branch[[2]]}, {branch, branches}], 0],
+      {symbol, symbols}], condition},
+    Clear[relation, search, cache]]
 ];
 
 (* Translate a finite one-sided boundary to the origin, keeping its interior
@@ -422,14 +486,21 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
     analyticExpressionScalarSymbols[{equations, boundaries, assumptions}]], functions];
   blocks = ibpExactDEIndependentBlocks[equations, functions, variables, boundaries];
   If[blocks =!= {},
+    fixed = ibpExactDEFitConstants[
+      Select[boundaries, FreeQ[#, Alternatives @@ functions] &], {}, assumptions, limit];
+    If[fixed === None || FailureQ[fixed], Return[fixed]];
+    resultCondition = Last[fixed];
     values = ConstantArray[None, Length[functions]];
     Do[
       blockFunctions = functions[[block[[1]]]];
-      blockBoundaries = Select[boundaries, ! FreeQ[#, Alternatives @@ blockFunctions] &];
+      (* Parameter-only boundaries belong to every block, not to none. *)
+      blockBoundaries = Select[boundaries, ! FreeQ[#, Alternatives @@ blockFunctions] ||
+        FreeQ[#, Alternatives @@ functions] &];
       externalFunctions=Complement[functions,Join[blockFunctions,First/@solved]];
       If[!FreeQ[{equations[[block[[2]]]],blockBoundaries},Alternatives@@externalFunctions],Continue[]];
       blockValues = ibpExactDESolve[equations[[block[[2]]]] /. solved,
-        blockFunctions, variables, blockBoundaries /. solved, assumptions,
+        blockFunctions, variables, blockBoundaries /. solved,
+        assumptions && resultCondition,
         operationEvaluator, limit];
       If[FailureQ[blockValues],Return[Failure["ExactDifferentialBlockFailed",<|
         "Cause"->blockValues,"Values"->values|>],Module]];
@@ -442,7 +513,9 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
        including the exact functions of its completed dependencies. Do not
        throw those results away merely because an independent or dependent
        later block stayed open. *)
-    Return[If[AllTrue[values,#===None&],None,values]],
+    Return[If[AllTrue[values,#===None&],None,
+      If[resultCondition === True, values,
+        Map[If[#===None,None,ConditionalExpression[#,resultCondition]]&,values]]]],
     (* Any exact operation still present here genuinely depends on this block's
        unknown function along its own bound variable. It is an integral/sum
        equation, not an ordinary DE for DSolve to guess at. Preserve it as a
@@ -523,6 +596,9 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
       fixed = ibpExactDEFitConstants[boundaryWork, symbols,
         workingAssumptions, limit]];
     If[fixed === None || FailureQ[fixed], Return[fixed]];
+    resultCondition = resultCondition && Last[fixed];
+    workingAssumptions = workingAssumptions && Last[fixed];
+    fixed = First[fixed];
     operationData = ibpExactDEOperationData[
       Simplify[general /. fixed, Assumptions -> workingAssumptions],
       workingAssumptions, operationEvaluator];
