@@ -25,9 +25,7 @@ bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
 bareSourcePackRealization[cutIndex_,source_OnShellPhaseSpaceIR] := Module[
   {fixed,member,contexts,index,key,packet,context},
   member=calculationPhaseSpaceAggregationMember[source];
-  If[FailureQ[member],Return[member]];
   context=calculationPhaseSpaceAggregationContext[source[[2]]];
-  If[FailureQ[context],Return[context]];
   fixed=context["Fixed"];
   contexts=Lookup[$bareSourceAggregationContexts,cutIndex,<||>];
   key=bareAggregationDomain[fixed];
@@ -66,7 +64,6 @@ bareSourceWork[packet_Association] := Module[
     "Prepare",
       <|"RealizationCount"->$bareSourceContexts[cutIndex]["Shared"]["RealizationCount"]|>,
     "Realization",
-      If[!KeyExistsQ[$bareSourceContexts,cutIndex],Return[Failure["BareSourceContextNotInstalled",<||>]]];
       context=Join[$bareSourceContexts[cutIndex],<|"Problem"->$bareSourceShared["Problem"]|>];
       bare=assemblyBareIntegrandAt[context["CutGraph"][[1]],context,packet["RealizationIndex"]];
       If[FailureQ[bare],Return[bare]];
@@ -79,14 +76,12 @@ bareSourceWork[packet_Association] := Module[
       value=calculationSeparateCutPhaseSpace[materialized];
       materialized=.;
       If[FailureQ[value],Return[value]];
-      value=bareSourcePackRealization[cutIndex,#]&/@value;
-      If[AnyTrue[value,FailureQ],SelectFirst[value,FailureQ],value],
+      bareSourcePackRealization[cutIndex,#]&/@value,
     "Aggregate",
       aggregated=calculationPhaseSpaceCloseAggregate/@packet["Groups"];
-      If[AnyTrue[aggregated,FailureQ],Return[Failure["BareSourceAggregationFailed",<|"Cause"->aggregated|>]]];
+      If[AnyTrue[aggregated,FailureQ],Return[SelectFirst[aggregated,FailureQ]]];
       value=integralTaskFromContract[#,$bareSourceShared["ProblemID"],$bareSourceShared["RequestContract"]]&/@aggregated;
-      aggregated=.;value,
-    _,Failure["UnknownBareSourceWorkStage",<|"Stage"->stage|>]
+      aggregated=.;value
   ];
   value
 ];
@@ -103,7 +98,7 @@ barePrepareSourceRequest[result_GraphGenerationResult,cliffordBackend_] := Modul
   If[contract["TargetStage"]=!="Bare" || contract["Renormalization"]=!=None,
     Return[Failure["BareRequestWithoutCountertermsRequired",<||>]]];
   cuts=graphGenerationResolveCuts[result];
-  rapidity=rapidityContext[problem[[2]]];If[FailureQ[rapidity],Return[rapidity]];
+  rapidity=rapidityContext[problem[[2]]];
   <|"Cuts"->cuts,"SourceContext"-><|
     "RequestContract"->contract,"RapidityContext"->rapidity,"Problem"->problem,
     "SourceContract"->problem[[2,"SourceContract"]],"Measurement"->data["Measurement"],

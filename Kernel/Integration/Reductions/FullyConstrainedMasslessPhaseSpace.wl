@@ -1,8 +1,13 @@
-(* Exact elimination of a massless phase-space momentum when longitudinal and
-   transverse delta constraints fix every on-shell coordinate.  Admission is
-   purely structural: one positive-energy massless cut momentum, one null
-   light-cone projection fixed to a proven positive target, and one vanishing
-   transverse-vector constraint in the orthogonal D-2 space. Other momentum
+(* Exact elimination of an outer momentum q fixed by one null light-cone
+   projection delta(t - n.q), one vanishing transverse-vector constraint in the
+   orthogonal D-2 space, and one massless positive-energy on-shell factor
+   delta_+(p^2) with p = s(q - r), s = +-1 and r free of q. In light-cone
+   coordinates q = alpha nbar + beta n + q_perp the constraints fix alpha = t/N
+   (N = n.nbar) and q_perp = 0, and p^2 = 0 is linear in beta:
+     beta = (2 alpha nbar.r - r^2) / (2 (t - n.r)),
+     d^D q delta(t - n.q) delta(q_perp) delta_+(p^2) = theta(s (t - n.r)) / (2 s (t - n.r)).
+   For r = 0 this is d^D k delta_+(k^2) = d k^+ d^(D-2)k_perp/(2 k^+). A positivity
+   that the assumptions do not prove remains as a theta support. Other momentum
    and parameter integrals remain bound and are returned to the same router. *)
 
 ClearAll[
@@ -61,7 +66,8 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
     normalizationOrdinary, targetOrdinary, solution, reduced, assumptions,
     positiveDirections, constraintData, expectedDistributions, terms,
     reducedTerms, remaining, remainingVariables, remainingConstraints,
-    support, eliminatedSupport, remainingSubintegrals, measures, momenta
+    support, eliminatedSupport, remainingSubintegrals, measures, momenta,
+    shells, shell, shellTerms, sign, offsetTerms, offset, gap, beta, positivity, theta
   },
   integration = input["Integration"];
   variables = integration["Variables"];
@@ -154,14 +160,24 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
   ];
   targetOrdinary = coefficientDomainToOrdinary[target];
   assumptions = input["Assumptions"];
-  If[
-    MissingQ[targetOrdinary] ||
-      ! TrueQ[FullSimplify[targetOrdinary > 0, Assumptions -> assumptions]],
-    Return[None, Module]
-  ];
+  If[MissingQ[targetOrdinary], Return[None, Module]];
+  shells = DeleteDuplicates@Cases[input["Expression"],
+    IROnShellDelta[shellMomentum_, IRScalar[0]] /; ! FreeQ[shellMomentum, momentum] :>
+      shellMomentum, {0, Infinity}];
+  If[Length[shells] =!= 1, Return[None, Module]];
+  shell = First[shells];
+  shellTerms = phaseSpaceMomentumTerms[shell];
+  If[shellTerms === $Failed || Count[shellTerms[[All, 1]], momentum] =!= 1,
+    Return[None, Module]];
+  sign = First@Cases[shellTerms, {m_, c_} /; SameQ[m, momentum] :> c];
+  If[! MemberQ[{1, -1}, sign], Return[None, Module]];
+  offsetTerms = Cases[shellTerms, {m_, c_} /; ! SameQ[m, momentum] :>
+    IRProduct[{IRScalar[-c/sign], m}]];
+  If[! FreeQ[offsetTerms, momentum], Return[None, Module]];
+  offset = If[offsetTerms === {}, None, canonicalizeIRSum[offsetTerms]];
   expectedDistributions = Join[
     constraints,
-    {IROnShellDelta[momentum, IRScalar[0]], IRPositiveEnergyTheta[momentum]}
+    {IROnShellDelta[shell, IRScalar[0]], IRPositiveEnergyTheta[shell]}
   ];
   terms = If[
     MatchQ[input["Expression"], IRSum[_List]],
@@ -196,6 +212,22 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
     IRPower[normalization, IRScalar[-1]],
     conjugate
   }];
+  gap = target;
+  If[offset =!= None,
+    gap = canonicalizeIRSum[{target, IRProduct[{IRScalar[-1],
+      ReduceLorentzAlgebraIR[IRScalarProduct[momentumSpace, direction, offset]]}]}];
+    beta = canonicalizeIRProduct[{
+      IRScalar[1/2], IRPower[gap, IRScalar[-1]],
+      canonicalizeIRSum[{
+        IRProduct[{IRScalar[2], target, IRPower[normalization, IRScalar[-1]],
+          ReduceLorentzAlgebraIR[IRScalarProduct[momentumSpace, conjugate, offset]]}],
+        IRProduct[{IRScalar[-1],
+          ReduceLorentzAlgebraIR[IRScalarProduct[momentumSpace, offset, offset]]}]}]}];
+    solution = canonicalizeIRSum[{solution, canonicalizeIRProduct[{beta, direction}]}]];
+  positivity = canonicalizeIRProduct[{IRScalar[sign], gap}];
+  theta = If[TrueQ[FullSimplify[coefficientDomainToOrdinary[positivity] > 0,
+      Assumptions -> assumptions]], None, IRTheta[positivity]];
+  If[offset === None && theta =!= None, Return[None, Module]];
   reducedTerms = Map[
     Function[term,
       ReduceLorentzAlgebraIR[
@@ -204,9 +236,9 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
             constraints -> ConstantArray[IRScalar[1], Length[constraints]]
           ] /. {
             IROnShellDelta[fixedMomentum_, IRScalar[0]] /;
-                SameQ[fixedMomentum, momentum] :> IRScalar[1],
+                SameQ[fixedMomentum, shell] :> IRScalar[1],
             IRPositiveEnergyTheta[fixedMomentum_] /;
-                SameQ[fixedMomentum, momentum] :> IRScalar[1],
+                SameQ[fixedMomentum, shell] :> IRScalar[1],
             IRTensor[
               "DifferentialMomentumMeasure", {},
               {fixedMomentum_}, _Association
@@ -220,32 +252,25 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
     Return[SelectFirst[reducedTerms, FailureQ], Module]
   ];
   reduced = canonicalizeIRSum[reducedTerms];
-  (* d^D k delta_+(k^2) = d k^+ d^(D-2)k_perp/(2 k^+). *)
-  reduced = canonicalizeIRProduct[{
+  reduced = canonicalizeIRProduct[DeleteCases[{
     reduced,
-    IRScalar[1/2],
-    IRPower[target, IRScalar[-1]]
-  }];
+    IRScalar[sign/2],
+    IRPower[gap, IRScalar[-1]],
+    theta
+  }, None]];
   reduced = fullyConstrainedMasslessPhaseSpaceRationalNormalize[reduced];
   remainingVariables = DeleteCases[variables, record];
   momenta = Lookup[remainingVariables, "Variable", {}];
   remainingConstraints = Complement[input["ResidualConstraints"], constraints];
   remainingSubintegrals = DeleteDuplicates@Cases[reduced, _IRDeclaredIntegral, {0, Infinity}];
-  If[! FreeQ[reduced, momentum] ||
-      (remainingVariables === {} && remainingSubintegrals === {} &&
-        ! analyticExpressionStructureQ[reduced]),
-    Return[Failure[
-      "FullyConstrainedMasslessPhaseSpaceEvaluationIncomplete",
-      <|"Expression" -> reduced|>
-    ], Module]
-  ];
   If[remainingVariables === {} && remainingSubintegrals === {} &&
       remainingConstraints === {}, Return[<|"Expression" -> reduced|>]];
   eliminatedSupport = cutStateConstraintDeltaExpression /@ constraints;
   support = Select[Lookup[integration, "SupportFactors", {}],
     ! MemberQ[Join[constraints, eliminatedSupport,
-      {IROnShellDelta[momentum, IRScalar[0]], IRPositiveEnergyTheta[momentum]}], #] &];
-  support = ReduceLorentzAlgebraIR[# /. momentum -> solution] & /@ support;
+      {IROnShellDelta[shell, IRScalar[0]], IRPositiveEnergyTheta[shell]}], #] &];
+  support = Join[ReduceLorentzAlgebraIR[# /. momentum -> solution] & /@ support,
+    DeleteCases[{theta}, None]];
   measures = DeleteDuplicates@Cases[reduced,
     t : IRTensor[_, {}, {p_IRMomentum}, properties_Association] /;
       Lookup[properties, "AlgebraRole", None] === "MomentumMeasure" &&

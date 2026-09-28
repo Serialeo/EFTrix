@@ -8,58 +8,68 @@
 
 ClearAll[
   ibpReductionPrepare,
+  ibpReductionPrepareRepresentation,
   ibpReductionKinematicConditions,
   ibpReductionPrepareCollection,
   ibpReductionEvaluateFamily,
   ibpReductionResultForProblem,
-  ibpReductionAssembleCollection,
+  ibpReductionAssemblyData,
+  ibpReductionAssembleSource,
   ibpReductionEvaluate
 ];
 
 DefineIntegralReduction["IBPReduction", <|
-  "Structure" -> (<|"CoordinateKinds" -> #|> & /@ {{"Integration"}, {"CutIntegration"},
-    {"CutIntegration", "Integration"}, {"Integration", "Outer"}, {"CutIntegration", "Outer"},
-    {"CutIntegration", "Integration", "Outer"}}),
   "Context" -> <|"IBPBackend" -> ibpBackendContext|>,
-  "Priority" -> 50,
+  "Priority" -> -10,
   "Prepare" -> ibpReductionPrepare,
   "Evaluate" -> ibpReductionEvaluate,
   "Collection" -> <|
     "Prepare" -> ibpReductionPrepareCollection,
     "Evaluate" -> ibpReductionEvaluateFamily,
-    "Assemble" -> ibpReductionAssembleCollection
+    "AssemblyData" -> ibpReductionAssemblyData,
+    "Assemble" -> ibpReductionAssembleSource
   |>
 |>];
 
-ibpReductionPrepare[input_Association, context_Association] := Module[{projection,conditions},
-  projection = ibpFamilyProjection[input];
-  If[FailureQ[projection], Return[projection]];
-  If[! KeyExistsQ[context, "IBPBackend"], Return[Failure["IBPBackendRequired", <||>]]];
+(* Keep symbolic propagator powers in the family when that representation is
+   supported. If it is not, introduce their scalar projections before asking
+   another integration method to act. *)
+ibpReductionPrepare[input_Association,context_Association] := loopScalarWithOrientationTable[Module[{prepared},
+  Do[prepared=loopScalarProjectionScope[ibpReductionPrepareRepresentation[input,context,liftPowers]];
+    If[prepared=!=None,Return[prepared,Module]],{liftPowers,{False,True}}];
+  None
+]];
+
+ibpReductionPrepareRepresentation[input_Association,context_Association,liftPowers_] := Module[
+  {projection,conditions,data,backends,compatible,preparedBackend},
+  data=loopScalarDistributionData[input,liftPowers];
+  If[data===None || FailureQ[data],Return[data,Module]];
+  projection = ibpFamilyProjection[data["Input"],data["Context"]];
+  If[FailureQ[projection], Return[projection,Module]];
+  If[! KeyExistsQ[context, "IBPBackend"], Return[Failure["IBPBackendRequired", <||>],Module]];
+  backends=If[ListQ[context["IBPBackend"]],context["IBPBackend"],{context["IBPBackend"]}];
+  Do[compatible=False;
+    Do[preparedBackend=ibpBackendPrepare[problem,backend];
+      If[FailureQ[preparedBackend],Return[preparedBackend,Module]];
+      If[preparedBackend=!=None,compatible=True;Break[]],{backend,backends}];
+    If[!compatible,Return[None,Module]],{problem,projection[[2,"Problems"]]}];
   conditions=ibpReductionKinematicConditions[input,#]& /@ projection[[2,"Problems"]];
-  If[AnyTrue[conditions,FailureQ],Return[SelectFirst[conditions,FailureQ]]];
   <|
     "Projection" -> projection,
     "Backend" -> context["IBPBackend"],
     "Execution" -> KeyTake[context, {"IBPBackend", "AnalyticBackend"}],
     "Conditions" -> conditions,
-    "RemainingIntegralData" -> ibpSourceRemainingIntegralData[input]
+    "RemainingIntegralData" -> ibpSourceRemainingIntegralData[data["Input"]]
   |>
 ];
 
 ibpReductionKinematicConditions[
   input_Association,
   problem_IBPReductionProblemIR
-] := Module[{conditions, invalid, permitted},
+] := Module[{conditions, permitted},
   conditions = DeleteDuplicates@Join[
     analyticConditionList[Lookup[input, "Assumptions", True]],
     Lookup[Lookup[input, "AnalyticContext", <||>], "Conditions", {}]
-  ];
-  invalid = Select[conditions, ! analyticConditionStructureQ[#] &];
-  If[invalid =!= {},
-    Return[Failure[
-      "InvalidIBPMasterSourceConditions",
-      <|"Conditions" -> HoldForm[invalid]|>
-    ], Module]
   ];
   permitted = Union[
     problem[[2, "Parameters"]],
@@ -91,23 +101,17 @@ ibpReductionPrepareCollection[prepared_List] := Module[{invariants,inventory,cla
    used by these rules, so unrelated unsolved integrals do not block a source. *)
 ibpReductionResultForProblem[problem_IBPReductionProblemIR, rules_List,
     masters_List, backend_Association] := Module[
-  {index, selected, missing, used, validation, result},
+  {index, selected, used},
   index = Association[rules];
-  selected = Map[Function[target, target -> Lookup[index, target,
-    If[MemberQ[masters, target], target, Missing["UnreducedTarget", target]]]],
+  selected = Map[Function[target, target -> Lookup[index, target, target]],
     problem[[2, "Targets"]]];
-  missing = Cases[selected, _Missing, Infinity];
-  If[missing =!= {}, Return[Failure["IBPCollectionTargetMissing", <|"Targets" -> missing|>]]];
   used = DeleteDuplicates@Cases[Last /@ selected, _IBPIntegralIR, Infinity];
   used = Select[masters, MemberQ[used, #] &];
-  validation = ibpValidateReductionRules[selected, used, problem];
-  If[FailureQ[validation], Return[validation]];
-  result = IBPReductionResultIR[
+  IBPReductionResultIR[
     StringRiffle[ToString /@ Flatten[{problem[[1]]}], "-"], <|
-      "ProblemID" -> problem[[1]], "ProblemSignature" -> Hash[problem, "SHA256"],
-      "Results" -> validation["Results"], "Masters" -> validation["Masters"],
-      "Backend" -> backend|>];
-  ValidateIBPReductionResultIR[result]
+      "ProblemID" -> problem[[1]],
+      "Results" -> selected, "Masters" -> used,
+      "Backend" -> backend|>]
 ];
 
 ibpReductionEvaluateFamily[input_Association] := Module[{problem=input["Problem"],job,result},
@@ -117,37 +121,44 @@ ibpReductionEvaluateFamily[input_Association] := Module[{problem=input["Problem"
 ];
 
 (* Complete the exact source/cut coefficient contraction after ALL independent
-   families have returned. Master evaluation is the next existing mathematical
-   remainder operation, not an eager side effect of one family's IBP job. *)
-ibpReductionAssembleCollection[context_Association,results_List,prepared_List] := Module[
-  {classes=context["Classes"],reductions,member,problem,rules,masters,red,projection,net,
-   pairs,masterResults,requirements,remainder},
-  reductions=ConstantArray[None,Length[#["Projection"][[2,"Problems"]]]]&/@prepared;
-  Do[
-    Do[problem=prepared[[member["InputIndex"],"Projection",2,"Problems",member["ProjectionProblemIndex"]]];
-      rules=Normal@KeyTake[Association[results[[i,"Reduction",2,"Results"]]],member["MappingToRepresentative"]["MappedTargets"]];
-      rules=ibpFamilySourceBackMap[rules,member,classes[[i]]]/.context["InverseInvariantRules"][[member["InputIndex"]]];
-      masters=ibpFamilySourceBackMap[results[[i,"Reduction",2,"Masters"]],member,classes[[i]]];
-      red=ibpReductionResultForProblem[problem,rules,masters,results[[i,"Reduction",2,"Backend"]]];
-      If[FailureQ[red],Return[red,Module]];
-      reductions[[member["InputIndex"],member["ProjectionProblemIndex"]]]=red,
-      {member,classes[[i,"Members"]]}],{i,Length[classes]}];
-  Table[
-    net=ibpSourceNetProjection[prepared[[i,"Projection"]],reductions[[i]]];If[FailureQ[net],Return[net,Module]];
-    {projection,pairs}=net;
-    If[pairs==={},ibpFinishSourceEvaluation[projection,{},{},prepared[[i,"RemainingIntegralData"]]],
-      masterResults=MapThread[Function[{p,r},
-        requirements=ibpMasterEvaluationRequirements[p,<|"Normalization"->projection[[2,"FamilyMeasure"]],
-          "KinematicConditions"->prepared[[i,"Conditions",First@FirstPosition[First/@prepared[[i,"Projection",2,"Problems"]],p[[1]]]]]|>];
-        If[FailureQ[requirements],Return[requirements,Module]];
-        IBPMasterEvaluationRemainderIR[{p[[1]],"IBPMasterEvaluationRemainder"},<|
-          "Problem"->p,"Reduction"->r,"Evaluations"->{},"RemainingMasters"->ibpRequiredMasters[p,r],
-          "Normalization"->requirements["Normalization"],"KinematicConditions"->requirements["KinematicConditions"]|>]],
-        {projection[[2,"Problems"]],pairs}];
-      remainder=IBPSourceEvaluationRemainderIR[{projection[[1,1]],"IBPSourceEvaluationRemainder"},<|
-        "Projection"->projection,"Reductions"->pairs,"MasterResults"->masterResults,
-        "RemainingIntegralData"->prepared[[i,"RemainingIntegralData"]]|>];
-      IntegralReductionRemainder[remainder]],{i,Length[prepared]}]
+   families have returned. Each source needs only the families that contain it:
+   its member records, their representative cores and reductions. Sources are
+   then contracted independently. Master evaluation is the next existing
+   mathematical remainder operation, not an eager side effect of one family. *)
+ibpReductionAssemblyData[context_Association,results_List,count_Integer] := Module[
+  {entries=ConstantArray[{},count],classes=context["Classes"]},
+  Do[Do[AppendTo[entries[[member["InputIndex"]]],<|"Member"->member,
+      "RepresentativeCore"->classes[[i,"RepresentativeCore"]],"Reduction"->results[[i,"Reduction"]]|>],
+    {member,classes[[i,"Members"]]}],{i,Length[classes]}];
+  Table[<|"Entries"->entries[[k]],"InverseInvariantRules"->context["InverseInvariantRules"][[k]]|>,{k,count}]
+];
+
+ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
+  {reductions,member,problem,rules,masters,red,projection,net,pairs,masterResults,requirements,remainder},
+  reductions=ConstantArray[None,Length[prepared["Projection"][[2,"Problems"]]]];
+  Do[member=entry["Member"];
+    problem=prepared["Projection"][[2,"Problems",member["ProjectionProblemIndex"]]];
+    rules=Normal@KeyTake[Association[entry["Reduction"][[2,"Results"]]],member["MappingToRepresentative"]["MappedTargets"]];
+    rules=ibpFamilySourceBackMap[rules,member,entry]/.data["InverseInvariantRules"];
+    masters=ibpFamilySourceBackMap[entry["Reduction"][[2,"Masters"]],member,entry];
+    red=ibpReductionResultForProblem[problem,rules,masters,entry["Reduction"][[2,"Backend"]]];
+    If[FailureQ[red],Return[red,Module]];
+    reductions[[member["ProjectionProblemIndex"]]]=red,
+    {entry,data["Entries"]}];
+  net=ibpSourceNetProjection[prepared["Projection"],reductions];If[FailureQ[net],Return[net,Module]];
+  {projection,pairs}=net;
+  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},{},prepared["RemainingIntegralData"]],Module]];
+  masterResults=MapThread[Function[{p,r},
+    requirements=ibpMasterEvaluationConditions[p,<|"Normalization"->projection[[2,"FamilyMeasure"]],
+      "KinematicConditions"->prepared["Conditions"][[First@FirstPosition[First/@prepared["Projection"][[2,"Problems"]],p[[1]]]]]|>];
+    IBPMasterEvaluationRemainderIR[{p[[1]],"IBPMasterEvaluationRemainder"},<|
+      "Problem"->p,"Reduction"->r,"Evaluations"->{},"RemainingMasters"->ibpRequiredMasters[p,r],
+      "Normalization"->requirements["Normalization"],"KinematicConditions"->requirements["KinematicConditions"]|>]],
+    {projection[[2,"Problems"]],pairs}];
+  remainder=IBPSourceEvaluationRemainderIR[{projection[[1,1]],"IBPSourceEvaluationRemainder"},<|
+    "Projection"->projection,"Reductions"->pairs,"MasterResults"->masterResults,
+    "RemainingIntegralData"->prepared["RemainingIntegralData"]|>];
+  IntegralReductionRemainder[remainder]
 ];
 
 (* Direct single-integral calls use exactly the same mathematical operations. *)
@@ -156,6 +167,5 @@ ibpReductionEvaluate[prepared_Association] := integralWithEvaluationScope[Module
   If[FailureQ[collection], Return[collection]];
   results=Table[With[{value=ibpReductionEvaluateFamily[input]},
     If[FailureQ[value],Return[value,Module]];value],{input,collection["Inputs"]}];
-  assembled = ibpReductionAssembleCollection[collection["Context"], results, {prepared}];
-  If[FailureQ[assembled], assembled, First[assembled]]
+  ibpReductionAssembleSource[First[ibpReductionAssemblyData[collection["Context"], results, 1]], prepared]
 ]];

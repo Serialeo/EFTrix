@@ -29,23 +29,16 @@ ClearAll[
 
 calculationPhaseSpaceBasis[data_Association] := data["LightConeBasis"];
 
-(* CutPhaseSpaceIntegrandIR is the only accepted input to on-shell reduction.
-   The public wrapper validates this current stage once; request-internal source
-   construction calls calculationReduceCutPhaseSpace directly because it just
-   produced the object in the same worker. *)
+(* CutPhaseSpaceIntegrandIR is the input to on-shell reduction. *)
 calculationPhaseSpaceSourceData[
   CutPhaseSpaceIntegrandIR[_, data_Association]
-] := Module[{measure},
-  measure = bareIntegrandCutMeasure[data["CutMeasureData"]];
-  If[FailureQ[measure], Return[measure]];
-  Join[
-    data,
-    <|
-      "Measure" -> measure,
-      "IntegrationVariables" ->
-        phaseSpaceVariablesForMomenta[data["IntegrationMomenta"], {}]
-    |>
-  ]
+] := Join[
+  data,
+  <|
+    "Measure" -> bareIntegrandCutMeasure[data["CutMeasureData"]],
+    "IntegrationVariables" ->
+      phaseSpaceVariablesForMomenta[data["IntegrationMomenta"], {}]
+  |>
 ];
 
 (* R1 measurement separation: one covariant on-shell object per outer
@@ -57,7 +50,6 @@ calculationSeparateCutPhaseSpace[
   sourceData = calculationPhaseSpaceSourceData[
     CutPhaseSpaceIntegrandIR[integrandID, data]
   ];
-  If[FailureQ[sourceData], Return[sourceData]];
   separated = phaseSpaceOuterMomentumData[sourceData];
   If[FailureQ[separated], Return[separated]];
   failure = SelectFirst[separated, FailureQ, None];
@@ -76,7 +68,6 @@ calculationReduceCutPhaseSpace[
     calculationPhaseSpaceSourceData[
       CutPhaseSpaceIntegrandIR[integrandID, data]
     ];
-  If[FailureQ[sourceData], Return[sourceData]];
   reducedData = phaseSpaceReduceData[sourceData, basis];
   If[FailureQ[reducedData], Return[reducedData]];
   calculationBuildOnShellPhaseSpaceIR[integrandID, reducedData]
@@ -89,47 +80,22 @@ calculationReduceCutPhaseSpace[
     calculationPhaseSpaceSourceData[
       CutPhaseSpaceIntegrandIR[integrandID, data]
     ];
-  If[FailureQ[sourceData], Return[sourceData]];
   basis = calculationPhaseSpaceBasis[data];
   If[
     MissingQ[basis],
     reducedData = phaseSpaceUnparameterizedData[sourceData, {}];
     Return[calculationBuildOnShellPhaseSpaceIR[integrandID, reducedData]]
   ];
-  If[
-    ! AssociationQ[basis],
-    Return[Failure[
-      "InvalidMaterializedLightConeBasis",
-      <|"LightConeBasis" -> basis|>
-    ]]
-  ];
   reducedData = phaseSpaceReduceData[sourceData, basis];
   If[FailureQ[reducedData], Return[reducedData]];
   calculationBuildOnShellPhaseSpaceIR[integrandID, reducedData]
 ];
 
-ReduceCutPhaseSpace[
-  integrand_CutPhaseSpaceIntegrandIR,
-  basis_Association
-] := Module[{validation},
-  validation = ValidateCutPhaseSpaceIntegrandIR[integrand];
-  If[
-    FailureQ[validation],
-    validation,
-    calculationReduceCutPhaseSpace[integrand, basis]
-  ]
-];
+ReduceCutPhaseSpace[integrand_CutPhaseSpaceIntegrandIR, basis_Association] :=
+  calculationReduceCutPhaseSpace[integrand, basis];
 
-ReduceCutPhaseSpace[
-  integrand_CutPhaseSpaceIntegrandIR
-] := Module[{validation},
-  validation = ValidateCutPhaseSpaceIntegrandIR[integrand];
-  If[
-    FailureQ[validation],
-    validation,
-    calculationReduceCutPhaseSpace[integrand]
-  ]
-];
+ReduceCutPhaseSpace[integrand_CutPhaseSpaceIntegrandIR] :=
+  calculationReduceCutPhaseSpace[integrand];
 calculationPhaseSpaceBasisMomenta[data_Association] := DeleteDuplicates@Cases[
   Join[
     data["TLoopMomentumBasis"],
@@ -278,7 +244,7 @@ calculationPhaseSpacePoleData[data_Association] := Module[
    histories and diagnostics do not define an integral. Keep one system
    record with each group for subsequent aggregation. *)
 calculationPhaseSpaceAggregationContext[data_Association] := Module[
-  {fixed,reduction,region,keys,unknown},
+  {fixed,reduction,region,keys},
   keys={
     "OpenIndices","OpenDiracProjection","OpenIndexPairs","Measure",
     "CutParticles","CutMeasureData","CutMomentumBasis","TLoopMomentumBasis",
@@ -288,22 +254,13 @@ calculationPhaseSpaceAggregationContext[data_Association] := Module[
     "SupportFactors","MeasurementFactors","RapidityFactors","NoVirtualLoopQ",
     "Dimension","Parameters","PerturbativeOrder","ContributionMetadata",
     "SubtractionRegion","SubtractionTargets","SubtractionOrder","OuterMomenta","TransferMomenta"};
-  unknown=Complement[Keys[data],Join[keys,{
-    "Expression","PolePrescriptions","Provenance","ConstraintReduction",
-    "RegionExpansion","Diagnostics"}]];
-  If[unknown=!={},Return[Failure["UnknownOnShellAggregationSemantics",<|"Keys"->unknown|>]]];
   fixed=KeyTake[data,keys];
-  reduction=Lookup[data,"ConstraintReduction",None];
-  If[!AssociationQ[reduction] ||
-      !ContainsAll[Keys[reduction],{"Status","ResidualConstraints"}],
-    Return[Failure["OnShellAggregationConstraintSemanticsRequired",<||>]]];
+  reduction=data["ConstraintReduction"];
   AssociateTo[fixed,"ConstraintReduction"->KeyTake[reduction,{
     "Status","OriginalConstraints","EliminatedConstraints","ResidualConstraints",
     "ConstraintJacobianFactors","CoordinateRules","EliminatedCoordinates",
     "PositiveEnergyProjectionDirections"}]];
   region=Lookup[data,"RegionExpansion",None];
-  If[region=!=None && !AssociationQ[region],
-    Return[Failure["OnShellAggregationRegionSemanticsRequired",<||>]]];
   If[region=!=None,AssociateTo[fixed,"RegionExpansion"->KeyTake[region,{
     "Status","Region","FieldPowers","SupportTreatment","SourceSupportFactors","ExpandedSupportFactors",
     "Kind","SubtractionTargets","SubtractionOrder"}]]];
@@ -311,21 +268,14 @@ calculationPhaseSpaceAggregationContext[data_Association] := Module[
 ];
 
 (* Transport and accumulation retain one exact fixed context per compatible
-   class. Members carry only mathematics and the identities needed for coverage.
+   class. Members carry only mathematics and their identities.
    An accumulator is not an OnShellPhaseSpaceIR and cannot enter integration. *)
 calculationPhaseSpaceAggregationMember[OnShellPhaseSpaceIR[id_, data_Association]] :=
- Module[{provenance=Lookup[data,"Provenance",None]},
-  If[!KeyExistsQ[data,"Expression"],
-    Return[Failure["OnShellAggregationExpressionRequired",<||>]]];
-  If[!AssociationQ[provenance] || !KeyExistsQ[provenance,"RealizationKey"],
-    Return[Failure["OnShellAggregationProvenanceRequired",<||>]]];
   <|"ID"->id,"Expression"->data["Expression"],
-    "Provenance"->provenance,"PolePrescriptions"->data["PolePrescriptions"]|>
-];
+    "Provenance"->data["Provenance"],"PolePrescriptions"->data["PolePrescriptions"]|>;
 
 calculationPhaseSpaceAccumulateMember[group_Association,index_Integer,member_Association] :=
  Module[{result=group, members=group["Members"],provenance=member["Provenance"]},
-  If[KeyExistsQ[members,index],Return[Failure["DuplicateOnShellAggregationMember",<||>]]];
   AssociateTo[result,"Provenance"->If[members===<||>,
     KeyDrop[provenance,"RealizationKey"],
     calculationPhaseSpaceCommonProvenance[{group["Provenance"],KeyDrop[provenance,"RealizationKey"]}]]];
@@ -336,13 +286,11 @@ calculationPhaseSpaceAccumulateMember[group_Association,index_Integer,member_Ass
   AssociateTo[result,"Members"->members];result
 ];
 
-(* Only a caller that has closed its source coverage may finalize this state. *)
+(* The caller finalizes this state once every member of the class is present. *)
 calculationPhaseSpaceCloseAggregate[group_Association,aggregateSingleton_:False] := Module[
   {members=Values[KeySort[group["Members"]]],ids,expression,data,provenance,combine},
-  If[members==={},Return[Failure["OnShellAggregationExpressionRequired",<||>]]];
   combine=Length[members]>1 || TrueQ[aggregateSingleton];
   ids=Lookup[members,"ID"];
-  If[!DuplicateFreeQ[ids],Return[Failure["DuplicateOnShellAggregationSourceID",<||>]]];
   provenance=Join[group["Provenance"],<|"RealizationKey"->If[!combine,
     members[[1]]["RealizationKey"],{"Aggregate",Lookup[members,"RealizationKey"]}]|>];
   expression=If[!combine,members[[1]]["Expression"],
@@ -368,9 +316,6 @@ calculationPhaseSpaceCommonProvenance[records_List] := Module[
 ];
 
 calculationPhaseSpaceAggregateExpression[expressions_List] := Module[{sum, reduced},
-  If[expressions === {},
-    Return[Failure["OnShellAggregationExpressionRequired", <||>]]
-  ];
   sum = canonicalizeIR[IRSum[expressions]];
   reduced = ReduceAlgebraIR[sum];
   If[
@@ -385,19 +330,10 @@ calculationPhaseSpaceAggregateExpression[expressions_List] := Module[{sum, reduc
 
 AggregateOnShellPhaseSpaceContributions[
   sources : {OnShellPhaseSpaceIR[_, _Association] ..}
-] := Module[{context,group,member,i},
-  If[!DuplicateFreeQ[sources[[All,1]]],
-    Return[Failure["DuplicateOnShellAggregationSourceID",<||>]]];
-  Do[
-    context=calculationPhaseSpaceAggregationContext[sources[[i,2]]];
-    If[FailureQ[context],Return[context,Module]];
-    If[i===1,group=Join[context,<|"Members"-><||>|>],
-      If[context["Fixed"]=!=group["Fixed"],
-        Return[Failure["OnShellAggregationSemanticsMismatch",<||>],Module]]];
-    member=calculationPhaseSpaceAggregationMember[sources[[i]]];
-    If[FailureQ[member],Return[member,Module]];
-    group=calculationPhaseSpaceAccumulateMember[group,i,member];
-    If[FailureQ[group],Return[group,Module]],
+] := Module[{group},
+  group=Join[calculationPhaseSpaceAggregationContext[sources[[1,2]]],<|"Members"-><||>|>];
+  Do[group=calculationPhaseSpaceAccumulateMember[group,i,
+      calculationPhaseSpaceAggregationMember[sources[[i]]]],
     {i,Length[sources]}];
   calculationPhaseSpaceCloseAggregate[group,True]
 ];
@@ -438,31 +374,10 @@ calculationBuildOnShellPhaseSpaceIR[
     phaseSpaceVariables,
     virtualLoopMomenta,
     noVirtualLoopQ,
-    required, missing, reductionKeys,
     constraintReductionData,
     openDiracData
   },
-  required = Join[
-    cutPhaseSpaceIntegrandRequiredKeys,
-    {"OnShellPhaseSpaceReduction", "Measure", "IntegrationVariables"}
-  ];
-  missing = Complement[required, Keys[data]];
-  If[missing =!= {}, Return[Failure["IncompleteOnShellPhaseSpaceInput", <|
-    "MissingKeys" -> missing|>]]];
   reduction = data["OnShellPhaseSpaceReduction"];
-  reductionKeys = {
-    "ReductionApplied", "Status", "OriginalConstraints", "EliminatedConstraints",
-    "ResidualConstraints", "Parameterizations", "JacobianFactors",
-    "ConstraintJacobianFactors", "SupportFactors", "ResidualConstraintFactors",
-    "CoordinateRules", "EliminatedCoordinates", "Systems", "TopLevelTermCount",
-    "TermReductions", "Diagnostics"
-  };
-  If[! AssociationQ[reduction] || ! ContainsAll[Keys[reduction], reductionKeys],
-    Return[Failure["IncompleteOnShellPhaseSpaceReduction", <||>]]];
-  If[! MemberQ[{"Accepted", "NotRequired", "Unreduced"}, reduction["Status"]],
-    Return[Failure["InvalidOnShellConstraintReductionStatus", <|
-      "Status" -> reduction["Status"]|>]]
-  ];
   parameterizations = reduction["Parameterizations"];
   integrationVariables = data["IntegrationVariables"];
   phaseSpaceVariables = DeleteCases[

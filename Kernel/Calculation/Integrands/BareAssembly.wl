@@ -21,7 +21,6 @@ ClearAll[
   assemblySlotID,
   assemblySlotField,
   assemblySlotIndices,
-  assemblySlotOrderMatchesRaysQ,
   assemblySlotsByRays,
   assemblyBulkRayAssignments,
   assemblySourceRayAssignmentsFromRemaining,
@@ -45,7 +44,6 @@ ClearAll[
   assemblyResolvedDiracProjection,
   assemblySourceContributionRecords,
   assemblyChoiceGroup,
-  assemblyChoiceGroupQ,
   assemblyChoiceRadices,
   assemblyChoiceCount,
   assemblyChoiceCombinationAt,
@@ -63,8 +61,6 @@ ClearAll[
   assemblyMeasurementIndexRules,
   assemblySourceMomentumFactor,
   assemblyGrassmannOddEdgeQ,
-  assemblyStatisticsRay,
-  assemblyStatisticsRays,
   assemblyStatisticsSlots,
   assemblyStatisticsVertexKey,
   assemblyStatisticsOccurrences,
@@ -81,189 +77,13 @@ ClearAll[
   assemblyPerturbativeOrder,
   assemblyContributionMetadata,
   assemblyResolvedBareIntegrandDimension,
-  assemblyRealizationChoiceKeys,
-  assemblySelectedRecordMatchesProvenanceQ,
-  assemblyValidateRealizationSelection,
   assemblySharedBareIntegrandData,
-  assemblyBareIntegrandAssemblyContextQ,
   assemblyBareIntegrandID,
   assemblyBareIntegrandForRealization,
   assemblyBareIntegrandAt,
   PrepareBareIntegrandAssembly,
   BareIntegrandRealizationCount,
-  AssembleBareIntegrandRealization,
-  assemblyValidateBareIntegrandCoverage
-];
-
-assemblyRealizationChoiceKeys[key_List] := Join[
-  key[[2, 2]],
-  key[[3, 2]],
-  key[[4, 2]]
-];
-
-assemblySelectedRecordMatchesProvenanceQ[
-  selected_Association,
-  provenance_Association
-] := Module[{kind},
-  kind = Lookup[selected, "Kind", Missing["NotSpecified"]];
-  Switch[
-    kind,
-    "SourceVertex",
-      SameQ[
-        {
-          Lookup[provenance, "Kind", Missing[]],
-          Lookup[provenance, "SourceVertexLabel", Missing[]],
-          Lookup[provenance, "SourceVertexID", Missing[]],
-          Lookup[provenance, "SourceKernelTermID", Missing[]],
-          Lookup[provenance, "AssignmentPosition", Missing[]],
-          SortBy[Lookup[provenance, "TermRuleIDs", {}], ToString[FullForm[#], InputForm] &]
-        },
-        {
-          "SourceVertex",
-          Lookup[selected, "ComponentLabel", Missing[]],
-          Lookup[selected, "SourceVertexID", Missing[]],
-          Lookup[selected, "SourceKernelTermID", Missing[]],
-          Lookup[selected, "AssignmentPosition", Missing[]],
-          SortBy[Lookup[selected, "RuleIDs", {}], ToString[FullForm[#], InputForm] &]
-        }
-      ],
-    "BulkVertex",
-      SameQ[
-        {
-          Lookup[provenance, "Kind", Missing[]],
-          Lookup[provenance, "VertexLabel", Missing[]],
-          Lookup[provenance, "RuleID", Missing[]],
-          Lookup[provenance, "AssignmentPosition", Missing[]]
-        },
-        {
-          "BulkVertex",
-          Lookup[selected, "ComponentLabel", Missing[]],
-          Lookup[selected, "RuleID", Missing[]],
-          Lookup[selected, "AssignmentPosition", Missing[]]
-        }
-      ],
-    "VirtualEdge",
-      SameQ[
-        {
-          Lookup[provenance, "Kind", Missing[]],
-          Lookup[provenance, "EdgeLabel", Missing[]],
-          Lookup[provenance, "RuleID", Missing[]],
-          Lookup[provenance, "AssignmentPosition", Missing[]]
-        },
-        {
-          "VirtualEdge",
-          Lookup[selected, "ComponentLabel", Missing[]],
-          Lookup[selected, "RuleID", Missing[]],
-          Lookup[selected, "AssignmentPosition", Missing[]]
-        }
-      ],
-    _, False
-  ]
-];
-
-assemblyValidateRealizationSelection[data_Association] := Module[
-  {
-    key,
-    selected,
-    actual,
-    expectedChoiceKeys,
-    selectedChoiceKeys,
-    provenanceByKind,
-    allProvenance,
-    unmatched
-  },
-  key = data["RealizationKey"];
-  selected = data["SelectedSlotData"];
-  actual = data["ActualRuleProvenance"];
-  If[! bareIntegrandRealizationKeyQ[key],
-    Return[bareIntegrandFailure[
-      "InvalidBareIntegrandRealizationKey",
-      <|"RealizationKey" -> key|>
-    ]]
-  ];
-  If[! SameQ[First[key], data["CutGraphID"]],
-    Return[bareIntegrandFailure[
-      "BareIntegrandCutGraphRealizationMismatch",
-      <|"CutGraphID" -> data["CutGraphID"], "RealizationKey" -> key|>
-    ]]
-  ];
-  If[
-    ! ListQ[selected] ||
-      ! AllTrue[selected, AssociationQ] ||
-      ! AssociationQ[actual] ||
-      Sort[Keys[actual]] =!= Sort[{"SourceVertices", "BulkVertices", "VirtualEdges"}] ||
-      ! AllTrue[Values[actual], ListQ],
-    Return[bareIntegrandFailure[
-      "InvalidBareIntegrandRealizationProvenance",
-      <|"SelectedSlotData" -> selected, "ActualRuleProvenance" -> actual|>
-    ]]
-  ];
-  expectedChoiceKeys = assemblyRealizationChoiceKeys[key];
-  selectedChoiceKeys = If[
-    selected === {},
-    {},
-    Lookup[selected, "ChoiceKey", Missing["NotSpecified"]]
-  ];
-  If[
-    MemberQ[selectedChoiceKeys, _Missing] ||
-      ! DuplicateFreeQ[selectedChoiceKeys] ||
-      ! SameQ[expectedChoiceKeys, selectedChoiceKeys],
-    Return[bareIntegrandFailure[
-      "BareIntegrandRealizationChoiceMismatch",
-      <|
-        "RealizationChoiceKeys" -> expectedChoiceKeys,
-        "SelectedChoiceKeys" -> selectedChoiceKeys
-      |>
-    ]]
-  ];
-  provenanceByKind = <|
-    "SourceVertex" -> actual["SourceVertices"],
-    "BulkVertex" -> actual["BulkVertices"],
-    "VirtualEdge" -> actual["VirtualEdges"]
-  |>;
-  allProvenance = Join @@ Values[provenanceByKind];
-  If[selected === {} || allProvenance === {},
-    Return[bareIntegrandFailure[
-      "EmptyBareIntegrandActualProvenance",
-      <|"SelectedSlotData" -> selected, "ActualRuleProvenance" -> actual|>
-    ]]
-  ];
-  If[Length[allProvenance] =!= Length[selected],
-    Return[bareIntegrandFailure[
-      "BareIntegrandRealizationProvenanceCountMismatch",
-      <|
-        "SelectedCount" -> Length[selected],
-        "ProvenanceCount" -> Length[allProvenance]
-      |>
-    ]]
-  ];
-  unmatched = Select[
-    selected,
-    Function[record,
-      With[
-        {
-          candidates = Lookup[
-            provenanceByKind,
-            Lookup[record, "Kind", Missing["NotSpecified"]],
-            {}
-          ]
-        },
-        Count[
-          candidates,
-          provenance_Association /;
-            assemblySelectedRecordMatchesProvenanceQ[record, provenance]
-        ] =!= 1
-      ]
-    ]
-  ];
-  If[
-    unmatched === {},
-    True,
-    bareIntegrandFailure[
-      "BareIntegrandUnmatchedActualProvenance",
-      <|"SelectedRecords" -> unmatched, "ActualRuleProvenance" -> actual|>
-    ]
-  ]
+  AssembleBareIntegrandRealization
 ];
 
 assemblyCompiledProblemDataQ[data_Association] := And @@ (
@@ -484,21 +304,9 @@ assemblySlotIndices[slot_Association] := slot["Indices"];
 assemblySlotIndices[SourceRaySlot[_, _, data_Association]] :=
   data["Indices"];
 
-assemblySlotOrderMatchesRaysQ[slots_List, rays_List] :=
-  (assemblySlotField /@ slots) === (#1["Field"] & /@ rays);
-
 assemblySlotsByRays[slots_List, rays_List] := Catch[
   Module[
     {remaining, matches, selected},
-  If[Length[slots] =!= Length[rays],
-    Throw[
-      Failure[
-        "AssemblySlotRayCardinalityMismatch",
-        <|"SlotCount" -> Length[slots], "RayCount" -> Length[rays]|>
-      ],
-      assemblySlotAssignmentTag
-    ]
-  ];
   remaining = slots;
     Map[
       Function[ray,
@@ -529,30 +337,9 @@ assemblySlotsByRays[slots_List, rays_List] := Catch[
 ];
 
 assemblyBulkRayAssignments[data_Association, rays_List] := Module[
-  {slots, symmetry, invalid, assignments, failure},
-  slots = Lookup[data, "Slots", Missing["NotSpecified"]];
-  symmetry = Lookup[data, "SlotSymmetry", Missing["NotSpecified"]];
-  If[! ListQ[slots] || ! ListQ[symmetry],
-    Return[
-      Failure[
-        "InvalidBulkSlotAssignmentData",
-        <|"Slots" -> slots, "SlotSymmetry" -> symmetry|>
-      ]
-    ]
-  ];
-  invalid = Select[
-    symmetry,
-    ! ListQ[#] || Sort[#] =!= Range[Length[slots]] &
-  ];
-  If[invalid =!= {},
-    Return[
-      Failure[
-        "InvalidBulkSlotSymmetry",
-        <|"SlotCount" -> Length[slots], "Assignments" -> invalid|>
-      ]
-    ]
-  ];
-  assignments = assemblySlotsByRays[slots[[#]], rays] & /@ symmetry;
+  {slots, assignments, failure},
+  slots = data["Slots"];
+  assignments = assemblySlotsByRays[slots[[#]], rays] & /@ data["SlotSymmetry"];
   failure = SelectFirst[assignments, FailureQ, None];
   If[FailureQ[failure], failure, assignments]
 ];
@@ -690,49 +477,9 @@ assemblyOrderedAssignedRays[
   assignedSlots_List,
   rays_List
 ] := Module[
-  {allSlotIDs, assignedSlotIDs, pairs, ordered, failure},
-  allSlotIDs = assemblySlotID /@ allSlots;
-  assignedSlotIDs = assemblySlotID /@ assignedSlots;
-  If[
-    Length[allSlots] =!= Length[assignedSlots] ||
-      Length[assignedSlots] =!= Length[rays] ||
-      ! DuplicateFreeQ[allSlotIDs] ||
-      ! DuplicateFreeQ[assignedSlotIDs] ||
-      SortBy[allSlotIDs, graphIRStableKey] =!=
-        SortBy[assignedSlotIDs, graphIRStableKey],
-    Return[
-      Failure[
-        "InvalidAssemblySlotAssignment",
-        <|
-          "DeclaredSlotIDs" -> allSlotIDs,
-          "AssignedSlotIDs" -> assignedSlotIDs,
-          "RayCount" -> Length[rays]
-        |>
-      ]
-    ]
-  ];
-  pairs = MapThread[
-    <|"SlotID" -> #1, "Ray" -> #2|> &,
-    {assignedSlotIDs, rays}
-  ];
-  ordered = Map[
-    Function[slotID,
-      Module[{matches},
-        matches = Select[pairs, SameQ[#1["SlotID"], slotID] &];
-        If[
-          Length[matches] === 1,
-          First[matches]["Ray"],
-          Failure[
-            "AssemblyAssignedRayResolutionFailed",
-            <|"SlotID" -> slotID, "Matches" -> matches|>
-          ]
-        ]
-      ]
-    ],
-    allSlotIDs
-  ];
-  failure = SelectFirst[ordered, FailureQ, None];
-  If[FailureQ[failure], failure, ordered]
+  {rayBySlot},
+  rayBySlot = AssociationThread[assemblySlotID /@ assignedSlots, rays];
+  Lookup[rayBySlot, Key /@ (assemblySlotID /@ allSlots)]
 ];
 
 assemblyBulkVertexContributionRecords[
@@ -1011,21 +758,9 @@ assemblySourceVertices[problemData_Association] := Module[
   ]
 ];
 
-assemblySourceVertex[problemData_Association, sourceVertexID_] := Module[
-  {matches},
-  matches = Cases[
-    assemblySourceVertices[problemData],
-    vertex : SourceVertexIR[id_, _Association] /;
-      SameQ[id, sourceVertexID] :> vertex
-  ];
-  If[
-    Length[matches] === 1,
-    First[matches],
-    Failure[
-      "SourceVertexResolutionFailed",
-      <|"SourceVertexID" -> sourceVertexID, "MatchCount" -> Length[matches]|>
-    ]
-  ]
+assemblySourceVertex[problemData_Association, sourceVertexID_] := FirstCase[
+  assemblySourceVertices[problemData],
+  vertex : SourceVertexIR[id_, _Association] /; SameQ[id, sourceVertexID] :> vertex
 ];
 
 assemblySourceTermData[
@@ -1044,19 +779,7 @@ assemblySourceTermAssignmentProvenance[
 ] := Module[
   {termData, ruleIDs},
   termData = assemblySourceTermData[term];
-  ruleIDs = Lookup[termData, "RuleIDs", Missing["NotSpecified"]];
-  If[! ListQ[ruleIDs],
-    Return[
-      Failure[
-        "InvalidSourceKernelTermProvenance",
-        <|
-          "SourceVertexID" -> sourceVertexID,
-          "SourceKernelTermID" -> termID,
-          "RuleIDs" -> ruleIDs
-        |>
-      ]
-    ]
-  ];
+  ruleIDs = termData["RuleIDs"];
   <|
     "Kind" -> "SourceVertex",
     "SourceVertexID" -> sourceVertexID,
@@ -1248,18 +971,6 @@ assemblySourceContributionRecords[
           problemData,
           sourceVertexID
         ];
-        If[FailureQ[sourceVertex],
-          Return[{
-            Failure[
-              "SourceVertexMaterializationFailed",
-              <|
-                "VertexLabel" -> vertexLabel,
-                "SourceVertexID" -> sourceVertexID,
-                "Cause" -> sourceVertex
-              |>
-            ]
-          }]
-        ];
         sourceData = sourceVertex[[2]];
         kernelTerms = Lookup[
           sourceData,
@@ -1372,51 +1083,7 @@ assemblySourceContributionRecords[
   If[FailureQ[failure], failure, records]
 ];
 
-assemblyChoiceGroup[kind_String, componentLabel_, choices_] := Module[
-  {choiceKeys},
-  If[FailureQ[choices], Return[choices]];
-  If[! ListQ[choices] || choices === {} || ! AllTrue[choices, AssociationQ],
-    Return[
-      Failure[
-        "InvalidAssemblyChoiceGroup",
-        <|
-          "Kind" -> kind,
-          "ComponentLabel" -> componentLabel,
-          "Choices" -> choices
-        |>
-      ]
-    ]
-  ];
-  If[
-    ! AllTrue[
-      choices,
-      SameQ[Lookup[#, "Kind", Missing["NotSpecified"]], kind] &&
-        SameQ[
-          Lookup[#, "ComponentLabel", Missing["NotSpecified"]],
-          componentLabel
-        ] &
-    ],
-    Return[
-      Failure[
-        "AssemblyChoiceComponentMismatch",
-        <|"Kind" -> kind, "ComponentLabel" -> componentLabel|>
-      ]
-    ]
-  ];
-  choiceKeys = Lookup[choices, "ChoiceKey", Missing["NotSpecified"]];
-  If[
-    MemberQ[choiceKeys, _Missing] || ! DuplicateFreeQ[choiceKeys],
-    Return[
-      Failure[
-        "InvalidAssemblyChoiceKeys",
-        <|
-          "Kind" -> kind,
-          "ComponentLabel" -> componentLabel,
-          "ChoiceKeys" -> choiceKeys
-        |>
-      ]
-    ]
-  ];
+assemblyChoiceGroup[kind_String, componentLabel_, choices_] := If[FailureQ[choices], choices,
   <|
     "Kind" -> kind,
     "ComponentLabel" -> componentLabel,
@@ -1424,45 +1091,14 @@ assemblyChoiceGroup[kind_String, componentLabel_, choices_] := Module[
   |>
 ];
 
-assemblyChoiceGroupQ[group_Association] := Module[
-  {kind, componentLabel, choices, choiceKeys},
-  kind = Lookup[group, "Kind", Missing["NotSpecified"]];
-  componentLabel = Lookup[group, "ComponentLabel", Missing["NotSpecified"]];
-  choices = Lookup[group, "Choices", Missing["NotSpecified"]];
-  If[
-    ! StringQ[kind] || MissingQ[componentLabel] ||
-      ! ListQ[choices] || choices === {} || ! AllTrue[choices, AssociationQ],
-    False,
-    choiceKeys = Lookup[choices, "ChoiceKey", Missing["NotSpecified"]];
-    ! MemberQ[choiceKeys, _Missing] && DuplicateFreeQ[choiceKeys] &&
-      AllTrue[
-        choices,
-        SameQ[Lookup[#, "Kind", Missing["NotSpecified"]], kind] &&
-          SameQ[
-            Lookup[#, "ComponentLabel", Missing["NotSpecified"]],
-            componentLabel
-          ] &
-      ]
-  ]
-];
-
-assemblyChoiceGroupQ[_] := False;
-
 assemblyChoiceRadices[groups_List] := Length[#1["Choices"]] & /@ groups;
 
 assemblyChoiceCount[groups_List] := Times @@ assemblyChoiceRadices[groups];
 
 assemblyChoiceCombinationAt[groups_List, index_Integer] := Module[
-  {radices, count, remainder, positions},
+  {radices, remainder, positions},
   radices = assemblyChoiceRadices[groups];
-  count = Times @@ radices;
-  If[
-    index < 1 || index > count,
-    Failure[
-      "AssemblyRealizationIndexOutOfRange",
-      <|"RequestedIndex" -> index, "RealizationCount" -> count|>
-    ],
-    remainder = index - 1;
+  remainder = index - 1;
     positions = ConstantArray[1, Length[radices]];
     Do[
       positions[[position]] = Mod[remainder, radices[[position]]] + 1;
@@ -1473,7 +1109,6 @@ assemblyChoiceCombinationAt[groups_List, index_Integer] := Module[
       #1["Choices"][[#2]] &,
       {groups, positions}
     ]
-  ]
 ];
 
 assemblyRealizationKey[cutGraphID_, combination_List] := Prepend[
@@ -1495,24 +1130,9 @@ assemblyRealizationRecord[
   combination_List
 ] := Module[
   {
-    sourceRecords,
-    bulkRecords,
-    virtualRecords,
     selectedSlotData,
     key
   },
-  sourceRecords = Select[
-    combination,
-    Lookup[#, "Kind", Missing[]] === "SourceVertex" &
-  ];
-  bulkRecords = Select[
-    combination,
-    Lookup[#, "Kind", Missing[]] === "BulkVertex" &
-  ];
-  virtualRecords = Select[
-    combination,
-    Lookup[#, "Kind", Missing[]] === "VirtualEdge" &
-  ];
   key = assemblyRealizationKey[cutGraphID, combination];
   selectedSlotData = Map[
     KeyTake[
@@ -1543,11 +1163,6 @@ assemblyRealizationRecord[
     "Key" -> key,
     "Factors" -> Lookup[combination, "Expression", {}],
     "SelectedExpressions" -> Lookup[combination, "Expression", {}],
-    "ActualRuleProvenance" -> <|
-      "SourceVertices" -> Lookup[sourceRecords, "Provenance", {}],
-      "BulkVertices" -> Lookup[bulkRecords, "Provenance", {}],
-      "VirtualEdges" -> Lookup[virtualRecords, "Provenance", {}]
-    |>,
     "SelectedSlotData" -> selectedSlotData
   |>
 ];
@@ -1556,14 +1171,7 @@ assemblyRealizationAt[
   cutGraphID_,
   groups_List,
   index_Integer
-] := Module[{combination},
-  combination = assemblyChoiceCombinationAt[groups, index];
-  If[
-    FailureQ[combination],
-    combination,
-    assemblyRealizationRecord[cutGraphID, combination]
-  ]
-];
+] := assemblyRealizationRecord[cutGraphID, assemblyChoiceCombinationAt[groups, index]];
 
 assemblyGraphRealizationGroups[
   problemData_Association,
@@ -1806,12 +1414,6 @@ assemblyCutContribution[
     bindings
   ];
   phaseSpaceFactors = scoped[[4]] /. replacements;
-  If[! ListQ[phaseSpaceFactors],
-    Return[Failure[
-      "InvalidMaterializedCutPhaseSpaceFactors",
-      <|"ParticleID" -> particleID, "Factors" -> phaseSpaceFactors|>
-    ]]
-  ];
   measure = IRProduct@Join[
     {scoped[[3]] /. replacements},
     phaseSpaceFactors
@@ -1867,50 +1469,12 @@ assemblyGrassmannOddEdgeQ[
   GraphEdgeIR[_, data_Association]
 ] := data["Statistics"]["GrassmannParity"] === 1;
 
-assemblyStatisticsRay[
-  cutData_Association,
-  GraphEdgeIR[edgeID_, edgeData_Association],
-  endpoint_
-] := <|
-  "EdgeLabel" -> assemblyCanonicalLabel[
-    cutData["ForwardEdgeLabels"],
-    edgeID
-  ],
-  "Endpoint" -> endpoint,
-  "Field" -> assemblyEndpointField[edgeData, endpoint]
-|>;
-
-assemblyStatisticsRays[
-  cutData_Association,
-  GraphVertexIR[rawVertexID_, _Association]
-] := SortBy[
-  assemblyStatisticsRay[
-    cutData,
-    #[[1]],
-    #[[2]]
-  ] & /@ assemblyIncidentEdgeEndpoints[
-    cutData,
-    rawVertexID
-  ],
-  ToString[FullForm[#1["EdgeLabel"]], InputForm] &
-];
-
 assemblyStatisticsSlots[
   realization_Association,
   cutData_Association,
-  vertex : GraphVertexIR[rawVertexID_, vertexData_Association]
+  GraphVertexIR[rawVertexID_, vertexData_Association]
 ] := Module[
-  {
-    vertexLabel,
-    expectedKind,
-    selectedSlotData,
-    matches,
-    selected,
-    slots,
-    rays,
-    expectedRays,
-    rayIdentity
-  },
+  {vertexLabel, expectedKind, selected},
   vertexLabel = assemblyCanonicalLabel[
     cutData["ForwardVertexLabels"],
     rawVertexID
@@ -1920,77 +1484,14 @@ assemblyStatisticsSlots[
     "SourceVertex",
     "BulkVertex"
   ];
-  selectedSlotData = Lookup[
-    realization,
-    "SelectedSlotData",
-    Missing["NotSpecified"]
-  ];
-  If[! ListQ[selectedSlotData],
-    Return[
-      Failure[
-        "AssemblyRealizationSlotDataRequired",
-        <|"VertexLabel" -> vertexLabel, "SelectedSlotData" -> selectedSlotData|>
-      ]
-    ]
-  ];
-  matches = Select[
-    selectedSlotData,
-    SameQ[Lookup[#, "Kind", Missing[]], expectedKind] &&
-      SameQ[Lookup[#, "ComponentLabel", Missing[]], vertexLabel] &
-  ];
-  If[Length[matches] =!= 1,
-    Return[
-      Failure[
-        "AssemblyStatisticsChoiceResolutionFailed",
-        <|
-          "VertexLabel" -> vertexLabel,
-          "ExpectedKind" -> expectedKind,
-          "MatchCount" -> Length[matches]
-        |>
-      ]
-    ]
-  ];
-  selected = First[matches];
-  slots = Lookup[selected, "StatisticsSlots", Missing["NotSpecified"]];
-  rays = Lookup[selected, "StatisticsRays", Missing["NotSpecified"]];
-  If[
-    ! ListQ[slots] || ! ListQ[rays] || Length[slots] =!= Length[rays] ||
-      ! assemblySlotOrderMatchesRaysQ[slots, rays],
-    Return[
-      Failure[
-        "InvalidAssemblyStatisticsSlotData",
-        <|
-          "VertexLabel" -> vertexLabel,
-          "StatisticsSlots" -> slots,
-          "StatisticsRays" -> rays
-        |>
-      ]
-    ]
-  ];
-  expectedRays = assemblyStatisticsRays[cutData, vertex];
-  rayIdentity[ray_Association] := {
-    Lookup[ray, "EdgeLabel", Missing["NotSpecified"]],
-    Lookup[ray, "Endpoint", Missing["NotSpecified"]],
-    Lookup[ray, "Field", Missing["NotSpecified"]]
-  };
-  If[
-    SortBy[rayIdentity /@ rays, graphIRStableKey] =!=
-      SortBy[rayIdentity /@ expectedRays, graphIRStableKey],
-    Return[
-      Failure[
-        "AssemblyStatisticsRayCoverageMismatch",
-        <|
-          "VertexLabel" -> vertexLabel,
-          "SelectedRays" -> rays,
-          "ExpectedRays" -> expectedRays
-        |>
-      ]
-    ]
+  selected = SelectFirst[
+    realization["SelectedSlotData"],
+    #["Kind"] === expectedKind && #["ComponentLabel"] === vertexLabel &
   ];
   <|
-    "Slots" -> slots,
-    "Rays" -> rays,
-    "ChoiceKey" -> Lookup[selected, "ChoiceKey", Missing["NotSpecified"]]
+    "Slots" -> selected["StatisticsSlots"],
+    "Rays" -> selected["StatisticsRays"],
+    "ChoiceKey" -> selected["ChoiceKey"]
   |>
 ];
 
@@ -2122,27 +1623,8 @@ ComputeStatisticsSign[
     contractionOrders,
     result
   },
-  realizationKey = Lookup[
-    realization,
-    "Key",
-    Missing["NotSpecified"]
-  ];
-  selectedSlotData = Lookup[
-    realization,
-    "SelectedSlotData",
-    Missing["NotSpecified"]
-  ];
-  If[MissingQ[realizationKey] || ! ListQ[selectedSlotData],
-    Return[
-      Failure[
-        "InvalidStatisticsAssemblyRealization",
-        <|
-          "RealizationKey" -> realizationKey,
-          "SelectedSlotData" -> selectedSlotData
-        |>
-      ]
-    ]
-  ];
+  realizationKey = realization["Key"];
+  selectedSlotData = realization["SelectedSlotData"];
   problemData = assemblyProblemData[problem];
   contractData = problemData["SourceContract"][[2]];
   convention = contractData["StatisticsConvention"];
@@ -2160,26 +1642,17 @@ ComputeStatisticsSign[
     realization
   ];
   If[FailureQ[occurrences], Return[occurrences]];
-  contractionOrders=Map[Function[edgeLabel,Module[{pair,particle,choice,order,endpoints},
+  contractionOrders=Map[Function[edgeLabel,Module[{pair,particle,choice,endpoints},
     pair=Select[occurrences,#["EdgeLabel"]===edgeLabel&];
-    If[Length[pair]=!=2,Return[Failure["WickEdgeRequiresTwoOccurrences",<|"EdgeLabel"->edgeLabel|>],Module]];
     If[MemberQ[cutData["CutEdgeLabels"],edgeLabel],
-      particle=Select[cutData["CutParticles"],#[[2,"EdgeID"]]===edgeLabel&];
-      If[Length[particle]=!=1,Return[Failure["WickCutParticleUnresolved",<||>],Module]];
-      order=Lookup[First[particle][[2]],"WickContractionOrder",None];
-      If[!ListQ[order] || Sort[order]=!=Sort[Lookup[pair,"Branch"]],
-        Return[Failure["WickCutContractionOrderRequired",<|"EdgeLabel"->edgeLabel|>],Module]];
-      endpoints=Table[First[Select[pair,#["Branch"]===br&]]["Endpoint"],{br,order}],
-      choice=Select[selectedSlotData,#["Kind"]==="VirtualEdge"&&#["ComponentLabel"]===edgeLabel&];
-      If[Length[choice]=!=1,Return[Failure["WickVirtualChoiceUnresolved",<||>],Module]];
-      choice=First[choice];order=Lookup[choice,"WickContractionOrder",None];
-      If[!ListQ[order] || Sort[order]=!={1,2} || Length[choice["StatisticsRays"]]=!=2,
-        Return[Failure["WickVirtualContractionOrderRequired",<|"EdgeLabel"->edgeLabel|>],Module]];
-      endpoints=Lookup[choice["StatisticsRays"][[order]],"Endpoint"]
+      particle=SelectFirst[cutData["CutParticles"],#[[2,"EdgeID"]]===edgeLabel&];
+      endpoints=Table[SelectFirst[pair,#["Branch"]===br&]["Endpoint"],
+        {br,particle[[2,"WickContractionOrder"]]}],
+      choice=SelectFirst[selectedSlotData,#["Kind"]==="VirtualEdge"&&#["ComponentLabel"]===edgeLabel&];
+      endpoints=Lookup[choice["StatisticsRays"][[choice["WickContractionOrder"]]],"Endpoint"]
     ];
     <|"EdgeLabel"->edgeLabel,"OrderedEndpoints"->endpoints|>
   ]],oddEdgeLabels];
-  result=SelectFirst[contractionOrders,FailureQ,None];If[FailureQ[result],Return[result]];
   result = statisticsSignFromResolvedGraph[
     <|
       "CutGraphID" -> cutGraphID,
@@ -2354,45 +1827,8 @@ assemblyResolvedBareIntegrandDimension[routingData_Association, declaredSpace_] 
   {momenta, invalid, dimensions, declaredDimension},
   If[! MatchQ[declaredSpace, IRAlgebraSpace[_, KeyValuePattern[{"Dimension" -> _}]]],
     Return[Failure["BareIntegrandDeclaredMomentumSpaceRequired", <|"Space" -> declaredSpace|>]]];
-  declaredDimension = declaredSpace[[2, "Dimension"]];
-  momenta = DeleteDuplicates@Cases[
-    {
-      Lookup[routingData, "CutMomentumBasis", {}],
-      Lookup[routingData, "TLoopMomentumBasis", {}],
-      Lookup[routingData, "AntiTLoopMomentumBasis", {}],
-      Lookup[routingData, "EdgeMomentumMap", {}],
-      Lookup[routingData, "SourceMomentumMap", {}]
-    },
-    momentum_IRMomentum :> momentum,
-    Infinity
-  ];
-  invalid = Select[
-    momenta,
-    ! MatchQ[
-      #,
-      IRMomentum[
-        _,
-        IRAlgebraSpace[_, KeyValuePattern[{"Dimension" -> _}]]
-      ]
-    ] &
-  ];
-  If[invalid =!= {},
-    Return[Failure[
-      "InvalidBareIntegrandMomentumSpace",
-      <|"Momenta" -> invalid|>
-    ]]
-  ];
-  dimensions = DeleteDuplicates[Prepend[assemblyMomentumDimension /@ momenta, declaredDimension]];
-  If[
-    Length[dimensions] =!= 1,
-    Failure[
-      "BareIntegrandMomentumDimensionUnresolved",
-      <|"Momenta" -> momenta, "Dimensions" -> dimensions|>
-    ],
-    First[dimensions]
-  ]
+  declaredSpace[[2, "Dimension"]]
 ];
-
 assemblySharedBareIntegrandData[
   problem : _[problemID_, problemData_Association],
   cutGraph : CutGraphIR[cutGraphID_, cutData_Association],
@@ -2484,9 +1920,6 @@ assemblySharedBareIntegrandData[
   If[FailureQ[dimension], Return[dimension]];
   modelParameters = Lookup[problemData["RuleDatabase"][[2]], "Parameters", <||>];
   measurementParameters = Lookup[measurementData, "Parameters", <||>];
-  If[! AssociationQ[modelParameters] || ! AssociationQ[measurementParameters],
-    Return[Failure["InvalidCalculationParameters", <|
-      "ModelParameters" -> modelParameters, "MeasurementParameters" -> measurementParameters|>]]];
   conflictingParameters = Select[Intersection[Keys[modelParameters], Keys[measurementParameters]],
     ! SameQ[modelParameters[#], measurementParameters[#]] &];
   If[conflictingParameters =!= {}, Return[Failure["ConflictingCalculationParameters", <|
@@ -2544,45 +1977,6 @@ assemblySharedBareIntegrandData[
   |>
 ];
 
-assemblyBareIntegrandAssemblyContextQ[
-  BareIntegrandAssemblyContext[data_Association]
-] := Module[{required, problem, cutGraph, routing, shared, groups, count},
-  required = {"Problem", "CutGraph", "Routing", "Shared"};
-  If[
-    ! ContainsAll[Keys[data], required],
-    False,
-    problem = data["Problem"];
-    cutGraph = data["CutGraph"];
-    routing = data["Routing"];
-    shared = data["Shared"];
-    If[
-      ! MatchQ[problem, _[_, _Association]] ||
-        ! assemblyCompiledProblemDataQ[problem[[2]]] ||
-        ! MatchQ[cutGraph, CutGraphIR[_, _Association]] ||
-        ! MatchQ[routing, MomentumRoutingIR[_, _Association]] ||
-        ! AssociationQ[shared] ||
-        ! ContainsAll[
-          Keys[shared],
-          {"RealizationGroups", "RealizationCount", "CliffordBackend", "ProblemID", "CutGraphID",
-           "MomentumRoutingID"}
-        ],
-      False,
-      groups = shared["RealizationGroups"];
-      count = shared["RealizationCount"];
-      (shared["CliffordBackend"] === None ||
-        ! FailureQ[formBackendValidation[shared["CliffordBackend"]]]) &&
-        ListQ[groups] && AllTrue[groups, assemblyChoiceGroupQ] &&
-        IntegerQ[count] && count >= 1 &&
-        SameQ[count, assemblyChoiceCount[groups]] &&
-        SameQ[shared["ProblemID"], problem[[1]]] &&
-        SameQ[shared["CutGraphID"], cutGraph[[1]]] &&
-        SameQ[shared["MomentumRoutingID"], routing[[1]]]
-    ]
-  ]
-];
-
-assemblyBareIntegrandAssemblyContextQ[_] := False;
-
 Options[PrepareBareIntegrandAssembly] = {"CliffordBackend" -> None};
 PrepareBareIntegrandAssembly[
   problem : _[_, problemData_Association],
@@ -2592,7 +1986,7 @@ PrepareBareIntegrandAssembly[
   compiledKinematics : CompiledCutStateKinematicsIR[_Association],
   OptionsPattern[]
 ] /; assemblyCompiledProblemDataQ[problemData] := Module[
-  {shared, context, backend = OptionValue["CliffordBackend"], validation},
+  {shared, backend = OptionValue["CliffordBackend"], validation},
   If[backend =!= None,
     validation = formBackendValidation[backend];
     If[FailureQ[validation], Return[validation, Module]]];
@@ -2607,17 +2001,12 @@ PrepareBareIntegrandAssembly[
     FailureQ[shared],
     shared,
     AssociateTo[shared, "CliffordBackend" -> backend];
-    context = BareIntegrandAssemblyContext[<|
+    BareIntegrandAssemblyContext[<|
       "Problem" -> problem,
       "CutGraph" -> cutGraph,
       "Routing" -> routing,
       "Shared" -> shared
-    |>];
-    If[
-      assemblyBareIntegrandAssemblyContextQ[context],
-      context,
-      Failure["InvalidPreparedBareIntegrandAssembly", <||>]
-    ]
+    |>]
   ]
 ];
 
@@ -2662,7 +2051,6 @@ assemblyBareIntegrandForRealization[
     canonicalMeasurementExpression,
     integrationMomenta,
     canonicalMomentumRules,
-    provenanceValidation,
     bare,
     validation,
     realizationKey
@@ -2793,13 +2181,6 @@ assemblyBareIntegrandForRealization[
     tLoopBasis,
     antiTLoopBasis
   ];
-  provenanceValidation = assemblyValidateRealizationSelection[<|
-    "RealizationKey" -> realizationKey,
-    "CutGraphID" -> cutGraphID,
-    "ActualRuleProvenance" -> realization["ActualRuleProvenance"],
-    "SelectedSlotData" -> (realization["SelectedSlotData"] /. canonicalMomentumRules)
-  |>];
-  If[FailureQ[provenanceValidation], Return[provenanceValidation]];
   bare = BareIntegrandIR[
     assemblyBareIntegrandID[baseID, realizationKey],
     <|
@@ -2848,68 +2229,11 @@ assemblyBareIntegrandForRealization[
       "RealizationKey" -> realizationKey
     |>
   ];
-  validation = ValidateBareIntegrandIR[bare];
-  If[FailureQ[validation],
-    Failure[
-      "BareIntegrandValidationFailed",
-      <|"RealizationKey" -> realizationKey, "Cause" -> validation|>
-    ],
-    bare
-  ]
+  bare
 ];
 
-assemblyValidateBareIntegrandCoverage[
-  contextData_Association,
-  bareIntegrands_List
-] := Module[
-  {actualKeys, ids, shared, groups, expectedCount, cutGraphID, keysMatch},
-  shared = contextData["Shared"];
-  groups = shared["RealizationGroups"];
-  expectedCount = shared["RealizationCount"];
-  cutGraphID = contextData["CutGraph"][[1]];
-  actualKeys = Cases[
-    bareIntegrands,
-    BareIntegrandIR[_, data_Association] :> Lookup[
-      data,
-      "RealizationKey",
-      Missing["NotSpecified"]
-    ]
-  ];
-  ids = Cases[bareIntegrands, BareIntegrandIR[id_, _Association] :> id];
-  (* Check the actual choice identity at each position without constructing
-     or retaining a second list of full realization records. *)
-  keysMatch = Length[actualKeys] === expectedCount && AllTrue[
-    Range[expectedCount],
-    SameQ[actualKeys[[#]], assemblyRealizationKey[
-      cutGraphID, assemblyChoiceCombinationAt[groups, #]
-    ]] &
-  ];
-  If[
-    Length[bareIntegrands] =!= expectedCount ||
-      Length[actualKeys] =!= expectedCount ||
-      MemberQ[actualKeys, _Missing] ||
-      ! keysMatch ||
-      ! DuplicateFreeQ[actualKeys] ||
-      ! DuplicateFreeQ[ids],
-    Return[Failure[
-      "BareIntegrandRealizationCoverageFailed",
-      <|
-        "ExpectedRealizationCount" -> expectedCount,
-        "ActualRealizationKeys" -> actualKeys,
-        "BareIntegrandIDs" -> ids
-      |>
-    ]]
-  ];
-  bareIntegrands
-];
-
-
-BareIntegrandRealizationCount[BareIntegrandAssemblyContext[data_Association]] := Module[
-  {shared=Lookup[data,"Shared",None],count},
-  If[!AssociationQ[shared],Return[Failure["InvalidBareIntegrandAssemblyContext",<||>]]];
-  count=Lookup[shared,"RealizationCount",None];
-  If[IntegerQ[count] && count>=1,count,Failure["InvalidBareIntegrandRealizationCount",<||>]]
-];
+BareIntegrandRealizationCount[BareIntegrandAssemblyContext[data_Association]] :=
+  data["Shared"]["RealizationCount"];
 
 BareIntegrandRealizationCount[arguments___] := Failure[
   "InvalidBareIntegrandRealizationCountInput",
@@ -2917,32 +2241,18 @@ BareIntegrandRealizationCount[arguments___] := Failure[
 ];
 
 assemblyBareIntegrandAt[integrandID_, data_Association, realizationIndex_Integer] :=
- Module[{realization},
-  realization = assemblyRealizationAt[
-    data["CutGraph"][[1]], data["Shared"]["RealizationGroups"], realizationIndex
-  ];
-  If[FailureQ[realization], realization,
-    assemblyBareIntegrandForRealization[
-      integrandID, data["Problem"], data["CutGraph"], data["Routing"],
-      data["Shared"], realization
+  assemblyBareIntegrandForRealization[
+    integrandID, data["Problem"], data["CutGraph"], data["Routing"],
+    data["Shared"], assemblyRealizationAt[
+      data["CutGraph"][[1]], data["Shared"]["RealizationGroups"], realizationIndex
     ]
-  ]
-];
+  ];
 
 AssembleBareIntegrandRealization[
   integrandID_,
-  context : BareIntegrandAssemblyContext[data_Association],
+  BareIntegrandAssemblyContext[data_Association],
   realizationIndex_Integer
-] := Module[{},
-  If[
-    ! assemblyBareIntegrandAssemblyContextQ[context],
-    Failure[
-      "InvalidBareIntegrandAssemblyContext",
-      <|"Context" -> HoldForm[context]|>
-    ],
-    assemblyBareIntegrandAt[integrandID, data, realizationIndex]
-  ]
-];
+] := assemblyBareIntegrandAt[integrandID, data, realizationIndex];
 
 AssembleBareIntegrandRealization[arguments___] := Failure[
   "InvalidBareIntegrandRealizationInput",
@@ -2983,18 +2293,9 @@ AssembleBareIntegrand[
     FailureQ[context],
     context,
     count = context[[1, "Shared", "RealizationCount"]];
-    If[
-      FailureQ[count],
-      count,
-      (* Only realization indices are sent after worker initialization. *)
-      worker = With[{id = integrandID, contextData = context[[1]]},
-        Function[index, assemblyBareIntegrandAt[id, contextData, index]]];
-      bareIntegrands = executionMapBounded[Range[count], worker, workers];
-      If[
-        FailureQ[bareIntegrands],
-        bareIntegrands,
-        assemblyValidateBareIntegrandCoverage[context[[1]],bareIntegrands]
-      ]
-    ]
+    (* Only realization indices are sent after worker initialization. *)
+    worker = With[{id = integrandID, contextData = context[[1]]},
+      Function[index, assemblyBareIntegrandAt[id, contextData, index]]];
+    executionMapBounded[Range[count], worker, workers]
   ]
 ];

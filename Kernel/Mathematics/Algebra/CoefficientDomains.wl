@@ -257,9 +257,7 @@ ClassifyCoefficientDomain[
     "UndeclaredSymbols" -> undeclared,
     "OrdinaryExpression" -> ordinary
   |>;
-  object = CoefficientDomainIR[category, data];
-  validation = ValidateCoefficientDomainIR[object];
-  If[FailureQ[validation], validation, object]
+  CoefficientDomainIR[category, data]
 ];
 
 ClassifyCoefficientDomain[expression_, variables_, parameters_] :=
@@ -287,14 +285,10 @@ integralTaskCoefficientParameters[
 
 ClassifyIntegralTaskCoefficientDomain[
   task : IntegralTaskIR[_, data_Association]
-] := Module[{validated},
-  validated = ValidateIntegralTaskIR[task];
-  If[FailureQ[validated], Return[validated]];
-  ClassifyCoefficientDomain[
-    data["Expression"],
-    integralTaskCoefficientVariables[task],
-    integralTaskCoefficientParameters[task]
-  ]
+] := ClassifyCoefficientDomain[
+  data["Expression"],
+  integralTaskCoefficientVariables[task],
+  integralTaskCoefficientParameters[task]
 ];
 
 ClassifyIntegralTaskCoefficientDomain[task_] := coefficientDomainFailure[

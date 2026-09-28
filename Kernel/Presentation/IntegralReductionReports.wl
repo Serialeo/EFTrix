@@ -24,10 +24,8 @@ reductionReportRemainder[input_Association] := Block[{$reportLocalNames=<||>,$re
 ]];
 
 reductionReportRemainder[input_IBPSourceEvaluationRemainderIR] := Module[
-  {validated, masterResults, rows},
-  validated = ValidateIBPSourceEvaluationRemainderIR[input];
-  If[FailureQ[validated], Throw[validated, reportTag]];
-  masterResults = validated[[2, "MasterResults"]];
+  {masterResults, rows},
+  masterResults = input[[2, "MasterResults"]];
   rows = Flatten@MapIndexed[
     Function[{result, familyIndex},
       If[MatchQ[result, _IBPMasterEvaluationRemainderIR],

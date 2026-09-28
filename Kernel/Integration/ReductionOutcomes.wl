@@ -9,12 +9,10 @@ integralReductionOutcome[result_IntegralReductionValue,origin_Association,name_S
   IntegralReductionOutcome[name,Join[KeyTake[value[[2]],
     {"Sources","CalculationTarget","AnalyticContext","Expression"}],<|"Kind"->"Value"|>]]
 ];
-integralReductionOutcome[result_IntegralReductionRemainder,origin_Association,name_] := Module[{updated,outcome},
+integralReductionOutcome[result_IntegralReductionRemainder,origin_Association,name_] := Module[{updated},
   updated=integralReductionRemainderOrigin[result,origin];If[FailureQ[updated],Return[updated]];
-  outcome=IntegralReductionOutcome[name,Join[updated,<|"Kind"->"Remainder","Integral"->result[[1]]|>]];
-  integralReductionOutcomeCheck[outcome]
+  IntegralReductionOutcome[name,Join[updated,<|"Kind"->"Remainder","Integral"->result[[1]]|>]]
 ];
-integralReductionOutcome[___] := Failure["IntegralReductionValueOrRemainderRequired",<||>];
 
 (* Preparation may itself return a proved transformation. Emitting that
    already obtained integral is a pure operation, not a second evaluation. *)

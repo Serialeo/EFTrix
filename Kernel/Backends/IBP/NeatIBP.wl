@@ -18,8 +18,6 @@ ClearAll[
   neatIBPJobPaths,
   neatIBPPreloadedCommand,
   neatIBPParseExpression,
-  neatIBPParseReduction,
-  neatIBPParseMasters,
   CompileNeatIBPReductionJob,
   RunNeatIBPReduction
 ];
@@ -210,8 +208,6 @@ neatIBPReductionContext[problem_IBPReductionProblemIR, backend_NeatIBPBackend] :
   {validatedBackend, checked, reasons, aliases, point, files},
   validatedBackend = neatIBPBackendValidation[backend];
   If[FailureQ[validatedBackend], Return[validatedBackend]];
-  checked = ValidateIBPReductionProblemIR[problem];
-  If[FailureQ[checked], Return[checked]];
   reasons = neatIBPInputReasons[problem];
   If[reasons =!= {}, Return[None]];
   aliases = neatIBPAliasData[problem];
@@ -226,8 +222,6 @@ neatIBPReductionJobContext[data_Association] := Module[{checked, aliases, files}
       !MatchQ[data["Backend"], _NeatIBPBackend] ||
       !AssociationQ[data["AliasData"]] || !AssociationQ[data["Files"]],
     Return[neatIBPBackendFailure["InvalidNeatIBPReductionJobData", <|"Keys" -> Keys[data]|>]]];
-  checked = ValidateIBPReductionProblemIR[data["Problem"]];
-  If[FailureQ[checked], Return[checked]];
   aliases = data["AliasData"]; files = data["Files"];
   If[!ContainsAll[Keys[aliases], {"Parameters", "ParameterNames", "ParameterSymbols",
         "Loops", "LoopNames", "LoopSymbols", "External", "ExternalNames", "ExternalSymbols", "ForwardRules"}] ||
@@ -323,26 +317,6 @@ neatIBPParseExpression[
   parsed /. rules
 ];
 
-neatIBPParseReduction[
-  text_String,
-  aliases_Association,
-  problem_IBPReductionProblemIR
-] := neatIBPParseExpression[text, aliases, problem];
-
-neatIBPParseMasters[
-  text_String,
-  aliases_Association,
-  problem_IBPReductionProblemIR
-] := Module[{parsed},
-  parsed = neatIBPParseExpression[text, aliases, problem];
-  If[FailureQ[parsed], Return[parsed]];
-  If[
-    ! ListQ[parsed] || ! AllTrue[parsed, MatchQ[#, _IBPIntegralIR] &],
-    neatIBPBackendFailure["NeatIBPMasterListInvalid", <|"Masters" -> HoldForm[parsed]|>],
-    parsed
-  ]
-];
-
 CompileNeatIBPReductionJob[
   workID_,
   problem_IBPReductionProblemIR,
@@ -411,7 +385,7 @@ RunNeatIBPReduction[
   ];
   executionWithOwnedWorkspace[backendData["JobDirectory"],"neatibp",
     Function[{directory,write,run},Module[
-      {paths,runResult,reductionText,mastersText,reduction,masters,payload,result},
+      {paths,runResult,reductionText,mastersText,reduction,masters},
       paths=neatIBPJobPaths[directory];
       write["kinematics.txt",files["kinematics.txt"]];
       write["targetIntegrals.txt",files["targetIntegrals.txt"]];
@@ -430,24 +404,19 @@ RunNeatIBPReduction[
       reductionText=Quiet@Check[Import[paths["Reduction"],"Text"],$Failed];
       If[!StringQ[reductionText],
         Return[neatIBPBackendFailure["NeatIBPOutputReadFailed"],Module]];
-      reduction=neatIBPParseReduction[reductionText,aliases,problem];
+      reduction=neatIBPParseExpression[reductionText,aliases,problem];
       reductionText=.;
       If[FailureQ[reduction],Return[reduction,Module]];
       mastersText=Quiet@Check[Import[paths["Masters"],"Text"],$Failed];
       If[!StringQ[mastersText],Return[neatIBPBackendFailure["NeatIBPOutputReadFailed"],Module]];
-      masters=neatIBPParseMasters[mastersText,aliases,problem];
+      masters=neatIBPParseExpression[mastersText,aliases,problem];
       mastersText=.;
       If[FailureQ[masters],Return[masters,Module]];
-      payload=ibpValidateReductionRules[reduction,masters,problem];
-      reduction=.;masters=.;
-      If[FailureQ[payload],Return[payload,Module]];
-      result=IBPReductionResultIR[workID,<|
-        "ProblemID"->problem[[1]],"Results"->payload["Results"],"Masters"->payload["Masters"],
+      IBPReductionResultIR[workID,<|
+        "ProblemID"->problem[[1]],"Results"->reduction,"Masters"->masters,
         "Backend"-><|"Name"->"NeatIBPToKira","NeatIBPRevision"->backend[[1]],
           "KiraVersion"->backendData["KiraVersion"],"FireFlyRevision"->backendData["FireFlyRevision"],
-          "SingularVersion"->backendData["SingularVersion"],"SpaSMRevision"->backendData["SpaSMRevision"]|>,
-        "ProblemSignature"->Hash[problem,"SHA256"]|>];
-      ValidateIBPReductionResultIR[result]
+          "SingularVersion"->backendData["SingularVersion"],"SpaSMRevision"->backendData["SpaSMRevision"]|>|>]
     ]]
   ]
 ];

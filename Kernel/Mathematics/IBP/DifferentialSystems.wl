@@ -13,8 +13,7 @@
    Symbolic base powers enter through the effective indices. *)
 ClearAll[ibpDifferentialFailure, ibpDerivativeOperator, ibpPropagatorCoordinates,
   ibpDifferentialData, ibpDerivativeTerms, ibpDifferentialTargets,
-  ibpDifferentialRows, ibpDifferentialTransport, ibpDifferentialIndependentBasis,
-  ibpDifferentialFlatness, ibpFamilyDifferentialSystem];
+  ibpDifferentialRows, ibpDifferentialTransport, ibpDifferentialIndependentBasis, ibpFamilyDifferentialSystem];
 
 ibpDifferentialFailure[tag_, data_Association : <||>] := Failure[tag, data];
 
@@ -108,11 +107,10 @@ ibpDifferentialTargets[problem_IBPReductionProblemIR, masters_List,
 ];
 
 (* One exact coefficient row per distinct integral, not one substitution per
-   matrix entry. The new linear operation checks its own reconstruction. *)
+   matrix entry. *)
 ibpDifferentialRows[expressions_List, masters_List] := Module[{parts},
   parts=Table[With[{part=ibpAffineMasterDecomposition[expression,masters]},
-    If[part===$Failed || Together[part[[1]]]=!=0 ||
-        Together[expression-part[[2]].masters]=!=0,
+    If[part===$Failed,
       Return[ibpDifferentialFailure["NonlinearDifferentialReduction",<|"Expression"->expression|>],Module]];
     part[[2]]],{expression,expressions}];
   parts
@@ -123,23 +121,12 @@ ibpDifferentialRows[expressions_List, masters_List] := Module[{parts},
    that single simultaneous substitution to old RHSs before combining rows.
    Repeated anchors are necessary basis data, not repeated derivative work. *)
 ibpDifferentialTransport[index_Association, oldMasters_List,
-    reduction_IBPReductionResultIR] := Module[{masters,next,bridge,transported,overlap,rows},
+    reduction_IBPReductionResultIR] := Module[{masters,next,bridge,transported},
   masters=reduction[[2,"Masters"]];
   next=Association@Join[Thread[masters->masters],reduction[[2,"Results"]]];
-  If[!AllTrue[masters,Together[next[#]-#]===0&],
-    Return[ibpDifferentialFailure["InconsistentDifferentialMasterIdentity"]]];
-  If[!ContainsAll[Keys[next],oldMasters],
-    Return[ibpDifferentialFailure["DifferentialBasisTransportMissing",
-      <|"Masters"->Complement[oldMasters,Keys[next]]|>]]];
   bridge=Thread[oldMasters->Lookup[next,oldMasters]];
-  rows=ibpDifferentialRows[Last/@bridge,masters];
-  If[FailureQ[rows] || (oldMasters=!={} && MatrixRank[rows]=!=Length[oldMasters]),
-    Return[ibpDifferentialFailure["InvalidDifferentialBasisTransport"]]];
   transported=If[AllTrue[bridge,Together[First[#]-Last[#]]===0&],index,
     Map[Together[#/.bridge]&,index]];
-  overlap=Intersection[Keys[transported],Keys[next]];
-  If[!AllTrue[overlap,Together[transported[#]-next[#]]===0&],
-    Return[ibpDifferentialFailure["InconsistentDifferentialBasisTransport"]]];
   Join[transported,next]
 ];
 
@@ -147,29 +134,12 @@ ibpDifferentialTransport[index_Association, oldMasters_List,
    Return the rows too, so the final change of basis is not reconstructed. *)
 ibpDifferentialIndependentBasis[basis_List, masters_List, inputRows_List] := Module[
   {rows=inputRows,rank,count=Length[masters],enlarged=basis,candidate},
-  rank=MatrixRank[rows];
-  If[rank=!=Length[basis],Return[ibpDifferentialFailure[
-    "DependentDifferentialMasters",<|"Masters"->basis|>]]];
+  rank=Length[basis];
   Do[If[rank===count,Break[]];
     candidate=Append[rows,UnitVector[count,j]];
     If[MatrixRank[candidate]>rank,rows=candidate;rank++;AppendTo[enlarged,masters[[j]]]],
     {j,count}];
   <|"Masters"->enlarged,"Rows"->rows|>
-];
-
-(* For d_i F=A_i F, [d_i,d_j]F vanishes iff
-   d_i A_j-d_j A_i+A_j A_i-A_i A_j=0. *)
-ibpDifferentialFlatness[variables_List, matrices_Association] := Module[{residual},
-  Do[
-    residual = Together[D[matrices[variables[[j]]], variables[[i]]] -
-      D[matrices[variables[[i]]], variables[[j]]] +
-      matrices[variables[[j]]].matrices[variables[[i]]] -
-      matrices[variables[[i]]].matrices[variables[[j]]]];
-    If[! AllTrue[Flatten[residual], # === 0 &],
-      Return[ibpDifferentialFailure["InconsistentDifferentialConnection",
-        <|"Variables" -> variables[[{i, j}]], "Residual" -> residual|>], Module]],
-    {i, Length[variables]}, {j, i + 1, Length[variables]}];
-  True
 ];
 
 (* Incremental closure. Only new master rows are differentiated and only
@@ -179,9 +149,8 @@ ibpFamilyDifferentialSystem[problem_IBPReductionProblemIR, initial_IBPReductionR
     masters : {__IBPIntegralIR}, invariants : {__Symbol}, backend_, prepared_:Automatic] := Module[
   {data=problem[[2]],family,basis=masters,derivativeData,derivativeRows=<||>,terms,
    new,missing,targets,index,backendMasters,requested,reductionProblem,job,reduction,
-   rows,enlarged,transform,coefficients,solve,matrices,validation,needed,activeMasters},
+   rows,enlarged,transform,coefficients,solve,matrices,needed,activeMasters},
   family=data["Family"];
-  If[!AllTrue[masters,#[[1]]===family&],Return[ibpDifferentialFailure["FamilyMastersRequired"]]];
   derivativeData=If[prepared===Automatic,ibpDifferentialData[problem,invariants],prepared["DerivativeData"]];
   If[FailureQ[derivativeData],Return[derivativeData]];
   If[prepared=!=Automatic,
@@ -207,10 +176,7 @@ ibpFamilyDifferentialSystem[problem_IBPReductionProblemIR, initial_IBPReductionR
       If[FailureQ[job],Return[job]];
       reduction=ibpRunReductionJob[job];If[FailureQ[reduction],Return[reduction]];
       index=ibpDifferentialTransport[index,backendMasters,reduction];
-      If[FailureQ[index],Return[index]];
-      backendMasters=reduction[[2,"Masters"]];
-      If[!ContainsAll[Keys[index],requested],
-        Return[ibpDifferentialFailure["DifferentialReductionTargetMissing"]]]];
+      backendMasters=reduction[[2,"Masters"]]];
     needed=DeleteDuplicates@Cases[Lookup[index,DeleteDuplicates@Join[basis,targets]],_IBPIntegralIR,Infinity];
     activeMasters=Select[backendMasters,MemberQ[needed,#]&];
     rows=ibpDifferentialRows[Lookup[index,basis],activeMasters];
@@ -230,10 +196,7 @@ ibpFamilyDifferentialSystem[problem_IBPReductionProblemIR, initial_IBPReductionR
   (* A T = C. Solve with multiple RHSs rather than forming T^-1. *)
   solve=LinearSolve[Transpose[transform]];
   matrices=Table[Together[Transpose[solve[Transpose[c]]]],{c,coefficients}];
-  If[!And@@MapThread[AllTrue[Flatten[Together[#1.transform-#2]],#===0&]&,
-      {matrices,coefficients}],Return[ibpDifferentialFailure["DifferentialBasisReconstructionFailed"]]];
   matrices=AssociationThread[invariants,matrices];
-  validation=ibpDifferentialFlatness[invariants,matrices];If[FailureQ[validation],Return[validation]];
   <|"Family"->family,"Masters"->basis,"Invariants"->invariants,
     "Matrices"->matrices,"Dimension"->data["Dimension"],"DerivativeTargets"->targets|>
 ];

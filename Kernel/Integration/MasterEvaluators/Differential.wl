@@ -19,7 +19,7 @@ ibpDifferentialMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReduct
     {value,condition}=analyticConditionalData[solution["Values"][[position]]];
     condition=analyticDomainCondition[condition];
     result=FamilyIntegralEvaluationIR[{problem[[1]],master},<|
-      "ProblemID"->problem[[1]],"ProblemSignature"->Hash[problem,"SHA256"],"Integral"->master,
+      "ProblemID"->problem[[1]],"Integral"->master,
       "Expression"->IRProduct[{IRScalar[normalization value],solution["Support"][[position]]}],
       "Normalization"->requirements["Normalization"],"KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],analyticConditionList[condition]],
       "ConvergenceDomain"->solution["ConvergenceDomain"],

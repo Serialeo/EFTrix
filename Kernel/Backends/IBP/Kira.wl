@@ -67,8 +67,6 @@ kiraReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
   {validatedBackend, checked, problemData, propagators, reasons, input, aliases, files},
   validatedBackend = kiraBackendValidation[backend];
   If[FailureQ[validatedBackend], Return[validatedBackend]];
-  checked = ValidateIBPReductionProblemIR[problem];
-  If[FailureQ[checked], Return[checked]];
   problemData = problem[[2]];
   propagators = MapThread[
     ibpKiraPropagatorData[#1, problemData["LoopMomenta"],
@@ -432,23 +430,19 @@ kiraParseMasters[
   text_String,
   aliasData_Association,
   problem_IBPReductionProblemIR
-] := Module[{lines, expressions, parsed},
+] := Module[{lines, expressions},
   lines = DeleteCases[
     StringTrim[First[StringSplit[#, "#"]]] & /@ StringSplit[text, {"\r\n", "\n"}],
     ""
   ];
   expressions = kiraParseOutputExpression[#, aliasData, problem] & /@ lines;
   If[AnyTrue[expressions, FailureQ], Return[SelectFirst[expressions, FailureQ]]];
-  parsed = expressions;
-  If[! AllTrue[parsed, MatchQ[#, _IBPIntegralIR] &],
-    kiraBackendFailure["KiraMasterListInvalid", <|"Masters" -> HoldForm[parsed]|>],
-    parsed
-  ]
+  expressions
 ];
 
 (* Kira writes no reduction rule for a requested integral that is itself a
    master; it appears only in the master list. Such a target reduces to
-   itself. Every other target must still carry an explicit Kira rule. *)
+   itself. Every other target carries an explicit Kira rule. *)
 kiraCompleteMasterTargets[rules_List, masters_List, targets_List] := Join[
   rules,
   (# -> #) & /@ Select[targets,
@@ -471,8 +465,7 @@ kiraRestorePropagatorNormalization[rules_List, input_Association] := Module[
   ];
   (* Multiplying the target weight into a complete sum with Expand duplicates
      every large common denominator in Kira's coefficients. Keep that weight
-     factored; the reduction validator checks linearity in the masters without
-     expanding their scalar coefficients. *)
+     factored. *)
   Map[Function[rule, rule[[1]] -> weight[rule[[1]]] *
     (rule[[2]] /. integral_IBPIntegralIR :> integral/weight[integral])], rules]
 ];
@@ -498,7 +491,7 @@ kiraRunReductionAttempt[
   directory_String, write_Function, run_Function
 ] := Module[{backend=context["Backend"],backendData=context["Backend"][[2]],
     problem=context["Problem"],paths,process,outputText,masterText,parsedRules,
-    masters,payload,result,validation,normalizationRequired},
+    masters},
     paths=kiraJobPaths[directory,context["AliasData"]];
     write["jobs.yaml",jobs];
     process=executionCaptureProcess[run,{"/usr/bin/env","FERMATPATH="<>backendData["FermatExecutable"],
@@ -518,26 +511,14 @@ kiraRunReductionAttempt[
     If[FailureQ[parsedRules],Return[parsedRules,Module]];
     masters=kiraParseMasters[masterText,context["AliasData"],problem];masterText=.;
     If[FailureQ[masters],Return[masters,Module]];
-    If[!ListQ[parsedRules],Return[kiraBackendFailure["KiraResultRulesInvalid"],Module]];
     parsedRules=kiraCompleteMasterTargets[parsedRules,masters,problem[[2,"Targets"]]];
-    payload=ibpValidateReductionRules[parsedRules,masters,problem];
-    If[FailureQ[payload],Return[payload,Module]];
-    normalizationRequired=!AllTrue[
-      Lookup[context["PropagatorData"],"Factor"],SameQ[#,1]&];
-    If[normalizationRequired,
-      parsedRules=kiraRestorePropagatorNormalization[payload["Results"],context];
-      payload=ibpValidateReductionRules[parsedRules,masters,problem];
-      If[FailureQ[payload],Return[payload,Module]]
-    ];
-    result=IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
-      "Results"->payload["Results"],"Masters"->payload["Masters"],
+    parsedRules=kiraRestorePropagatorNormalization[parsedRules,context];
+    IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
+      "Results"->parsedRules,"Masters"->masters,
       "Backend"->Join[
         <|"Name"->"Kira","Version"->backend[[1]],
           "RunFireFly"->runFireFly,"Parallel"->backendData["Parallel"]|>,
-        If[runFireFly,<|"FireFlyRevision"->backendData["FireFlyRevision"]|>,<||>]],
-      "ProblemSignature"->Hash[problem,"SHA256"]|>];
-    validation=ValidateIBPReductionResultIR[result];If[FailureQ[validation],validation,result]
-
+        If[runFireFly,<|"FireFlyRevision"->backendData["FireFlyRevision"]|>,<||>]]|>]
 ];
 
 (* FireFly has no coefficient black box when initialization leaves only

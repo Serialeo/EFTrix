@@ -92,6 +92,7 @@ reportTeX[Pi] := "\\pi";
 reportTeX[E] := "e";
 reportTeX[EulerGamma] := "\\gamma_E";
 reportTeX[Infinity] := "\\infty";
+reportTeX[-Infinity] := "-\\infty";
 reportTeX[Reals] := "\\mathbb R";
 reportTeX[Complexes] := "\\mathbb C";
 reportTeX[Integers] := "\\mathbb Z";
@@ -199,8 +200,10 @@ reportTeX[KampeDeFeriet[
 reportTeX[IRDelta[x_]] := reportFunction["\\delta",{x}];
 reportTeX[IRTheta[x_]] := reportFunction["\\theta",{x}];
 reportTeX[IRPositiveEnergyTheta[x_]] := reportFunction["\\theta_+",{x}];
-reportTeX[IROnShellDelta[p:IRMomentum[_,space_],m_]] :=
-  reportFunction["\\delta",{IRSum[{IRScalarProduct[space,p,p],IRProduct[{-1,IRPower[m,2]}]}]}];
+reportTeX[IROnShellDelta[p_,m_]] := With[
+  {space=FirstCase[p,IRMomentum[_,space_IRAlgebraSpace]:>space,None,{0,Infinity}]},
+  If[space===None,Throw[Failure["UnsupportedReportMathematics",<|"ExpressionHead"->IROnShellDelta|>],reportTag]];
+  reportFunction["\\delta",{IRSum[{IRScalarProduct[space,p,p],IRProduct[{-1,IRPower[m,2]}]}]}]];
 reportTeX[IRPositionDifference[a_,b_]] := reportSum[{a,IRProduct[{-1,b}]}];
 reportTeX[x:IRMomentum[p_,_IRAlgebraSpace]] := If[KeyExistsQ[$reportLocalNames,reportKey[x]],
   $reportLocalNames[reportKey[x]],If[KeyExistsQ[$reportNames,reportKey[p]],reportName[p],reportLocalName[p,"p"]]];
@@ -219,8 +222,17 @@ reportBoundary[b_,n_,IRPolePrescription[s:(-1|0|1)],w_] :=
     "\\right)"<>If[n===1,"","^{"<>ToString[n]<>"}"];
 reportTeX[IRScalarPropagatorDenominator[b_,n_Integer,p_IRPolePrescription]] :=
   "\\frac{1}{"<>reportBoundary[b,n,p,1]<>"}";
-reportTeX[IRPropagatorDenominator[p:IRMomentum[_,space_],m_,n_Integer,s_IRPolePrescription]] :=
-  "\\frac{1}{"<>reportBoundary[IRSum[{IRScalarProduct[space,p,p],IRProduct[{-1,IRPower[m,2]}]}],n,s,1]<>"}";
+reportTeX[IRPropagatorDenominator[p_,m_,n_Integer,s_IRPolePrescription]] := With[
+  {space=FirstCase[p,IRMomentum[_,space_IRAlgebraSpace]:>space,None,{0,Infinity}]},
+  If[space===None,Throw[Failure["UnsupportedReportDenominator",<||>],reportTag]];
+  "\\frac{1}{"<>reportBoundary[IRSum[{IRScalarProduct[space,p,p],IRProduct[{-1,IRPower[m,2]}]}],n,s,1]<>"}"];
+(* Cut-state constraints and transverse projections are shown through their
+   own mathematical definitions, not a separate report formula. *)
+reportTeX[x_IRCutStateConstraintDelta] := reportTeX[cutStateConstraintDeltaExpression[x]];
+reportTeX[IRTensor["TransverseMomentumProjection",{},{v_},_Association]] :=
+  reportVectorFactor[v]<>"_{\\perp}";
+reportTeX[IRTensor["TransverseVectorDelta",{},{v_},_Association]] :=
+  "\\delta_{\\perp}\\!\\left("<>reportTeX[v]<>"\\right)";
 reportTeX[IRTensor[_,{},args_List,d_Association]] := Switch[Lookup[d,"AlgebraRole",None],
   "LinearDenominator",
     If[Length[args]=!=3,Throw[Failure["UnsupportedReportDenominator",<||>],reportTag]];
@@ -237,21 +249,36 @@ reportTeX[IRTrace[space_,x_]] := reportFunction["\\operatorname{tr}_{"<>
 reportTeX[x:(Equal|Unequal|Less|LessEqual|Greater|GreaterEqual|And|Or|Element)[__]] :=
   StringRiffle[reportTeX/@(List@@x),Switch[Head[x],Equal,"=",Unequal,"\\ne ",Less,"<",LessEqual,"\\le ",
     Greater,">",GreaterEqual,"\\ge ",And,"\\;\\land\\;",Or,"\\;\\lor\\;",Element,"\\in "]];
+reportTeX[Not[value_]] := "\\neg\\left("<>reportTeX[value]<>"\\right)";
+reportTeX[value_Inequality] := reportTeX[And @@
+  (Apply[#[[2]], #[[{1,3}]]] & /@ Partition[List@@value,3,2])];
+reportTeX[ConditionalExpression[value_, condition_]] :=
+  reportTeX[value]<>"\\quad\\left(\\text{valid for }"<>reportTeX[condition]<>"\\right)";
+reportTeX[value_Piecewise] := "\\begin{cases}"<>
+  StringRiffle[(reportTeX[#[[1]]]<>" & "<>reportTeX[#[[2]]])& /@ value[[1]],"\\\\"]<>
+  "\\\\"<>reportTeX[If[Length[value]===2,value[[2]],0]]<>" & \\text{otherwise}\\end{cases}";
 reportTeX[Exp[x_]] := reportTeX[IRExp[x]];
 reportTeX[x:(Log|Abs|Sin|Cos|Tan|Gamma|Beta|BesselJ|BesselK|DiracDelta|HeavisideTheta|Conjugate|Re|Im)[__]] :=
   reportFunction[Switch[Head[x],Log,"\\log",Abs,"\\operatorname{abs}",Sin,"\\sin",Cos,"\\cos",Tan,"\\tan",
     Gamma,"\\Gamma",Beta,"\\mathrm B",BesselJ,"J",BesselK,"K",DiracDelta,"\\delta",
     HeavisideTheta,"\\theta",Conjugate,"\\operatorname{conj}",Re,"\\operatorname{Re}",Im,"\\operatorname{Im}"],List@@x];
-reportTeX[IRDeclaredIntegral[variables_List,domains_List,integrand_,p_Association]] := Module[{measure},
+reportTeX[IRDeclaredIntegral[variables_List,domains_List,integrand_,p_Association]] :=
+ Block[{$reportLocalNames=$reportLocalNames,$reportLocalCounts=$reportLocalCounts},Module[{measure},
+  KeyDropFrom[$reportLocalNames,reportKey /@ variables];
+  Scan[reportLocalName[#,"s"]&,variables];
   measure=Switch[Lookup[p,"MeasureApplication",None],
     "IncludedInExpression","",
-    None,If[MemberQ[{IRScalar[1],1,"LebesgueTransverse"},Lookup[p,"Measure",None]],
+    None,Which[Lookup[p,"Measure",None]==="Lebesgue",
+      StringJoin[reportDifferential[#,1]& /@ variables],
+      MemberQ[{IRScalar[1],1,"LebesgueTransverse"},Lookup[p,"Measure",None]],
       StringJoin[MapThread[reportDifferential,{variables,p["VariableDimensions"]}]],
-      Throw[Failure["ExplicitNestedMeasureNotationRequired",<||>],reportTag]],
+      True,Throw[Failure["ExplicitNestedMeasureNotationRequired",<||>],reportTag]],
     _,Throw[Failure["ExplicitNestedMeasureNotationRequired",<||>],reportTag]];
-  StringJoin[MapThread["\\int_{"<>reportDomain[#2,#1]<>"}"&,{variables,domains}]]<>
+  StringJoin[MapThread[If[MatchQ[#2,{_,_}],
+    "\\int_{"<>reportTeX[#2[[1]]]<>"}^{"<>reportTeX[#2[[2]]]<>"}",
+    "\\int_{"<>reportDomain[#2,#1]<>"}"]&,{variables,domains}]]<>
     "\\left["<>reportTeX[integrand]<>"\\right]"<>measure
-];
+]];
 reportTeX[x_] := Throw[Failure["UnsupportedReportMathematics",<|"ExpressionHead"->Head[x]|>],reportTag];
 reportDomain["Positive",v_] := reportTeX[v]<>">0";
 reportDomain["Full",v_] := "\\text{Full space}";

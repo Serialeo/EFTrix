@@ -213,7 +213,7 @@ massDimensionWalk[
   parameter_IRScalarParameter,
   environment_Association
 ] := Module[{expression, matches},
-  expression = irScalarParameterExpressionResolved[parameter];
+  expression = IRScalarParameterExpression[parameter];
   (* Numeric declarations were checked while building the environment; they
      introduce no units. Zero retains its polymorphic mass dimension. *)
   If[NumericQ[expression[[1]]],

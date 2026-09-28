@@ -121,15 +121,11 @@ oneLoopEulerQuadraticData[
 
 oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
   requirements_Association] := Module[
-  {validated, data, powers, active, reasons, assumptions, normalization,
+  {data, powers, active, reasons, assumptions, normalization,
    momenta, loop, dimension, quadratic, coefficients, shifts, masses,
    factors, totalPower, scalePower, x, invariant, polynomial, factorization,
    scale, endpoints, betaArguments, boundary, expression, convergence,
    positive, prefactor, kinematicSymbols, assumptionSymbols},
-  validated = ValidateIBPReductionProblemIR[problem];
-  If[FailureQ[validated], Return[validated]];
-  validated = ValidateIBPIntegralIR[integral];
-  If[FailureQ[validated], Return[validated]];
   data = problem[[2]];
   If[Sort[Keys[requirements]] =!= Sort[{"Normalization", "KinematicAssumptions"}],
     Return[oneLoopEulerFailure["ExplicitEulerNormalizationAndAssumptionsRequired"]]];
@@ -215,7 +211,7 @@ oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
   expression = boundary scale^scalePower;
   If[! ibpReductionExplicitQ[{expression, boundary}] || ! FreeQ[expression, _Real],
     Return[oneLoopEulerFailure["EulerPoleOrNonExactValueRequiresSymbolicLimit"]]];
-  <|"ProblemID" -> problem[[1]], "ProblemSignature" -> Hash[problem,"SHA256"],
+  <|"ProblemID" -> problem[[1]],
     "Integral" -> integral, "Expression" -> expression, "Normalization" -> normalization,
     "KinematicConditions" -> assumptions, "ConvergenceDomain" -> convergence,
     "AnalyticContinuation" -> "Meromorphic in Dimension from the convergence domain; positive real scale squared, principal power. Poles require explicit symbolic limits."|>
@@ -227,11 +223,9 @@ EvaluateOneLoopEulerIntegral[problem_IBPReductionProblemIR, integral_IBPIntegral
   If[
     FailureQ[data],
     data,
-    ValidateFamilyIntegralEvaluationIR[
-      FamilyIntegralEvaluationIR[
-        {problem[[1]], integral},
-        data
-      ]
+    FamilyIntegralEvaluationIR[
+      {problem[[1]], integral},
+      data
     ]
   ]
 ];

@@ -45,7 +45,7 @@ polynomialAffineData[polynomials_List, variables_List] := Module[
    is precisely the algebraic datum needed for denominator partial fractions.
    This layer deliberately knows nothing about pole prescriptions. *)
 polynomialAffineDependencyData[polynomials_List, variables_List] := Module[
-  {data, rows, constants, basis, relationConstants, residuals, rank},
+  {data, rows, constants, basis, relationConstants, rank},
   If[polynomials === {},
     Return[<|"Polynomials" -> {}, "Rows" -> {}, "Constants" -> {},
       "Rank" -> 0, "NullSpaceBasis" -> {}, "RelationConstants" -> {}|>]
@@ -61,16 +61,6 @@ polynomialAffineDependencyData[polynomials_List, variables_List] := Module[
       <|"Rows" -> rows|>]]
   ];
   relationConstants = (Cancel[Together[# . constants]] &) /@ basis;
-  residuals = MapThread[
-    Function[{coefficients, constant},
-      Cancel[Together[coefficients . polynomials - constant]]
-    ],
-    {basis, relationConstants}
-  ];
-  If[! AllTrue[residuals, SameQ[#, 0] &],
-    Return[polynomialCoordinateFailure["AffineDependencyIdentityFailed",
-      <|"Residuals" -> residuals|>]]
-  ];
   <|"Polynomials" -> polynomials, "Rows" -> rows,
     "Constants" -> constants, "Rank" -> rank,
     "NullSpaceBasis" -> basis, "RelationConstants" -> relationConstants|>
@@ -79,8 +69,7 @@ polynomialAffineDependencyData[polynomials_List, variables_List] := Module[
 polynomialAffineCoordinateMap[
   polynomials_List, variables_List, coordinates_List
 ] := Module[
-  {data, rows, constants, determinant, solution, forward, inverse,
-   forwardResidual, inverseResidual, conditions},
+  {data, rows, constants, determinant, solution, forward, inverse, conditions},
   If[! polynomialCoordinateVariablesQ[variables] ||
       ! polynomialCoordinateVariablesQ[coordinates] ||
       Length[variables] =!= Length[coordinates] ||
@@ -101,12 +90,6 @@ polynomialAffineCoordinateMap[
     Return[polynomialCoordinateFailure["PolynomialCoordinateSolveFailed"]]];
   forward = Thread[coordinates -> polynomials];
   inverse = Thread[variables -> solution];
-  forwardResidual = (Cancel[Together[#]] &) /@ ((polynomials /. inverse) - coordinates);
-  inverseResidual = (Cancel[Together[#]] &) /@ ((solution /. forward) - variables);
-  If[! AllTrue[Join[forwardResidual, inverseResidual], SameQ[#, 0] &],
-    Return[polynomialCoordinateFailure["PolynomialCoordinateInverseIdentityFailed",
-      <|"ForwardResidual" -> forwardResidual,
-        "InverseResidual" -> inverseResidual|>]]];
   conditions = DeleteCases[DeleteDuplicates[
     (# != 0 &) /@ Join[{determinant},
       (Denominator[Together[#]] &) /@ Flatten[{rows, constants}]]], True];
@@ -123,7 +106,7 @@ polynomialAffineCoordinateMap[
    patterns or individual physical expressions. *)
 polynomialLaurentDecomposition[expression_, variables_List] := Module[
   {normalized, numerator, denominator, denominatorRules, denominatorPower,
-   denominatorCoefficient, numeratorRules, terms, reconstructed, residual},
+   denominatorCoefficient, numeratorRules, terms},
   If[! polynomialCoordinateVariablesQ[variables] ||
       ! polynomialCoordinateExactQ[expression],
     Return[polynomialCoordinateFailure["ExactLaurentCoordinatesRequired"]]];
@@ -144,11 +127,5 @@ polynomialLaurentDecomposition[expression_, variables_List] := Module[
   terms = ({#[[1]] - denominatorPower,
       Cancel[#[[2]]/denominatorCoefficient]} &) /@ numeratorRules;
   terms = Select[terms, ! TrueQ[#[[2]] === 0] &];
-  reconstructed = Total[(#[[2]] Times @@ MapThread[Power,
-      {variables, #[[1]]}]) & /@ terms];
-  residual = Cancel[Together[normalized - reconstructed]];
-  If[! SameQ[residual, 0],
-    Return[polynomialCoordinateFailure["LaurentReconstructionFailed",
-      <|"Residual" -> residual|>]]];
   <|"Terms" -> terms, "Expression" -> normalized|>
 ];

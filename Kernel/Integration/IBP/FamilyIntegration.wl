@@ -1,7 +1,7 @@
 (* The original integral is the common input for direct evaluation and
    integral-defined boundaries. Geometry is owned by one mathematical family;
    no candidate reaches into another candidate's private implementation. *)
-ClearAll[ibpWithFamilyIntegration,ibpFamilyIntegralInput,ibpFamilyIntegralValue];
+ClearAll[ibpWithFamilyIntegration,ibpFamilyIntegralInput,ibpFamilyIntegralInputData,ibpFamilyIntegralValue];
 ibpWithFamilyIntegration[problem_IBPReductionProblemIR,conditions_,body_Function] :=
   ibpWithPositiveCutGeometry[problem,Function[coordinate,Module[{geometry=Automatic,gram},
     gram[] := If[geometry===Automatic,geometry=ibpFamilyScalarGeometry[problem,conditions],geometry];
@@ -9,6 +9,16 @@ ibpWithFamilyIntegration[problem_IBPReductionProblemIR,conditions_,body_Function
   ]]];
 
 ibpFamilyIntegralInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
+    requirements_Association,execution_Association,coordinate_,gram_] :=
+  Block[{$executionLogContext=Append[$executionLogContext,"Master"->ToString[integral,InputForm]]},
+    executionLogSpan["MasterInput",<||>,Module[{result},
+      result=ibpFamilyIntegralInputData[problem,integral,requirements,execution,coordinate,gram];
+      If[AssociationQ[result] && $executionLogDirectory=!=None,
+        result=Append[result,"Input"->Append[result["Input"],
+          "LogContext"-><|"Master"->ToString[integral,InputForm]|>]]];
+      result]]];
+
+ibpFamilyIntegralInputData[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     requirements_Association,execution_Association,coordinate_,gram_] := Module[
   {data=problem[[2]],backend,powers,coordinates,input,domain,conditions,prefactor,g,sectors},
   backend=Lookup[execution,"AnalyticBackend",None];If[backend===None,Return[None]];
@@ -71,7 +81,7 @@ ibpFamilyIntegralValue[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     expression=normalization data["Prefactor"] scalar;
     If[data["Support"]=!=None,expression=IRProduct[{IRScalar[expression],data["Support"]}]]];
   FamilyIntegralEvaluationIR[{problem[[1]],integral},<|
-    "ProblemID"->problem[[1]],"ProblemSignature"->Hash[problem,"SHA256"],"Integral"->integral,
+    "ProblemID"->problem[[1]],"Integral"->integral,
     "Expression"->expression,"Normalization"->requirements["Normalization"],
     "KinematicConditions"->DeleteDuplicates@Join[baseConditions,analyticConditionList[condition]],
     "ConvergenceDomain"->data["ConvergenceDomain"],"AnalyticContinuation"->data["AnalyticContinuation"]|>]

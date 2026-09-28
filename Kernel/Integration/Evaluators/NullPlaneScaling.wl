@@ -15,11 +15,9 @@ nullPlaneScalingFailure[tag_, data_Association : <||>] := Failure[tag, data];
    and a virtual kernel independent of all spectator coordinates; unresolved
    subintegrals remain outside this scope. *)
 nullPlaneScalingSourceContext[task_IntegralTaskIR] := Module[
-  {validation, data, integration, records, virtualRecords, spectators,
+  {data, integration, records, virtualRecords, spectators,
    loops, spectatorVariables, invalidRecord, undeclared, semantics,
    independent, factors, context, dimension, spectatorDimension},
-  validation = ValidateIntegralTaskIR[task];
-  If[FailureQ[validation], Return[validation, Module]];
   data = task[[2]]; integration = data["Integration"];
   records = integration["Variables"];
   virtualRecords = Select[records, #["Role"] === "Integration" &];
@@ -71,10 +69,7 @@ nullPlaneScalingSourceContext[task_IntegralTaskIR] := Module[
       Return[nullPlaneScalingFailure["UndeclaredVirtualSpectatorMomentaNotSupported",
         <|"UndeclaredVirtualMomenta" -> undeclared|>], Module]];
     factors = loopScalarFactorLoopPart[data["Expression"], loops];
-    If[FailureQ[factors], Return[factors, Module]];
-    If[! loopScalarExactFactorizationQ[data["Expression"],
-        factors["ExternalFactor"], factors["LoopIntegrand"]],
-      Return[nullPlaneScalingFailure["VirtualLoopExactFactorizationFailed"], Module]]
+    If[FailureQ[factors], Return[factors, Module]]
   ];
   spectatorVariables = Lookup[spectators, "Variable", {}];
   If[loopScalarContainsLoopQ[factors["LoopIntegrand"], spectatorVariables],

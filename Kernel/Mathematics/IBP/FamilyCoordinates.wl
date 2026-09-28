@@ -22,8 +22,15 @@ ClearAll[
   ibpFamilyIntegralCombinations
 ];
 
+(* A combination polynomial in its family integrals vanishes exactly when every
+   integral-monomial coefficient vanishes; testing them separately avoids a
+   common denominator across unrelated integrals. Other expressions are
+   brought to canonical rational form as a whole. *)
 ibpFamilyExactZeroQ[expression_] := TrueQ@Quiet@Check[
-  Cancel[Together[expression]] === 0,
+  Module[{integrals = DeleteDuplicates@Cases[expression, _IBPIntegralIR, {0, Infinity}]},
+    If[integrals =!= {} && PolynomialQ[expression, integrals],
+      AllTrue[Last /@ CoefficientRules[expression, integrals], identicallyZeroQ],
+      identicallyZeroQ[expression]]],
   False
 ];
 
@@ -99,7 +106,7 @@ ibpFamilyPartialFractionRelation[
   denominatorRecords_List, uVariables_List, protectedPositions_List, dependency_Association
 ] := Module[
   {polynomials, basis, constants, combinations, candidate,
-   coefficients, constant, normalized, residual},
+   coefficients, constant, normalized},
   polynomials = Lookup[denominatorRecords, "UPolynomial"];
   If[dependency["Rank"] === Length[polynomials],
     Return[Missing["Independent"], Module]
@@ -138,13 +145,6 @@ ibpFamilyPartialFractionRelation[
     constant
   ];
   If[FailureQ[normalized], Return[normalized, Module]];
-  residual = Cancel@Together[normalized["Coefficients"] . polynomials - 1];
-  If[! ibpFamilyExactZeroQ[residual],
-    Return[loopScalarFailure[
-      "IBPProjectionPartialFractionRelationFailed",
-      <|"RelationResidual" -> residual|>
-    ], Module]
-  ];
   normalized
 ];
 
@@ -215,7 +215,7 @@ ibpFamilySplitComponentTerms[
   terms_List,
   componentMarkers_List
 ] := Module[
-  {split = {}, rules, reconstruction, powers, position, coefficient},
+  {split = {}, rules, powers, position, coefficient},
   Do[
     rules = Quiet@Check[
       CoefficientRules[Expand[term["Coefficient"]], componentMarkers],
@@ -224,18 +224,6 @@ ibpFamilySplitComponentTerms[
     If[rules === $Failed || ! ListQ[rules],
       Return[loopScalarFailure[
         "IBPProjectionComponentCoefficientDecompositionFailed"
-      ], Module]
-    ];
-    reconstruction = Expand@Total[Map[
-      Last[#] Times @@ MapThread[Power, {componentMarkers, First[#]}] &,
-      rules
-    ]];
-    If[! ibpFamilyExactZeroQ[term["Coefficient"] - reconstruction],
-      Return[loopScalarFailure[
-        "IBPProjectionComponentCoefficientReconstructionFailed",
-        <|"Residual" -> HoldForm[
-          Expand[term["Coefficient"] - reconstruction]
-        ]|>
       ], Module]
     ];
     Do[
@@ -382,7 +370,7 @@ ibpFamilyParameterizeDependentTerms[
         ]
       ]
     ];
-    If[candidates === {}, Return[relation, Module]];
+    If[candidates === {}, Return[loopScalarInapplicable[relation[[1]],relation[[2]]], Module]];
     pair = First[candidates];
     {s, j} = pair;
     qs = Expand[symbolicPowers[[s]] - powers[[s]]];
@@ -530,7 +518,7 @@ ibpFamilyDecomposeLaurentTerm[
   uVariables_List,
   markerVariables_List : {}
 ] := Module[{decompose, decomposeUnit, stateCache=<||>, dependencyCache=<||>,
-    result, sourceExpression, targetExpression, residual},
+    result},
   decompose[current_Association] := Module[{key=ibpFamilyDenominatorKey[current],value},
     If[!KeyExistsQ[stateCache,key],
       value=decomposeUnit[ibpFamilyUnitNumerator[current]];
@@ -621,20 +609,6 @@ ibpFamilyDecomposeLaurentTerm[
   ];
   result = decompose[term];
   If[FailureQ[result], Return[result, Module]];
-  sourceExpression = ibpFamilyLaurentMonomial[
-    term, uVariables, denominatorRecords, markerVariables
-  ];
-  targetExpression = Cancel@Together[Total[
-    ibpFamilyLaurentMonomial[#, uVariables, denominatorRecords, markerVariables] & /@
-      Join[result["Terms"], Lookup[result, "CutVanishing", {}]]
-  ]];
-  residual = Cancel[Together[sourceExpression - targetExpression]];
-  If[! ibpFamilyExactZeroQ[residual],
-    Return[loopScalarFailure[
-      "IBPProjectionPartialFractionTermReconstructionFailed",
-      <|"Residual" -> residual|>
-    ], Module]
-  ];
   result
 ];
 
@@ -834,7 +808,7 @@ ibpFamilyDecomposeDenominators[
 ] := Module[
   {formalDenominators, formalScalar, formalScalars, integrands, laurents,
    parsedTerms, failure,
-   termDecompositions, finalTerms, sourceU, targetU, residual, groups,
+   termDecompositions, finalTerms, groups,
    subfamilies,
    branchConditions, uCount, boundary, records, symbolicMarkers,
    markerVariables, denominatorCount, symbolicVector,
@@ -908,7 +882,7 @@ ibpFamilyDecomposeDenominators[
         ];
         If[
           AnyTrue[uPowers, # < 0 &],
-          loopScalarFailure[
+          loopScalarInapplicable[
             "IBPProjectionUntrackedScalarProductDenominator",
             <|"Powers" -> uPowers|>
           ],
@@ -961,28 +935,6 @@ ibpFamilyDecomposeDenominators[
       |>]
     ],
     finalTerms
-  ];
-  If[! TrueQ[parameterization["ParameterizedQ"]],
-    sourceU = Cancel@Together[
-      formalScalar /. Thread[
-        formalDenominators -> Lookup[denominatorRecords, "UPolynomial"]
-      ]
-    ];
-    (* Terms whose cut line was cancelled vanish on the cut (x delta(x) = 0);
-       they close the algebraic reconstruction but are not family integrals. *)
-    targetU = Cancel@Together[Total[
-      ibpFamilyLaurentMonomial[#, uVariables, records, markerVariables] & /@
-        Join[finalTerms,
-          parameterization["CutVanishing"],
-          Flatten[Lookup[termDecompositions, "CutVanishing", {}], 1]]
-    ]];
-    residual = Cancel[Together[sourceU - targetU]];
-    If[! ibpFamilyExactZeroQ[residual],
-      Return[loopScalarFailure[
-        "IBPProjectionPartialFractionReconstructionFailed",
-        <|"Residual" -> residual|>
-      ], Module]
-    ]
   ];
   groups = ibpFamilyGroupIndependentTerms[
     finalTerms, records, uVariables

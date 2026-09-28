@@ -67,6 +67,20 @@ fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_,
     {i, Length[bases]}];
   initial = domain && And @@ Thread[Re[powers].multiplicities > {-1, -1}];
   If[! fractionalDomainQ[initial, conditions], Return[None]];
+  (* A base without zeros on the closed interval is the product of its affine
+     factors over its roots. Each factor 1-x/r starts at 1 and never vanishes
+     there, and a conjugate pair runs along conjugate segments, so their
+     principal arguments cancel. Hence P^p=P(0)^p Product[(1-x/r)^p] exactly
+     on the interval, and the package receives affine powers. *)
+  factors = Flatten@MapThread[Function[{factor, base, power, multiplicity},
+    Module[{roots},
+      If[multiplicity =!= {0, 0} || Exponent[base, x] < 2, Return[factor, Module]];
+      roots = x /. Quiet@Solve[base == 0, x];
+      If[! FreeQ[roots, Root] || Length[roots] =!= Exponent[base, x], factor,
+        {(base /. x -> 0)^power, (1 - x/#)^power & /@ roots}]]],
+    {factors, bases, powers, multiplicities}];
+  bases = If[Head[#] === Power, First[#], #] & /@ factors;
+  powers = If[Head[#] === Power, Last[#], 1] & /@ factors;
   endpoint = Flatten@Position[bases, 1 - x, {1}, Heads -> False];
   order = 1 + Total[powers[[endpoint]]];
   If[! TrueQ[Simplify[Re[order] > 0, Assumptions -> conditions]], Return[None]];

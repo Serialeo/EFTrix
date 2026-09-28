@@ -54,7 +54,8 @@ analyticIteratorScope[kind_,iterators_List,assumptions_,expression_] := Module[
 ];
 
 analyticWithExactOperations[body_Function] := Module[
-  {cache=<||>,coordinates=<||>,active=<||>,resolve,walk,evaluate,fail,tag},
+  {cache=<||>,coordinates=<||>,active=<||>,nativeCache=<||>,nativeActive=<||>,
+   resolve,walk,evaluate,integrate,fail,tag},
   tag=Unique["exactOperationFailure$",{Temporary}];
   fail[value_] := Module[{failure},
     If[FailureQ[value],Throw[value,tag]];
@@ -62,9 +63,28 @@ analyticWithExactOperations[body_Function] := Module[
     If[FailureQ[failure],Throw[failure,tag]];
     If[!FreeQ[value,$Failed|$Aborted],Throw[Failure["AnalyticOperationFailed",<||>],tag]]
   ];
+  (* Memoize the actual native kernel after inner operations and linear
+     factors have been resolved. Distinct outer expressions may submit the
+     same mathematical integral. All caches are local to this request. *)
+  integrate[expression_,variables_,domains_,conditions_,options_,callback_] := Module[
+    {factors,coefficient,kernel,key,pending,value},
+    factors=If[Head[expression]===Times,List@@expression,{expression}];
+    coefficient=Times@@Select[factors,FreeQ[#,Alternatives@@variables]&];
+    kernel=Times@@Select[factors,!FreeQ[#,Alternatives@@variables]&];
+    key=With[{e=kernel,v=variables,d=domains,a=conditions,o=options},HoldComplete[e,v,d,a,o]];
+    pending=With[{e=kernel,its=MapThread[Prepend[#2,#1]&,{variables,domains}],a=conditions,o=options},
+      Inactive[Integrate][e,Sequence@@its,Assumptions->a,GenerateConditions->True,Sequence@@o]];
+    If[KeyExistsQ[nativeCache,key],Return[coefficient nativeCache[key]]];
+    If[KeyExistsQ[nativeActive,key],Return[coefficient pending]];
+    AssociateTo[nativeActive,key->True];
+    value=WithCleanup[nativeIntegral[kernel,variables,domains,conditions,options,callback],
+      KeyDropFrom[nativeActive,key]];
+    fail[value];AssociateTo[nativeCache,key->value];coefficient value
+  ];
   resolve[operation_,assumptions_,depth_Integer] := Module[
     {kind=First[Head[operation]],parts,iterators,n,pool,variables,data,key,kernel,
-     options,domain,scope,result,indefinite,originalIterators,restore,conditional,validity,parameters},
+     options,domain,scope,result,indefinite,originalIterators,restore,conditional,validity,parameters,
+     convolution,innerPool},
     parts=List@@operation;
     iterators=TakeWhile[Rest[parts],!MatchQ[#,_Rule|_RuleDelayed]&];n=Length[iterators];
     If[n===0 || AnyTrue[iterators,MatchQ[#,_Element]&],Return[operation]];
@@ -84,7 +104,23 @@ analyticWithExactOperations[body_Function] := Module[
     AssociateTo[active,key->True];
     result=WithCleanup[
       scope=analyticIteratorScope[kind,iterators,domain,kernel];
+      If[kind===Integrate && options==={} && Length[variables]===1 &&
+          MatchQ[iterators,{{_,0,Infinity}}] && Head[kernel]===Inactive[Integrate],
+        innerPool={depth+1,1};
+        If[!KeyExistsQ[coordinates,innerPool],AssociateTo[coordinates,
+          innerPool->{Unique["exactCoordinate$",{Temporary}]}]];
+        convolution=mellinIteratedIntegral[kernel,First[variables],{0,Infinity},domain,
+          First[coordinates[innerPool]],Function[{e,a},fail[e];walk[e,a,depth+2]]];
+        fail[convolution];
+        If[convolution=!=None,AssociateTo[cache,key->convolution];Return[convolution,Module]]];
       kernel=walk[kernel,domain&&scope,depth+1];
+      (* A still unevaluated inner operation is the actual remainder. Native
+         integration cannot interpret an inactive operator as its value.
+         The coupled Mellin route above acts before this ordinary nesting. *)
+      If[!FreeQ[kernel,Inactive[Integrate]|Inactive[Sum]],
+        With[{k=kind,e=kernel,its=iterators,a=domain,opts=options},
+          result=Inactive[k][e,Sequence@@its,Assumptions->a,GenerateConditions->True,Sequence@@opts]];
+        AssociateTo[cache,key->result];Return[integralRenameBound[result,restore],Module]];
       conditional=analyticConditionalData[kernel];validity=conditional[[2]];
       If[validity=!=True && indefinite==={},
         parameters=DeleteDuplicates@Cases[{scope,validity},
@@ -94,19 +130,22 @@ analyticWithExactOperations[body_Function] := Module[
         kernel=conditional[[1]];domain=domain&&validity];
       (* Contiguous identities are constructed only for the current kernel.
          They never substitute a stored integral or choose a physical route. *)
-      If[kind===Integrate,kernel=hypergeometricReduce[kernel,domain&&scope];fail[kernel]];
+      If[kind===Integrate,kernel=executionLogSpan["HypergeometricReduction",<||>,
+        hypergeometricReduce[kernel,domain&&scope]];fail[kernel]];
       result=If[kind===Integrate && AllTrue[iterators,ListQ[#]&&Length[#]===3&],
-        nativeIntegral[kernel,variables,Rest/@iterators,domain,options,
+        integrate[kernel,variables,Rest/@iterators,domain,options,
           Function[{e,a},fail[e];walk[e,a,depth]]],
         With[{k=kind,e=kernel,its=iterators,opts=options,a=domain},
-          Block[{$Assumptions=True},k[e,Evaluate[Sequence@@its],
-            Assumptions->a,GenerateConditions->True,Evaluate[Sequence@@opts]]]]];
+          executionLogSpan[ToString[k,InputForm],<|"IteratorCount"->Length[its]|>,
+            Block[{$Assumptions=True},k[e,Evaluate[Sequence@@its],
+              Assumptions->a,GenerateConditions->True,Evaluate[Sequence@@opts]]]]]];
       fail[result];
       If[completeQ[result] && !FreeQ[result,Alternatives@@Complement[variables,indefinite]],
         result=operation,
         (* Inactivate only operations left by this real native call. The
            unchanged current key is already active and is not executed again. *)
-        If[!FreeQ[result,_Integrate|_Sum|Inactive[Integrate]|Inactive[Sum]],
+        If[!(kind===Integrate && AllTrue[iterators,ListQ[#]&&Length[#]===3&]) &&
+            !FreeQ[result,_Integrate|_Sum|Inactive[Integrate]|Inactive[Sum]],
           result=With[{value=result},walk[Inactivate[value,Integrate|Sum],domain,depth]]]];
       If[validity===True || validity===None || indefinite=!={},result,
         ConditionalExpression[result,validity]],
@@ -127,7 +166,8 @@ analyticWithExactOperations[body_Function] := Module[
     Map[walk[#,assumptions,depth]&,expression]
   ];
   evaluate[expression_,assumptions_] := (fail[expression];walk[expression,assumptions,0]);
-  WithCleanup[Catch[body[evaluate],tag],Clear[cache,coordinates,active,resolve,walk,evaluate,fail]]
+  WithCleanup[Catch[body[evaluate],tag],
+    Clear[cache,coordinates,active,nativeCache,nativeActive,resolve,walk,evaluate,integrate,fail]]
 ];
 
 analyticIntegrate[expression_,variables_List,domains_List,assumptions_,evaluate_] :=

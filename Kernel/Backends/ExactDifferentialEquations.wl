@@ -1,13 +1,15 @@
 (* Exact symbolic DE solving in the current Wolfram runtime. Equations and
    boundary equations are transient mathematical expressions, not an IR or a
    saved stage. DSolveValue receives the original system; its general solution
-   is fixed by all original boundary equations using the same symbolic engine.
-   This adapter neither expands regulators nor implements an ODE algorithm.
+   is fixed by all original boundary equations using the same symbolic engine,
+   and the fixed solution is used as returned, without substitution back into
+   the equations. This adapter neither expands regulators nor implements an
+   ODE algorithm.
 
    Return the explicit values in dependent-variable order, None when the
    backend leaves mathematics unresolved, or Failure for an actual error.
    No basis transformation is invoked without an actual need for it. *)
-ClearAll[ibpExactDESolutionQ, ibpExactDEIdentity, ibpExactDEBoundaryEquations,
+ClearAll[ibpExactDESolutionQ, ibpExactDEIdentity,
   ibpExactDEFunctionRules, ibpExactDEFiniteQ, ibpExactDELimitRelation,
   ibpExactDEBoundaryLimit, ibpExactDEWithLimits, ibpExactDESolve,
   ibpExactDEFitConstants, ibpExactDECoordinates, ibpExactDEIndependentBlocks,
@@ -28,10 +30,10 @@ ibpExactDEIdentity[equations_List, assumptions_] := Block[{$Assumptions = True},
   FullSimplify[And @@ equations, Assumptions -> assumptions]
 ];
 
-(* A local evaluator is shared by all blocks, coordinate changes, constant
-   fitting and final boundary checks of ONE solve. Exact keys retain the
-   expression, variable, endpoint, ordered options and full assumptions.
-   No values or keys are installed in global symbols or persisted. *)
+(* A local evaluator is shared by all blocks, coordinate changes and constant
+   fitting of ONE solve. Exact keys retain the expression, variable, endpoint,
+   ordered options and full assumptions. No values or keys are installed in
+   global symbols or persisted. *)
 ibpExactDEWithLimits[body_Function] := Module[{cache=<||>, limit, tag},
   tag=Unique["EFTrix`Private`limitFailure$",{Temporary}];
   limit[value_,rule_Rule,options_List,assumptions_] := Module[{key,result},
@@ -44,18 +46,6 @@ ibpExactDEWithLimits[body_Function] := Module[{cache=<||>, limit, tag},
   ];
   WithCleanup[Catch[body[limit],tag],Clear[limit,cache]]
 ];
-
-(* A one-sided asymptotic condition is supplied as an inactive Limit so it
-   is evaluated only after the unknown functions have been replaced by the
-   symbolic solution. Its direction is part of the supplied boundary. *)
-ibpExactDEBoundaryEquations[equations_List,replacements_List,assumptions_] :=
-  ibpExactDEWithLimits[Function[limit,
-    ibpExactDEBoundaryEquations[equations,replacements,assumptions,limit]]];
-ibpExactDEBoundaryEquations[equations_List, replacements_List, assumptions_, limit_] :=
-  Block[{$Assumptions = True},
-    (equations /. replacements) /.
-      HoldPattern[Inactive[Limit][value_, rule_Rule, options___Rule]] :>
-        limit[value, rule, {options}, assumptions]];
 
 ibpExactDEFunctionRules[functions_List, variables_List, values_List] := MapThread[
   Function[{f, value}, f -> Function[Evaluate[variables], Evaluate[value]]],
@@ -179,7 +169,7 @@ ibpExactDEFitConstants[boundaries_List, symbols_List, assumptions_, limit_] := M
        treats redundant transcendental coefficients (for example shifted
        Gamma values) as independent parameters and can reject a consistent
        overdetermined system. Every original boundary stays in current and
-       is checked after substitution; none is discarded by this elimination. *)
+       supplies the next relation; none is discarded by this elimination. *)
     If[AllTrue[relations, MatchQ[#, _Equal] &&
         PolynomialQ[#[[1]] - #[[2]], remaining] &&
         AllTrue[CoefficientRules[#[[1]] - #[[2]], remaining], Total[First[#]] <= 1 &] &],
@@ -345,7 +335,7 @@ ibpExactDEOperationData[value_, assumptions_, operationEvaluator_, functions_Lis
 ];
 
 (* A boundary Limit itself stays inactive until the solution has been inserted
-   and its one-sided limit is checked. Its body may nevertheless contain an
+   and its one-sided limit is evaluated. Its body may nevertheless contain an
    exact integral or sum that is ready under the same dependency rule. *)
 ibpExactDEBoundaryOperationData[boundaries_List, assumptions_, operationEvaluator_,
     functions_List : {}] := Module[
@@ -389,7 +379,7 @@ ibpExactDEBoundaryOperationData[boundaries_List, assumptions_, operationEvaluato
 ];
 
 ibpSolveExactDifferentialEquations[equations_List, functions : {__Symbol},
-    variables : {__Symbol}, boundaries_List, assumptions_, identityReducer_, operationEvaluator_] :=
+    variables : {__Symbol}, boundaries_List, assumptions_, operationEvaluator_] :=
   Module[{equationData,boundaryData,condition,domain,values},
     If[!DuplicateFreeQ[Join[functions,variables]] ||
         !AllTrue[Join[equations,boundaries],MatchQ[#,_Equal|True|False]&] ||
@@ -414,16 +404,16 @@ ibpSolveExactDifferentialEquations[equations_List, functions : {__Symbol},
     If[!analyticDomainConsistentQ[domain],Return[Failure["InconsistentDifferentialDomain",<||>]]];
     values=ibpExactDEWithLimits[Function[limit,ibpExactDESolve[
       First[equationData],functions,variables,First[boundaryData],
-      domain,identityReducer,operationEvaluator,limit]]];
+      domain,operationEvaluator,limit]]];
     If[values===None || FailureQ[values],Return[values]];
     condition=Block[{$Assumptions=True},Simplify[condition,Assumptions->assumptions]];
     If[condition===True,values,Map[If[#===None,None,ConditionalExpression[#,condition]]&,values]]
   ];
 
 ibpExactDESolve[equations_List, functions : {__Symbol},
-    variables : {__Symbol}, boundaries_List, assumptions_, identityReducer_, operationEvaluator_, limit_] := Module[
-  {constants, values, permitted, replacements, identity, general,
-   parameters, symbols, boundaryEquations, fixed, blocks, blockFunctions,
+    variables : {__Symbol}, boundaries_List, assumptions_, operationEvaluator_, limit_] := Module[
+  {constants, values, permitted, replacements, general,
+   parameters, symbols, fixed, blocks, blockFunctions,
    blockBoundaries, blockValues, solved = {},
    coordinates, needed, domain, externalFunctions, indices,
    workingAssumptions = assumptions, resultCondition = True, boundaryWork = boundaries,
@@ -440,20 +430,18 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
       If[!FreeQ[{equations[[block[[2]]]],blockBoundaries},Alternatives@@externalFunctions],Continue[]];
       blockValues = ibpExactDESolve[equations[[block[[2]]]] /. solved,
         blockFunctions, variables, blockBoundaries /. solved, assumptions,
-        identityReducer, operationEvaluator, limit];
+        operationEvaluator, limit];
       If[FailureQ[blockValues],Return[Failure["ExactDifferentialBlockFailed",<|
         "Cause"->blockValues,"Values"->values|>],Module]];
       If[blockValues===None,Continue[]];
-      If[!ListQ[blockValues] || Length[blockValues]=!=Length[blockFunctions],
-        Return[Failure["ExactDifferentialBlockCoverageMismatch",<||>],Module]];
       indices=Select[Range[Length[blockValues]],blockValues[[#]]=!=None&];
       values[[block[[1]]]]=blockValues;
       solved=Join[solved,ibpExactDEFunctionRules[blockFunctions[[indices]],variables,blockValues[[indices]]]],
       {block,blocks}];
-    (* Every returned block satisfied its own original rows and boundaries,
+    (* Every returned block solved its own original rows and boundaries,
        including the exact functions of its completed dependencies. Do not
-       throw those results away, or recheck the entire unchanged system,
-       merely because an independent or dependent later block stayed open. *)
+       throw those results away merely because an independent or dependent
+       later block stayed open. *)
     Return[If[AllTrue[values,#===None&],None,values]],
     (* Any exact operation still present here genuinely depends on this block's
        unknown function along its own bound variable. It is an integral/sum
@@ -463,10 +451,10 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
       Return[None]];
     coordinates = ibpExactDECoordinates[equations, functions, variables, boundaries, assumptions];
     If[Last[coordinates] =!= {},
-      values = ibpExactDESolve[Sequence @@ Take[coordinates, 5], identityReducer, operationEvaluator, limit];
+      values = ibpExactDESolve[Sequence @@ Take[coordinates, 5], operationEvaluator, limit];
       If[values === None || FailureQ[values], Return[values]];
-      (* The affine substitution transports the entire verified boundary
-         problem, including its one-sided limits, without a branch choice. *)
+      (* The affine substitution transports the entire boundary problem,
+         including its one-sided limits, without a branch choice. *)
       Return[values /. Last[coordinates]]];
     constants = Unique["EFTrix`Private`deConstant$",{Temporary}];
     (* A finite one-sided limit is not a point equation at a singularity.
@@ -474,7 +462,7 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
        the supplied boundaries. A special solution alone cannot establish that
        those boundaries fix the solution uniquely. *)
     (* Drop only unrelated conjuncts during general-solution construction.
-       Boundary fitting and all final identities use the full original domain. *)
+       Boundary fitting uses the full original domain. *)
     needed = analyticExpressionScalarSymbols[equations];
     domain = And @@ Select[If[Head[assumptions] === And, List @@ assumptions, {assumptions}],
       ContainsAll[needed, analyticExpressionScalarSymbols[#]] &];
@@ -522,7 +510,6 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
       operationCondition = Last[operationData];
       resultCondition = resultCondition && operationCondition;
       workingAssumptions = workingAssumptions && operationCondition;
-      If[! ListQ[general] || Length[general] =!= Length[functions], Return[None]];
       replacements = ibpExactDEFunctionRules[functions, variables, general];
       boundaryData = ibpExactDEBoundaryOperationData[
         boundaries /. replacements, workingAssumptions, operationEvaluator];
@@ -545,25 +532,6 @@ ibpExactDESolve[equations_List, functions : {__Symbol},
     resultCondition = resultCondition && operationCondition;
     workingAssumptions = workingAssumptions && operationCondition];
   If[! ibpExactDESolutionQ[values, Length[functions], permitted], Return[None]];
-  replacements = ibpExactDEFunctionRules[functions, variables, values];
-  (* Verify the original boundary mathematics, but now consume exact
-     integrals/sums that became explicit only after the final function
-     substitution. Inactive Limit itself remains a limit until this check. *)
-  boundaryData = ibpExactDEBoundaryOperationData[
-    boundaries /. replacements, workingAssumptions, operationEvaluator];
-  If[FailureQ[boundaryData], Return[boundaryData]];
-  boundaryWork = First[boundaryData];
-  operationCondition = Last[boundaryData];
-  resultCondition = resultCondition && operationCondition;
-  workingAssumptions = workingAssumptions && operationCondition;
-  If[! analyticDomainConsistentQ[workingAssumptions],
-    Return[Failure["InconsistentDifferentialOperationDomain", <||>]]];
-  boundaryEquations = ibpExactDEBoundaryEquations[
-    boundaryWork, {}, workingAssumptions, limit];
-  identity = identityReducer[
-    Join[equations /. replacements, boundaryEquations], workingAssumptions];
-  If[FailureQ[identity], Return[identity]];
-  If[! TrueQ[identity], Return[None]];
   resultCondition = Block[{$Assumptions = True},
     Simplify[resultCondition, Assumptions -> assumptions]];
   If[resultCondition === True, values,

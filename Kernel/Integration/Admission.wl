@@ -4,7 +4,7 @@
    of their form. An integral no method computes means the pipeline lacks a
    method, which is an error. Execution never backtracks. *)
 ClearAll[integralIndexReduction,integralMethodKeys,integralSelectMethod,
-  integralEvaluateMethod,integralMethodPlanQ,
+  integralEvaluateMethod,
   integralAdmitSource,integralMethodIndexKey,
   integralMethodCandidates,integralRegisterContextField,integralContextFieldFailure,
   integralPrepareContext,integralContinueMethod];
@@ -17,11 +17,10 @@ $integralSelectionPath={};
    context is constructed at the request boundary and passed by value. Field
    owners declare their own constructor; orchestration has no field whitelist. *)
 integralRegisterContextField[name_String,prepare_Symbol] :=
-  If[KeyExistsQ[$integralContextFields,name],
-    Failure["DuplicateIntegralContextField",<|"Field"->name|>],
-    AssociateTo[$integralContextFields,name->prepare];Null];
+  (AssociateTo[$integralContextFields,name->prepare];Null);
 integralContextFieldFailure[field_String,value_,stage_String] := Module[{position,failure},
-  position=FirstPosition[value,_Failure|$Failed|$Aborted,None,{0,Infinity},Heads->True];
+  position=SelectFirst[SortBy[Position[value,_Failure|$Failed|$Aborted,
+    {0,Infinity},Heads->True],Length],ListQ,None];
   If[position=!=None,Return[Failure["IntegrationContextFieldFailed",<|
     "Field"->field,"Stage"->stage,"Path"->position,
     "Cause"->Extract[HoldComplete[value],Prepend[position,1]]|>]]];
@@ -38,21 +37,19 @@ integralPrepareContext[context_Association] := Module[{unknown,result=<||>,value
   If[FailureQ[ready],Return[ready]];
   unknown=Complement[Keys[context],Keys[$integralContextFields]];
   If[unknown=!={},Return[Failure["UnsupportedIntegrationContext",<|"Fields"->unknown|>]]];
-  (* Check all raw fields before a constructor can hide an upstream failure.
-     Prepared fields are checked immediately, once at this request boundary. *)
+  (* The context is user input: its fields are checked before construction. *)
   Do[
     failure=integralContextFieldFailure[field,context[field],"Input"];
     If[FailureQ[failure],Return[failure,Module]],{field,Keys[context]}];
   Do[
     value=$integralContextFields[field][context[field]];
-    failure=integralContextFieldFailure[field,value,"Prepared"];
-    If[FailureQ[failure],Return[failure,Module]];
+    If[FailureQ[value],Return[value,Module]];
     AssociateTo[result,field->value],{field,Keys[context]}];
   result
 ];
 
-(* Only validated module declarations reach this index. Priority orders
-   overlapping methods; each admission must still prove its actual scope. *)
+(* Priority orders overlapping methods; each admission decides whether the
+   integral is of its form. *)
 integralIndexReduction[name_String,head_Symbol,target_Symbol,key_,priority_Integer] := Module[
   {bucket=integralMethodIndexKey[head,target,key],entries},
   entries=Lookup[$integralMethodIndex,bucket,<||>];
@@ -73,60 +70,40 @@ integralMethodCandidates[head_Symbol,target_Symbol,keys_List] := Module[{key,buc
   entries=DeleteDuplicatesBy[SortBy[entries,#["Order"]&],#["Name"]&];
   AssociateTo[$integralMethodCandidates,key->entries];entries
 ];
-integralMethodPlanQ[plan_Association] :=
-  Sort[Keys[plan]]===Sort[{"Input","Steps"}] && ListQ[plan["Steps"]];
-integralMethodPlanQ[_] := False;
-
 integralSelectMethod[input_,target_Symbol,context_Association] :=
   integralSelectMethod[input,target,context,integralReductionOrigin[input]];
 integralSelectMethod[input_,target_Symbol,context_Association,origin_Association] := Module[
-  {keys,candidates,result,failure,methodTarget,state,ready=integralReductionReady[]},
-  If[FailureQ[ready],Return[ready]];
+  {keys,candidates,result,methodTarget,state},
   state=IntegralReductionState[input,target,origin];
   If[AnyTrue[$integralSelectionPath,SameQ[#,state]&],
     Return[Failure["IntegralReductionCycle",<|"Stage"->"Preparation","InputHead"->Head[input]|>]]];
   Block[{$integralSelectionPath=Append[$integralSelectionPath,state]},
-  (* Inspect the complete current representation before any candidate may
-     project its fields. This runs once for selection, not once per candidate. *)
-  failure=integralReductionCheckFailure["IntegralInput",input,"Input"];
-  If[FailureQ[failure],Return[failure]];
   keys=integralMethodKeys[input];
   If[FailureQ[keys],Return[keys]];
-  If[!ListQ[keys] || !DuplicateFreeQ[keys],
-    Return[Failure["InvalidIntegralMethodKeys",<|"InputHead"->Head[input]|>]]];
   methodTarget=If[target===IntegralReductionOutcome,BareIntegralEvaluationIR,target];
   candidates=integralMethodCandidates[Head[input],methodTarget,keys];
   Do[
     result=method["Admission"][input,context,origin,target];
-    Which[
-      result===None,Null,
-      FailureQ[result] || integralMethodPlanQ[result],Return[result,Module],
-      True,Return[Failure["InvalidIntegralMethodAdmission",<|
-        "Method"->method["Name"],"Result"->result|>],Module]],
+    If[result=!=None,Return[result,Module]],
     {method,candidates}];
   None
   ]
 ];
 
 (* This same boundary is used on actual intermediate representations. A method
-   returns a finite explicit chain; its output contract must reach the requested
-   head. There is no speculative execution, repeated integration or path search. *)
+   returns a finite explicit chain. There is no speculative execution, repeated
+   integration or path search. *)
 integralEvaluateMethod[input_,target_Symbol,context_Association] :=
   integralEvaluateMethod[input,target,context,integralReductionOrigin[input]];
 integralEvaluateMethod[input_,target_Symbol,context_Association,origin_Association] := integralWithEvaluationScope[Module[
-  {plan,contracts},
+  {plan},
   plan=integralSelectMethod[input,target,context,origin];
   If[FailureQ[plan],Return[plan]];
   If[plan===None,Return[If[target===IntegralReductionOutcome,
     integralReductionOutcome[IntegralReductionRemainder[input],origin,None],
     Failure["NoIntegralMethod",<|"Integral"->input|>]]]];
-  If[plan["Steps"]==={},Return[If[Head[plan["Input"]]===target,plan["Input"],
-    Failure["IntegralMethodTargetMismatch",<|"TargetHead"->target|>]]]];
-  contracts=integralPipelineContracts[Head[plan["Input"]],plan["Steps"]];
-  If[FailureQ[contracts],Return[contracts]];
-  If[Last[contracts][[2]]=!=target,
-    Return[Failure["IntegralMethodTargetMismatch",<|"TargetHead"->target|>]]];
-  integralPipelineRun[plan["Input"],plan["Steps"],contracts,context]
+  If[plan["Steps"]==={},Return[plan["Input"]]];
+  integralPipelineRun[plan["Input"],plan["Steps"],context]
 ]];
 
 (* Continuations consume the same prepared execution context as admission.

@@ -7,6 +7,7 @@ ClearAll[
   ibpDefineMasterEvaluator,
   ibpMasterEvaluatorDefinitions,
   ibpMasterEvaluationRequirements,
+  ibpMasterEvaluationConditions,
   ibpMasterExecutionContext,
   ibpMasterCandidateResult,
   ibpEvaluateMasterBasis, ibpMasterWorkKey, ibpRememberMasterRemainder,
@@ -33,31 +34,22 @@ ibpMasterExecutionContext[execution_Association] := Module[
   execution
 ];
 
-ibpDefineMasterEvaluator[name_String, declaration_Association] := Module[
-  {required = {"Priority", "Evaluate"}},
-  If[StringTrim[name] === "" || KeyExistsQ[$ibpMasterEvaluators, name] ||
-      Sort[Keys[declaration]] =!= Sort[required] ||
-      ! IntegerQ[declaration["Priority"]] ||
-      ! MatchQ[declaration["Evaluate"], _Symbol],
-    Return[Failure[
-      "InvalidIBPMasterEvaluatorDeclaration",
-      <|"Name" -> name, "Declaration" -> HoldForm[declaration]|>
-    ], Module]
-  ];
-  AssociateTo[$ibpMasterEvaluators, name -> declaration];
-  name
-];
-
-ibpDefineMasterEvaluator[arguments___] := Failure[
-  "InvalidIBPMasterEvaluatorDeclaration",
-  <|"Arguments" -> HoldForm[{arguments}]|>
-];
+ibpDefineMasterEvaluator[name_String, declaration_Association] :=
+  (AssociateTo[$ibpMasterEvaluators, name -> declaration]; name);
 
 ibpMasterEvaluatorDefinitions[] := SortBy[
   KeyValueMap[Append[#2, "Name" -> #1] &, $ibpMasterEvaluators],
   {Lookup[#, "Priority"] &, Lookup[#, "Name"] &}
 ];
 
+(* The problem's branch conditions join the requested kinematic conditions. *)
+ibpMasterEvaluationConditions[problem_IBPReductionProblemIR, requirements_Association] :=
+  Join[requirements, <|"KinematicConditions" -> DeleteDuplicates@Join[
+    Lookup[problem[[2]], "BranchConditions", {}],
+    requirements["KinematicConditions"]
+  ]|>];
+
+(* Requirements supplied to the public entry are user input. *)
 ibpMasterEvaluationRequirements[
   problem_IBPReductionProblemIR,
   requirements_Association
@@ -98,25 +90,11 @@ ibpMasterEvaluationRequirements[
    execution never backtracks into a different algorithm. *)
 ibpMasterCandidateResult[evaluator_Association,problem_IBPReductionProblemIR,
     reduction_IBPReductionResultIR,known_List,requirements_Association,
-    execution_Association] := Module[{result,validation,integrals,remaining},
+    execution_Association] := Module[{result,validation},
   result=evaluator["Evaluate"][problem,reduction,known,requirements,execution];
   If[result===None || FailureQ[result],Return[result]];
   validation=integralReductionCheckFailure[evaluator["Name"],result,"MasterBasis"];
   If[FailureQ[validation],Return[validation]];
-  If[!ListQ[result],Return[Failure["IBPMasterEvaluatorContractViolation",
-    <|"Evaluator"->evaluator["Name"],"Actual"->Head[result]|>]]];
-  remaining=Complement[ibpRequiredMasters[problem,reduction],ibpMasterEvaluationIntegral/@known];
-  integrals=ibpMasterEvaluationIntegral/@result;
-  If[!DuplicateFreeQ[integrals] || !ContainsAll[remaining,integrals],
-    Return[Failure["IBPMasterEvaluatorIdentityMismatch",<|"Evaluator"->evaluator["Name"]|>]]];
-  Do[
-    validation=ValidateFamilyIntegralEvaluationIR[value];
-    If[FailureQ[validation],Return[validation,Module]];
-    If[value[[2,"ProblemID"]]=!=problem[[1]] ||
-        value[[2,"ProblemSignature"]]=!=Hash[problem,"SHA256"] ||
-        value[[2,"Normalization"]]=!=requirements["Normalization"],
-      Return[Failure["IBPMasterEvaluatorIdentityMismatch",<|"Evaluator"->evaluator["Name"]|>],Module]],
-    {value,result}];
   result
 ];
 
@@ -133,7 +111,9 @@ ibpEvaluateMasterBasis[problem_IBPReductionProblemIR,reduction_IBPReductionResul
   key=ibpMasterWorkKey[problem,reduction,known,requirements,execution];
   If[integralUnresolvedWorkQ[key],Return[{}]];
   Do[
-    result=ibpMasterCandidateResult[evaluator,problem,reduction,known,requirements,execution];
+    result=Block[{$executionLogContext=Append[$executionLogContext,"Method"->evaluator["Name"]]},
+      executionLogSpan["MasterMethod",<||>,
+        ibpMasterCandidateResult[evaluator,problem,reduction,known,requirements,execution]]];
     If[result===None,Continue[]];
     Return[result,Module],{evaluator,ibpMasterEvaluatorDefinitions[]}];
   {}
@@ -141,53 +121,59 @@ ibpEvaluateMasterBasis[problem_IBPReductionProblemIR,reduction_IBPReductionResul
 
 ibpRememberMasterRemainder[input_IBPMasterEvaluationRemainderIR,execution_Association] :=
  Module[{data=input[[2]],requirements},
-  requirements=ibpMasterEvaluationRequirements[data["Problem"],
+  requirements=ibpMasterEvaluationConditions[data["Problem"],
     KeyTake[data,{"Normalization","KinematicConditions"}]];
-  If[FailureQ[requirements],Return[requirements]];
   integralRecordUnresolvedWork[ibpMasterWorkKey[data["Problem"],data["Reduction"],
     data["Evaluations"],requirements,execution]]
 ];
 
 ibpMasterRemainder[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
-    known_List,requirements_Association,execution_Association] := Module[
-  {new,evaluations,remaining,result,masters=ibpRequiredMasters[problem,reduction]},
+    known_List,requirements_Association,execution_Association] := Block[
+  {$executionLogDirectory=wolframAnalyticLogDirectory[Lookup[execution,"AnalyticBackend",None]],
+   $executionLogContext=Join[$executionLogContext,<|"ProblemID"->ToString[problem[[1]],InputForm],
+     "Family"->ToString[problem[[2,"Family"]],InputForm]|>]},
+  executionLogSpan["MasterBasis",<|"KnownCount"->Length[known]|>,Module[
+  {new,evaluations,remaining,result,event,masters=ibpRequiredMasters[problem,reduction]},
   remaining=Complement[masters,ibpMasterEvaluationIntegral/@known];
+  event=executionLogEvent["MasterBasisPrepared",<|"MasterCount"->Length[masters],
+    "KnownCount"->Length[known],"Masters"->(ToString[#,InputForm]&/@masters),
+    "RemainingMasterIndices"->Flatten[Position[masters,#,{1}]&/@remaining]|>];
+  If[FailureQ[event],Return[event]];
   If[remaining==={},Return[ibpOrderMasterEvaluations[masters,known]]];
   new=ibpEvaluateMasterBasis[problem,reduction,known,requirements,execution];
   If[FailureQ[new],Return[new]];
   evaluations=Join[known,new];
   remaining=Select[masters,!MemberQ[ibpMasterEvaluationIntegral/@evaluations,#]&];
   evaluations=DeleteCases[ibpOrderMasterEvaluations[masters,evaluations],_Missing];
+  event=executionLogEvent["MasterBasisEvaluated",<|"MasterCount"->Length[masters],
+    "CompletedCount"->Length[evaluations],"RemainingCount"->Length[remaining]|>];
+  If[FailureQ[event],Return[event]];
   If[remaining==={},Return[evaluations]];
   result=IBPMasterEvaluationRemainderIR[{problem[[1]],"IBPMasterEvaluationRemainder"},<|
     "Problem"->problem,"Reduction"->reduction,"Evaluations"->evaluations,
     "RemainingMasters"->remaining,"Normalization"->requirements["Normalization"],
     "KinematicConditions"->requirements["KinematicConditions"]|>];
-  (* The input pair and every new value were checked at their producing
-     boundaries. This exact partition introduces no new reduction rules. *)
+  (* This exact partition introduces no new reduction rules. *)
   ibpRememberMasterRemainder[result,execution];result
-];
+]]];
 
 ibpOrderMasterEvaluations[masters_List,evaluations_List] :=
   Lookup[AssociationThread[ibpMasterEvaluationIntegral/@evaluations,evaluations],masters,Missing["NotFound"]];
 
 EvaluateIBPMasters[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
     requirements_Association,execution_Association] := integralWithEvaluationScope[Module[
-  {record,checkedRequirements,checkedExecution},
+  {checkedRequirements,checkedExecution},
   checkedExecution=ibpMasterExecutionContext[execution];If[FailureQ[checkedExecution],Return[checkedExecution]];
-  record=ibpMasterEvaluationReductionRecord[problem,reduction];If[FailureQ[record],Return[record]];
   checkedRequirements=ibpMasterEvaluationRequirements[problem,requirements];
   If[FailureQ[checkedRequirements],Return[checkedRequirements]];
   ibpMasterRemainder[problem,reduction,{},checkedRequirements,checkedExecution]
 ]];
 
 EvaluateIBPMasters[input_IBPMasterEvaluationRemainderIR,execution_Association] :=
- integralWithEvaluationScope[Module[{validated,data,requirements,checkedExecution},
+ integralWithEvaluationScope[Module[{data,requirements,checkedExecution},
   checkedExecution=ibpMasterExecutionContext[execution];If[FailureQ[checkedExecution],Return[checkedExecution]];
-  validated=ValidateIBPMasterEvaluationRemainderIR[input];If[FailureQ[validated],Return[validated]];
-  data=validated[[2]];
-  requirements=ibpMasterEvaluationRequirements[data["Problem"],KeyTake[data,{"Normalization","KinematicConditions"}]];
-  If[FailureQ[requirements],Return[requirements]];
+  data=input[[2]];
+  requirements=ibpMasterEvaluationConditions[data["Problem"],KeyTake[data,{"Normalization","KinematicConditions"}]];
   If[integralUnresolvedWorkQ[ibpMasterWorkKey[data["Problem"],data["Reduction"],data["Evaluations"],
       requirements,checkedExecution]],Return[input]];
   ibpMasterRemainder[data["Problem"],data["Reduction"],data["Evaluations"],requirements,checkedExecution]

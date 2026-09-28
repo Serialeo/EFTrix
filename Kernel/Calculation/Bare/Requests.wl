@@ -15,9 +15,9 @@ bareRequestWork[packet_Association,integration_] := Module[{value},
 ];
 
 bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration_] := Module[
-  {units,expected=<||>,active=<||>,counts=<||>,finished=<||>,groups=<||>,groupIndices=<||>,received=<||>,groupBindings=<||>,nextRealization=<||>,
+  {units,expected=<||>,active=<||>,counts=<||>,finished=<||>,groups=<||>,groupIndices=<||>,groupBindings=<||>,nextRealization=<||>,
    known=<||>,installed=<||>,sourceCuts=<||>,workerKeys=<||>,nextID=Length[cuts],nextItems={},cutTasks=<||>,
-   enqueue,prepare,bind,accept,worker,run,add,allTasks,workBindings,sourceShared,
+   enqueue,prepare,bind,accept,worker,run,add,workBindings,sourceShared,
    streaming=AssociationQ[integration],stream=bareStreamState[],addIntegral},
   (* One request-wide payload per worker, installed on first source work. *)
   sourceShared=Join[KeyTake[shared,{"Problem","SourceContract","Measurement","CutStateKinematics",
@@ -46,32 +46,21 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
     release=Complement[sent,Keys[active]];
     sent=Complement[sent,release];
     If[stage==="Realization" && !MemberQ[sent,c],
-      If[!KeyExistsQ[active,c],Return[Failure["BareSourceDispatchContextMissing",<||>],Module]];
       AssociateTo[p,"Cut"->cuts[[c]]];AppendTo[sent,c]];
     AssociateTo[known,key->sent];AssociateTo[workerKeys,index->key];
     Join[p,<|"ReleaseContexts"->release|>]]];
-  accept=Function[{index,response},Module[{binding=expected[index],stage,c,value,n,i,key,aggregationKey,member,localIndex,bindings,g,fixed,updated,ready,packet},
-    If[!AssociationQ[response] || !KeyExistsQ[response,"Value"] ||
-        KeyTake[response,{"Stage","CutIndex","RealizationIndex"}]=!=
-          KeyTake[binding,{"Stage","CutIndex","RealizationIndex"}],
-      Return[Failure["BareSourceResponseBindingMismatch",<||>],Module]];
+  accept=Function[{index,response},Module[{binding=expected[index],stage,c,value,n,i,key,aggregationKey,member,localIndex,bindings,g,fixed,ready,packet},
     stage=binding["Stage"];c=binding["CutIndex"];value=response["Value"];
     Switch[stage,
       "Prepare",
-        n=If[AssociationQ[value],Lookup[value,"RealizationCount",None],None];
-        If[!IntegerQ[n] || n<1,Return[Failure["BareSourceRealizationCountRequired",<||>],Module]];
+        n=value["RealizationCount"];
         AssociateTo[active,c->True];AssociateTo[counts,c->n];AssociateTo[finished,c->0];
-        AssociateTo[groups,c-><||>];AssociateTo[groupIndices,c-><||>];AssociateTo[received,c-><||>];AssociateTo[groupBindings,c-><||>];
+        AssociateTo[groups,c-><||>];AssociateTo[groupIndices,c-><||>];AssociateTo[groupBindings,c-><||>];
         AssociateTo[nextRealization,c->(Min[workers,n]+1)];
         key=workerKeys[index];AssociateTo[known,key->Union[Lookup[known,key,{}],{c}]];
         add[Table[<|"Stage"->"Realization","CutIndex"->c,"RealizationIndex"->i|>,{i,Min[workers,n]}]],
       "Realization",
         i=binding["RealizationIndex"];
-        If[!MatchQ[value,{__Association}] ||
-            !AllTrue[value,AssociationQ[Lookup[#,"Member",None]] && IntegerQ[Lookup[#,"ContextIndex",None]]&],
-          Return[Failure["BareSourceRealizationPacketRequired",<||>],Module]];
-        If[KeyExistsQ[received[c],i],
-          Return[Failure["BareSourceRealizationCoverageMismatch",<||>],Module]];
         key=workerKeys[index];
         (* One realization yields one member per outer structure. *)
         Do[
@@ -79,9 +68,6 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
           bindings=Lookup[groupBindings[c],key,<||>];
           If[KeyExistsQ[packet,"Fixed"],
             fixed=packet["Fixed"];
-            If[!AssociationQ[fixed] || !ListQ[Lookup[packet,"ConstraintSystems",None]] ||
-                localIndex=!=Length[bindings]+1,
-              Return[Failure["BareSourceAggregationContextMismatch",<||>],Module]];
             aggregationKey=bareAggregationDomain[fixed];
             g=Lookup[groupIndices[c],aggregationKey,None];
             If[g===None,
@@ -91,30 +77,18 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
               With[{cut=c},integralExecutionAssociate[groupIndices[[Key[cut]]],aggregationKey->g]]];
             AssociateTo[bindings,localIndex->g];
             groupBindings[[Key[c]]]=Append[groupBindings[c],key->bindings],
-            If[!KeyExistsQ[bindings,localIndex],
-              Return[Failure["BareSourceAggregationContextMissing",<||>],Module]];
             g=bindings[localIndex]];
-          updated=calculationPhaseSpaceAccumulateMember[groups[c][g],i,member];
-          If[FailureQ[updated],Return[updated,Module]];
-          groups[[Key[c],Key[g]]]=updated,
+          groups[[Key[c],Key[g]]]=calculationPhaseSpaceAccumulateMember[groups[c][g],i,member],
           {packet,value}];
-        received[[Key[c]]]=Append[received[c],i->True];finished[[Key[c]]]++;
+        finished[[Key[c]]]++;
         If[nextRealization[c]<=counts[c],
           add[{<|"Stage"->"Realization","CutIndex"->c,
             "RealizationIndex"->nextRealization[c]|>}];nextRealization[[Key[c]]]++];
         If[finished[c]===counts[c],
-          If[Sort[Keys[received[c]]]=!=Range[counts[c]],
-            Return[Failure["BareSourceRealizationCoverageMismatch",<||>],Module]];
           add[{<|"Stage"->"Aggregate","CutIndex"->c,
             "Groups"->SortBy[Values[groups[c]],Min[Keys[#["Members"]]]&]|>}];
-          KeyDropFrom[groups,c];KeyDropFrom[groupIndices,c];KeyDropFrom[received,c];KeyDropFrom[groupBindings,c];KeyDropFrom[active,c]],
+          KeyDropFrom[groups,c];KeyDropFrom[groupIndices,c];KeyDropFrom[groupBindings,c];KeyDropFrom[active,c]],
       "Aggregate",
-        If[!MatchQ[value,{__IntegralTaskIR}],
-          Return[Failure["BareSourceIntegralTasksRequired",<||>],Module]];
-        If[!AllTrue[value,#[[2,"ContributionIdentity","ProblemSignature"]]===Hash[shared["Problem"][[1]],"SHA256"] &&
-            #[[2,"ContributionIdentity","CutGraphSignature"]]===Hash[cuts[[c,1]],"SHA256"] &&
-            #[[2,"ContributionIdentity","ContributionMetadata"]]===cuts[[c,2,"ContributionMetadata"]]&],
-          Return[Failure["BareSourceCutTaskBindingMismatch",<||>],Module]];
         If[streaming,
           ready=bareStreamRegister[stream,value,c];If[FailureQ[ready],Return[ready,Module]];
           AssociateTo[sourceCuts,Thread[Flatten[Lookup[ready,"SourceIndices"]]->c]];
@@ -142,11 +116,8 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
     "PendingIntegralAdmissions"->If[streaming,Length[stream["Execution"]["PendingAdmissions"]],0],
     "CompletedIntegralSourceIndices"->If[streaming,Keys[stream["Execution"]["CompletedIndices"]],{}],
     "UnpreparedCutIndices"->Complement[Range[Length[cuts]],Keys[counts]]|>]]];
-  If[Sort[Keys[cutTasks]]=!=Range[Length[cuts]] || active=!=<||> || groups=!=<||> || groupIndices=!=<||> || received=!=<||> || groupBindings=!=<||>,
-    Return[Failure["BareSourceCollectionCoverageMismatch",<||>]]];
   If[streaming,Return[bareStreamFinish[stream]]];
-  allTasks=Flatten[Lookup[cutTasks,Range[Length[cuts]]],1];
-  If[!DuplicateFreeQ[First/@allTasks],Failure["DuplicateBareIntegralTaskIdentity",<||>],allTasks]
+  Flatten[Lookup[cutTasks,Range[Length[cuts]]],1]
 ];
 
 bareExecuteRequest[graphs_GraphGenerationResult,requestedWorkers_,cliffordBackend_,retainCutGraphs_,integration_,assemblyContext_Association] :=
@@ -170,7 +141,7 @@ BuildBareIntegralSources[graphs_GraphGenerationResult,context_Association,Option
     OptionValue["RetainCutGraphs"],None,context]];
 BuildBareIntegralSources[___] := Failure["GraphResultAndExplicitIntegrationContextRequired", <||>];
 
-Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None};
+Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None,"StageDirectory"->None};
 CalculateBareMatrixElement[declaration_Association,qgraf_QGRAFBackend,context_Association,opts:OptionsPattern[]] :=
   Module[{graphs,request=Lookup[declaration,"Request",None]},
     If[!MatchQ[request,CalculationRequest[_,_Association]] ||
@@ -182,7 +153,21 @@ CalculateBareMatrixElement[declaration_Association,qgraf_QGRAFBackend,context_As
 (* The graph stage is trusted as supplied; the request contract it carries is
    read by source preparation. *)
 CalculateBareMatrixElement[graphs_GraphGenerationResult,context_Association,OptionsPattern[]] :=
-  Module[{prepared=integralPrepareContext[context]},
+  Module[{prepared=integralPrepareContext[context],directory=OptionValue["StageDirectory"]},
     If[FailureQ[prepared],Return[prepared]];
+    If[directory=!=None,Return[If[StringQ[directory],
+      bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"]],
+      Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
     bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],False,prepared,context]];
-CalculateBareMatrixElement[___] := Failure["PhysicalDeclarationGraphBackendAndIntegrationContextRequired",<||>];
+(* Explicitly supplied reduction stages carry their mathematical context.
+   Only this invocation's runtime capabilities are rebound. *)
+CalculateBareMatrixElement[reduction_BareIntegralReductionResult,execution_Association,OptionsPattern[]] :=
+  Module[{context,directory=OptionValue["StageDirectory"]},
+    context=bareExecutionContext[reduction[[1,"IntegrationContext"]],execution];
+    If[FailureQ[context],Return[context]];
+    If[directory=!=None,Return[If[StringQ[directory],
+      bareCalculateStages[reduction,execution,directory,OptionValue["ParallelWorkers"],None],
+      Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
+    EvaluateBareIntegralCollection[reduction,"ParallelWorkers"->OptionValue["ParallelWorkers"],
+      "Execution"->execution]];
+CalculateBareMatrixElement[___] := Failure["BareCalculationInputAndExecutionRequired",<||>];

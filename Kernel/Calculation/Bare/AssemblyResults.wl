@@ -22,12 +22,10 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,tasks_List,
       "Topology"->topology,"Particles"->bareContributionSortedParticleDescriptors[cut],
       "WeightFactors"->cut[[2,"WeightFactors"]]|>],cuts];
   result=BareIntegralAssemblyResult[Join[<|
-    "ProblemSignature"->Hash[problem[[1]],"SHA256"],
     "Request"-><|"Model"->Lookup[spec,"ModelID",None],"Name"->Lookup[spec,"RequestID",None],
       "LoopOrder"->spec["LoopOrder"],"EFTPower"->If[MatchQ[power,ResolvedPowerCounting[_,_Association]],
         Lookup[power[[2]],"LeadingPower",None],None]|>,
     "IntegralTasks"->tasks,"IntegrationContext"->context,"Diagrams"->diagrams,
     "Contributions"->contributions,"Presentation"->presentation,
-    "Classification"->graphs[[1,"Classification"]]|>,If[TrueQ[retainCuts],<|"CutGraphs"->cuts|>,<||>]]];
-  bareAssemblyResultCheck[result,False]
+    "Classification"->graphs[[1,"Classification"]]|>,If[TrueQ[retainCuts],<|"CutGraphs"->cuts|>,<||>]]]
 ];

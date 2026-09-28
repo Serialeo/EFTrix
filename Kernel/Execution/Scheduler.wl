@@ -34,11 +34,11 @@ executionWorkerValue[function_Function, item_] := Block[
 
 (* Send/ReceiveIfReady target explicit KernelObjects and do not run the global
    ParallelSubmit queue. All captured context crosses the link only here. *)
-executionInitializeWorker[kernel_, root_String, identity_Association, threads_] :=
-  With[{directory=root,expected=identity,threadCount=threads},
+executionInitializeWorker[kernel_, root_String, threads_] :=
+  With[{directory=root,threadCount=threads},
     Parallel`Developer`Send[kernel,Block[{$HistoryLength=0,$Assumptions=True},Module[{loaded},
       loaded=Check[Needs["EFTrix`",FileNameJoin[{directory,"EFTrix.wl"}]];True,False];
-      If[!TrueQ[loaded] || EFTrix`Private`$EFTrixLoadedSourceIdentity=!=expected,
+      If[!TrueQ[loaded] || !TrueQ[EFTrix`Private`$integralReductionCompilationStatus],
         Failure["ParallelKernelInitializationFailed",<|"KernelID"->$KernelID|>],
         If[threadCount=!=Automatic,
           SetSystemOptions["ParallelOptions"->{"MKLThreadNumber"->threadCount,
@@ -182,20 +182,14 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
   bindPacket=Lookup[limits,"BindPacket",Function[{index,packet,kernel},packet]];
   workerCleanup=Lookup[limits,"WorkerCleanup",Function[Null,Null]];
   priority=Lookup[limits,"EnqueuePosition","Back"];
-  If[!(enqueue===None || MatchQ[enqueue,_Function]) || !MatchQ[bindPacket,_Function] ||
-      !MatchQ[workerCleanup,_Function] || !MemberQ[{"Front","Back"},priority],
-    Return[executionFailure["InvalidParallelQueueCallbacks"]]];
   useWorkers=TrueQ[Lookup[limits,"UseWorkers",True]] && workers>1 && $KernelID===0;
   runSeconds=Lookup[limits,"RunTimeSeconds",Infinity];
-  If[!(runSeconds===Infinity || (NumberQ[runSeconds] && TrueQ[runSeconds>0])),
-    Return[executionFailure["InvalidParallelExecutionLimits"]]];
   If[useWorkers,
     If[!AssociationQ[$executionSession] || TrueQ[$executionSession["Failed"]],
       Return[executionFailure["ExecutionSessionUnavailable"]]];
     If[workers>$executionSession["ParallelWorkers"],Return[executionFailure["ExecutionSessionCapacityExceeded"]]];
     owned=Take[$executionSession["Kernels"],workers]];
   collectResults=Lookup[limits,"CollectResults",False];
-  If[!BooleanQ[collectResults],Return[executionFailure["BooleanCollectResultsRequired"]]];
   stop[cause_] := Throw[cause,executionQueueTag];
   (* Historical index lists are materialized only for an incomplete run.
      During execution only undispatched packets and unconfirmed work survive. *)
@@ -213,7 +207,6 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     KeyDropFrom[unconfirmed,i];completedCount++;
     If[enqueue=!=None,
       additions=enqueue[i,accepted];If[FailureQ[additions],stop[additions]];
-      If[!ListQ[additions],stop[executionFailure["ParallelQueueItemsRequired"]]];
       newIndices=Range[count+1,count+Length[additions]];
       AssociateTo[queue,AssociationThread[newIndices,additions]];
       pending=If[priority==="Front",Join[newIndices,pending],Join[pending,newIndices]];
@@ -251,8 +244,6 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           kernel=$executionActiveWorkers[[position,"Kernel"]];index=$executionActiveWorkers[[position,"Index"]];
           If[!MatchQ[response,{"Returned",_}],stop[executionFailure["ParallelWorkerReceiveFailed",<|"Index"->index|>]]];
           $executionActiveWorkers=Delete[$executionActiveWorkers,position];AppendTo[available,kernel];response=executionWorkerPacketValue[response[[2]]];
-          If[!MatchQ[response,{_Integer,_}] || response[[1]]=!=index,
-            stop[executionFailure["ParallelWorkerResponseMismatch",<|"Index"->index,"Cause"->response|>]]];
           value=response[[2]];response=.;If[FailureQ[value],stop[value]];
           finish[index,value];value=.]]];
     Join[If[collectResults,<|"Results"->Values[KeySort[results]]|>,<||>],

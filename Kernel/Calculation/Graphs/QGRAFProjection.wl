@@ -555,12 +555,7 @@ qgrafProjectionBuild[
       sourceScaffolding
     ] & /@ topologyVertices;
   auxiliaryPropagators = {<|
-    "FieldAliases" -> Lookup[Values[sourceScaffolding], "BridgeAlias"],
-    "Multiplicity" -> 1,
-    "EndpointVertexAliases" -> Table[
-      (qgrafProjectionAlias[vertexAliases, #[[1]]] &) /@
-        Select[sourceTopologyVertices, #[[2, "Role"]] === {"Source", branch} &],
-      {branch, Keys[sourceScaffolding]}]
+    "FieldAliases" -> Lookup[Values[sourceScaffolding], "BridgeAlias"]
   |>};
   vertexAliasToRecord = Association@Map[
     Function[

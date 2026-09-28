@@ -4,7 +4,7 @@
    representation that introduced them. The general symbolic engine receives
    the complete parameter kernel in its native scalar representation. *)
 ClearAll[symbolicIntegrationPrepare, symbolicIntegrationEvaluate,
-  symbolicIntegrationCombine];
+  symbolicIntegrationCombine,symbolicIntegrationResult];
 
 DefineIntegralReduction["SymbolicIntegration", <|
   "Context" -> <|"AnalyticBackend" -> wolframAnalyticBackendValidation|>,
@@ -54,6 +54,24 @@ symbolicIntegrationCombine[expression_IRSum] := Module[
 ];
 symbolicIntegrationCombine[expression_] := expression;
 
+(* Keep completed inner integrations and express the remaining ordinary
+   definite integrals in the existing scalar-integral representation. Native
+   changes of coordinate have their Jacobian in the body; their measure is
+   Lebesgue, with no inherited dimension assigned to a new coordinate. *)
+symbolicIntegrationResult[expression_,properties_Association] := Module[{value},
+  value=expression //. HoldPattern[Inactive[Integrate][body_,
+      iterators:({_Symbol,_,_}..),options___Rule]] :> With[
+    {its={iterators},opts=Association[{options}]},
+    If[Complement[Keys[opts],{Assumptions,GenerateConditions}]=!={},
+      Inactive[Integrate][body,iterators,options],
+      IRDeclaredIntegral[First/@its,Rest/@its,body,
+        Join[KeyTake[properties,{"AnalyticContinuation"}],
+          <|"Measure"->"Lebesgue","ConvergenceConditions"->
+            analyticConditionList[Lookup[opts,Assumptions,True]]|>]]]];
+  If[!FreeQ[value,_Inactive|_Integrate|_Sum|_SeriesData|_MellinTransform|_MellinConvolve|
+      _InverseMellinTransform],None,value]
+];
+
 symbolicIntegrationPrepare[input_Association, context_Association] := Module[
   {integrals, rules = {}, branches = {}, assumptions, properties, scalar, native,
    momentumProblem,
@@ -82,29 +100,32 @@ symbolicIntegrationPrepare[input_Association, context_Association] := Module[
       Lookup[Lookup[input, "AnalyticContext", <||>], "Conditions", {}]];
     initialDomain = assumptions && And @@ Lookup[properties, "ConvergenceConditions", {}];
     native = wolframScalarIntegralData[integral[[3]], integral[[1]],
-      {assumptions, initialDomain}];
+      {assumptions, initialDomain},integral[[2]]];
     If[FailureQ[native], Return[native, Module]];
     If[native === None, Continue[]];
     scalar = native["Expression"];
     {assumptions, initialDomain} = native["Conditions"];
-    kernel=analyticIntegralKernel[scalar,integral[[1]],integral[[2]],assumptions];
+    kernel=analyticIntegralKernel[scalar,integral[[1]],native["Domains"],assumptions];
     If[FailureQ[kernel],Return[kernel,Module]];
     If[kernel===None,Continue[]];
     {scalar,valid}=kernel;
     If[Block[{$Assumptions = True}, TrueQ[FullSimplify[Not[initialDomain]]]], Continue[]];
-    value = wolframIntegrateParameters[scalar, integral[[1]], integral[[2]],
+    value = wolframIntegrateParameters[scalar, integral[[1]], native["Domains"],
       If[KeyExistsQ[properties, "AnalyticContinuation"], initialDomain, assumptions]&&valid,
       context["AnalyticBackend"]];
     If[FailureQ[value], Return[value, Module]];
     If[value === None, Continue[]];
+    value=symbolicIntegrationResult[value,properties];
+    If[value===None,Continue[]];
     (* Only an explicitly declared continuation permits removing a convergence
        condition implied by the integral's initial domain. Other conditions
        from the engine remain part of the returned expression. *)
-    If[KeyExistsQ[properties, "AnalyticContinuation"],
+    If[FreeQ[value,_IRDeclaredIntegral] && KeyExistsQ[properties, "AnalyticContinuation"],
       value = FullSimplify[value, Assumptions -> initialDomain];
       AppendTo[branches, properties["AnalyticContinuation"]]];
     value = ibpSourceAnalyticExpression[ConditionalExpression[value,valid], native["RestoreRules"]];
     If[FailureQ[value], Return[value, Module]];
+    If[integralSameBoundQ[integral,value],Continue[]];
     AppendTo[rules, integral -> value],
     {integral, integrals}];
   If[rules === {}, Return[None]];
@@ -113,6 +134,11 @@ symbolicIntegrationPrepare[input_Association, context_Association] := Module[
   remaining = Join[input, <|"Expression" -> expression,
     "Integration" -> Join[input["Integration"], <|"DeclaredSubintegrals" ->
       DeleteDuplicates@Cases[expression, _IRDeclaredIntegral, {0, Infinity}]|>]|>];
+  If[remaining["Integration"]["Variables"] === {} &&
+      remaining["Integration"]["DeclaredSubintegrals"] === {} &&
+      remaining["ResidualConstraints"] === {} && remaining["CutCount"] === 0 &&
+      remaining["Integration"]["SupportFactors"] === {},
+    Return[<|"Expression" -> expression, "BranchConventions" -> DeleteDuplicates[branches]|>]];
   <|"Remainder" -> remaining, "BranchConventions" -> DeleteDuplicates[branches]|>
 ];
 

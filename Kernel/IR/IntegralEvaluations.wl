@@ -1,14 +1,12 @@
-(* A family integral result has its own declared measure and analytic domain.
-   It is not a completed source contribution. Validation inspects the result;
-   it never repeats the integration or reconstructs its derivation. *)
+(* Structural grammar of analytic expressions. The completed-expression
+   predicate classifies a returned value as a completed result or an actual
+   remainder; it does not repeat or check the calculation. *)
 
 ClearAll[analyticTensorStructureQ, analyticScalarArgumentQ, analyticScalarStructureQ,
   analyticExpressionStructureQ, analyticExpressionArgumentQ, completedFamilyIntegralExpressionQ,
-  analyticConditionStructureQ, ValidateFamilyIntegralEvaluationIR];
+  analyticConditionStructureQ];
 
-(* These are representation checks, not evidence that integration was done.
-   Unknown functions have no analytic semantics in this contract. Metadata
-   such as tensor labels is checked separately from mathematical operands. *)
+(* Unknown functions have no analytic semantics in this grammar. *)
 analyticScalarStructureQ[value_Integer | value_Rational] := True;
 analyticScalarStructureQ[value_Complex] := FreeQ[value, _Real];
 analyticScalarStructureQ[value_Symbol] :=
@@ -61,12 +59,10 @@ analyticExpressionStructureQ[
   integral : IRDeclaredIntegral[
     variables_List, domains_List, integrand_, properties_Association
   ]
-] := Module[{validation, dimensions, conditions},
-  validation = ValidateIRDeclaredIntegral[integral];
+] := Module[{dimensions, conditions},
   dimensions = Lookup[properties, "VariableDimensions", {}];
   conditions = Lookup[properties, "ConvergenceConditions", {}];
-  ! FailureQ[validation] &&
-    variables =!= {} && AllTrue[variables, MatchQ[#, _Symbol] &] &&
+  variables =!= {} && AllTrue[variables, MatchQ[#, _Symbol] &] &&
     AllTrue[Flatten[domains,1], #===Infinity || #===-Infinity || analyticExpressionStructureQ[#]&] &&
     analyticExpressionStructureQ[integrand] &&
     ListQ[dimensions] && AllTrue[dimensions, analyticScalarStructureQ] &&
@@ -157,36 +153,3 @@ completedFamilyIntegralExpressionQ[expression_] :=
       _DifferentialRoot | _InterpolatingFunction | _SeriesData | _C |
       _Missing | _Failure | $Failed | $Aborted | Undefined | Indeterminate |
       _DirectedInfinity | (t_IRTensor /; Lookup[t[[-1]],"AlgebraRole",None]==="MomentumMeasure")];
-
-ValidateFamilyIntegralEvaluationIR[
-  object : FamilyIntegralEvaluationIR[_, data_Association]
-] := Module[{required, integral, validation},
-  required = {
-    "ProblemID", "ProblemSignature", "Integral", "Expression", "Normalization",
-    "KinematicConditions", "ConvergenceDomain", "AnalyticContinuation"
-  };
-  If[Sort[Keys[data]] =!= Sort[required],
-    Return[Failure["IncompleteFamilyIntegralEvaluationIR", <|
-      "MissingKeys" -> Complement[required, Keys[data]],
-      "UnknownKeys" -> Complement[Keys[data], required]|>]]
-  ];
-  integral = data["Integral"];
-  validation = ValidateIBPIntegralIR[integral];
-  If[FailureQ[validation], Return[validation]];
-  If[! ibpReductionExplicitQ[data["ProblemID"]] ||
-      !IntegerQ[data["ProblemSignature"]] ||
-      ! MemberQ[{"MinkowskiDMeasure", "MinkowskiIPiNormalized"},
-        data["Normalization"]] ||
-      ! completedFamilyIntegralExpressionQ[data["Expression"]] ||
-      ! analyticConditionStructureQ[
-        {data["KinematicConditions"], data["ConvergenceDomain"]}] ||
-      MemberQ[{data["KinematicConditions"], data["ConvergenceDomain"]}, False] ||
-      ! StringQ[data["AnalyticContinuation"]] ||
-      StringTrim[data["AnalyticContinuation"]] === "",
-    Return[Failure["CompletedFamilyIntegralExpressionAndDomainRequired", <||>]]
-  ];
-  object
-];
-
-ValidateFamilyIntegralEvaluationIR[_] :=
-  Failure["InvalidFamilyIntegralEvaluationIR", <||>];

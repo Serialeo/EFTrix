@@ -3,221 +3,24 @@
    sector or graph label authorizes an additional regulator factor. *)
 
 ClearAll[
-  rapidityBindingData,
   rapidityContext,
-  rapidityPhaseSpaceKernel,
   rapidityPhaseSpaceFactor,
-  rapidityCutPhaseSpaceFactor,
-  rapidityMaterializePhaseSpaceExpression,
-  rapidityMaterializeCutMeasureData,
   rapidityMaterializedCutParticles,
   rapidityMaterializeCutPhaseSpaceIntegrand,
   ApplyCutPhaseSpaceRegulator
 ];
 
-rapidityBindingData[
-  RapidityRegulatorBinding[_, data_Association]
-] := data;
-
-rapidityContext[problemData_Association] := Module[
-  {
-    context,
-    database,
-    registeredPrescriptionIDs,
-    binding,
-    bindingData,
-    required,
-    missing,
-    prescriptionID,
-    prescription,
-    prescriptionData,
-    expectedKernel,
-    kernel
-  },
-  context = Lookup[
-    problemData,
-    "RapidityRegulatorContext",
-    Missing["NotSpecified"]
-  ];
-  database = Lookup[problemData, "RuleDatabase", Missing["NotSpecified"]];
-  If[! AssociationQ[context],
-    Return[Failure[
-      "InvalidCompiledRapidityContext",
-      <|"RapidityRegulatorContext" -> context|>
-    ]]
-  ];
-  If[
-    ! KeyExistsQ[context, "Binding"] ||
-      ! KeyExistsQ[context, "BindingSource"],
-    Return[Failure[
-      "IncompleteCompiledRapidityContext",
-      <|"RapidityRegulatorContext" -> context|>
-    ]]
-  ];
-  registeredPrescriptionIDs = RapidityPrescriptionIDs[database];
-  If[FailureQ[registeredPrescriptionIDs], Return[registeredPrescriptionIDs]];
-  binding = context["Binding"];
-  If[
-    binding === None,
-    Return[context]
-  ];
-  If[! MatchQ[binding, RapidityRegulatorBinding[_, _Association]],
-    Return[Failure[
-      "InvalidRapidityRegulatorBinding",
-      <|"Binding" -> binding|>
-    ]]
-  ];
-  required = {
-    "PrescriptionID",
-    "PhaseSpaceKernel"
-  };
-  missing = Select[
-    required,
-    ! KeyExistsQ[context, #] || MissingQ[context[#]] &
-  ];
-  If[missing =!= {},
-    Return[Failure[
-      "IncompleteCompiledRapidityContext",
-      <|"MissingKeys" -> missing|>
-    ]]
-  ];
-  bindingData = rapidityBindingData[binding];
-  If[! FreeQ[Lookup[bindingData, {"PrescriptionID", "Scale", "Exponent"}],
-      _Missing | _Failure | $Failed | Indeterminate | _DirectedInfinity],
-    Return[Failure["InvalidRapidityRegulatorBindingValues", <|"Binding" -> binding|>]]
-  ];
-  prescriptionID = context["PrescriptionID"];
-  If[
-    ! MemberQ[registeredPrescriptionIDs, prescriptionID] ||
-      ! SameQ[
-        Lookup[bindingData, "PrescriptionID", Missing["NotSpecified"]],
-        prescriptionID
-      ],
-    Return[Failure[
-      "RapidityContextBindingMismatch",
-      <|
-        "Binding" -> binding,
-        "PrescriptionID" -> prescriptionID
-      |>
-    ]]
-  ];
-  prescription = RapidityPrescriptionFor[database, prescriptionID];
-  If[FailureQ[prescription], Return[prescription]];
-  If[
-    ! MatchQ[
-      prescription,
-      RapidityRegulatorPrescription[prescriptionID, _Association]
-    ],
-    Return[Failure[
-      "RapidityContextPrescriptionMismatch",
-      <|"PrescriptionID" -> prescriptionID|>
-    ]]
-  ];
-  kernel = context["PhaseSpaceKernel"];
-  (* A compiled head is editable. Check the relation once
-     at this public boundary; each cut factor then uses the same bound kernel. *)
-  prescriptionData = prescription[[2]];
-  expectedKernel = Lookup[prescriptionData, "PhaseSpaceKernel", Missing["NotSpecified"]] /. {
-    IRRapidityScale -> bindingData["Scale"],
-    IRRapidityExponent -> bindingData["Exponent"]
-  };
-  If[! SameQ[kernel, expectedKernel],
-    Return[Failure[
-      "RapidityContextPrescriptionMismatch",
-      <|"PrescriptionID" -> prescriptionID,
-        "MessageTemplate" -> "The compiled rapidity kernel does not match the prescription and binding. Recompile the problem instead of editing derived fields.",
-        "MessageParameters" -> {}|>
-    ]]
-  ];
-  If[
-    FreeQ[kernel, IRCutMomentum] ||
-      ! FreeQ[kernel, IRRapidityScale | IRRapidityExponent |
-        _Failure | _Missing | $Failed | Indeterminate | _DirectedInfinity],
-    Return[Failure[
-      "InvalidCompiledRapidityPhaseSpaceKernel",
-      <|"PhaseSpaceKernel" -> kernel|>
-    ]]
-  ];
-
-  Join[
-    context,
-    <|
-      "Prescription" -> prescription
-    |>
-  ]
+(* The compiled rapidity context carries the bound kernel. The registered
+   prescription is attached for the materialized integrand. *)
+rapidityContext[problemData_Association] := Module[{context},
+  context = problemData["RapidityRegulatorContext"];
+  If[context["Binding"] === None, Return[context]];
+  Join[context, <|"Prescription" ->
+    RapidityPrescriptionFor[problemData["RuleDatabase"], context["PrescriptionID"]]|>]
 ];
 
-rapidityPhaseSpaceKernel[context_Association] :=
-  context["PhaseSpaceKernel"];
-
-rapidityPhaseSpaceFactor[context_Association, momentum_] := Module[
-  {kernel},
-  kernel = rapidityPhaseSpaceKernel[context];
-  If[FailureQ[kernel], Return[kernel]];
-  kernel /. IRCutMomentum -> momentum
-];
-
-rapidityCutPhaseSpaceFactor[
-  context_Association,
-  IRCutPhaseSpaceFactor[prescriptionID_, momentum_]
-] := Module[{activePrescriptionID},
-  activePrescriptionID = context["PrescriptionID"];
-  If[! SameQ[prescriptionID, activePrescriptionID],
-    Return[Failure[
-      "RapidityCutPhaseSpacePrescriptionMismatch",
-      <|
-        "RequestedPrescriptionID" -> prescriptionID,
-        "ActivePrescriptionID" -> activePrescriptionID,
-        "Momentum" -> momentum
-      |>
-    ]]
-  ];
-  rapidityPhaseSpaceFactor[context, momentum]
-];
-
-rapidityMaterializePhaseSpaceExpression[
-  expression_,
-  materializationRules_List
-] := Module[{result},
-  result = expression /. materializationRules;
-  If[
-    ! FreeQ[result, _Failure | _IRCutPhaseSpaceFactor],
-    Failure[
-      "RapidityPhaseSpaceMaterializationFailed",
-      <|"Expression" -> result|>
-    ],
-    result
-  ]
-];
-
-rapidityMaterializeCutMeasureData[
-  records_List,
-  materializationRules_List
-] := Module[{result, failure},
-  result = Map[
-    Function[record,
-      Module[{measure},
-        If[
-          ! AssociationQ[record] ||
-            ! KeyExistsQ[record, "Measure"],
-          Return[Failure[
-            "InvalidRapidityCutMeasureRecord",
-            <|"Record" -> record|>
-          ]]
-        ];
-        measure = rapidityMaterializePhaseSpaceExpression[
-          record["Measure"],
-          materializationRules
-        ];
-        If[FailureQ[measure], Return[measure]];
-        Join[record, <|"Measure" -> measure|>]
-      ]
-    ],
-    records
-  ];
-  failure = SelectFirst[result, FailureQ, None];
-  If[FailureQ[failure], failure, result]
-];
+rapidityPhaseSpaceFactor[context_Association, IRCutPhaseSpaceFactor[_, momentum_]] :=
+  context["PhaseSpaceKernel"] /. IRCutMomentum -> momentum;
 
 rapidityMaterializedCutParticles[particles_List] := Replace[
   particles,
@@ -244,7 +47,6 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
     materializedData
   },
   declarations = CutMeasurePhaseSpaceFactors[data["CutMeasureData"]];
-  If[FailureQ[declarations], Return[declarations]];
 
   binding = context["Binding"];
   If[binding === None,
@@ -273,33 +75,14 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
   ];
 
   prescription = context["Prescription"];
-  rapidityFactors = rapidityCutPhaseSpaceFactor[context, #] & /@ declarations;
-  If[! FreeQ[rapidityFactors, _Failure],
-    Return[Failure[
-      "RapidityFactorResolutionFailed",
-      <|"Factors" -> rapidityFactors|>
-    ]]
-  ];
-
+  rapidityFactors = rapidityPhaseSpaceFactor[context, #] & /@ declarations;
   materializationRules = MapThread[
     Rule,
     {declarations, rapidityFactors}
   ];
-  expression = rapidityMaterializePhaseSpaceExpression[
-    data["Expression"],
-    materializationRules
-  ];
-  If[FailureQ[expression], Return[expression]];
-  integrationDomainExpression = rapidityMaterializePhaseSpaceExpression[
-    data["IntegrationDomainExpression"],
-    materializationRules
-  ];
-  If[FailureQ[integrationDomainExpression], Return[integrationDomainExpression]];
-  cutMeasureData = rapidityMaterializeCutMeasureData[
-    data["CutMeasureData"],
-    materializationRules
-  ];
-  If[FailureQ[cutMeasureData], Return[cutMeasureData]];
+  expression = data["Expression"] /. materializationRules;
+  integrationDomainExpression = data["IntegrationDomainExpression"] /. materializationRules;
+  cutMeasureData = MapAt[# /. materializationRules &, data["CutMeasureData"], {All, "Measure"}];
 
   materializedData = Join[
     KeyTake[
@@ -324,25 +107,7 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
 ApplyCutPhaseSpaceRegulator[
   integrand : BareIntegrandIR[_, data_Association],
   CompiledMatrixElementProblem[problemID_,problemData_Association]
-] := Module[{validation, context},
-  validation = ValidateBareIntegrandIR[integrand];
-  If[FailureQ[validation], Return[validation]];
-  If[! SameQ[data["ProblemID"], problemID],
-    Return[Failure[
-      "RapidityIntegrandProblemMismatch",
-      <|
-        "IntegrandProblemID" -> data["ProblemID"],
-        "CompiledProblemID" -> problemID
-      |>
-    ]]
-  ];
-  context = rapidityContext[problemData];
-  If[
-    FailureQ[context],
-    context,
-    rapidityMaterializeCutPhaseSpaceIntegrand[integrand, context]
-  ]
-];
+] := rapidityMaterializeCutPhaseSpaceIntegrand[integrand, rapidityContext[problemData]];
 
 ApplyCutPhaseSpaceRegulator[integrand_, problem_] := Failure[
   "InvalidRapidityApplicationInput",

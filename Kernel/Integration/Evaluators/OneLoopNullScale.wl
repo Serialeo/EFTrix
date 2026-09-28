@@ -54,8 +54,6 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
     scalar, usedZ, quadraticIndex, quadraticRecord, remainder, usedU,
     externalIndex, nullRecord, nullNorm, dimension, source
   },
-  source = ValidateIntegralTaskIR[task];
-  If[FailureQ[source], Return[source]];
   source = integralTaskMathematicalInput[task, bareEvaluationSourceBinding[task]];
   context = loopScalarFullVirtualContext[source];
   If[FailureQ[context],

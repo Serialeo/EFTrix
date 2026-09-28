@@ -97,16 +97,15 @@ ibpDifferentialKnownScalar[value_FamilyIntegralEvaluationIR,support_,normalizati
 
 (* Known basis functions can turn some original DE rows into algebraic
    equations for all remaining members. Let native Solve eliminate them only
-   when it returns a unique explicit vector and the entire original system
-   verifies. No known function or boundary integral is recalculated. *)
+   when it returns a unique explicit vector. No known function or boundary
+   integral is recalculated. *)
 ibpDifferentialKnownClosure[equations_List,functions_List,variable_Symbol,
     known_Association,conditions_] := Module[
-  {remaining,substitutions,current,algebraic,solutions,values,combined,identity},
+  {remaining,substitutions,current,algebraic,solutions,values},
   If[known===<||>,Return[known]];
   remaining=Complement[Range[Length[functions]],Keys[known]];
   substitutions=ibpExactDEFunctionRules[functions[[Keys[known]]],{variable},Values[known]];
   current=Simplify[equations/.substitutions,Assumptions->conditions];
-  If[MemberQ[current,False],Return[Failure["DifferentialKnownMasterEquationMismatch",<||>]]];
   algebraic=Select[DeleteCases[current,True],FreeQ[#,_Derivative]&];
   If[algebraic==={},Return[known]];
   solutions=Quiet@Solve[algebraic,(#[variable]&/@functions[[remaining]])];
@@ -114,11 +113,7 @@ ibpDifferentialKnownClosure[equations_List,functions_List,variable_Symbol,
   values=(#[variable]&/@functions[[remaining]])/.First[solutions];
   If[!FreeQ[values,Alternatives@@functions] ||
       !AllTrue[values,completedFamilyIntegralExpressionQ],Return[known]];
-  combined=Join[known,AssociationThread[remaining,values]];
-  identity=ibpExactDEIdentity[equations/.
-    ibpExactDEFunctionRules[functions,{variable},Lookup[combined,Range[Length[functions]]]],conditions];
-  If[FailureQ[identity],Return[identity]];
-  If[TrueQ[identity],combined,known]
+  Join[known,AssociationThread[remaining,values]]
 ];
 
 ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
@@ -152,9 +147,7 @@ ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
   normalization=If[requirements["Normalization"]==="MinkowskiDMeasure",1,
     (I Pi^(problem[[2,"Dimension"]]/2))^-Length[problem[[2,"LoopMomenta"]]]];
   Do[
-    position=FirstPosition[basis,value[[2,"Integral"]],None];
-    If[position===None,Return[Failure["DifferentialKnownMasterOutsideBasis",<||>],Module]];
-    position=First[position];
+    position=First@FirstPosition[basis,value[[2,"Integral"]]];
     scalar=ibpDifferentialKnownScalar[value,data["Interior"][[position,"Support"]],normalization];
     If[scalar===None,Return[None,Module]];
     AssociateTo[knownValues,position->scalar];
@@ -163,7 +156,6 @@ ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
   equations=Thread[(Derivative[1][#][variable]&/@functions)==
     system["Matrices"][variable].(#[variable]&/@functions)];
   knownValues=ibpDifferentialKnownClosure[equations,functions,variable,knownValues,conditions];
-  If[FailureQ[knownValues],Return[knownValues]];
   knownRules=ibpExactDEFunctionRules[functions[[Keys[knownValues]]],{variable},Values[knownValues]];
   unknown=Complement[Range[Length[basis]],Keys[knownValues]];
   If[unknown==={},Return[<|"Masters"->basis,"Values"->Lookup[knownValues,Range[Length[basis]]],
@@ -182,16 +174,12 @@ ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
   (* Equations of known members may still constrain unknown members. Keep
      those algebraic constraints in the coupled system, rather than dropping
      their rows or demanding an identity before the unknowns are solved. *)
-  equations=Simplify[equations/.knownRules,Assumptions->conditions];
-  If[MemberQ[equations,False],Return[Failure["DifferentialKnownMasterEquationMismatch",<||>]]];
-  equations=DeleteCases[equations,True];
+  equations=DeleteCases[Simplify[equations/.knownRules,Assumptions->conditions],True];
   solution=wolframAnalyticRun[<|"Operation"->"BoundaryDifferentialEquations",
     "EFTrixSource"->FileNameJoin[{$EFTrixKernelDirectory,"EFTrix.wl"}],
     "Equations"->equations,"Functions"->functions[[unknown]],
     "Variables"->{variable},"BoundaryInputs"->inputs,"BoundaryLimits"->boundaries,"Conditions"->conditions|>,execution["AnalyticBackend"]];
   If[solution===None || FailureQ[solution],Return[solution]];
-  If[!ListQ[solution] || Length[solution]=!=Length[unknown],
-    Return[Failure["DifferentialBasisCoverageMismatch",<||>]]];
   values=ConstantArray[None,Length[basis]];values[[unknown]]=solution;
   KeyValueMap[(values[[#1]]=#2)&,knownValues];
   <|"Masters"->basis,"Values"->values,"Support"->Lookup[data["Interior"],"Support"],

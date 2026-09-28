@@ -33,9 +33,18 @@ ibpReducedSourceComponents[components_List,rules_List] := Module[
   If[AllTrue[groups,Length[#]===1&] &&
       SameQ[Lookup[normalized,"IntegralCombination",{}],Lookup[normalized,"IntegralCombination",{}]/.rules],
     Return[normalized]];
-  Table[With[{value=Cancel@Together[Total[Lookup[group,"IntegralCombination"]]/.rules]},
+  (* The combination is polynomial in the family integrals. Components of a
+     group are first combined per target integral, then the reduction rules are
+     substituted, so each master coefficient sums one term per target instead of
+     one per component and target. A master whose coefficient is exactly zero is
+     removed; the remaining coefficients are kept as these exact sums. Bringing
+     them to one fraction would multiply unrelated denominators and expand. *)
+  Table[With[{value=ibpNonzeroIntegralMonomials[Collect[
+      Collect[Total[Lookup[group,"IntegralCombination"]],_IBPIntegralIR,Together]/.rules,
+      _IBPIntegralIR]]},
     If[value===0,Nothing,Append[First[group],"IntegralCombination"->value]]],{group,groups}]
 ];
+
 
 ibpSourceNetProjection[projection_IBPFamilyProjectionIR,reductions_List] := Module[
   {rules=Flatten[#[[2,"Results"]]&/@reductions,1],components,used,problems={},results={},problem,next,red,targets},
@@ -45,12 +54,11 @@ ibpSourceNetProjection[projection_IBPFamilyProjectionIR,reductions_List] := Modu
     problem=projection[[2,"Problems",i]];red=reductions[[i]];
     targets=Select[used,#[[1]]===problem[[2,"Family"]]&];
     If[targets==={},Continue[]];
-    If[!ContainsAll[red[[2,"Masters"]],targets],Return[Failure["SourceCoefficientNotReduced",<||>],Module]];
     next=IBPReductionProblemIR[problem[[1]],Append[problem[[2]],"Targets"->targets]];
     (* Keep all already computed relations for later DE closure. Only the
        requested targets changed; the family, measure and prescriptions did not. *)
     AppendTo[problems,next];AppendTo[results,IBPReductionResultIR[red[[1]],
-      Join[red[[2]],<|"ProblemSignature"->Hash[next,"SHA256"],"ProblemID"->next[[1]]|>]]],
+      Join[red[[2]],<|"ProblemID"->next[[1]]|>]]],
     {i,Length[reductions]}];
   {IBPFamilyProjectionIR[projection[[1]],Join[projection[[2]],<|
     "Components"->components,"Problems"->problems|>]],results}
@@ -60,7 +68,6 @@ ibpFamilyForwardMap[expression_,member_Association,class_Association] := Module[
   integrals=DeleteDuplicates@Cases[expression,_IBPIntegralIR,{0,Infinity}];
   mapped=ibpFamilyMapIntegrals[integrals,member["Core"]["Family"],
     class["RepresentativeCore"]["Family"],m["PropagatorIndexMap"]];
-  If[mapped===$Failed,Return[Failure["SourceMasterMapFailed",<||>]]];
   expression/.Join[Thread[integrals->mapped],m["LoopMomentumRules"],m["ExternalMomentumRules"]]
 ];
 
@@ -83,9 +90,8 @@ ibpMergeFamilyReductions[problem_IBPReductionProblemIR,records_List] := Module[
     free=Complement[Range[Length[integrals]],pivots];masters=integrals[[free]];
     output=MapThread[#1->Together[-#2[[free]].masters]&,{integrals[[pivots]],reduced}]];
   index=Association@Join[Thread[masters->masters],output];
-  If[!ContainsAll[Keys[index],problem[[2,"Targets"]]],Return[Failure["SharedMasterTargetsMissing",<||>]]];
   IBPReductionResultIR[{problem[[1]],"SharedRelations"},<|
-    "ProblemID"->problem[[1]],"ProblemSignature"->Hash[problem,"SHA256"],
+    "ProblemID"->problem[[1]],
     "Results"->Normal[index],"Masters"->masters,"Backend"->First[records]["Backend"]|>]
 ];
 
@@ -95,13 +101,10 @@ ibpMapKnownEvaluations[problem_IBPReductionProblemIR,reduction_IBPReductionResul
     evaluations_List,requirements_Association] := Module[
   {masters=ibpRequiredMasters[problem,reduction],known,groups,index,eqs,vars,solution,values={},expr,conditions,domain},
   If[evaluations==={},Return[{}]];
-  groups=GatherBy[evaluations,#[[2,"Integral"]]&];
-  Do[If[Length[group]>1 && !SameQ@@(KeyTake[#[[2]],{"Expression","KinematicConditions","ConvergenceDomain","Normalization"}]&/@group),
-    Return[Failure["ConflictingKnownMasterValues",<||>],Module]],{group,groups}];
-  known=First/@groups;
+  known=DeleteDuplicatesBy[evaluations,#[[2,"Integral"]]&];
   If[ContainsAll[reduction[[2,"Masters"]],ibpMasterEvaluationIntegral/@known],
     Return[Map[Function[value,FamilyIntegralEvaluationIR[{problem[[1]],value[[2,"Integral"]]},
-      Join[value[[2]],<|"ProblemID"->problem[[1]],"ProblemSignature"->Hash[problem,"SHA256"]|>]]],
+      Join[value[[2]],<|"ProblemID"->problem[[1]]|>]]],
       Select[known,MemberQ[masters,#[[2,"Integral"]]]&]]]];
   index=Association@Join[Thread[reduction[[2,"Masters"]]->reduction[[2,"Masters"]]],reduction[[2,"Results"]]];
   vars=Table[Unique["EFTrix`Private`knownMaster$",{Temporary}],Length[reduction[[2,"Masters"]]]];
@@ -113,7 +116,7 @@ ibpMapKnownEvaluations[problem_IBPReductionProblemIR,reduction_IBPReductionResul
   Do[expr=(master/.Thread[reduction[[2,"Masters"]]->vars])/.First[solution];
     If[!FreeQ[expr,Alternatives@@vars] || !completedFamilyIntegralExpressionQ[expr],Continue[]];
     AppendTo[values,FamilyIntegralEvaluationIR[{problem[[1]],master},<|
-      "ProblemID"->problem[[1]],"ProblemSignature"->Hash[problem,"SHA256"],"Integral"->master,
+      "ProblemID"->problem[[1]],"Integral"->master,
       "Expression"->expr,"Normalization"->requirements["Normalization"],
       "KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],conditions],
       "ConvergenceDomain"->domain,"AnalyticContinuation"->

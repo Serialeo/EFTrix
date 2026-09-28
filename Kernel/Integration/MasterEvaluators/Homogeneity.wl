@@ -49,7 +49,6 @@ ibpHomogeneousMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReducti
     "Conditions"->conditions|>,execution["AnalyticBackend"]];
   If[FailureQ[solution],Return[solution]];
   If[solution===None,Return[{}]];
-  If[!ListQ[solution] || Length[solution]=!=Length[slots],Return[Failure["HomogeneousBasisCoverageMismatch",<||>]]];
   restore=Join[scaling["RestoreRules"],{t->(scaling["ScaleSign"] scaling["Scale"])^(1/scaling["ScaleDimension"])}];
   solution=solution/.restore;
   Do[positions=Flatten@Position[Lookup[slots,"Position"],j];

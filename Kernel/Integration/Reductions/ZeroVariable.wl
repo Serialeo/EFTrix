@@ -10,17 +10,19 @@ DefineIntegralReduction["ZeroVariable", <|
   "Evaluate" -> zeroVariableIntegralEvaluation|>];
 
 (* The explicit scalar kernel, or None when the integral is not of this form. *)
-zeroVariableIntegralAdmission[d_Association] := Module[{expr},
+zeroVariableIntegralAdmission[d_Association] := Module[{expr,native},
   If[d["Integration"]["Variables"] =!= {} ||
       d["Integration"]["DeclaredSubintegrals"] =!= {} ||
       d["ResidualConstraints"] =!= {} || d["CutCount"] =!= 0 ||
       d["Integration"]["SupportFactors"] =!= {},
     Return[None, Module]];
-  expr = wolframScalarExpression[d["Expression"]];
-  If[expr === None || ! analyticExpressionStructureQ[expr] ||
+  native = wolframScalarIntegralData[d["Expression"], {}, True];
+  If[native === None || FailureQ[native], Return[native, Module]];
+  expr = native["Expression"];
+  If[! analyticExpressionStructureQ[expr] ||
       ! FreeQ[expr, _IRMomentum | _IRDeclaredIntegral | _IRIndex | _IRTensor | _IRPlusDistribution],
     Return[None, Module]];
-  <|"Expression" -> ibpSourceAnalyticExpression[expr, {}]|>
+  <|"Expression" -> ibpSourceAnalyticExpression[expr, native["RestoreRules"]]|>
 ];
 
 zeroVariableIntegralEvaluation[d_Association] := IntegralReductionValue[d["Expression"]];

@@ -1,34 +1,6 @@
 (* The mathematical result stays compact. Report context contains only declared
    notation and the requested order, never source trees. *)
-ClearAll[bareResultPresentationQ,bareResultReportContextQ,
-  ValidateBareMatrixElementResult,BareMatrixElementValue];
-
-bareResultPresentationQ[d_Association] :=
-  Sort[Keys[d]]===Sort[{"Model","Source","Parameters","Symbols"}] &&
-  irPresentationQ[d["Model"]] && irPresentationQ[d["Source"]] &&
-  MatchQ[d["Parameters"],{(_IRScalarParameter|_IRExternalVector)...}] &&
-  AllTrue[d["Parameters"],irPresentationQ[reportPresentation[#]]&] &&
-  ListQ[d["Symbols"]] && AllTrue[d["Symbols"],irPresentationSymbolQ];
-bareResultPresentationQ[_] := False;
-
-bareResultReportContextQ[c_Association] := Module[{},
-  If[Sort[Keys[c]]=!=Sort[{"LoopOrder","EFTPower","Presentation","IntegralCount"}] ||
-      !IntegerQ[c["LoopOrder"]] || c["LoopOrder"]<0 ||
-      !IntegerQ[c["IntegralCount"]] || c["IntegralCount"]<1 ||
-      !(c["EFTPower"]===None || NumberQ[c["EFTPower"]]) ||
-      !bareResultPresentationQ[c["Presentation"]],Return[False]];
-  True
-];
-bareResultReportContextQ[_] := False;
-
-ValidateBareMatrixElementResult[result:BareMatrixElementResult[data_Association]] := Module[{check},
-  If[Sort[Keys[data]]=!=Sort[{"MatrixElement","ReportContext"}] ||
-      !bareResultReportContextQ[data["ReportContext"]],
-    Return[Failure["InvalidBareMatrixElementResultFields",<||>]]];
-  check=ValidateBareMatrixElementIR[data["MatrixElement"]];
-  If[FailureQ[check],check,result]
-];
-ValidateBareMatrixElementResult[_] := Failure["BareMatrixElementResultRequired",<||>];
+ClearAll[BareMatrixElementValue];
 
 BareMatrixElementValue[BareMatrixElementResult[data_Association]] :=
   If[MatchQ[Lookup[data,"MatrixElement",None],BareMatrixElementIR["IntegratedBareMatrixElement",_Association]],

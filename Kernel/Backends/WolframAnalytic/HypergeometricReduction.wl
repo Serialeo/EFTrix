@@ -72,14 +72,3 @@ hypergeometricReduce[expression_, assumptions_] := Module[
     {group, groups}];
   value
 ];
-
-analyticIdentities[equations_List, assumptions_] := Module[{identity, reduced, failure},
-  identity = FullSimplify[And @@ equations, Assumptions -> assumptions];
-  If[TrueQ[identity] || identity === False, Return[identity]];
-  reduced = equations /. HoldPattern[Equal[left_, right_]] :>
-    With[{residual = hypergeometricReduce[left - right, assumptions]},
-      If[FailureQ[residual], residual, residual == 0]];
-  failure = Cases[reduced, _Failure, {0, Infinity}];
-  If[failure =!= {}, First[failure],
-    FullSimplify[And @@ reduced, Assumptions -> assumptions]]
-];

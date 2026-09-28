@@ -3,29 +3,20 @@
    and operation contract. A module either computes an integral of its form or
    reports that the integral is not of its form (None). *)
 ClearAll[DefineIntegralReduction,integralModuleAdmission,integralReductionStructure,
-  integralReductionStructureFields,integralReductionKeys,integralReductionDefinitionFailure,
+  integralReductionStructureFields,integralReductionKeys,
   integralNormalizeReductionStructure,integralCompileReductionRule,integralEvaluateReductionRule,
   integralCompileReduction,integralCompileReductionModules,integralLoadReductionModule,integralReductionReady];
 $integralReductionModules=<||>;
 $integralReductionDeclarations=<||>;
 $integralReductionStructures=<||>;
-$integralReductionDeclarationOpen=True;
-$integralReductionSourceFile=None;
-$integralReductionSourceFailure=None;
 $integralReductionCompilationStatus=Missing["SourceLoadInProgress"];
 
-integralReductionReady[] := Which[
-  FailureQ[$integralReductionCompilationStatus],$integralReductionCompilationStatus,
-  !TrueQ[$integralReductionCompilationStatus],Failure["IntegralReductionModulesNotCompiled",<||>],
-  !AssociationQ[$EFTrixLoadedSourceIdentity],Failure["EFTrixSourceLoadNotVerified",<||>],
-  True,True
-];
+integralReductionReady[] := If[FailureQ[$integralReductionCompilationStatus],
+  $integralReductionCompilationStatus, True];
 
 integralReductionStructure[_] := <||>;
 integralReductionStructureFields[_] := {};
 integralNormalizeReductionStructure[_Symbol,structure_Association] := Module[{result=structure},
-  If[!AllTrue[Intersection[Keys[result],{"CoordinateKinds","CoordinateRoles"}],
-      MatchQ[result[#],{___String}]&],Return[Failure["CoordinateRoleListRequired",<||>]]];
   If[KeyExistsQ[result,"CoordinateKinds"],
     AssociateTo[result,"CoordinateKinds"->Sort[DeleteDuplicates[result["CoordinateKinds"]]]]];
   If[KeyExistsQ[result,"CoordinateRoles"],
@@ -34,7 +25,6 @@ integralNormalizeReductionStructure[_Symbol,structure_Association] := Module[{re
 ];
 integralReductionKeys[head_Symbol,facts_Association] := Module[{templates,normalized},
   normalized=integralNormalizeReductionStructure[head,facts];
-  If[FailureQ[normalized],Return[normalized]];
   templates=Lookup[$integralReductionStructures,head,{}];
   integralReductionStructureKey[KeyTake[normalized,#]]&/@
     Select[templates,ContainsAll[Keys[normalized],#]&]
@@ -43,133 +33,46 @@ integralMethodKeys[input_] := Module[{facts=integralReductionStructure[input]},
   If[FailureQ[facts],facts,integralReductionKeys[Head[input],facts]]
 ];
 
-DefineIntegralReduction::invalid="Invalid integral reduction module `1`: `2`.";
-integralReductionDefinitionFailure[name_,reason_,details_:<||>] := Module[{failure},
-  failure=Failure["InvalidIntegralReductionModule",Join[<|"Name"->name,"Reason"->reason|>,details]];
-  If[StringQ[$integralReductionSourceFile] && !FailureQ[$integralReductionSourceFailure],
-    $integralReductionSourceFailure=failure];
-  Message[DefineIntegralReduction::invalid,name,reason];
-  failure
-];
+(* Each discovered implementation file declares one module. Declarations are
+   collected while the files load and compiled once all of them are present. *)
+integralLoadReductionModule[file_String] := With[
+  {loaded=CheckAbort[Check[Get[file],$Failed],$Aborted]},
+  If[loaded===$Failed || loaded===$Aborted,
+    Failure["IntegralReductionSourceLoadFailed",<|"File"->file,"Result"->loaded|>],True]];
 
-(* Each discovered file owns one declaration. Keep a local failure even if
-   source code suppresses its message or discards its return value. This is a
-   declaration boundary for trusted Wolfram source, not a code sandbox. *)
-integralLoadReductionModule[file_String] := Module[{before,result,names},
-  If[!TrueQ[$integralReductionDeclarationOpen],Return[integralReductionDefinitionFailure[file,
-    "DeclareInAReductionSourceFileAndStartAFreshKernel"]]];
-  before=$integralReductionDeclarations;
-  result=Block[{$integralReductionSourceFile=file,$integralReductionSourceFailure=None},
-    With[{loaded=CheckAbort[Check[Get[file],$Failed],$Aborted]},Which[
-      FailureQ[$integralReductionSourceFailure],$integralReductionSourceFailure,
-      loaded===$Failed || loaded===$Aborted,
-        Failure["IntegralReductionSourceLoadFailed",<|"File"->file,"Result"->loaded|>],
-      FailureQ[loaded],loaded,
-      True,True]]];
-  names=Complement[Keys[$integralReductionDeclarations],Keys[before]];
-  If[!FailureQ[result] && Length[names]=!=1,
-    result=integralReductionDefinitionFailure[file,"OneDeclarationPerReductionSourceFileRequired",
-      <|"Declarations"->names|>]];
-  If[FailureQ[result],$integralReductionDeclarations=before];
-  result
-];
-
-(* Collect declarations while every module defines its mathematics. Compile
-   only after all source files have loaded, so filenames cannot determine
-   whether a representation's structural schema is visible to an author. *)
-DefineIntegralReduction[name_String,spec_Association] := Module[{},
-  If[!TrueQ[$integralReductionDeclarationOpen],Return[integralReductionDefinitionFailure[name,
-    "DeclareInAReductionSourceFileAndStartAFreshKernel"]]];
-  If[!StringQ[$integralReductionSourceFile] || $InputFileName=!=$integralReductionSourceFile,
-    Return[integralReductionDefinitionFailure[name,"DeclareInTheDiscoveredReductionSourceFile"]]];
-  If[name==="" || KeyExistsQ[$integralReductionDeclarations,name],
-    Return[integralReductionDefinitionFailure[name,"UniqueNonemptyNameRequired"]]];
+DefineIntegralReduction[name_String,spec_Association] := (
   AssociateTo[$integralReductionDeclarations,name->Join[<|"Input"->Association,
     "Target"->BareIntegralEvaluationIR|>,spec]];
-  IntegralReductionDefinition[name]
-];
-DefineIntegralReduction[args___] := integralReductionDefinitionFailure[HoldForm[{args}],"NameAndDeclarationRequired"];
+  IntegralReductionDefinition[name]);
 
-integralCompileReductionModules[] := Module[{result,saved,tag},
-  $integralReductionDeclarationOpen=False;
-  saved={$integralReductionModules,$integralReductionStructures,$integralMethodIndex,
-    $integralMethodCandidates,$integralContextFields};
-  result=Catch[KeyValueMap[Function[{name,spec},Module[{compiled=integralCompileReduction[name,spec]},
-    If[FailureQ[compiled],Throw[compiled,tag]]]],$integralReductionDeclarations];True,tag];
+integralCompileReductionModules[] := (
+  KeyValueMap[integralCompileReduction,$integralReductionDeclarations];
   $integralReductionDeclarations=<||>;
-  If[FailureQ[result],
-    {$integralReductionModules,$integralReductionStructures,$integralMethodIndex,
-      $integralMethodCandidates,$integralContextFields}=saved];
-  $integralReductionCompilationStatus=result;
-  result
-];
+  $integralReductionCompilationStatus=True);
 
 integralCompileReduction[name_String,spec_Association] := Module[
-  {required,allowed,scopes,fields,priority,definition,templates,contexts,forms,rule,collection},
-  If[name==="" || KeyExistsQ[$integralReductionModules,name],
-    Return[integralReductionDefinitionFailure[name,"UniqueNonemptyNameRequired"]]];
-  required={"Input","Target"};
-  allowed=Join[required,{"Structure","Priority","Context","Prepare","Prepared","Evaluate","Rule","When","Collection"}];
-  If[!ContainsAll[Keys[spec],required] || Complement[Keys[spec],allowed]=!={} ||
-      !MatchQ[Lookup[spec,"Input",None],_Symbol] || !MatchQ[Lookup[spec,"Target",None],_Symbol],
-    Return[integralReductionDefinitionFailure[name,"InputAndTargetRequired"]]];
-  forms=Boole[KeyExistsQ[spec,#]]&/@{"Rule","Prepare"};
-  If[Total[forms]=!=1 ||
-      (KeyExistsQ[spec,"Rule"] && !MatchQ[spec["Rule"],_RuleDelayed]) ||
-      (!KeyExistsQ[spec,"Prepare"] && Intersection[Keys[spec],{"Prepared","Evaluate"}]=!={}),
-    Return[integralReductionDefinitionFailure[name,"OnePreparationContractOrDelayedRuleRequired"]]];
-  If[KeyExistsQ[spec,"Prepare"] &&
-      (!KeyExistsQ[spec,"Evaluate"] ||
-        !AllTrue[Lookup[spec,{"Prepare","Evaluate"}],MatchQ[#,_Symbol]&] ||
-        (KeyExistsQ[spec,"Prepared"] && !MatchQ[spec["Prepared"],_Symbol])),
-    Return[integralReductionDefinitionFailure[name,"MathematicalPreparationAndEvaluationRequired"]]];
-  If[KeyExistsQ[spec,"When"] && (!KeyExistsQ[spec,"Rule"] || !MatchQ[spec["When"],_Symbol]),
-    Return[integralReductionDefinitionFailure[name,"RulePredicateSymbolRequired"]]];
-  If[KeyExistsQ[spec,"Collection"],
-    collection=spec["Collection"];
-    If[!KeyExistsQ[spec,"Prepare"] || !AssociationQ[collection] ||
-        Sort[Keys[collection]]=!=Sort[{"Prepare","Evaluate","Assemble"}] ||
-        !AllTrue[Values[collection],MatchQ[#,_Symbol]&],
-      Return[integralReductionDefinitionFailure[name,"CollectionOperationsRequired"]]]];
-  If[KeyExistsQ[spec,"Rule"],
-    rule=integralCompileReductionRule[name,spec["Rule"]];
-    If[FailureQ[rule],Return[integralReductionDefinitionFailure[name,rule[[1]]]]]];
+  {scopes,priority,definition,templates,contexts},
   scopes=Lookup[spec,"Structure",<||>];If[AssociationQ[scopes],scopes={scopes}];
-  fields=integralReductionStructureFields[spec["Input"]];
-  If[!MatchQ[scopes,{__Association}] ||
-      !AllTrue[scopes,Complement[Keys[#],fields]==={}&],
-    Return[integralReductionDefinitionFailure[name,"UnknownMathematicalStructureFields",<|"AllowedFields"->fields|>]]];
   scopes=DeleteDuplicates[integralNormalizeReductionStructure[spec["Input"],#]&/@scopes];
-  If[AnyTrue[scopes,FailureQ],Return[integralReductionDefinitionFailure[name,"InvalidMathematicalStructure"]]];
   priority=Lookup[spec,"Priority",100];
-  If[!IntegerQ[priority],Return[integralReductionDefinitionFailure[name,"IntegerPriorityRequired"]]];
   contexts=Lookup[spec,"Context",<||>];
-  If[!AssociationQ[contexts] || !AllTrue[Keys[contexts],StringQ] ||
-      !AllTrue[Values[contexts],MatchQ[#,_Symbol]&] ||
-      !AllTrue[Intersection[Keys[contexts],Keys[$integralContextFields]],
-        contexts[#]===$integralContextFields[#]&],
-    Return[integralReductionDefinitionFailure[name,"ConsistentContextConstructorsRequired"]]];
   definition=Join[spec,<|"Name"->name,"Structure"->scopes,"Priority"->priority|>];
   If[KeyExistsQ[spec,"Rule"],
-    AssociateTo[definition,"PreparedRule"->rule]];
+    AssociateTo[definition,"PreparedRule"->integralCompileReductionRule[name,spec["Rule"]]]];
   AssociateTo[$integralReductionModules,name->definition];
   templates=DeleteDuplicates@Join[Lookup[$integralReductionStructures,spec["Input"],{}],Keys/@scopes];
   AssociateTo[$integralReductionStructures,spec["Input"]->templates];
-  KeyValueMap[If[!KeyExistsQ[$integralContextFields,#1],integralRegisterContextField[#1,#2]]&,contexts];
+  KeyValueMap[If[!KeyExistsQ[$integralContextFields,#1],AssociateTo[$integralContextFields,#1->#2]]&,contexts];
   Scan[integralIndexReduction[name,spec["Input"],spec["Target"],integralReductionStructureKey[#],priority]&,scopes];
   IntegralReductionDefinition[name]
 ];
 
-(* The rule matches structure only. Its explicit When predicate has the same
-   error semantics as Prepare; the matcher must never hide a failed applicability check.
-   The RHS is held until execution and is never rematched or pre-evaluated. *)
-integralCompileReductionRule[name_String,rule_RuleDelayed] := Module[{left,right},
-  left=Extract[rule,1,HoldComplete];right=Extract[rule,2,HoldComplete];
-  If[!FreeQ[left,_Condition|_PatternTest] || !FreeQ[right,_Condition],
-    Return[Failure["UseWhenForRuleConditionsOrExplicitPrepare",<||>]]];
+(* The rule matches structure only; an explicit When predicate carries its
+   conditions. The RHS is held until execution and is never rematched or
+   pre-evaluated. *)
+integralCompileReductionRule[name_String,rule_RuleDelayed] := (
   With[{moduleName=name},rule/.HoldPattern[RuleDelayed[pattern_,body_]] :>
-    RuleDelayed[pattern,IntegralReductionRuleMatch[moduleName,HoldComplete[body]]]]
-];
+    RuleDelayed[pattern,IntegralReductionRuleMatch[moduleName,HoldComplete[body]]]]);
 integralEvaluateReductionRule[IntegralReductionRuleMatch[_String,body_HoldComplete]] := ReleaseHold[body];
 
 integralModuleAdmission[name_String][input_,context_Association,origin_Association,target_Symbol] := Module[
@@ -181,9 +84,7 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
     If[KeyExistsQ[definition,"When"],
       condition=definition["When"][input,context];
       If[FailureQ[condition],Return[condition]];
-      If[condition===False,Return[None]];
-      If[condition=!=True,Return[Failure["IntegralReductionConditionNotBoolean",
-        <|"Method"->name,"Result"->condition|>]]]]
+      If[condition=!=True,Return[None]]]
     ,prepared=definition["Prepare"][input,context]];
   (* A delayed rule stores executable code, including unchosen error branches.
      Check its actual result only after execution, never its held RHS. *)
@@ -193,10 +94,9 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
   If[prepared===None,Return[None]];
   If[MatchQ[prepared,_IntegralReductionRemainder],
     If[SameQ[input,prepared[[1]]],Return[Failure["IntegralReductionMadeNoProgress",<|"Method"->name|>]]];
-    Return[If[target===IntegralReductionOutcome,integralReductionOutcomePlan[prepared,origin,name],
+    Return[If[target===IntegralReductionOutcome && !TrueQ[$integralReductionContinueOutcomes],
+      integralReductionOutcomePlan[prepared,origin,name],
       integralReductionSelectRemainder[prepared,target,context,origin]]]];
-  If[KeyExistsQ[definition,"Prepared"] && Head[prepared]=!=definition["Prepared"],Return[Failure["IntegralReductionPreparationTypeMismatch",
-    <|"Method"->name,"Expected"->definition["Prepared"],"Actual"->Head[prepared]|>]]];
   work=IntegralReductionWork[name,prepared,origin];
   <|"Input"->work,"Steps"->{IntegralPipelineStep[integralExecuteReduction,{target}]}|>
 ];

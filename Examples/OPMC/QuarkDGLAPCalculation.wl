@@ -12,7 +12,7 @@ opmcExecutionOptions[execution_Association, required_List] := Module[
   {allowed, threadPolicy, workers},
   allowed = Join[
     required,
-    {"IBPBackend", "AnalyticBackend", "CliffordBackend", "ParallelWorkers", "ThreadPolicy"}
+    {"IBPBackend", "AnalyticBackend", "CliffordBackend", "ParallelWorkers", "ThreadPolicy", "StageDirectory"}
   ];
   If[
     ! ContainsAll[Keys[execution], required] ||
@@ -45,6 +45,7 @@ opmcExecutionOptions[execution_Association, required_List] := Module[
       KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]
     ],
     "CliffordBackend" -> Lookup[execution, "CliffordBackend", None],
+    "StageDirectory" -> Lookup[execution, "StageDirectory", None],
     "ParallelWorkers" -> workers|>
 ];
 
@@ -64,6 +65,7 @@ OPMCQuarkDGLAPCalculation[
       execution["QGRAFBackend"],
       options["Context"],
       "CliffordBackend" -> options["CliffordBackend"],
+      "StageDirectory" -> options["StageDirectory"],
       "ParallelWorkers" -> options["ParallelWorkers"]
     ]
   ]
@@ -82,14 +84,30 @@ OPMCQuarkDGLAPCalculation[
       graphs,
       options["Context"],
       "CliffordBackend" -> options["CliffordBackend"],
+      "StageDirectory" -> options["StageDirectory"],
       "ParallelWorkers" -> options["ParallelWorkers"]
     ]
   ]
 ];
 
 OPMCQuarkDGLAPCalculation[___] := Failure[
-  "OPMCRequestOrGraphStageAndExplicitExecutionRequired",
+  "OPMCRequestOrStageAndExplicitExecutionRequired",
   <||>
+];
+
+(* Saved reduction: consume its current mathematical data and attach only
+   the execution capabilities of this run. Completed values are retained. *)
+OPMCQuarkDGLAPCalculation[
+  reduction_BareIntegralReductionResult,
+  execution_Association
+] := Module[{options},
+  options=opmcExecutionOptions[execution,{}];
+  If[FailureQ[options],Return[options]];
+  WithExecutionSession[options["Session"],
+    CalculateBareMatrixElement[reduction,
+      KeyTake[options["Context"],{"IBPBackend","AnalyticBackend"}],
+      "StageDirectory"->options["StageDirectory"],
+      "ParallelWorkers"->options["ParallelWorkers"]]]
 ];
 
 (* Current invocation: Examples/OPMC/QuarkDGLAPRun.wl generates the graph

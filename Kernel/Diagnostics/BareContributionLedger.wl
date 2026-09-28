@@ -878,23 +878,9 @@ BuildBareContributionLedger[
   tasks_List,
   evaluations_List,
   graphs_GraphGenerationResult
-] := Module[{sourceData,evaluationData,coverageCheck},
-  sourceData=bareTaskCollectionValidationData[tasks];
-  If[FailureQ[sourceData],Return[sourceData,Module]];
-
-  evaluationData=bareEvaluationValidationData[evaluations];
-  If[FailureQ[evaluationData],Return[evaluationData,Module]];
-
-  coverageCheck=bareCheckEvaluationSourceCoverage[
-    sourceData,
-    evaluationData
-  ];
-  If[FailureQ[coverageCheck],Return[coverageCheck,Module]];
-
-  bareContributionLedgerFromValidatedData[
-    sourceData,
-    graphs
-  ]
+] := bareContributionLedgerFromValidatedData[
+  bareSourceCollectionData[tasks, True],
+  graphs
 ];
 
 BuildBareContributionLedger[___] :=

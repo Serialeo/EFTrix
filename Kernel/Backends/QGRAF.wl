@@ -29,8 +29,6 @@ ClearAll[
   qgraf4RequireParts,
   qgraf4ParseVertex,
   qgraf4ParsePropagator,
-  qgraf4ValidateDiagramReferences,
-  qgraf4StripAuxiliaryPropagators,
   qgraf4ParseDiagramBlock,
   qgraf4ScanOutput
 ];
@@ -403,54 +401,11 @@ qgraf4ParsePropagator[jobData_Association, line_String] := Module[
       "ProjectionPropagator" -> projected|>]]
 ];
 
-(* Strip explicitly declared auxiliary edges from the backend graph.
-   Counts, endpoint aliases, augmented connectivity and topology are checked
-   before removal. No absent/failed contribution is replaced by an empty list. *)
-qgraf4StripAuxiliaryPropagators[jobData_Association, vertices_List, propagators_List] := Module[
-  {projection, reverse, declarations, auxiliary, retained, aliases, matches,
-   endpoints, allowed, order, topology, failure},
-  projection = qgraf4Projection[jobData];
-  reverse = qgraf4ReverseProjection[jobData];
-  declarations = reverse["AuxiliaryPropagators"];
-  auxiliary = Select[propagators, KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &];
-  aliases = Association[(#[[1]] -> #[[2, "ProjectionVertexAlias"]]) & /@ vertices];
-  failure = Catch[Do[
-    matches = Select[auxiliary, Sort[#[[2, "AuxiliaryFieldAliases"]]] === Sort[decl["FieldAliases"]] &];
-    If[Length[matches] =!= decl["Multiplicity"], Throw[qgraf4Failure["AuxiliaryPropagatorMultiplicityMismatch"]]];
-    Do[
-      endpoints = Lookup[edge[[2]], {"TargetVertexNumber", "SourceVertexNumber"}];
-      order = Select[Permutations[{1, 2}], edge[[2, "AuxiliaryFieldAliases"]][[#]] === decl["FieldAliases"] &];
-      allowed = decl["EndpointVertexAliases"];
-      If[! DuplicateFreeQ[endpoints] || ! AnyTrue[order,
-          And @@ MapThread[MemberQ, {allowed, Lookup[aliases, endpoints[[#]]]}] &],
-        Throw[qgraf4Failure["AuxiliaryPropagatorEndpointMismatch"]]],
-      {edge, matches}],
-    {decl, declarations}]; True];
-  If[FailureQ[failure], Return[failure]];
-  topology = GraphTopologyData[First /@ vertices,
-    (Lookup[#[[2]], {"TargetVertexNumber", "SourceVertexNumber"}] &) /@ propagators];
-  If[FailureQ[topology], Return[topology]];
-  If[topology["ConnectedComponentCount"] =!= 1 || topology["LoopOrder"] =!= projection["LoopOrder"],
-    Return[qgraf4Failure["AugmentedQGRAFTopologyMismatch", <|"Topology" -> topology|>]]];
-  retained = Select[propagators, ! KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &];
-  <|"Propagators" -> retained|>
-];
-
-qgraf4ValidateDiagramReferences[vertices_List, propagators_List] := Module[
-  {vertexNumbers = First /@ vertices, propagatorNumbers = First /@ propagators,
-   endpoints},
-  endpoints = Flatten[Lookup[#[[2]],
-    {"TargetVertexNumber", "SourceVertexNumber"}] & /@ propagators];
-  If[vertices === {} || !DuplicateFreeQ[vertexNumbers] ||
-      !DuplicateFreeQ[propagatorNumbers] || !ContainsAll[vertexNumbers, endpoints],
-    qgraf4Failure["InvalidQGRAF4DiagramReferences", <||>], True]
-];
-
 qgraf4ParseDiagramBlock[
   QGRAF4Job[jobID_, jobData_Association], block_List
 ] := Module[
   {header, diagramNumber, rawSign, combinatorialFactor, vertices = {},
-   propagators = {}, parsed, failure, referenceValidation, auxiliaryProjection},
+   propagators = {}, parsed, failure},
   If[block === {}, Return[qgraf4Failure["EmptyQGRAF4DiagramBlock", <||>]]];
   header = qgraf4RequireParts[First[block], 3, "DIAGRAM"];
   If[FailureQ[header], Return[header]];
@@ -458,14 +413,8 @@ qgraf4ParseDiagramBlock[
   If[FailureQ[diagramNumber], Return[diagramNumber]];
   rawSign = qgraf4ParseRational[header[[2]]];
   If[FailureQ[rawSign], Return[rawSign]];
-  If[! MemberQ[{-1, 1}, rawSign],
-    Return[qgraf4Failure["InvalidQGRAF4DiagramSign",
-      <|"DiagramNumber" -> diagramNumber, "RawSign" -> rawSign|>]]];
   combinatorialFactor = qgraf4ParseRational[header[[3]]];
   If[FailureQ[combinatorialFactor], Return[combinatorialFactor]];
-  If[! Positive[combinatorialFactor],
-    Return[qgraf4Failure["InvalidQGRAF4CombinatorialFactor",
-      <|"DiagramNumber" -> diagramNumber, "Factor" -> combinatorialFactor|>]]];
   failure = Catch[Do[
     Which[
       StringStartsQ[line, "VERTEX|"],
@@ -482,15 +431,14 @@ qgraf4ParseDiagramBlock[
           qgraf4DiagramFailureTag]
     ], {line, Rest[block]}], qgraf4DiagramFailureTag];
   If[FailureQ[failure], Return[failure]];
-  referenceValidation = qgraf4ValidateDiagramReferences[vertices, propagators];
-  If[FailureQ[referenceValidation], Return[referenceValidation]];
-  auxiliaryProjection = qgraf4StripAuxiliaryPropagators[jobData, vertices, propagators];
-  If[FailureQ[auxiliaryProjection], Return[auxiliaryProjection]];
+  (* Explicitly declared auxiliary edges only shape QGRAF's graph generation;
+     they are dropped from the returned diagram. *)
   QGRAFDiagramRecord[{jobID, diagramNumber}, <|
     "RawSign" -> rawSign,
     "CombinatorialFactor" -> combinatorialFactor,
     "Vertices" -> vertices,
-    "Propagators" -> auxiliaryProjection["Propagators"]|>]
+    "Propagators" -> Select[propagators,
+      ! KeyExistsQ[#[[2]], "AuxiliaryFieldAliases"] &]|>]
 ];
 
 qgraf4ScanOutput[

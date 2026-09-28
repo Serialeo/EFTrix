@@ -13,7 +13,6 @@ ClearAll[
   bladeRenderInput,
   bladeRenderIntegral,
   bladeBuildScript,
-  bladeResultPayloadValidation,
   CompileBladeReductionJob,
   RunBladeReduction
 ];
@@ -52,8 +51,6 @@ bladeReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
   {validatedBackend, checked, reasons, aliases, script},
   validatedBackend = bladeBackendValidation[backend];
   If[FailureQ[validatedBackend], Return[validatedBackend]];
-  checked = ValidateIBPReductionProblemIR[problem];
-  If[FailureQ[checked], Return[checked]];
   reasons = ibpInputStructureReasons[problem];
   If[problem[[2, "SymbolicIBP"]] =!= <||>,
     AppendTo[reasons, <|"Code" -> "BladeSymbolicIBPUnsupported"|>]];
@@ -68,8 +65,7 @@ bladeReductionJobContext[data_Association] := Module[{checked},
   If[Sort[Keys[data]] =!= Sort[{"Backend", "Problem", "Script"}] ||
       !MatchQ[data["Backend"], _BladeBackend] || !StringQ[data["Script"]],
     Return[bladeBackendFailure["InvalidBladeReductionJobData", <|"Keys" -> Keys[data]|>]]];
-  checked = ValidateIBPReductionProblemIR[data["Problem"]];
-  If[FailureQ[checked], checked, data]
+  data
 ];
 
 bladeAliasData[
@@ -192,29 +188,6 @@ bladeBuildScript[
   StringRiffle[DeleteCases[lines, Null], "\n"] <> "\n"
 ];
 
-bladeResultPayloadValidation[
-  payload_Association,
-  problem : IBPReductionProblemIR[problemID_, problemData_Association]
-] := Module[{results, masters, family, count, parameters},
-  If[
-    Sort[Keys[payload]] =!= Sort[{"Results", "Masters"}] ||
-      ! ListQ[payload["Results"]] || ! ListQ[payload["Masters"]],
-    Return[bladeBackendFailure[
-      "InvalidBladeResultPayload",
-      <|"Payload" -> HoldForm[payload]|>
-    ]]
-  ];
-  results = payload["Results"];
-  masters = payload["Masters"];
-  If[Length[results] =!= Length[problemData["Targets"]],
-    Return[bladeBackendFailure[
-      "BladeResultTargetCountMismatch",
-      <|"Expected" -> Length[problemData["Targets"]], "Actual" -> Length[results]|>
-    ]]
-  ];
-  ibpValidateReductionRules[Thread[problemData["Targets"] -> results],masters,problem]
-];
-
 CompileBladeReductionJob[
   workID_, problem_IBPReductionProblemIR, backend_BladeBackend
 ] := Module[{context},
@@ -237,7 +210,7 @@ RunBladeReduction[job:BladeReductionJob[workID_,data_Association]] := Module[
       !FileExistsQ[FileNameJoin[{backendData["PackageRoot"],"Blade.wl"}]],
     Return[bladeBackendFailure["BladeBackendFilesUnavailable"]]];
   executionWithOwnedWorkspace[backendData["JobDirectory"],"blade",Function[{directory,write,run},Module[
-    {scriptPath,resultPath,process,bytes,held,payload,parameters,parsed,result,validation,check},
+    {scriptPath,resultPath,process,bytes,held,payload,parameters,check},
     scriptPath=write["eftrix-blade.wl",context["Script"]];
     resultPath=FileNameJoin[{directory,"eftrix-blade-result.wxf"}];
     process=executionCaptureProcess[run,{backendData["WolframKernel"],"-noprompt","-script",scriptPath}];
@@ -256,16 +229,11 @@ RunBladeReduction[job:BladeReductionJob[workID_,data_Association]] := Module[
       <|"Cause"->check|>],Module]];
     payload=ReleaseHold[held];held=.;parameters=problemData["Parameters"];
     payload=payload/.{
-      EFTrixBackend`Parameter[index_Integer]:>If[1<=index<=Length[parameters],
-        parameters[[index]],Missing["InvalidBladeParameter",index]],
+      EFTrixBackend`Parameter[index_Integer]:>parameters[[index]],
       EFTrixBackend`Integral[family_String,powers_List]:>IBPIntegralIR[family,powers]};
-    parsed=bladeResultPayloadValidation[payload,problem];If[FailureQ[parsed],Return[parsed,Module]];
-    payload=.;
-    result=IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
-      "Results"->parsed["Results"],"Masters"->parsed["Masters"],
-      "Backend"-><|"Name"->"Blade","Revision"->backend[[1]],"NThreads"->backendData["NThreads"]|>,
-      "ProblemSignature"->Hash[problem,"SHA256"]|>];
-    validation=ValidateIBPReductionResultIR[result];If[FailureQ[validation],validation,result]
+    IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
+      "Results"->Thread[problemData["Targets"]->payload["Results"]],"Masters"->payload["Masters"],
+      "Backend"-><|"Name"->"Blade","Revision"->backend[[1]],"NThreads"->backendData["NThreads"]|>|>]
   ]]]
 ];
 

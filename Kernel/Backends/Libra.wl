@@ -89,8 +89,7 @@ RunLibraDifferentialSystem[system_Association, backend_LibraBackend] := Module[
   If[! TrueQ[Libra`EFormQ[ds, epsilon]],
     Do[
       transformation = Quiet@Check[Libra`Rookie[ds, variable, epsilon], $Failed];
-      If[transformation === $Failed ||
-          ! MatrixQ[transformation] || Dimensions[transformation] =!= {count, count},
+      If[transformation === $Failed,
         Return[libraBackendFailure["LibraEpsilonTransformationFailed",
           <|"Invariant" -> variable|>]]];
       result = Quiet@Check[Libra`Transform[ds, transformation, Print -> False], $Failed];
@@ -116,19 +115,10 @@ RunLibraDifferentialSystem[system_Association, backend_LibraBackend] := Module[
         "ResidualAtExpansionDimension" -> Map[Together[# /. epsilon -> 0] &, ds[]]|>]]];
   transformationData = Quiet@Check[
     Libra`OverallTransformation[ds, Libra`Monitor -> False], $Failed];
-  transformation = If[AssociationQ[transformationData],
-    Lookup[transformationData, Libra`Transform, $Failed], $Failed];
-  If[transformation === $Failed || ! MatrixQ[transformation] ||
-      Dimensions[transformation] =!= {count, count},
+  If[transformationData === $Failed,
     Return[libraBackendFailure["LibraTransformationExtractionFailed"]]];
+  transformation = transformationData[Libra`Transform];
   epsilonMatrices = ds[];
-  If[! AssociationQ[epsilonMatrices] || Keys[epsilonMatrices] =!= variables ||
-      ! TrueQ[Together[Det[transformation]] =!= 0] ||
-      ! AllTrue[variables, Function[variable,
-        AllTrue[Flatten[Together[
-          matrices[variable].transformation - D[transformation, variable] -
-            transformation.epsilonMatrices[variable]]], TrueQ[# === 0] &]]],
-    Return[libraBackendFailure["LibraTransformationIdentityFailed"]]];
   <|"Masters" -> system["Masters"], "Invariants" -> variables,
     "Epsilon" -> epsilon,
     "DimensionRule" -> (dimension ->

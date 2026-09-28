@@ -57,6 +57,12 @@ OPMCCurrentSoftSource = EFTSourceOperator["OPMC.O", <|
 |>];
 
 OPMCQuarkDGLAPSourceContract = SourceContract["OPMC.CurrentSoft", <|
+  "Presentation" -> <|"Name" -> "OPMC quark current-soft joint matrix element", "TeX" -> "G_q",
+    "Description" -> "Colour-averaged vacuum matrix element of the beam-factorized current-soft operator and its conjugate at transverse separation b, weighted by the quark DGLAP detector.",
+    "Definitions" -> {
+      "O=\\bar\\xi_{\\bar n} W_{\\bar n} Y_{\\bar n}^{\\dagger} Y_n",
+      "G_q=\\frac{1}{N_c}\\operatorname{Tr}_c\\langle 0|\\bar T\\, O^{\\dagger}(b)\\,\\mathcal D_q(b)\\,T\\,O(0)|0\\rangle"
+    }|>,
   "TInsertion" -> OperatorInsertion["OPMC.T", <|
     "Branch" -> "T", "Position" -> IRScalar[0], "Operator" -> OPMCCurrentSoftSource|>],
   "AntiTInsertion" -> OperatorInsertion["OPMC.AntiT", <|

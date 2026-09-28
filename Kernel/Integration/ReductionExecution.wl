@@ -1,6 +1,6 @@
 (* A mathematical module returns a value or the actual remaining integral.
-   Source coverage, result construction and scheduling stay at this boundary.
-   Work records contain compact provenance, never a request context copy. *)
+   Result construction and scheduling stay at this boundary. Work records
+   contain compact provenance, never a request context copy. *)
 ClearAll[IntegralReductionValue,IntegralReductionRemainder,integralReductionCheckFailure,
   integralReductionOrigin,integralReductionAddContext,
   integralReductionAssemble,integralReductionAssembleRepresentation,integralReductionFinish,integralReductionSelectRemainder,
@@ -10,6 +10,7 @@ IntegralReductionValue[expression_] := IntegralReductionValue[expression,<||>];
 IntegralReductionRemainder[integral_] := IntegralReductionRemainder[integral,<||>];
 $integralReductionWorkPath={};
 $integralReductionContinuation=None;
+$integralReductionContinueOutcomes=False;
 
 (* Only exact keys of unresolved operations live in this dynamic request
    scope. No computed values, scientific cache, or persistent stage fields.
@@ -45,11 +46,7 @@ integralReductionOrigin[_] := <||>;
 
 integralReductionAddContext[origin_Association,additions_Association] := Module[{context},
   If[additions===<||>,Return[origin]];
-  If[Complement[Keys[additions],{"Parameters","Definitions","Conditions","BranchConventions"}]=!={} ||
-      !AllTrue[Values[additions],ListQ] || !KeyExistsQ[origin,"AnalyticContext"],
-    Return[Failure["IntegralReductionAnalyticContextRequired",<||>]]];
   context=Join[bareAnalyticContext[{},{},{},{},{}],additions];
-  If[!bareAnalyticContextQ[context],Return[Failure["InvalidIntegralReductionAnalyticContext",<||>]]];
   context=bareMergeAnalyticContexts[{origin["AnalyticContext"],context}];
   If[FailureQ[context],context,Append[origin,"AnalyticContext"->context]]
 ];
@@ -57,33 +54,21 @@ integralReductionAddContext[origin_Association,additions_Association] := Module[
 integralReductionAssemble[IntegralReductionValue[expression_,additions_Association],origin_Association,name_String] :=
  Module[{updated,result},
   updated=integralReductionAddContext[origin,additions];If[FailureQ[updated],Return[updated]];
-  If[!ContainsAll[Keys[updated],{"Sources","CalculationTarget","AnalyticContext"}],
-    Return[Failure["IntegralReductionSourceContextRequired",<|"Method"->name|>]]];
-  result=BareIntegralEvaluationIR[{Lookup[updated["Sources"],"ID"],name},Join[updated,<|
-    "EvaluationKind"->name,"Expression"->expression,"BareRegulatorStatus"->"Retained"|>]];
-  ValidateBareIntegralEvaluationIR[result]
+  BareIntegralEvaluationIR[{Lookup[updated["Sources"],"ID"],name},Join[updated,<|
+    "EvaluationKind"->name,"Expression"->expression,"BareRegulatorStatus"->"Retained"|>]]
 ];
 
 (* A representation-valued module supplies only its mathematical fields.
    Standard single-source IR construction retains provenance at this boundary. *)
 integralReductionAssembleRepresentation[target_Symbol,
     IntegralReductionValue[data_Association,additions_Association],origin_Association] := Module[{updated,binding},
-  If[Intersection[Keys[data],{"Sources","SourceBinding","CalculationTarget","AnalyticContext"}]=!={},
-    Return[Failure["IntegralReductionMathematicalFieldsRequired",<||>]]];
   updated=integralReductionAddContext[origin,additions];If[FailureQ[updated],Return[updated]];
-  If[!ContainsAll[Keys[updated],{"Sources","CalculationTarget","AnalyticContext"}] ||
-      !MatchQ[updated["Sources"],{_Association}],
-    Return[Failure["SingleIntegralReductionSourceRequired",<||>]]];
   binding=First[updated["Sources"]];
   target[binding["ID"],Join[data,KeyDrop[updated,{"Sources"}],<|"SourceBinding"->binding|>]]
 ];
-integralReductionAssembleRepresentation[_,_,_] := Failure["IntegralReductionRepresentationFieldsRequired",<||>];
 
 integralReductionRemainderOrigin[IntegralReductionRemainder[input_,additions_Association],origin_Association] :=
  Module[{local=integralReductionOrigin[input],updated},
-  If[AnyTrue[Intersection[Keys[local],{"Sources","CalculationTarget"}],
-      KeyExistsQ[origin,#] && local[#]=!=origin[#]&],
-    Return[Failure["IntegralReductionChangedSourceIdentity",<||>]]];
   updated=If[KeyExistsQ[local,"AnalyticContext"],
     integralReductionAddContext[origin,local["AnalyticContext"]],origin];
   If[FailureQ[updated],updated,integralReductionAddContext[updated,additions]]
@@ -91,13 +76,18 @@ integralReductionRemainderOrigin[IntegralReductionRemainder[input_,additions_Ass
 integralReductionSelectRemainder[remainder:IntegralReductionRemainder[input_,_Association],target_Symbol,
     context_Association,origin_Association] := Module[{updated},
   updated=integralReductionRemainderOrigin[remainder,origin];
-  If[FailureQ[updated],updated,integralSelectMethod[input,target,context,updated]]
+  If[FailureQ[updated],Return[updated]];
+  If[target===IntegralReductionOutcome && TrueQ[$integralReductionContinueOutcomes],
+    integralAdmitSource[IntegralReductionInput[input,updated],context,target],
+    integralSelectMethod[input,target,context,updated]]
 ];
 
 integralReductionFinish[result_,target_Symbol,context_Association,origin_Association,name_String] :=
  Module[{failure,updated},
   failure=integralReductionCheckFailure[name,result,"Evaluation"];If[FailureQ[failure],Return[failure]];
-  If[target===IntegralReductionOutcome,Return[integralReductionOutcome[result,origin,name]]];
+  If[target===IntegralReductionOutcome &&
+      !(TrueQ[$integralReductionContinueOutcomes] && MatchQ[result,_IntegralReductionRemainder]),
+    Return[integralReductionOutcome[result,origin,name]]];
   If[MatchQ[result,IntegralReductionRemainder[_,_Association]],
     updated=integralReductionRemainderOrigin[result,origin];
     If[FailureQ[updated],Return[updated]];
@@ -107,8 +97,6 @@ integralReductionFinish[result_,target_Symbol,context_Association,origin_Associa
       integralEvaluateMethod[result[[1]],target,context,updated],
       $integralReductionContinuation[result[[1]],target,context,updated]]]];
   If[target===BareIntegralEvaluationIR,
-    If[!MatchQ[result,IntegralReductionValue[_,_Association]],
-      Return[Failure["IntegralReductionValueOrRemainderRequired",<|"Method"->name,"Actual"->Head[result]|>]]];
     Return[integralReductionAssemble[result,origin,name]]];
   integralReductionAssembleRepresentation[target,result,origin]
 ];

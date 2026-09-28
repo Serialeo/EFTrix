@@ -124,7 +124,13 @@ SCETIIReferenceModel = EFTModel[
       "FundamentalCasimir" -> IRScalarParameter["SCETII.CF", <|
         "Expression" -> IRScalar[SCETIICF], "Domain" -> Reals,
         "Assumptions" -> {SCETIICF > 0}, "MassDimension" -> 0,
-        "Presentation" -> <|"TeX" -> "C_F", "Name" -> "Fundamental quadratic Casimir"|>|>]
+        "Presentation" -> <|"TeX" -> "C_F", "Name" -> "Fundamental quadratic Casimir"|>|>],
+      (* Domain, assumptions and dimension are those of the default binding. *)
+      "RapidityScale" -> With[{binding = SCETIIBecherBellAnalyticBinding[[2]]},
+        IRScalarParameter["SCETII.nu", <|
+          "Expression" -> IRScalar[binding["Scale"]], "Domain" -> binding["ScaleDomain"],
+          "Assumptions" -> binding["ScaleAssumptions"], "MassDimension" -> binding["ScaleMassDimension"],
+          "Presentation" -> <|"TeX" -> "\\nu", "Name" -> "Rapidity-regulator scale"|>|>]]
     |>,
     "BulkPropagatorRules" -> $scetIIBulkPropagatorRules,
     "BulkVertexRules" -> $scetIIBulkVertexRules,

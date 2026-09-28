@@ -1,18 +1,14 @@
-(* Exact linear combinations over a declared rational coefficient field and
-   complete target/master closure. Backend adapters own parsing and convert
-   their native payloads to these current mathematical rules. *)
+(* Structural helpers for exact linear combinations of family integrals with
+   rational scalar coefficients. Backend adapters own parsing; their parsed
+   reduction rules are used as returned. *)
 ClearAll[
   ibpManifestRationalFunctionQ,
-  ibpAffineMasterDecomposition,
-  ibpExpandedAffineMasterDecomposition,
-  ibpReductionExpressionQ,
-  ibpValidateReductionRules
+  ibpAffineMasterDecomposition
 ];
 
 (* Exact rational functions are closed under addition, multiplication and
    integer powers. Recognize that manifest structure without first combining
-   a large numerator and denominator. Expressions outside this structural
-   form still use the complete coefficient-domain classifier below. *)
+   a large numerator and denominator. *)
 ibpManifestRationalFunctionQ[_Integer | _Rational, _List] := True;
 ibpManifestRationalFunctionQ[symbol_Symbol, parameters_List] :=
   MemberQ[parameters, symbol];
@@ -66,113 +62,4 @@ ibpAffineMasterDecomposition[expression_, variables_List] := Module[
     ]
   ];
   walk[expression]
-];
-
-(* Preserve the algebraic contract for expressions whose written form is not
-   affine but whose nonlinear master dependence cancels exactly. This path is
-   deliberately reached only after the structure-preserving walker fails, so
-   ordinary Kira output never pays for global expansion or CoefficientRules. *)
-ibpExpandedAffineMasterDecomposition[expression_, variables_List] := Module[
-  {expanded, monomials, count, constant, coefficients},
-  expanded = Quiet@Check[Expand[expression], $Failed];
-  If[expanded === $Failed || ! PolynomialQ[expanded, variables],
-    Return[$Failed, Module]
-  ];
-  monomials = Quiet@Check[CoefficientRules[expanded, variables], $Failed];
-  If[! ListQ[monomials] ||
-      AnyTrue[monomials, Total[First[#]] > 1 &],
-    Return[$Failed, Module]
-  ];
-  count = Length[variables];
-  constant = Total@Cases[
-    monomials, (powers_ -> coefficient_) /; Total[powers] === 0 :> coefficient
-  ];
-  coefficients = Table[
-    Total@Cases[
-      monomials, (powers_ -> coefficient_) /;
-        powers === UnitVector[count, index] :> coefficient
-    ],
-    {index, count}
-  ];
-  {constant, coefficients}
-];
-
-ibpReductionExpressionQ[
-  expression_,
-  family_String,
-  propagatorCount_Integer,
-  parameters_List
-] := Module[{integrals, variables, converted, decomposition, constant, coefficients},
-  If[! FreeQ[HoldComplete[expression], _Real | _Missing | _Failure | $Failed],
-    Return[False]
-  ];
-  integrals = DeleteDuplicates@Cases[expression, _IBPIntegralIR, {0, Infinity}];
-  If[
-    ! AllTrue[integrals, MatchQ[#, IBPIntegralIR[family, p_List] /;
-      Length[p] === propagatorCount && AllTrue[p, IntegerQ]] &],
-    Return[False]
-  ];
-  If[integrals === {}, Return[TrueQ[PossibleZeroQ[expression]], Module]];
-  variables = Table[Unique["ibpMaster",{Temporary}], Length[integrals]];
-  converted = expression /. Thread[integrals -> variables];
-  decomposition = ibpAffineMasterDecomposition[converted, variables];
-  If[decomposition === $Failed,
-    decomposition = ibpExpandedAffineMasterDecomposition[converted, variables]
-  ];
-  If[decomposition === $Failed, Return[False, Module]];
-  constant = decomposition[[1]];
-  coefficients = decomposition[[2]];
-  If[! TrueQ[PossibleZeroQ[constant]], Return[False, Module]];
-  AllTrue[
-    coefficients,
-    (ibpManifestRationalFunctionQ[#, parameters] ||
-      coefficientDomainRationalQ[#, parameters]) &
-  ]
-];
-
-ibpValidateReductionRules[
-  rules_,
-  masters_List,
-  problem : IBPReductionProblemIR[_, problemData_Association]
-] := Module[{targets, family, count, parameters, left, right, integrals},
-  targets = problemData["Targets"];
-  family = problemData["Family"];
-  count = Length[problemData["Propagators"]];
-  parameters = problemData["Parameters"];
-  If[
-    ! ListQ[rules] || ! AllTrue[rules, MatchQ[#, _Rule] &] ||
-      !DuplicateFreeQ[First/@rules] || !ContainsAll[First/@rules,targets],
-    Return[Failure[
-      "IBPReductionTargetsMismatch",
-      <|"ExpectedTargets" -> targets, "Rules" -> HoldForm[rules]|>
-    ]]
-  ];
-  If[
-    ! AllTrue[masters, MatchQ[#, IBPIntegralIR[family, p_List] /;
-      Length[p] === count && AllTrue[p, IntegerQ]] &],
-    Return[Failure[
-      "IBPMasterStructureInvalid",
-      <|"Masters" -> HoldForm[masters]|>
-    ]]
-  ];
-  Do[
-    left = rule[[1]];
-    right = rule[[2]];
-    If[
-      ! ibpReductionExpressionQ[right, family, count, parameters],
-      Return[Failure[
-        "IBPReductionCoefficientStructureInvalid",
-        <|"Target" -> left, "RightHandSide" -> HoldForm[right]|>
-      ], Module]
-    ];
-    integrals = DeleteDuplicates@Cases[right, _IBPIntegralIR, {0, Infinity}];
-    If[! ContainsAll[masters, integrals],
-      Return[Failure[
-        "IBPReductionUsesUndeclaredMaster",
-        <|"Target" -> left, "Integrals" -> integrals, "Masters" -> masters|>
-      ], Module]
-    ],
-    {rule, rules}
-  ];
-  <|"Results" -> rules, "Masters" -> masters|>
 ];

@@ -21,12 +21,9 @@ ibpSymbolicMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReductionR
   If[FailureQ[result],
     failure=result;
     partial=FirstCase[result,Failure["AnalyticBatchFailed",d_Association]:>d,None,{0,Infinity}];
-    raw=If[AssociationQ[partial] && IntegerQ[Lookup[partial,"Index",None]] &&
-        1<=partial["Index"]<=Length[inputs] && ListQ[Lookup[partial,"Values",None]] &&
-        Length[partial["Values"]]===partial["Index"]-1,partial["Values"],{}],raw=result];
+    raw=If[AssociationQ[partial],partial["Values"],{}],raw=result];
   Do[
-    value=If[FailureQ[failure],wolframAnalyticResult[inputs[[i]],raw[[i]]],raw[[i]]];
-    If[!FailureQ[value],value=ibpFamilyIntegralValue[problem,integrals[[i]],requirements,prepared[[i]],value]];
+    value=ibpFamilyIntegralValue[problem,integrals[[i]],requirements,prepared[[i]],raw[[i]]];
     If[FailureQ[value],failure=value;Break[]];
     If[value=!=None,AppendTo[values,value]],{i,Length[raw]}];
   If[FailureQ[failure],Failure["IBPMasterEvaluationFailed",<|

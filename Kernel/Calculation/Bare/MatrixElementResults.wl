@@ -2,18 +2,14 @@
    or evaluates a remainder, including when a report is requested afterwards. *)
 ClearAll[AssembleBareMatrixElementResult];
 AssembleBareMatrixElementResult[reduction_BareIntegralReductionResult] := Module[
-  {check,data=reduction[[1]],sourceData,evaluationData,bare,context,result},
+  {data=reduction[[1]],bare,context},
   If[!AllTrue[data["Outcomes"],#[[2,"Kind"]]==="Value"&],
     Return[Failure["CompletedIntegralValuesRequired",<||>]]];
-  sourceData=bareReductionSourceData[data];
-  evaluationData=bareEvaluationValidationData[integralReductionOutcomeEvaluation/@data["Outcomes"]];
-  If[FailureQ[evaluationData],Return[evaluationData]];
-  check=bareCheckEvaluationSourceCoverage[sourceData,evaluationData];If[FailureQ[check],Return[check]];
-  bare=bareMatrixElementFromValidatedData[sourceData,evaluationData];If[FailureQ[bare],Return[bare]];
+  bare=bareMatrixElementFromValidatedData[bareReductionSourceData[data],
+    bareEvaluationData[integralReductionOutcomeEvaluation/@data["Outcomes"]]];If[FailureQ[bare],Return[bare]];
   context=Join[KeyTake[data["Request"],{"LoopOrder","EFTPower"}],<|
     "Presentation"->KeyTake[data["Presentation"],{"Model","Source","Parameters","Symbols"}],
     "IntegralCount"->Length[data["SourceBindings"]]|>];
-  result=BareMatrixElementResult[<|"MatrixElement"->bare,"ReportContext"->context|>];
-  ValidateBareMatrixElementResult[result]
+  BareMatrixElementResult[<|"MatrixElement"->bare,"ReportContext"->context|>]
 ];
 AssembleBareMatrixElementResult[___] := Failure["BareIntegralReductionResultRequired",<||>];

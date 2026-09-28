@@ -163,7 +163,7 @@ fcBridgeNormal[IRMatrixElement[s_,ii_List,b_]] :=
 fcBridgeNormal[IRTrace[s_,b_]] := IRTrace[s,fcBridgeNormal[b]];
 fcBridgeNormal[IRNCProduct[s_,xx_List]] := Module[{x=fcBridgeNormal/@xx},
   Which[x==={},1,Length[x]===1,First[x],True,IRNCProduct[s,x]]];
-fcBridgeNormal[x_IBPIntegralIR] := fcBridgeCheck[ValidateIBPIntegralIR[x]];
+fcBridgeNormal[x_IBPIntegralIR] := x;
 fcBridgeNormal[x_?fcBridgeCoordinateQ] := x;
 fcBridgeNormal[x_?NumberQ] := x;
 fcBridgeNormal[x_Symbol] := (fcBridgeCheck[x];x);
@@ -381,7 +381,8 @@ fcBridgeDecode[expr_,data_Association] := Module[{dec,atom,vec,idx,spaceFor,clif
   dec[x_] /; Head[x]===fcBridgeHead["FeynAmpDenominator"] := Times@@(dec/@(List@@x));
   dec[x_] /; Head[x]===fcBridgeHead["GenericPropagatorDenominator"] :=
     IRScalarPropagatorDenominator[dec[x[[1]]],x[[2,1]],IRPolePrescription[x[[2,2]]]];
-  dec[x_] /; Head[x]===fcBridgeHead["GLI"] := fcBridgeCheck[ValidateIBPIntegralIR[IBPIntegralIR@@(List@@x)]];
+  dec[x_] /; Head[x]===fcBridgeHead["GLI"] := If[MatchQ[x,_[_String,{__Integer}]],
+    IBPIntegralIR@@(List@@x),fcBridgeFail["UnsupportedFeynCalcInputNode",<|"Node"->HoldForm[x]|>]];
   dec[x_] /; fcBridgeScalarHeadQ[Head[x]] := Head[x]@@(dec/@(List@@x));
   dec[x_] := fcBridgeFail["UnsupportedFeynCalcInputNode",<|"Node"->HoldForm[x]|>];
   native=Check[fcBridgeHead["FCI"][expr],$Failed];fcBridgeCheck[native];

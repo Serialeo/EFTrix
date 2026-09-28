@@ -218,8 +218,9 @@ ibpQuadraticPropagatorData[
 
 (* Kira's general-propagator syntax accepts scalar products that are linear
    in the integration momenta.  Keep their polynomial exactly as declared:
-   no sign or normalization is inferred from the eikonal prescription.  A
-   physical cut still needs an ordinary positive quadratic shell. *)
+   no sign or normalization is inferred from the eikonal prescription.
+   A linear cut is a scalar delta constraint. Its polynomial and normalization
+   are kept literally, just as for a quadratic reverse-unitarity cut. *)
 ibpKiraLoopDegree[polynomial_, loops_List] := Module[{rules},
   rules = Quiet@Check[CoefficientRules[Expand[polynomial], loops], $Failed];
   If[rules === $Failed || rules === {}, Return[Infinity]];
@@ -237,7 +238,7 @@ ibpKiraPropagatorData[
     Return[Join[quadratic, <|"Kind" -> "Quadratic"|>]]
   ];
   degree = ibpKiraLoopDegree[denominator, loops];
-  If[cut === 1,
+  If[cut === 1 && degree =!= 1,
     Return[Failure["KiraCutShellQuadraticRequired", <|
       "Propagator" -> denominator, "Cause" -> quadratic|>]]
   ];

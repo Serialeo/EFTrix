@@ -1,6 +1,6 @@
-(* Called after the source task boundary has validated the current task.
-   This projection omits the enclosing task and contribution metadata but keeps
-   Parameters, Regulators and SourceMomentumRouting as current nested records. *)
+(* The mathematical input of a source task. This projection omits the
+   enclosing task and contribution metadata but keeps Parameters, Regulators
+   and SourceMomentumRouting as current nested records. *)
 ClearAll[integralTaskMathematicalInput];
 integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module[{data=task[[2]]},
   <|"Expression"->data["Expression"],
@@ -20,9 +20,8 @@ integralTaskMathematicalInput[task_IntegralTaskIR,binding_Association] := Module
     "AnalyticContext"->bareAnalyticContext[{task},{},{},{},{}]|>
 ];
 
-(* Scalar integration stages retain parameter semantics, not the source task.
-   This boundary is called only after the task and any added scales are checked. *)
-ClearAll[integralParameterContext,integralParameterContextQ];
+(* Scalar integration stages retain parameter semantics, not the source task. *)
+ClearAll[integralParameterContext];
 integralParameterContext[input_Association,extraParameters_List] := Module[
   {context,parameters,assumptions,binding,bindingAssumptions={}},
   context=bareMergeAnalyticContexts[{input["AnalyticContext"],
@@ -40,28 +39,12 @@ integralParameterContext[input_Association,extraParameters_List] := Module[
     "RegulatorParameters"->input["Parameters"]["Declarations"]["Regulators"],
     "ParameterAssumptions"->assumptions,"BindingAssumptions"->bindingAssumptions|>
 ];
-integralParameterContextQ[data_Association] :=
-  ContainsAll[Keys[data],{"SourceBinding","CalculationTarget","AnalyticContext",
-    "RegulatorParameters","ParameterAssumptions","BindingAssumptions"}] &&
-  AssociationQ[data["SourceBinding"]] &&
-  Sort[Keys[data["SourceBinding"]]]==={"ID","Signature"} &&
-  IntegerQ[data["SourceBinding"]["Signature"]] && AssociationQ[data["CalculationTarget"]] &&
-  bareAnalyticContextQ[data["AnalyticContext"]] &&
-  AllTrue[Lookup[data,{"RegulatorParameters","ParameterAssumptions","BindingAssumptions"}],ListQ] &&
-  AllTrue[data["RegulatorParameters"],MatchQ[#,_IRScalarParameter]&];
-
 (* Compute structural discrimination once, without inspecting the expression
    or using physical labels. The exact role multiset is an optional narrower
    bucket for methods with coordinate-specific mathematical hypotheses. *)
 integralReductionStructureFields[Association] = {"CoordinateKinds","CoordinateRoles","CutCount","LoopCount"};
-integralReductionStructure[input_Association] := Module[{integration,variables,roles},
-  integration=Lookup[input,"Integration",None];
-  If[!AssociationQ[integration],Return[Failure["MathematicalIntegralDomainRequired",<||>]]];
-  variables=Lookup[integration,"Variables",None];
-  If[!MatchQ[variables,{___Association}] || !IntegerQ[Lookup[input,"CutCount",None]] || input["CutCount"]<0,
-    Return[Failure["MathematicalIntegralCoordinatesRequired",<||>]]];
-  roles=Lookup[#,"Role",None]&/@variables;
-  If[!MatchQ[roles,{___String}],Return[Failure["ExplicitIntegralCoordinateRolesRequired",<||>]]];
+integralReductionStructure[input_Association] := Module[{roles},
+  roles=Lookup[input["Integration"]["Variables"],"Role"];
   <|"CoordinateKinds"->roles,"CoordinateRoles"->roles,
     "CutCount"->input["CutCount"],"LoopCount"->Count[roles,"Integration"]|>
 ];

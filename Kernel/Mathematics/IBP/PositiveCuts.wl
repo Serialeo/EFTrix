@@ -162,7 +162,10 @@ ibpPositiveCutAngularInput[data_Association] := Join[
    endpoints, Holder bounds the angular product by the total positive power.
    The large-D margin also controls the cone boundary and vertex. This is a
    property of the original pushforward; it requires neither a stereographic
-   pole nor an auxiliary Euclidean loop integral.
+   pole nor an auxiliary Euclidean loop integral. A ratio that varies with
+   the external invariants enters strictly: its factor then has no zero on
+   the closed sphere anywhere in the open domain, so no invariant-dependent
+   zero surface lies inside it.
 
    Higher cut orders are distributions rather than Radon measures and must
    use the normalized cone family below, not this simple-shell bound. *)
@@ -176,15 +179,20 @@ ibpPositiveCutAngularDomain[data_Association] := Module[
   gram = data["AngularGram"]; projections = data["UncutProjections"];
   If[MemberQ[projections, 0], Return[None]];
   ratios = Together /@ (constants/projections);
-  If[! FreeQ[{ratios, data["ScaleFactors"], data["MomentumCoefficients"], dimension, powers},
+  If[! FreeQ[{data["ScaleFactors"], data["MomentumCoefficients"], dimension, powers},
       Alternatives @@ data["KinematicSymbols"]], Return[None]];
   indices = Range[Length[powers]];
   principalMinors = Together[Det[gram[[#, #]]]] & /@ Rest[Subsets[indices]];
   domain = data["RealityConditions"] && data["NonzeroDirections"] &&
     First[data["ScaleFactors"]] != 0 && And @@ (# > 0 & /@ Rest[data["ScaleFactors"]]) &&
-    Element[ratios, Reals] && And @@ (#^2 >= 1/4 & /@ ratios) &&
-    And @@ (Re[#] > 0 & /@ powers) &&
-    Re[dimension] > 6 + Length[powers] + 2 Total[Re /@ powers];
+    Element[ratios, Reals] && And @@ (If[FreeQ[#, Alternatives @@ data["KinematicSymbols"]],
+      #^2 >= 1/4, #^2 > 1/4] & /@ ratios) &&
+    (* Nonpositive integer powers are polynomial numerator factors. They
+       are bounded on the compact sphere and create no angular poles; keep
+       them in the actual kernel handed to the parameterization backend.
+       The absolute-power margin also bounds their external scale degree. *)
+    And @@ (If[IntegerQ[#] && # <= 0, True, Re[#] > 0] & /@ powers) &&
+    Re[dimension] > 6 + Length[powers] + 2 Total[Abs[Re[#]] & /@ powers];
   <|"Conditions"->(data["Conditions"] && domain && And@@(#>=0&/@principalMinors)),
     "ConvergenceDomain"->domain|>
 ];

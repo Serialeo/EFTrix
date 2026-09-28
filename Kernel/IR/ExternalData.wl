@@ -9,7 +9,6 @@ ClearAll[
   irExternalVectorValidation,
   ValidateIRScalarParameter,
   ValidateIRExternalVector,
-  irScalarParameterExpressionResolved,
   IRScalarParameterExpression
 ];
 
@@ -56,17 +55,12 @@ ValidateIRScalarParameter[parameter_] := Failure[
   <|"Parameter" -> HoldForm[parameter]|>
 ];
 
-irScalarParameterExpressionResolved[
-  IRScalarParameter[_, data_Association]
-] := data["Expression"];
+(* Declarations are validated once where the user supplies them. *)
+IRScalarParameterExpression[IRScalarParameter[_, data_Association]] := data["Expression"];
 
-IRScalarParameterExpression[parameter_] := Module[{validated},
-  validated = ValidateIRScalarParameter[parameter];
-  If[
-    FailureQ[validated],
-    validated,
-    irScalarParameterExpressionResolved[validated]
-  ]
+IRScalarParameterExpression[parameter_] := Failure[
+  "InvalidIRScalarParameter",
+  <|"Parameter" -> HoldForm[parameter]|>
 ];
 
 irExternalVectorValidation[space_, data_Association] := Module[{missing},

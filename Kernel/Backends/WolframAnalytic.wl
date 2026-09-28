@@ -1,27 +1,29 @@
 (* One isolated general symbolic engine. Explicitly configured packages
    parameterize ordinary integrals, evaluate fractional integral operators,
    and reduce contiguous hypergeometric functions inside this same process. *)
-ClearAll[wolframAnalyticBackendValidation,wolframAnalyticRun,wolframAnalyticBatch,
-  wolframAnalyticResult,
+ClearAll[wolframAnalyticBackendValidation,wolframAnalyticRun,wolframAnalyticBatch,wolframAnalyticLogDirectory,
   wolframIntegrateParameters, wolframScalarExpression, wolframScalarNative,
   wolframScalarIntegralData, wolframInvariantMomentumData,
-  wolframInvariantMomentumWeight];
+  wolframInvariantMomentumWeight, wolframInvariantMeasureKernel,
+  wolframInvariantLinearWeight];
 $wolframAnalyticRunner = FileNameJoin[{DirectoryName[$InputFileName],
   "WolframAnalytic", "Runner.wl"}];
 
 wolframAnalyticBackendValidation[
     backend : WolframAnalyticBackend[version_String, data_Association]] := Module[
-  {required = {"WolframKernel", "JobDirectory"}, packages, limit},
+  {required = {"WolframKernel", "JobDirectory"}, packages, limit,logDirectory},
   packages = Lookup[data, "Packages", <||>];
   limit = Lookup[data, "TimeConstraint", Infinity];
+  logDirectory=Lookup[data,"LogDirectory",None];
   If[StringTrim[version] === "" || ! ContainsAll[Keys[data], required] ||
-      Complement[Keys[data], Join[required, {"Packages", "TimeConstraint"}]] =!= {} ||
+      Complement[Keys[data], Join[required, {"Packages", "TimeConstraint", "LogDirectory"}]] =!= {} ||
       ! AllTrue[Lookup[data, required], StringQ] ||
       ! FileExistsQ[data["WolframKernel"]] || ! DirectoryQ[data["JobDirectory"]] ||
       ! AssociationQ[packages] || Complement[Keys[packages],
         {"FeynCalc", "HYPERDIRE", "SpecialFunctions"}] =!= {} ||
       ! AllTrue[Values[packages], StringQ] ||
-      ! (limit === Infinity || (NumberQ[limit] && TrueQ[limit > 0])),
+      ! (limit === Infinity || (NumberQ[limit] && TrueQ[limit > 0])) ||
+      !(logDirectory===None || (StringQ[logDirectory] && DirectoryQ[logDirectory])),
     Return[Failure["InvalidWolframAnalyticBackend", <||>]]];
   If[! AllTrue[Values[packages], FileExistsQ],
     Return[Failure["AnalyticPackageUnavailable", <|
@@ -29,6 +31,8 @@ wolframAnalyticBackendValidation[
   backend
 ];
 wolframAnalyticBackendValidation[_] := Failure["InvalidWolframAnalyticBackend", <||>];
+wolframAnalyticLogDirectory[backend_WolframAnalyticBackend] := Lookup[backend[[2]],"LogDirectory",None];
+wolframAnalyticLogDirectory[_] := None;
 
 (* A finite batch has one owner, process and deadline. Common mathematical
    fields are transmitted once; item order and independent conditions are
@@ -42,30 +46,6 @@ wolframAnalyticBatch[inputs_List,backend_WolframAnalyticBackend] := Module[{keys
     "Inputs"->(KeyDrop[#,keys]&/@inputs)|>,backend]
 ];
 
-wolframAnalyticResult[input_Association,result_] := Module[{inputs,checked,completed},
-  If[FailureQ[result],Return[result]];
-  If[result===$Failed,Return[Failure["AnalyticResultUnavailable",<||>]]];
-  If[input["Operation"]==="Batch",
-    inputs=input["Inputs"];
-    If[!ListQ[result] || Length[result]=!=Length[inputs],
-      Return[Failure["AnalyticBatchCoverageMismatch",<||>]]];
-    Do[checked=wolframAnalyticResult[Join[input["CommonInput"],inputs[[i]]],result[[i]]];
-      If[FailureQ[checked],Return[checked,Module]],{i,Length[inputs]}];Return[result]];
-  If[result===None,Return[None]];
-  If[MemberQ[{"DifferentialEquations","BoundaryDifferentialEquations"},input["Operation"]],
-    If[!ListQ[result] || Length[result]=!=Length[input["Functions"]],
-      Return[Failure["AnalyticDifferentialCoverageMismatch",<||>]]];
-    completed=DeleteCases[result,None];
-    If[!AllTrue[completed,completedFamilyIntegralExpressionQ] || !FreeQ[completed,_Real] ||
-        !ContainsAll[Complement[analyticExpressionScalarSymbols[Values[input]],input["Functions"]],
-          analyticExpressionScalarSymbols[completed]],
-      Return[Failure["InvalidWolframAnalyticResult",<|"Result"->result|>]]];
-    Return[If[completed==={},None,result]]];
-  If[!completedFamilyIntegralExpressionQ[result] || !FreeQ[result,_Real] ||
-      !ContainsAll[analyticExpressionScalarSymbols[Values[input]],analyticExpressionScalarSymbols[result]],
-    Failure["InvalidWolframAnalyticResult",<|"Result"->result|>],result]
-];
-
 wolframAnalyticRun[input_Association, backend_WolframAnalyticBackend] := Module[
   {checked, data},
   checked = wolframAnalyticBackendValidation[backend];
@@ -74,13 +54,19 @@ wolframAnalyticRun[input_Association, backend_WolframAnalyticBackend] := Module[
   executionWithOwnedWorkspace[data["JobDirectory"], "analytic",
     Function[{directory, write, run}, Module[{request, process, path, result},
       request = Join[input, <|"Version" -> backend[[1]],
-        "Packages" -> Lookup[data, "Packages", <||>]|>];
+        "Packages" -> Lookup[data, "Packages", <||>],
+        "LogDirectory"->Lookup[data,"LogDirectory",None],
+        "LogContext"->Join[$executionLogContext,Lookup[input,"LogContext",<||>]],
+        "CallerPID"->$ProcessID,"CallerSpan"->$executionLogParent|>];
       If[Quiet@Check[Export[FileNameJoin[{directory, "request.wxf"}], request, "WXF"],
           $Failed] === $Failed,
         Return[Failure["AnalyticRequestWriteFailed", <||>], Module]];
-      process = executionCaptureProcess[run,
-        {data["WolframKernel"], "-noinit", "-script", $wolframAnalyticRunner},
-        Lookup[data, "TimeConstraint", Infinity]];
+      process = Block[{$executionLogDirectory=Lookup[data,"LogDirectory",None]},
+        executionLogSpan["AnalyticProcess",<|"RequestDirectory"->directory,
+            "RequestOperation"->input["Operation"]|>,
+          executionCaptureProcess[run,
+            {data["WolframKernel"], "-noinit", "-script", $wolframAnalyticRunner},
+            Lookup[data, "TimeConstraint", Infinity]]]];
       If[FailureQ[process], Return[Failure["AnalyticBackendFailed",
         <|"Operation" -> input["Operation"], "Cause" -> process|>], Module]];
       path = FileNameJoin[{directory, "result.wxf"}];
@@ -89,7 +75,7 @@ wolframAnalyticRun[input_Association, backend_WolframAnalyticBackend] := Module[
         Return[Failure["AnalyticProcessFailed", <|"ExitCode" -> process["ExitCode"],
           "Cause" -> result, "StandardError" -> process["StandardError"],
           "StandardOutput" -> process["StandardOutput"]|>], Module]];
-      wolframAnalyticResult[input,result]
+      If[result===$Failed,Failure["AnalyticResultUnavailable",<||>],result]
     ]]]
 ];
 
@@ -114,15 +100,21 @@ wolframScalarExpression[value_] := Module[{converted = wolframScalarNative[value
    coordinates. Abbreviate exactly these known scalar objects and restore
    them in the result; an unsupported tensor or coordinate-dependent vector
    expression is never silently treated as a constant. *)
-wolframScalarIntegralData[expression_, variables_List, conditions_] := Module[
+wolframScalarIntegralData[expression_, variables_List, conditions_,domains_List:{}] := Module[
   {converted, constants, symbols, rules, scalar, assumptions},
   (* Prescription zero explicitly declares an ordinary scalar denominator.
      Nonzero prescriptions cannot be replaced by a scalar product. *)
-  converted = {expression, conditions} /. IRTensor[_, {},
+  converted = {expression, conditions,domains} /. {
+    IRPropagatorDenominator[p_, mass_, power_Integer, IRPolePrescription[0]] :>
+      IRPower[ReduceLorentzAlgebraIR[loopScalarDenominatorIRPolynomial[
+        IRPropagatorDenominator[p, mass, 1, IRPolePrescription[0]]]], -power],
+    IRScalarPropagatorDenominator[base_, power_Integer, IRPolePrescription[0]] :>
+      IRPower[base, -power],
+    IRTensor[_, {},
       {left_, right_, IRPolePrescription[0]}, data_Association] /;
         Lookup[data, "AlgebraRole", None] === "LinearDenominator" &&
         MatchQ[Lookup[data, "TensorSpace", None], _IRAlgebraSpace] :>
-      ReduceLorentzAlgebraIR[IRScalarProduct[data["TensorSpace"], left, right]];
+      ReduceLorentzAlgebraIR[IRScalarProduct[data["TensorSpace"], left, right]]};
   If[! FreeQ[converted, _Failure], Return[First@Cases[converted, _Failure, Infinity]]];
   constants = DeleteDuplicates@Cases[converted,
     value : (_IRScalarProduct | _IRPositiveEnergyTheta) /;
@@ -140,6 +132,7 @@ wolframScalarIntegralData[expression_, variables_List, conditions_] := Module[
   assumptions = wolframScalarNative[converted[[2]] /. rules];
   If[scalar === None || ! analyticConditionStructureQ[assumptions], Return[None]];
   <|"Expression" -> scalar, "Conditions" -> assumptions,
+    "Domains" -> wolframScalarNative[converted[[3]]/.rules],
     "RestoreRules" -> Thread[symbols -> constants]|>
 ];
 
@@ -172,6 +165,31 @@ wolframInvariantMomentumWeight[value_, momentum_, directions_List] := Module[{ve
     0, None]
 ];
 
+(* A linear form rescales by one weight when all its scalar products do. *)
+wolframInvariantLinearWeight[form_, momentum_, directions_List] := Module[{products, weights},
+  products = DeleteDuplicates@Cases[form, _IRScalarProduct, {0, Infinity}];
+  If[products === {}, Return[0]];
+  weights = wolframInvariantMomentumWeight[#, momentum, directions] & /@ products;
+  If[MemberQ[weights, None] || ! SameQ @@ weights, None, First[weights]]
+];
+
+(* The momentum measure is linear: an expression whose every additive term
+   carries it exactly once is the measure times the remaining kernel. *)
+wolframInvariantMeasureKernel[expression_, measure_] := Which[
+  expression === measure, IRScalar[1],
+  MatchQ[expression, IRSum[_List]],
+    With[{terms = wolframInvariantMeasureKernel[#, measure] & /@ expression[[1]]},
+      If[MemberQ[terms, $Failed], $Failed, canonicalizeIRSum[terms]]],
+  MatchQ[expression, IRProduct[_List]],
+    With[{positions = Flatten@Position[expression[[1]], factor_ /; ! FreeQ[factor, measure], {1},
+        Heads -> False]},
+      If[Length[positions] =!= 1, $Failed,
+        With[{inner = wolframInvariantMeasureKernel[expression[[1, First[positions]]], measure]},
+          If[inner === $Failed, $Failed,
+            canonicalizeIRProduct[ReplacePart[expression[[1]], First[positions] -> inner]]]]]],
+  True, $Failed
+];
+
 (* Preserve the meromorphic full-d^D p functional specified by dimensional
    regularization: replacing it by an ordinary improper coordinate integral
    would not supply the same prescription for a divergent boost orbit.
@@ -186,9 +204,10 @@ wolframInvariantMomentumWeight[value_, momentum_, directions_List] := Module[{ve
    Source reconstruction already supplies the full supported master families;
    their thresholds, poles and principal powers are not specialized here. *)
 wolframInvariantMomentumData[input_Association] := Module[
-  {records, record, momentum, dimension, factors, measures, integrals, integral,
+  {records, record, momentum, dimension, factors, measure, integrals, integral,
    variables = {}, domains = {}, properties = <||>, kernel, native, directions,
-   gram, normalization, regulators, weights, assumptions,validity,boundScalars,conditional},
+   gram, normalization, regulators, weights, assumptions,validity,boundScalars,conditional,
+   denominators, denominatorSymbols, denominatorWeights},
   records = Lookup[input["Integration"], "Variables", {}];
   If[Length[records] =!= 1, Return[None]];
   record = First[records]; momentum = record["Variable"];
@@ -198,16 +217,16 @@ wolframInvariantMomentumData[input_Association] := Module[
       ! MatchQ[momentum, IRMomentum[_IRDummyMomentum, _IRAlgebraSpace]] ||
       Lookup[input, "ResidualConstraints", {}] =!= {} ||
       Lookup[input["Integration"], "SupportFactors", {}] =!= {}, Return[None]];
-  factors = If[Head[input["Expression"]] === IRProduct, input["Expression"][[1]],
-    {input["Expression"]}];
-  measures = Cases[factors, t : IRTensor[_, {}, {p_}, data_Association] /;
-    p === momentum && Lookup[data, "AlgebraRole", None] === "MomentumMeasure" &&
-      Lookup[data, "MomentumSpace", None] === momentum[[2]] &&
-      coefficientDomainToOrdinary[Lookup[data, "Dimension", None]] ===
-        coefficientDomainToOrdinary[dimension] :> t];
-  If[Length[measures] =!= 1 || input["Integration"]["Measure"] =!= First[measures], Return[None]];
-  factors = loopScalarRemoveFactorOnce[factors, First[measures]];
-  integrals = Cases[input["Expression"], _IRDeclaredIntegral, {0, Infinity}];
+  measure = input["Integration"]["Measure"];
+  If[! MatchQ[measure, IRTensor[_, {}, {p_}, data_Association] /;
+      p === momentum && Lookup[data, "AlgebraRole", None] === "MomentumMeasure" &&
+        Lookup[data, "MomentumSpace", None] === momentum[[2]] &&
+        coefficientDomainToOrdinary[Lookup[data, "Dimension", None]] ===
+          coefficientDomainToOrdinary[dimension]], Return[None]];
+  kernel = wolframInvariantMeasureKernel[input["Expression"], measure];
+  If[kernel === $Failed, Return[None]];
+  factors = If[Head[kernel] === IRProduct, kernel[[1]], {kernel}];
+  integrals = Cases[kernel, _IRDeclaredIntegral, {0, Infinity}];
   If[Length[integrals] > 1, Return[None]];
   If[integrals =!= {},
     integral = First[integrals];
@@ -220,6 +239,19 @@ wolframInvariantMomentumData[input_Association] := Module[
         ! FreeQ[{domains, properties}, momentum], Return[None]];
     factors = Append[loopScalarRemoveFactorOnce[factors, integral], kernel]];
   kernel = canonicalizeIRProduct[factors];
+  (* IROnShellDelta[p, m] is delta(p.p - m^2). A linear denominator v.x +- i0
+     rescales with v.x: a positive factor leaves its prescription unchanged,
+     so each one is a scalar object carrying the weight of its linear form. *)
+  kernel = kernel /. IROnShellDelta[p_, m_] :> IRDelta[IRSum[{
+    IRScalarProduct[FirstCase[p, IRMomentum[_, space_IRAlgebraSpace] :> space, momentum[[2]],
+      {0, Infinity}], p, p], IRProduct[{IRScalar[-1], IRPower[m, IRScalar[2]]}]}]];
+  denominators = DeleteDuplicates@Cases[kernel,
+    t : IRTensor[_, {}, {_, _, IRPolePrescription[s_ /; s =!= 0]}, data_Association] /;
+      Lookup[data, "AlgebraRole", None] === "LinearDenominator" &&
+        Lookup[data, "TensorSpace", None] === momentum[[2]], {0, Infinity}];
+  denominatorSymbols = Table[Unique["EFTrix`Private`linearDenominator$", {Temporary}],
+    Length[denominators]];
+  kernel = kernel /. Thread[denominators -> (IRScalar /@ denominatorSymbols)];
   assumptions = Lookup[input, "Assumptions", True] && And @@
     Lookup[Lookup[input, "AnalyticContext", <||>], "Conditions", {}];
   native = wolframScalarIntegralData[kernel, variables, assumptions];
@@ -227,10 +259,10 @@ wolframInvariantMomentumData[input_Association] := Module[
   conditional=analyticIntegralKernel[native["Expression"],variables,domains,native["Conditions"]];
   If[conditional===None || FailureQ[conditional],Return[conditional]];
   validity=Last[conditional];
-  boundScalars=First/@Select[native["RestoreRules"],!FreeQ[Last[#],momentum]&];
+  boundScalars=Join[First/@Select[native["RestoreRules"],!FreeQ[Last[#],momentum]&],denominatorSymbols];
   If[!FreeQ[validity,Alternatives@@boundScalars],Return[None]];
   native=Join[native,<|"Expression"->First[conditional],"Conditions"->(native["Conditions"]&&validity)|>];
-  directions = DeleteDuplicates@Cases[native["RestoreRules"],
+  directions = DeleteDuplicates@Cases[{native["RestoreRules"], denominators},
     IRMomentum[_IRLightConeDirection, space_] /; space === momentum[[2]], Infinity];
   If[Length[directions] =!= 2, Return[None]];
   gram = Table[coefficientDomainToOrdinary[ReduceLorentzAlgebraIR[
@@ -241,7 +273,9 @@ wolframInvariantMomentumData[input_Association] := Module[
         Assumptions -> assumptions]], Return[None]];
   weights = wolframInvariantMomentumWeight[Last[#], momentum, directions] & /@
     native["RestoreRules"];
-  If[MemberQ[weights, None], Return[None]];
+  denominatorWeights = wolframInvariantLinearWeight[ReduceLorentzAlgebraIR[
+    IRScalarProduct[momentum[[2]], #[[3, 1]], #[[3, 2]]]], momentum, directions] & /@ denominators;
+  If[MemberQ[Join[weights, denominatorWeights], None], Return[None]];
   regulators = Union@Flatten[analyticExpressionScalarSymbols /@
     input["Parameters"]["Declarations"]["Regulators"]];
   If[Intersection[regulators, analyticExpressionScalarSymbols[dimension]] === {}, Return[None]];
@@ -250,8 +284,10 @@ wolframInvariantMomentumData[input_Association] := Module[
         _Conjugate | _Arg) /; ! FreeQ[f, Alternatives @@ regulators]], Return[None]];
   <|"Operation" -> "InvariantMomentumIntegral", "Expression" -> native["Expression"],
     "Coordinates" -> variables, "Domains" -> domains, "ParameterMeasure" -> properties,
-    "ScalarWeights" -> Thread[(First /@ native["RestoreRules"]) -> weights],
-    "ScalarObjects" -> native["RestoreRules"], "Dimension" -> dimension,
+    "ScalarWeights" -> Join[Thread[(First /@ native["RestoreRules"]) -> weights],
+      Thread[denominatorSymbols -> denominatorWeights]],
+    "ScalarObjects" -> Join[native["RestoreRules"], Thread[denominatorSymbols -> denominators]],
+    "Dimension" -> dimension,
     "MomentumDomain" -> record["Domain"], "NullGramMatrix" -> gram,
     "Regulators" -> regulators, "Conditions" -> native["Conditions"],"ResultConditions"->validity,
     "EFTrixSource" -> FileNameJoin[{$EFTrixKernelDirectory, "EFTrix.wl"}]|>

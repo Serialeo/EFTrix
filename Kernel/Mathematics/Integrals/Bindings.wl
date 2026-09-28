@@ -2,9 +2,9 @@
    bounds but not their own endpoints. Both the in-process integral collector
    and isolated quadrature runner load this same implementation; there is no
    evaluator state here. The replacement coordinates must be fresh. *)
-ClearAll[integralRenameBound,integralRenameDeclared];
+ClearAll[integralRenameBound,integralRenameDeclared,integralSameBoundQ];
 integralRenameBound[expression_,rules_List] := Module[
-  {head=Head[expression],parts,local=rules,iterators={},bound,replacement,limits,variables,domains={}},
+  {head=Head[expression],parts,local=rules,iterators={},bound,replacement,limits,variables,domains={},specifications,options},
   replacement=SelectFirst[rules,First[#]===expression&,None];
   If[replacement=!=None,Return[Last[replacement]]];
   If[AtomQ[expression],Return[expression]];
@@ -15,12 +15,15 @@ integralRenameBound[expression_,rules_List] := Module[
       local=Select[local,First[#]=!=variables[[i]]&],{i,Length[variables]}];
     Return[EFTrix`IRDeclaredIntegral[variables,domains,integralRenameBound[parts[[3]],local],
       Map[integralRenameBound[#,local]&,parts[[4]]]]]];
+  specifications=If[parts==={},{},TakeWhile[Rest[parts],!MatchQ[#,_Rule|_RuleDelayed]&]];
+  options=If[parts==={},{},Drop[parts,1+Length[specifications]]];
   If[MemberQ[{Integrate,Sum,Product,Inactive[Integrate],Inactive[Sum],Inactive[Product]},head] &&
-      Length[parts]>1 && AllTrue[Rest[parts],ListQ[#] && Length[#]>0&],
+      specifications=!={} && AllTrue[specifications,ListQ[#] && Length[#]>0&],
     Do[bound=First[iterator];
       AppendTo[iterators,Prepend[integralRenameBound[Rest[iterator],local],bound]];
-      local=Select[local,First[#]=!=bound&],{iterator,Rest[parts]}];
-    Return[head@@Prepend[iterators,integralRenameBound[First[parts],local]]]];
+      local=Select[local,First[#]=!=bound&],{iterator,specifications}];
+    Return[head@@Join[{integralRenameBound[First[parts],local]},iterators,
+      integralRenameBound[options,local]]]];
   If[MemberQ[{Integrate,Inactive[Integrate]},head] && Length[parts]>=2 &&
       MatchQ[parts[[2]],Element[{__Symbol},_]],
     variables=parts[[2,1]];local=Select[local,!MemberQ[variables,First[#]]&];
@@ -56,4 +59,20 @@ integralRenameDeclared[integral_EFTrix`IRDeclaredIntegral,variables_List] := Mod
     AppendTo[rules,integral[[1,i]]->variables[[i]]],{i,Length[variables]}];
   EFTrix`IRDeclaredIntegral[variables,domains,integralRenameBound[integral[[3]],rules],
     Map[integralRenameBound[#,rules]&,integral[[4]]]]
+];
+
+(* A route has made no change when only its dummy coordinates were renamed.
+   The coordinate pool belongs to this comparison, never to a saved result. *)
+integralSameBoundQ[left_,right_] := Module[{pool=<||>,normalize},
+  normalize[expression_,depth_] := Module[{key,variables,renamed},
+    If[AtomQ[expression],Return[expression]];
+    If[Head[expression]===EFTrix`IRDeclaredIntegral,
+      key={depth,Length[expression[[1]]]};
+      If[!KeyExistsQ[pool,key],AssociateTo[pool,key->
+        Table[Unique["integralCoordinate$",{Temporary}],Length[expression[[1]]]]]];
+      variables=pool[key];renamed=integralRenameDeclared[expression,variables];
+      Return[Map[normalize[#,depth+1]&,renamed]]];
+    Map[normalize[#,depth]&,expression]
+  ];
+  SameQ[normalize[left,0],normalize[right,0]]
 ];

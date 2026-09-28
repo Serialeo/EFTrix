@@ -43,7 +43,7 @@ executionReleaseWorkerStage[kernels_List] := executionWorkerExchange[kernels,
 
 WithExecutionSession[settings_Association,body_] := Module[
   {workers,workerThreads,controllerThreads,cleanupSeconds,initSeconds,
-   existing={},owned={},launchAttempted=False,launchComplete=False,saved=None,cleanup=True,restored=True,outcome,initialized,launched,identity,fail,tag=Unique["executionSession",{Temporary}]},
+   existing={},owned={},launchAttempted=False,launchComplete=False,saved=None,cleanup=True,restored=True,outcome,initialized,launched,fail,tag=Unique["executionSession",{Temporary}]},
   fail[cause_] := Throw[cause,tag];
   If[$KernelID=!=0 || AssociationQ[$executionSession],Return[Failure["ControllerExecutionSessionRequired",<||>]]];
   If[Complement[Keys[settings],{"ParallelWorkers","WorkerThreads","ControllerThreads",
@@ -68,10 +68,7 @@ WithExecutionSession[settings_Association,body_] := Module[
             (# /.("ParallelOptions"/.SystemOptions["ParallelOptions"]))===controllerThreads&],
           fail[Failure["ControllerThreadControlUnavailable",<||>]]]];
       If[workers>1,
-        If[!AssociationQ[$EFTrixLoadedSourceIdentity] ||
-            $EFTrixLoadedSourceIdentity=!=eftCurrentSourceIdentity[],
-          fail[Failure["ParallelSourceReloadRequired",<||>]]];
-        identity=$EFTrixLoadedSourceIdentity;existing=Kernels[];
+        existing=Kernels[];
         SetSystemOptions["ParallelOptions"->{"RelaunchFailedKernels"->False,"RecoveryMode"->"Abandon"}];
         launchAttempted=True;
         launched=TimeConstrained[Check[LaunchKernels[workers,ProgressReporting->False],$Failed],initSeconds,$Failed];
@@ -79,7 +76,7 @@ WithExecutionSession[settings_Association,body_] := Module[
         If[launched===$Failed || Length[owned]=!=workers,
           fail[Failure["ParallelWorkerLaunchIncomplete",<|"RequestedWorkers"->workers,"OwnedWorkerCount"->Length[owned]|>]]];
         initialized=executionWorkerExchange[owned,
-          Function[k,executionInitializeWorker[k,$EFTrixKernelDirectory,identity,workerThreads]],"Initialized",initSeconds];
+          Function[k,executionInitializeWorker[k,$EFTrixKernelDirectory,workerThreads]],"Initialized",initSeconds];
         If[FailureQ[initialized],fail[initialized]]];
       $executionSession=<|"ParallelWorkers"->workers,"Kernels"->owned,"Failed"->False,
         "CleanupTimeSeconds"->cleanupSeconds,"InitializationTimeSeconds"->initSeconds|>;
