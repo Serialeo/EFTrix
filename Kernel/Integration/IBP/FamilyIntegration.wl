@@ -3,8 +3,13 @@
    no candidate reaches into another candidate's private implementation. *)
 ClearAll[ibpWithFamilyIntegration,ibpFamilyIntegralInput,ibpFamilyIntegralInputData,ibpFamilyIntegralValue];
 ibpWithFamilyIntegration[problem_IBPReductionProblemIR,conditions_,body_Function] :=
-  ibpWithPositiveCutGeometry[problem,Function[coordinate,Module[{geometry=Automatic,gram},
-    gram[] := If[geometry===Automatic,geometry=ibpFamilyScalarGeometry[problem,conditions],geometry];
+  ibpWithPositiveCutGeometry[problem,Function[coordinate,Module[{geometry=<||>,gram},
+    gram[integral_IBPIntegralIR] := Module[{powers,active,key},
+      powers=ibpIntegralEffectivePowers[integral,problem[[2]]];
+      active=Union[Flatten@Position[problem[[2,"Cut"]],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];
+      key=With[{indices=active},HoldComplete[indices]];
+      If[!KeyExistsQ[geometry,key],AssociateTo[geometry,key->ibpFamilyScalarGeometry[problem,conditions,active]]];
+      geometry[key]];
     WithCleanup[body[coordinate,gram],Clear[geometry,gram]]
   ]]];
 
@@ -30,7 +35,7 @@ ibpFamilyIntegralInputData[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     input=If[coordinates===None,None,ibpPositiveCutIntegralData[coordinates,Lookup[backend[[2]],"Packages",<||>]]];
     If[FailureQ[input],Return[input]];
     If[!AssociationQ[input] || !KeyExistsQ[input,"ConvergenceDomain"],
-      g=gram[];If[g===None || FailureQ[g],Return[g]];
+      g=gram[integral];If[g===None || FailureQ[g],Return[g]];
       sectors=ibpFamilyCutInput[problem,integral,And@@requirements["KinematicConditions"],g];
       If[sectors===None || FailureQ[sectors],Return[sectors]];
       Return[<|"Input"->If[Length[sectors]===1,KeyDrop[First[sectors],"Support"],

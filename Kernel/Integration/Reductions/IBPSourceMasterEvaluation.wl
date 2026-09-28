@@ -34,7 +34,7 @@ ibpSourceMasterEvaluationPrepare[input_IBPSourceEvaluationRemainderIR,context_As
 
 ibpSourceMasterCollectionPrepare[prepared_List] := Module[
   {invariants,inventory,classes,items={},groups,requirements,member,source,pidx,problem,records,known,
-   reduction,indices,ruleData,values,conditions,forward,event},
+   reduction,indices,ruleData,values,conditions,forward,event,masterCounts,plan},
   invariants=ibpCommonFamilyInvariants[Lookup[prepared,"Projection"]];
   inventory=BuildIBPFamilyInventory[invariants["Projections"]];If[FailureQ[inventory],Return[inventory]];
   classes=inventory[[2,"Classes"]];
@@ -66,26 +66,31 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
       indices[[group]]=Length[items],{group,groups}];
     classes[[c]]=Append[classes[[c]],"EvaluationIndices"->indices],{c,Length[classes]}];
   If[items=!={},
-    event=Block[{$executionLogDirectory=wolframAnalyticLogDirectory[
-        Lookup[First[items]["Execution"],"AnalyticBackend",None]]},
+    masterCounts=Length[ibpRequiredMasters[#["Problem"],#["Reduction"]]]&/@items;
+    event=ibpMasterPlanLog[items,
       executionLogEvent["MasterCollectionPrepared",<|"FamilyJobs"->Length[items],
+        "MasterCount"->Total[masterCounts],"MasterCounts"->masterCounts,
         "ProblemIDs"->(ToString[#["Problem"][[1]],InputForm]&/@items)|>]];
     If[FailureQ[event],Return[event]]];
-  <|"Inputs"->items,"Context"-><|"Classes"->classes,"InverseRules"->invariants["InverseRules"]|>|>
+  (* The planned backend work, not one job per family, is the unit of
+     execution. Equal integrals of different families share one job. *)
+  plan=ibpMasterEvaluationPlan[items];If[FailureQ[plan],Return[plan]];
+  <|"Inputs"->plan["Jobs"],
+    "Context"-><|"Classes"->classes,"InverseRules"->invariants["InverseRules"],"Plan"->plan|>|>
 ];
 
-ibpSourceMasterCollectionEvaluate[input_Association] := Module[{result},
-  result=ibpMasterRemainder[input["Problem"],input["Reduction"],input["Known"],input["Requirements"],input["Execution"]];
-  If[FailureQ[result],result,<|"Reduction"->input["Reduction"],"Result"->result|>]
-];
+ibpSourceMasterCollectionEvaluate[input_Association] := ibpMasterEvaluationJob[input];
 
 (* Each source needs only the shared evaluations of its own member problems. *)
 ibpSourceMasterAssemblyData[context_Association,results_List,count_Integer] := Module[
-  {entries=ConstantArray[{},count],classes=context["Classes"],member},
+  {entries=ConstantArray[{},count],classes=context["Classes"],member,itemResults,items=context["Plan"]["Items"]},
+  itemResults=ibpMasterEvaluationAssemble[context["Plan"],results];
+  If[FailureQ[itemResults],Return[itemResults]];
   Do[member=classes[[c,"Members",j]];
     AppendTo[entries[[member["InputIndex"]]],<|"Member"->member,
       "RepresentativeCore"->classes[[c,"RepresentativeCore"]],
-      "Result"->results[[classes[[c,"EvaluationIndices",j]]]]|>],
+      "Result"-><|"Reduction"->items[[classes[[c,"EvaluationIndices",j]],"Reduction"]],
+        "Result"->itemResults[[classes[[c,"EvaluationIndices",j]]]]|>|>],
     {c,Length[classes]},{j,Length[classes[[c,"Members"]]]}];
   Table[<|"Entries"->entries[[k]],"InverseRules"->context["InverseRules"][[k]]|>,{k,count}]
 ];
@@ -126,5 +131,6 @@ ibpSourceMasterAssembleSource[data_Association,prepared_Association] := Module[
 ibpSourceMasterEvaluationEvaluate[prepared_Association] := integralWithEvaluationScope[Module[{collection,results},
   collection=ibpSourceMasterCollectionPrepare[{prepared}];If[FailureQ[collection],Return[collection]];
   results=Table[With[{value=ibpSourceMasterCollectionEvaluate[item]},If[FailureQ[value],Return[value,Module]];value],{item,collection["Inputs"]}];
-  ibpSourceMasterAssembleSource[First[ibpSourceMasterAssemblyData[collection["Context"],results,1]],prepared]
+  With[{data=ibpSourceMasterAssemblyData[collection["Context"],results,1]},
+    If[FailureQ[data],data,ibpSourceMasterAssembleSource[First[data],prepared]]]
 ]];

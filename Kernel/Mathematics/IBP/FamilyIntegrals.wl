@@ -5,7 +5,7 @@
    boundary. Its angular measure follows repeated Euclidean radial integration
    in the space orthogonal to a timelike external span. *)
 ClearAll[ibpFamilyVariables,ibpFamilyWeights,ibpFamilyScaling,ibpFamilyScalarGeometry,
-  ibpFamilyCutInput,ibpFamilyBoundaryProblem];
+  ibpFamilyCutInput,ibpFamilyBoundaryProblem,ibpTimelikeReference];
 
 ibpFamilyWeights[problem_IBPReductionProblemIR,parameters_List] := Module[
   {data=problem[[2]],momenta,declared,unknown,weights,degrees,all,eqs={},euler,coefficientEquations,
@@ -112,13 +112,25 @@ ibpFamilyBoundaryProblem[problem_IBPReductionProblemIR,replacements_List] := Mod
     "BranchConditions"->Select[Lookup[data,"BranchConditions",{}],FreeQ[#,Alternatives@@fixed]&]|>]]
 ];
 
+(* A Lorentzian external span need not contain a timelike member of the
+   declared basis. In particular, two nonorthogonal null directions supply
+   a timelike sum or difference. Keep the resulting orientation explicit in
+   the positive-energy support; choosing this chart does not fix a time cone. *)
+ibpTimelikeReference[external_List,scalar_,conditions_] := Module[{reference,pairs},
+  reference=SelectFirst[external,TrueQ[Simplify[scalar[#,#]>0,Assumptions->conditions]]&,None];
+  If[reference=!=None,Return[reference,Module]];
+  pairs=Subsets[external,{2}];
+  SelectFirst[Join[Total/@pairs,Subtract@@@pairs],
+    TrueQ[Simplify[scalar[#,#]>0,Assumptions->conditions]]&,None]
+];
+
 (* For L transverse vectors in n=D-E Euclidean dimensions, changing to their
    Gram T gives pi^(Ln/2-L(L-1)/4)/Product Gamma[(n-i+1)/2]
    times det(T)^((n-L-1)/2) dT. Parallel coordinates u=l.p contribute
    Abs[det G]^(-L/2). Cut propagators are selected first as independent scalar
    coordinates, so ALL their delta derivatives act on the full density. *)
-ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_] := Module[
-  {data=problem[[2]],loops,external,cut,reference,referenceIsSum=True,s,scalar,basis,gram,
+ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_,active_List] := Module[
+  {data=problem[[2]],loops,external,cut,cutRows,directions,reference,referenceIsSum=True,s,scalar,basis,gram,
    trial,norms,variables,pairs,u,loopGram,transverse,rawRules,polynomials,constant,
    matrix,rank=0,order,rows,offset,z,inverse,gramInverse,gramDeterminant,jacobian,t,minor,measure,energy,real,domain,
    physical,causal,cutMomentum,cutLoop,cutScale,massSquared,support},
@@ -126,17 +138,24 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_] := Module[
   If[cut==={} || !KeyExistsQ[data,"CutEnergyMomenta"],Return[None]];
   WithCleanup[
   scalar[a_,b_] := Together[Expand[a b]/.data["ScalarProducts"]];
+  polynomials=Expand[Expand[data["Propagators"][[active]]]/.data["ScalarProducts"]];
+  (* Only directions present in this integral constrain the transverse
+     angular measure. Auxiliary denominators with zero power supply no axis. *)
+  directions=DeleteCases[DeleteDuplicates@Join[
+    Flatten[Table[Expand[Coefficient[p,l]/.Thread[loops->0]],{p,polynomials},{l,loops}],1],
+    Expand[data["CutEnergyMomenta"][[cut]]/.Thread[loops->0]]],0];
   reference=Expand[Total[data["CutEnergyMomenta"][[cut]]]];
   If[reference===0 || !FreeQ[reference,Alternatives@@loops],
     referenceIsSum=False;
-    reference=SelectFirst[external,TrueQ[Simplify[scalar[#,#]>0,Assumptions->conditions]]&,None]];
+    reference=ibpTimelikeReference[directions,scalar,conditions];
+    If[reference===None,reference=ibpTimelikeReference[external,scalar,conditions]]];
   If[reference===None,Return[None]];
   s=scalar[reference,reference];
   If[s===0 || !FreeQ[s,Alternatives@@Join[loops,external]],Return[None]];
   basis={reference};gram={{s}};
   Do[trial=Append[basis,p];
     t=Table[scalar[a,b],{a,trial},{b,trial}];
-    If[Together[Det[t]]=!=0,basis=trial;gram=t],{p,external}];
+    If[Together[Det[t]]=!=0,basis=trial;gram=t],{p,directions}];
   norms=Table[(-1)^(i-1) Det[gram[[1;;i,1;;i]]]>0,{i,Length[basis]}];
   If[!FreeQ[gram,Alternatives@@Join[loops,external]],Return[None]];
   pairs=Flatten[Table[{i,j},{i,Length[loops]},{j,i,Length[loops]}],1];
@@ -147,14 +166,15 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_] := Module[
   gramInverse=Inverse[gram];gramDeterminant=Det[gram];
   rawRules=Join[Table[Times@@loops[[pairs[[i]]]]->variables[[i]],{i,Length[pairs]}],
     Flatten[Table[loops[[i]] p->Together[u[[i]].gramInverse.(scalar[#,p]&/@basis)],{i,Length[loops]},{p,external}],1]];
-  polynomials=Expand[Expand[data["Propagators"]]/.rawRules/.data["ScalarProducts"]];
+  polynomials=Expand[polynomials/.rawRules/.data["ScalarProducts"]];
   matrix=Outer[Coefficient,polynomials,variables];constant=Expand[polynomials-matrix.variables];
   If[!FreeQ[{matrix,constant},Alternatives@@Join[loops,external,variables]],Return[None]];
-  order=Join[cut,Complement[Range[Length[polynomials]],cut]];
+  cutRows=Flatten[FirstPosition[active,#]&/@cut];
+  order=Join[cutRows,Complement[Range[Length[polynomials]],cutRows]];
   rows={};offset={};
   Do[If[MatrixRank[Append[rows,matrix[[i]]]]>rank,
       AppendTo[rows,matrix[[i]]];AppendTo[offset,constant[[i]]];rank++,
-      If[MemberQ[cut,i],Return[None,Module]]],{i,order}];
+      If[MemberQ[cutRows,i],Return[None,Module]]],{i,order}];
   Do[If[rank===Length[variables],Break[]];
     If[MatrixRank[Append[rows,UnitVector[Length[variables],i]]]>rank,
       AppendTo[rows,UnitVector[Length[variables],i]];AppendTo[offset,0];rank++],{i,Length[variables]}];
@@ -168,7 +188,8 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_] := Module[
     Last[minor]^((data["Dimension"]-Length[basis]-Length[loops]-1)/2);
   energy=Table[Together[(Expand[q reference]/.rawRules/.data["ScalarProducts"])/Sqrt[s]/.inverse],
     {q,DeleteCases[data["CutEnergyMomenta"][[cut]],0]}];
-  real=Element[DeleteDuplicates@Flatten[{gram,matrix,constant}],Reals];
+  real=Element[DeleteDuplicates@Flatten[{gram,matrix,constant,
+    Table[Coefficient[b,p],{b,basis},{p,external}]}],Reals];
   domain=conditions&&And@@norms&&real&&Re[data["Dimension"]]>Length[basis]+Length[loops]-1;
   If[!analyticDomainConsistentQ[domain],Return[None]];
   (* A sum of future causal cut momenta is itself future causal. The real
@@ -188,27 +209,28 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_] := Module[
       TrueQ[Simplify[massSquared>=0,Assumptions->conditions]]]];
   support=If[causal,IRTheta[IRScalar[s]],IRScalar[1]];
   <|"Coordinates"->z,"CutPositions"->Range[Length[cut]],"CutIndices"->cut,
-    "Propagators"->Together[polynomials/.inverse],"EnergyProjections"->energy,
+    "Propagators"->AssociationThread[active,Together[polynomials/.inverse]],"EnergyProjections"->energy,
     "Measure"->measure,"GramSupport"->(Times@@(HeavisideTheta/@minor)),
     "Conditions"->domain,"ReferenceMomentum"->reference,"FutureReference"->referenceIsSum,
-    "Support"->support,
-    "OriginalScalarRules"->(rawRules/.inverse),"Dimension"->data["Dimension"]|>,
+    "Support"->support,"Dimension"->data["Dimension"]|>,
   Clear[scalar]]
 ];
 
 ibpFamilyCutInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     conditions_,geometry_:Automatic] := Module[
   {data=problem[[2]],g,cut,powers,active,epsilon,polynomials,kernel,inputs,auxiliary},
-  g=If[geometry===Automatic,ibpFamilyScalarGeometry[problem,conditions],geometry];
+  powers=ibpIntegralEffectivePowers[integral,data];
+  g=If[geometry===Automatic,ibpFamilyScalarGeometry[problem,conditions,
+    Union[Flatten@Position[data["Cut"],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]]],geometry];
   If[g===None || FailureQ[g],Return[g]];
-  cut=g["CutIndices"];powers=ibpIntegralEffectivePowers[integral,data];
+  cut=g["CutIndices"];
   If[!AllTrue[powers[[cut]],IntegerQ[#]&&#>0&],Return[None]];
   active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
   epsilon=Unique["EFTrix`Private`causalBoundary$",{Temporary}];
   auxiliary=AnyTrue[data["Prescription"][[active]],#=!=0&];
   polynomials=g["Propagators"];
   kernel=g["Measure"] g["GramSupport"] Times@@Table[
-    (polynomials[[i]]+If[data["Prescription"][[i]]===0,0,I data["Prescription"][[i]] epsilon])^-powers[[i]],{i,active}];
+    (polynomials[i]+If[data["Prescription"][[i]]===0,0,I data["Prescription"][[i]] epsilon])^-powers[[i]],{i,active}];
   inputs=Table[<|"Operation"->"CutIntegral",
     "Expression"->kernel Times@@(HeavisideTheta[sign #]&/@g["EnergyProjections"]),
     "Coordinates"->Drop[g["Coordinates"],Length[cut]],

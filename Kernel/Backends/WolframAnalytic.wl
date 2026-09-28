@@ -20,7 +20,7 @@ wolframAnalyticBackendValidation[
       ! AllTrue[Lookup[data, required], StringQ] ||
       ! FileExistsQ[data["WolframKernel"]] || ! DirectoryQ[data["JobDirectory"]] ||
       ! AssociationQ[packages] || Complement[Keys[packages],
-        {"FeynCalc", "HYPERDIRE", "SpecialFunctions"}] =!= {} ||
+        {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls"}] =!= {} ||
       ! AllTrue[Values[packages], StringQ] ||
       ! (limit === Infinity || (NumberQ[limit] && TrueQ[limit > 0])) ||
       !(logDirectory===None || (StringQ[logDirectory] && DirectoryQ[logDirectory])),

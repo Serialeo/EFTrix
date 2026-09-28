@@ -135,10 +135,13 @@ analyticWithExactOperations[body_Function] := Module[
       result=If[kind===Integrate && AllTrue[iterators,ListQ[#]&&Length[#]===3&],
         integrate[kernel,variables,Rest/@iterators,domain,options,
           Function[{e,a},fail[e];walk[e,a,depth]]],
+        If[kind===Integrate && !elementaryIntegralQ[kernel,variables],
+          With[{e=kernel,its=iterators,opts=options,a=domain},
+            Inactive[Integrate][e,Sequence@@its,Assumptions->a,GenerateConditions->True,Sequence@@opts]],
         With[{k=kind,e=kernel,its=iterators,opts=options,a=domain},
           executionLogSpan[ToString[k,InputForm],<|"IteratorCount"->Length[its]|>,
             Block[{$Assumptions=True},k[e,Evaluate[Sequence@@its],
-              Assumptions->a,GenerateConditions->True,Evaluate[Sequence@@opts]]]]]];
+              Assumptions->a,GenerateConditions->True,Evaluate[Sequence@@opts]]]]]]];
       fail[result];
       If[completeQ[result] && !FreeQ[result,Alternatives@@Complement[variables,indefinite]],
         result=operation,

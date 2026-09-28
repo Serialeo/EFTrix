@@ -4,6 +4,196 @@
    formulas. Other real regions retain their ImplicitRegion representation.
    No distribution is removed. *)
 ClearAll[integralCellCoordinates,integralCellIntervals];
+ClearAll[integralConstantPhaseQ,integralConeCoordinates,integralSupportArguments,integralStrictSupport,
+  integralSupportInterval];
+
+(* For a density with constant phase, Tonelli permits changing integration
+   order without cancellations hiding a divergent absolute integral. The
+   eventual Euler operations still retain their endpoint convergence domain. *)
+integralConstantPhaseQ[expression_,variables_List,conditions_] := Module[
+  {factors,arguments,scope,positive,known,clauses},
+  factors=If[Head[expression]===Times,List@@expression,{expression}];
+  arguments=Cases[factors,HeavisideTheta[v_]:>v];
+  scope=conditions&&Element[variables,Reals]&&And@@Thread[arguments>0];
+  clauses=If[Head[conditions]===And,List@@conditions,{conditions}];
+  known=Join[arguments,Cases[clauses,Greater[a_,b_]:>a-b],Cases[clauses,Less[a_,b_]:>b-a]];
+  positive[v_] := TrueQ[Refine[v>0,scope]] ||
+    AnyTrue[known,Function[g,With[{ratio=Factor[v/g]},
+      TrueQ[Refine[ratio>0,scope]] || AnyTrue[known,TrueQ[Refine[Factor[ratio/#]>0,scope]]&]]]];
+  AllTrue[Select[factors,!FreeQ[#,Alternatives@@variables]&&Head[#]=!=HeavisideTheta&],
+    TrueQ[Refine[#>=0,scope]] || TrueQ[Refine[#<=0,scope]] ||
+      (Head[#]===Power&&TrueQ[Refine[Element[#[[2]],Reals],scope]]&&positive[#[[1]]])&]
+];
+
+(* A positive homogeneous linear support fixes the sign of the total
+   coordinate. The second coordinate is a fraction, initially unrestricted;
+   its actual interval is still determined by all the other supports. *)
+integralConeCoordinates[expression_,variables:{_,_},domains_List,conditions_] := Module[
+  {arguments,linear,coefficient,factors,a,b,total,fraction,rules,scope,kernel},
+  If[domains=!=ConstantArray[{-Infinity,Infinity},2] ||
+      !FreeQ[expression,_DiracDelta|_Derivative] ||
+      !integralConstantPhaseQ[expression,variables,conditions],Return[None]];
+  arguments=Cases[If[Head[expression]===Times,List@@expression,{expression}],HeavisideTheta[v_]:>v];
+  Do[
+    factors=If[Head[Factor[argument]]===Times,List@@Factor[argument],{Factor[argument]}];
+    coefficient=Times@@Select[factors,FreeQ[#,Alternatives@@variables]&];
+    linear=If[TrueQ[Refine[coefficient>0,conditions]],Cancel[argument/coefficient],argument];
+    If[!PolynomialQ[linear,variables] || (linear/.Thread[variables->0])=!=0 ||
+        Max[Total/@(First/@CoefficientRules[linear,variables])]=!=1,Continue[]];
+    {a,b}=Coefficient[linear,#]&/@variables;
+    If[!TrueQ[Refine[Element[{a,b},Reals]&&a!=0&&b!=0,conditions]],Continue[]];
+    total=Unique["totalCoordinate$",{Temporary}];fraction=Unique["fractionCoordinate$",{Temporary}];
+    rules=Thread[variables->{total fraction/a,total(1-fraction)/b}];
+    scope=conditions&&total>0&&Element[fraction,Reals];
+    kernel=(expression/.rules)/.{HeavisideTheta[v_]:>HeavisideTheta[Factor[v]],
+      Power[v_,p_]/;!FreeQ[v,total|fraction]:>Factor[v]^p};
+    kernel=Refine[kernel total/Abs[a b],scope];
+    Return[<|"Expression"->kernel,"Coordinates"->{total,fraction},
+      "Domains"->{{0,Infinity},{-Infinity,Infinity}}|>,Module],{argument,arguments}];
+  None
+];
+integralConeCoordinates[_,_,_,_] := None;
+
+(* Each replacement is equivalent on the other supports. Updating one
+   argument at a time preserves their conjunction, including empty regions. *)
+integralSupportArguments[arguments_List,conditions_] := Module[
+  {result=Factor/@arguments,others,scope,factors,positive},
+  Do[
+    others=Delete[result,i];scope=conditions&&And@@Thread[others>0];
+    positive[f_] := TrueQ[Refine[f>0,scope]] ||
+      AnyTrue[others,TrueQ[Refine[Factor[f/#]>0,scope]]&];
+    factors=If[Head[result[[i]]]===Times,List@@result[[i]],{result[[i]]}];
+    result[[i]]=Times@@(Which[positive[#],1,positive[-#],-1,True,#]&/@factors),
+    {i,Length[result]}];
+  result
+];
+
+integralStrictSupport[True] := 1;
+integralStrictSupport[False] := 0;
+integralStrictSupport[condition_And] := Times@@(integralStrictSupport/@(List@@condition));
+integralStrictSupport[condition:(_Less|_Greater)] :=
+  Times@@(HeavisideTheta[If[Head[condition]===Less,Last[#]-First[#],First[#]-Last[#]]]&/@
+    Partition[List@@condition,2,1]);
+integralStrictSupport[condition_Inequality] := Module[{parts=List@@condition},
+  If[!AllTrue[parts[[2;; ;;2]],MemberQ[{Less,Greater},#]&],Return[None]];
+  Times@@Table[HeavisideTheta[If[parts[[i+1]]===Less,parts[[i+2]]-parts[[i]],
+    parts[[i]]-parts[[i+2]]]],{i,1,Length[parts]-2,2}]
+];
+integralStrictSupport[_] := None;
+
+integralSupportInterval[arguments_List,variable_Symbol,domain_List,conditions_] := Module[
+  {dependent,region,parameters,signs,cell,parts,guard,intervals,support,factors,coordinates},
+  dependent=Select[arguments,!FreeQ[#,variable]&];
+  If[dependent==={},Return[None]];
+  region=domain[[1]]<variable<domain[[2]]&&And@@Thread[dependent>0];
+  parameters=DeleteCases[DeleteDuplicates@Cases[region,s_Symbol/;Context[s]=!="System`",Infinity],variable];
+  If[!TrueQ[Refine[Element[parameters,Reals],conditions]] ||
+      !AllTrue[dependent,PolynomialQ[#,Append[parameters,variable]]&],Return[None]];
+  (* This interval route solves arrangements of affine hyperplanes, including
+     products whose sign selects several cells. Nonlinear algebraic supports
+     use the quadratic coordinate route; do not launch an unrestricted CAD
+     over every external invariant as an implicit integration fallback. *)
+  coordinates=Append[parameters,variable];
+  factors=Flatten[(First/@Rest[FactorList[#]])&/@dependent];
+  If[!AllTrue[factors,Max[Total/@(First/@CoefficientRules[#,coordinates])]<=1&],Return[None]];
+  signs=And@@Map[Which[TrueQ[Refine[#>0,conditions]],#>0,
+    TrueQ[Refine[#<0,conditions]],#<0,True,True]&,parameters];
+  cell=CylindricalDecomposition[region&&signs,Append[parameters,variable]];
+  If[!FreeQ[cell,_CylindricalDecomposition] || Head[cell]===Or,Return[None]];
+  parts=If[Head[cell]===And,List@@cell,{cell}];
+  guard=And@@Select[parts,FreeQ[#,variable]&];
+  intervals=integralCellIntervals[cell,{variable},conditions&&guard];
+  If[!ListQ[intervals],Return[None]];
+  support=integralStrictSupport[Refine[guard,conditions]];
+  If[!FreeQ[support,None],Return[None]];
+  <|"Domain"->First[intervals],"Conditions"->conditions&&guard,"Support"->support|>
+];
+
+(* One-dimensional affine supports give lower or upper bounds according to
+   the sign of the slope. The sign sectors and the chosen extrema form a
+   disjoint partition; zero slopes retain their constant-support condition. *)
+ClearAll[integralAffineParameters,integralAffineIntervals];
+integralAffineParameters[expression_,arguments_List,variable_Symbol,domain_List,conditions_] := Module[
+  {values={},symbols={},coefficient,polynomial,factors,mapped,support,scope,restore,ratio},
+  coefficient[value_] := Module[{v=Factor[value]},
+    If[NumberQ[v],Return[v]];
+    Do[ratio=Cancel[v/values[[i]]];
+      If[MatchQ[ratio,_Integer|_Rational],Return[ratio symbols[[i]],Module]],{i,Length[values]}];
+    AppendTo[values,v];AppendTo[symbols,Unique["affineCoefficient$",{Temporary}]];Last[symbols]
+  ];
+  polynomial[value_] := If[PolynomialQ[value,variable]&&Exponent[value,variable]<=1,
+    coefficient[Coefficient[value,variable,0]]+variable coefficient[Coefficient[value,variable,1]],value];
+  factors=If[Head[expression]===Times,List@@expression,{expression}];
+  mapped=Times@@Map[Function[factor,If[FreeQ[factor,variable],factor,
+    If[Head[factor]===Power,polynomial[factor[[1]]]^factor[[2]],polynomial[factor]]]],factors];
+  support=polynomial/@arguments;
+  If[!TrueQ[Refine[Element[values,Reals],conditions]],Return[None]];
+  scope=conditions&&Element[symbols,Reals]&&And@@MapThread[Which[
+    TrueQ[Refine[#1>0,conditions]],#2>0,TrueQ[Refine[#1<0,conditions]],#2<0,
+    TrueQ[Refine[#1==0,conditions]],#2==0,True,True]&,{values,symbols}];
+  restore=Thread[symbols->values];
+  <|"Expression"->mapped,"Arguments"->support,"Conditions"->scope,"Restore"->restore,
+    "Domain"->(domain/.MapThread[Rule,{values,symbols}])|>
+];
+integralAffineIntervals[arguments_List,variable_Symbol,domain_List,conditions_] := Module[
+  {branches={{ {First[domain]}, {Last[domain]}, True}},next,c0,c1,sectors,lo,hi,
+   guard,lower,upper,pieces={},ordering,faces,clauses},
+  If[!AllTrue[arguments,PolynomialQ[#,variable]&&Exponent[#,variable]<=1&],Return[None]];
+  Do[
+    c0=Coefficient[argument,variable,0];c1=Coefficient[argument,variable,1];
+    If[!TrueQ[Refine[Element[{c0,c1},Reals],conditions]],Return[None,Module]];
+    sectors=Which[TrueQ[Refine[c1>0,conditions]],{1},TrueQ[Refine[c1<0,conditions]],{-1},
+      c1===0 || TrueQ[Refine[c1==0,conditions]],{0},True,{1,-1,0}];
+    next={};
+    Do[
+      {lo,hi,guard}=branch;
+      Switch[sector,1,guard=guard&&c1>0;lo=Append[lo,-c0/c1],
+        -1,guard=guard&&c1<0;hi=Append[hi,-c0/c1],0,guard=guard&&c1==0&&c0>0];
+      guard=Refine[guard,conditions];
+      If[guard=!=False,AppendTo[next,{lo,hi,guard}]],{branch,branches},{sector,sectors}];
+    branches=next,{argument,arguments}];
+  Do[
+    {lo,hi,guard}=branch;lo=DeleteDuplicates[lo];hi=DeleteDuplicates[hi];
+    If[Length[lo]>1,lo=DeleteCases[lo,-Infinity]];
+    If[Length[hi]>1,hi=DeleteCases[hi,Infinity]];
+    Do[
+      lower=lo[[i]];upper=hi[[j]];
+      ordering=And@@Join[Table[If[k>i,lower>lo[[k]],lower>=lo[[k]]],{k,Length[lo]}],
+        Table[If[k>j,upper<hi[[k]],upper<=hi[[k]]],{k,Length[hi]}]];
+      ordering=Refine[guard&&ordering&&lower<upper,conditions];
+      If[ordering=!=False,
+        faces={ordering};clauses=If[Head[ordering]===And,List@@ordering,{ordering}];
+        Do[faces=Flatten[({#/.weak->Apply[If[Head[weak]===LessEqual,Less,Greater],List@@weak],
+              #/.weak->Apply[Equal,List@@weak]}&/@faces),1],
+          {weak,Select[clauses,MatchQ[#,_LessEqual|_GreaterEqual]&]}];
+        faces=DeleteCases[Refine[#,conditions]&/@faces,False];
+        pieces=Join[pieces,(<|"Domain"->{lower,upper},"Condition"->#|>&/@faces)]],
+      {i,Length[lo]},{j,Length[hi]}],{branch,branches}];
+  pieces
+];
+
+(* A real affine expression c0+c1 p fixes p to be real when its known
+   coefficients are real and c1 is nonzero. Expose this consequence before
+   constructing real regions; scaled external invariants need no new input. *)
+ClearAll[integralRealConditions];
+integralRealConditions[conditions_] := Module[{clauses,real,parameters,scope=conditions,changed=True,c0,c1},
+  clauses=If[Head[conditions]===And,List@@conditions,{conditions}];
+  real=Flatten[Cases[clauses,Element[e_,Reals]:>
+    If[MemberQ[{Alternatives,List},Head[e]],List@@e,{e}]]];
+  parameters=DeleteDuplicates@Cases[real,s_Symbol/;Context[s]=!="System`",Infinity];
+  While[changed,
+    changed=False;
+    Do[
+      If[TrueQ[Refine[Element[p,Reals],scope]],Continue[]];
+      Do[
+        If[!PolynomialQ[e,p] || Exponent[e,p]=!=1,Continue[]];
+        c0=Coefficient[e,p,0];c1=Coefficient[e,p,1];
+        If[TrueQ[Refine[Element[{c0,c1},Reals]&&c1!=0,scope]],
+          scope=scope&&Element[p,Reals];changed=True;Break[]],{e,real}],
+      {p,parameters}]];
+  scope
+];
+
 integralCellIntervals[cell_,variables_List,conditions_] := Module[
   {constraints=If[Head[cell]===And,List@@cell,{cell}],pairs={},parts,head,lower,upper,
    domains={},scope=True,a,b,remaining,extra},

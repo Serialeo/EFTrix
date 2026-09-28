@@ -2,22 +2,21 @@
    measure, cut distributions and causal boundary values. Its unit-scale
    boundary is computed from that same family by the common integral adapter.
    The equations are sent to the exact third-party solver, not filled from a
-   dimensional formula. Arbitrary remaining dimensionless ratios are retained. *)
-ClearAll[ibpHomogeneousMasterCandidate];
-ibpHomogeneousMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
+   dimensional formula. Arbitrary remaining dimensionless ratios are retained.
+   The plan constructs the scaling and the boundary inputs; Execute runs them. *)
+ClearAll[ibpHomogeneousMasterPlan,ibpHomogeneousMasterExecute];
+ibpHomogeneousMasterPlan[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
     known_List,requirements_Association,execution_Association] := Module[
-  {masters,scaling,boundaryProblem,boundaryRequirements,conditions,prepared,unknown,slots={},
-   t,functions,equations,limits,inputs,solution,restore,returned={},data,value,positions},
+  {masters,scaling,boundaryProblem,boundaryRequirements,conditions,prepared,unknown},
   If[!KeyExistsQ[execution,"AnalyticBackend"],Return[None]];
   masters=ibpRequiredMasters[problem,reduction];
   scaling=ibpFamilyScaling[problem,masters,And@@requirements["KinematicConditions"]];
   If[scaling===None || FailureQ[scaling],Return[scaling]];
   boundaryProblem=ibpFamilyBoundaryProblem[problem,scaling["BoundaryRules"]];
   (* A dilation equation determines the full kinematic dependence only when
-     no undetermined ratio function remains. Otherwise the common direct
-     adapter consumes the ORIGINAL multiscale family, rather than wrapping
-     the same hard integral in a redundant boundary-plus-ODE job. This choice
-     is structural and precedes every backend call. *)
+     no undetermined ratio function remains. Otherwise the direct integral
+     route consumes the ORIGINAL multiscale family, rather than wrapping the
+     same hard integral in a redundant boundary-plus-ODE job. *)
   If[!FreeQ[{boundaryProblem[[2,"Propagators"]],Last/@boundaryProblem[[2,"ScalarProducts"]]},
       Alternatives@@(First/@scaling["RestoreRules"])],Return[None]];
   conditions=And@@requirements["KinematicConditions"]/.scaling["BoundaryRules"];
@@ -30,6 +29,13 @@ ibpHomogeneousMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReducti
         execution,coordinate,gram]},If[FailureQ[input],Return[input,Module]];input],{i,unknown}]]];
   If[FailureQ[prepared],Return[prepared]];
   If[MemberQ[prepared,None],Return[None]];
+  <|"Masters"->masters,"Scaling"->scaling,"Conditions"->conditions,"Unknown"->unknown,"Prepared"->prepared|>
+];
+
+ibpHomogeneousMasterExecute[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
+    known_List,requirements_Association,execution_Association,plan_Association] := Module[
+  {masters=plan["Masters"],scaling=plan["Scaling"],unknown=plan["Unknown"],prepared=plan["Prepared"],
+   conditions,slots={},t,functions,equations,limits,inputs,solution,restore,returned={},data,value,positions},
   Do[data=prepared[[j]];
     inputs=If[data["Input"]["Operation"]==="Batch",
       (Join[data["Input"]["CommonInput"],#]&/@data["Input"]["Inputs"]),{data["Input"]}];
@@ -41,7 +47,7 @@ ibpHomogeneousMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReducti
   functions=Table[Unique["EFTrix`Private`scaledMaster$",{Temporary}],Length[slots]];
   equations=MapThread[t Derivative[1][#1][t]==#2 #1[t]&,{functions,Lookup[slots,"Weight"]}];
   limits=#[1]&/@functions;
-  conditions=conditions&&t>0;
+  conditions=plan["Conditions"]&&t>0;
   solution=wolframAnalyticRun[<|"Operation"->"BoundaryDifferentialEquations",
     "EFTrixSource"->FileNameJoin[{$EFTrixKernelDirectory,"EFTrix.wl"}],
     "Equations"->equations,"Functions"->functions,"Variables"->{t},
@@ -61,4 +67,5 @@ ibpHomogeneousMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReducti
     If[value=!=None,AppendTo[returned,value]],{j,Length[unknown]}];
   returned
 ];
-ibpDefineMasterEvaluator["Homogeneity",<|"Priority"->-5,"Evaluate"->ibpHomogeneousMasterCandidate|>];
+ibpDefineMasterEvaluator["Homogeneity",<|"Priority"->-5,
+  "Plan"->ibpHomogeneousMasterPlan,"Execute"->ibpHomogeneousMasterExecute|>];

@@ -19,6 +19,7 @@ If[request["Version"] =!= ToString[$VersionNumber, InputForm],
   finish[Failure["WolframVersionMismatch", <|"Actual" -> $VersionNumber|>], 1]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","Bindings.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","RealDomains.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","QuadraticDomains.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","ScalarDilation.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","KampeDeFeriet.wl"}]];
 realCells=<||>;
@@ -27,11 +28,20 @@ Get[FileNameJoin[{DirectoryName[$InputFileName], "FractionalIntegration.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName], "KampeDeFerietIntegration.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName], "ExactOperations.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName], "MellinIntegration.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName], "MellinBarnesIntegration.wl"}]];
 
 completeQ[value_] := FreeQ[value, _Integrate | _Sum | _SeriesData | _Real |
   _MellinConvolve | _MellinTransform | _InverseMellinTransform |
   _Inactive | _DifferentialRoot | _InterpolatingFunction | _Failure | _Missing |
   $Failed | $Aborted | Undefined | Indeterminate | _DirectedInfinity];
+(* Native quadrature is only an elementary one-coordinate operation. This
+   form test is independent of expression size, elapsed time and the model. *)
+elementaryIntegralQ[expression_,{variable_Symbol}] := Module[{rational=Together[expression],n,d},
+  n=Numerator[rational];d=Denominator[rational];
+  PolynomialQ[n,variable] && PolynomialQ[d,variable] &&
+    Exponent[n,variable]<=2 && Exponent[d,variable]<=2
+];
+elementaryIntegralQ[_,_] := False;
 nativeIntegral[expression_, variables_List, domains_List, conditions_, options_List, evaluate_] := Module[
   {value, iterators, factors, independent, coefficient, kernel, dependencies, values,
    transformed,pending},
@@ -46,6 +56,11 @@ nativeIntegral[expression_, variables_List, domains_List, conditions_, options_L
   independent = FreeQ[#, Alternatives @@ variables] & /@ factors;
   coefficient = Times @@ Pick[factors, independent];
   kernel = Times @@ Pick[factors, independent, False];
+  If[options==={},
+    value=executionLogSpan["MellinBarnesIntegration",<|"VariableCount"->Length[variables]|>,
+      mellinBarnesIntegrate[kernel,variables,domains,conditions]];
+    If[FailureQ[value],Return[value]];
+    If[value=!=None,Return[coefficient value]]];
   If[options === {} && Length[variables] === 1,
     value = executionLogSpan["FractionalIntegration",<||>,
       fractionalIntegrate[kernel, First[variables], First[domains], conditions,evaluate]];
@@ -75,6 +90,7 @@ nativeIntegral[expression_, variables_List, domains_List, conditions_, options_L
       iterators={Prepend[transformed[[3]],transformed[[2]]]}]];
   pending=With[{e=kernel,its=iterators,a=conditions,opts=options},
     Inactive[Integrate][e,Sequence@@its,Assumptions->a,GenerateConditions->True,Sequence@@opts]];
+  If[!elementaryIntegralQ[kernel,First/@iterators],Return[coefficient pending]];
   (* Freeze operations that the real call leaves unevaluated before returning
      them through ordinary Wolfram evaluation. Resubmit only a genuinely
      changed residual operation, never this same native request. *)
@@ -145,8 +161,23 @@ feynmanIntegrate[evaluate_] := Catch[Module[
    region while Dirac distributions remain: their endpoint terms matter.
    This is a representation choice before integration, never a failed-call
    fallback. Bounds and principal powers stay in the original kernel. *)
-nativeCutIntegrate[expression_,variables_List,domains_List,conditions_,evaluate_] := Module[
-  {factors,support,arguments,region,body,reduced,value,rectangular,parameters,cell,key,transformed,coefficient,intervals},
+nativeCutIntegrate[input_,variables_List,domains_List,conditions_,evaluate_] := Module[
+  {expression=input,factors,support,arguments,region,body,value,rectangular,cell,key,transformed,coefficient,intervals,quadratic,
+   cone,scope,interval,intervalKey,inner,outer,outerDomains,outerSupport,affine,values,parametersData},
+  quadratic=executionLogSpan["QuadraticCoordinates",<|"VariableCount"->Length[variables]|>,
+    integralQuadraticCoordinates[expression,variables,domains,conditions]];
+  If[AssociationQ[quadratic],
+    value=analyticIntegrate[quadratic["Expression"],quadratic["InnerCoordinates"],
+      quadratic["InnerDomains"],quadratic["Conditions"],evaluate];
+    If[FailureQ[value],Return[value]];
+    If[value=!=None && completeQ[value],
+      Return[nativeCutIntegrate[quadratic["OuterFactor"] value,quadratic["Coordinates"],
+        quadratic["Domains"],conditions,evaluate]]]];
+  expression=Factor[expression];
+  cone=executionLogSpan["ConeCoordinates",<|"VariableCount"->Length[variables]|>,
+    integralConeCoordinates[expression,variables,domains,conditions]];
+  If[AssociationQ[cone],Return[nativeCutIntegrate[cone["Expression"],cone["Coordinates"],
+    cone["Domains"],conditions,evaluate]]];
   If[variables==={} || !FreeQ[expression,_DiracDelta|_Derivative] ||
       !AllTrue[domains,TrueQ[Simplify[#[[1]]<#[[2]],Assumptions->conditions]]&],
     Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
@@ -154,23 +185,57 @@ nativeCutIntegrate[expression_,variables_List,domains_List,conditions_,evaluate_
   support=Select[factors,Head[#]===HeavisideTheta && !FreeQ[#,Alternatives@@variables]&];
   If[support==={},Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
   arguments=Flatten[List@@#&/@support];
-  If[!TrueQ[Refine[Element[arguments,Reals],conditions&&Element[variables,Reals]]],
-    Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
   rectangular=And@@MapThread[#2[[1]]<#1<#2[[2]]&,{variables,domains}];
+  scope=integralRealConditions[conditions]&&Element[variables,Reals]&&rectangular;
+  If[!TrueQ[Refine[Element[arguments,Reals],scope]],
+    Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
+  arguments=executionLogSpan["SupportFactors",<||>,integralSupportArguments[arguments,scope]];
+  If[Length[variables]>1,Do[
+    inner=variables[[position]];outer=Delete[variables,position];outerDomains=Delete[domains,position];
+    scope=integralRealConditions[conditions]&&Element[outer,Reals]&&
+      And@@MapThread[#2[[1]]<#1<#2[[2]]&,{outer,outerDomains}]&&
+      And@@Thread[Select[arguments,FreeQ[#,inner]&]>0];
+    intervalKey=With[{a=arguments,v=inner,d=domains[[position]],c=scope},
+      HoldComplete["SupportInterval",a,v,d,c]];
+    If[!KeyExistsQ[realCells,intervalKey],AssociateTo[realCells,intervalKey->
+      executionLogSpan["SupportInterval",<|"Variable"->ToString[inner,InputForm]|>,
+        integralSupportInterval[arguments,inner,domains[[position]],scope]]]];
+    interval=realCells[intervalKey];
+    If[AssociationQ[interval],
+      If[position=!=Length[variables] && !integralConstantPhaseQ[expression,variables,
+          interval["Conditions"]&&interval["Domain"][[1]]<inner<interval["Domain"][[2]]],Continue[]];
+      outerSupport=Times@@(HeavisideTheta/@Select[arguments,FreeQ[#,inner]&]);
+      body=Times@@Select[factors,!MemberQ[support,#]&];
+      body=Refine[body/.Power[base_,power_]/;!FreeQ[base,Alternatives@@variables]:>Factor[base]^power,
+        interval["Conditions"]&&interval["Domain"][[1]]<inner<interval["Domain"][[2]]];
+      value=analyticIntegrate[body,{inner},{interval["Domain"]},interval["Conditions"],evaluate];
+      If[FailureQ[value],Return[value,Module]];
+      If[value=!=None && completeQ[value],Return[nativeCutIntegrate[
+        outerSupport interval["Support"] value,outer,outerDomains,conditions,evaluate],Module]]],
+    {position,Reverse@Range[Length[variables]]}]];
+  If[Length[variables]===1,
+    body=Times@@Select[factors,!MemberQ[support,#]&];
+    body=Refine[body/.Power[base_,power_]/;!FreeQ[base,Alternatives@@variables]:>Factor[base]^power,
+      scope&&And@@Thread[arguments>0]];
+    parametersData=integralAffineParameters[body,arguments,First[variables],First[domains],
+      integralRealConditions[conditions]];
+    If[AssociationQ[parametersData],
+      affine=executionLogSpan["AffineSupportIntervals",<||>,integralAffineIntervals[
+        parametersData["Arguments"],First[variables],parametersData["Domain"],parametersData["Conditions"]]];
+      If[ListQ[affine],
+        values=Table[analyticIntegrate[parametersData["Expression"],variables,{part["Domain"]},
+          parametersData["Conditions"]&&part["Condition"],evaluate],{part,affine}];
+        If[AnyTrue[values,FailureQ],Return[SelectFirst[values,FailureQ]]];
+        If[AllTrue[values,#=!=None&&completeQ[#]&],Return[
+          Piecewise[MapThread[{#1,#2["Condition"]}&,{values,affine}],0]/.parametersData["Restore"]]]]]];
   region=rectangular&&And@@Thread[arguments>0];
   key=With[{r=region,v=variables,c=conditions},HoldComplete[r,v,c]];
   If[!KeyExistsQ[realCells,key],
-    parameters=DeleteDuplicates@Cases[region,symbol_Symbol /; Context[symbol]=!="System`",Infinity];
-    parameters=Complement[parameters,variables];cell=None;
-    If[parameters==={} || TrueQ[Refine[Element[parameters,Reals],conditions]],
-      reduced=executionLogSpan["CylindricalDecomposition",<|"VariableCount"->Length[variables]|>,
-        CylindricalDecomposition[region,variables]];
-      If[FreeQ[reduced,_CylindricalDecomposition],
-        (* Keep the cylindrical bounds themselves. Logical minimization may
-           remove an outer bound implied by a later interval, destroying the
-           triangular coordinate map without changing the region. *)
-        region=reduced;
-        cell=integralCellCoordinates[region,variables,conditions]]];
+    (* The preceding routes construct their intervals from the supported
+       polynomial structure. An arbitrary all-parameter CAD is not an
+       integration algorithm: retain an unresolved domain when its bounds
+       have not been obtained, instead of blocking every other master. *)
+    cell=integralCellCoordinates[region,variables,conditions];
     AssociateTo[realCells,key->{region,cell}]];
   {region,cell}=realCells[key];
   body=Select[factors,!MemberQ[support,#]&];
@@ -183,10 +248,9 @@ nativeCutIntegrate[expression_,variables_List,domains_List,conditions_,evaluate_
     value=If[ListQ[intervals],
       With[{nested=Fold[Inactive[Integrate][#1,#2]&,body,
           Reverse@MapThread[Prepend[#2,#1]&,{variables,intervals}]]},evaluate[nested,conditions]],
-      With[{v=variables,r=region},
-        With[{returned=executionLogSpan["Integrate",<|"Domain"->"ImplicitRegion",
-            "VariableCount"->Length[v]|>,Integrate[body,Element[v,ImplicitRegion[r,v]],
-            Assumptions->conditions,GenerateConditions->True]]},Inactivate[returned,Integrate|Sum]]]]];
+      With[{v=variables,r=region,e=body,a=conditions},
+        Inactive[Integrate][e,Element[v,ImplicitRegion[r,v]],
+          Assumptions->a,GenerateConditions->True]]]];
   If[value===$Failed || value===$Aborted,Return[Failure["SymbolicIntegrationFailed",<||>]]];
   If[value===None || FailureQ[value],Return[value]];
   coefficient value
@@ -208,16 +272,14 @@ cutIntegrate[evaluate_] := Module[{kernel,conditions,derivativeVariables,value,a
   kernel = executionLogSpan["CutDerivatives",<||>,
     D[request["Expression"], Evaluate[Sequence @@ derivativeVariables]] /
       Times @@ (Factorial /@ request["CutOrders"])];
-  (* Factor polynomial coefficients before asking the native engine to use
-     the domain. FullSimplify of the unnormalized angular kernel can spend
-     the entire job on algebra before Integrate ever receives the problem.
-     These exact native operations retain all principal powers and theta
-     factors not settled by the supplied conditions. *)
-  kernel = executionLogSpan["CutKernelSimplification",<||>,Simplify[Refine[Factor[kernel /.
-    Thread[request["Virtualities"] -> request["MassesSquared"]]], conditions],
-    Assumptions -> conditions]];
+  (* Canonical polynomial factors and branch refinement are sufficient for
+     the structural routes. A global search over equivalent expressions
+     needlessly repeats the same angular algebra for every master. *)
+  kernel = executionLogSpan["CutKernelSimplification",<||>,Refine[Factor[kernel /.
+    Thread[request["Virtualities"] -> request["MassesSquared"]]], conditions]];
   If[! completeQ[kernel], Return[None]];
-  value = nativeCutIntegrate[kernel, request["Coordinates"], request["Domains"], conditions,evaluate];
+  value = nativeCutIntegrate[kernel, request["Coordinates"], request["Domains"],
+    integralRealConditions[conditions],evaluate];
   If[value===None || FailureQ[value],Return[value]];
   auxiliary=Lookup[request,"AuxiliaryLimits",{}];
   Do[limitConditions=And@@Select[If[Head[conditions]===And,List@@conditions,{conditions}],FreeQ[#,First[rule]]&];
@@ -401,6 +463,7 @@ analyticOperation[input_Association,evaluate_] := Block[{request=input,$Assumpti
       "DifferentialEquations",solveDifferential[evaluate],
       "BoundaryDifferentialEquations",boundaryDifferential[evaluate],
       "InvariantMomentumIntegral",invariantMomentumIntegral[evaluate],
+      "MellinBarnes",mellinBarnesSectorIntegrate[],
       "Batch",analyticBatch[evaluate],
       _,Failure["UnknownAnalyticOperation",<||>]];
     If[FailureQ[value],Return[value,Module]];

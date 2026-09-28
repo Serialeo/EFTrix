@@ -1,12 +1,16 @@
 (* A closed differential basis is one operation, not one operation per master.
    Admission requires a joint supported-family domain and a zero-free affine
-   path to an integral-defined boundary. No interior answer can bypass it. *)
-ClearAll[ibpDifferentialMasterCandidate];
-ibpDifferentialMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
-    known_List,requirements_Association,execution_Association] := ibpWithPositiveCutGeometry[problem,Function[coordinates,Module[
-  {prepared,solution,remaining,normalization,position,result,value,condition},
-  prepared=ibpPrepareAutomaticDifferentialSystem[problem,reduction,requirements,execution,coordinates];
-  If[prepared===None || FailureQ[prepared],Return[prepared]];
+   path to an integral-defined boundary. No interior answer can bypass it.
+   The plan inspects these mathematical charts only; the IBP derivative
+   reduction, boundary values and exact solution run in Execute. *)
+ClearAll[ibpDifferentialMasterPlan,ibpDifferentialMasterExecute];
+ibpDifferentialMasterPlan[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
+    known_List,requirements_Association,execution_Association] := ibpWithPositiveCutGeometry[problem,
+  Function[coordinates,ibpPrepareAutomaticDifferentialSystem[problem,reduction,requirements,execution,coordinates]]];
+
+ibpDifferentialMasterExecute[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
+    known_List,requirements_Association,execution_Association,prepared_Association] := ibpWithPositiveCutGeometry[problem,Function[coordinates,Module[
+  {solution,remaining,normalization,position,result,value,condition},
   solution=ibpSolveAutomaticDifferentialSystem[problem,reduction,known,requirements,execution,prepared,coordinates];
   If[FailureQ[solution],Return[solution]];
   If[solution===None,Return[{}]];
@@ -27,4 +31,5 @@ ibpDifferentialMasterCandidate[problem_IBPReductionProblemIR,reduction_IBPReduct
     result],
     {master,remaining}]
 ]]];
-ibpDefineMasterEvaluator["Differential",<|"Priority"->-10,"Evaluate"->ibpDifferentialMasterCandidate|>];
+ibpDefineMasterEvaluator["Differential",<|"Priority"->-10,
+  "Plan"->ibpDifferentialMasterPlan,"Execute"->ibpDifferentialMasterExecute|>];

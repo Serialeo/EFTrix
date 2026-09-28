@@ -12,7 +12,7 @@ Get[FileNameJoin[{DirectoryName[$InputFileName], "QuarkDGLAPCalculation.wl"}]];
 
 Module[
   {arguments, order, workers, executables, qgrafDirectory, formDirectory, kiraDirectory, analyticDirectory,
-   input, result, summary, stageDirectory,resume},
+   input, result, summary, stageDirectory,resume,logDirectory},
   arguments = Drop[$CommandLine,
     FirstPosition[$CommandLine, "-script", {Length[$CommandLine] - 1}][[1]] + 1];
   resume=Length[arguments]>=1 && First[arguments]==="--resume";
@@ -32,6 +32,9 @@ Module[
   If[! DirectoryQ[stageDirectory] &&
       ! StringQ[CreateDirectory[stageDirectory, CreateIntermediateDirectories -> True]],
     Print["Cannot create stage directory ", stageDirectory]; Exit[73]];
+  logDirectory=FileNameJoin[{stageDirectory,"Logs"}];
+  If[!DirectoryQ[logDirectory],CreateDirectory[logDirectory]];
+  Print["Master logs: ",logDirectory];
   executables = EFTrixRuntime`$Configuration["Executables"];
   If[!resume,
   qgrafDirectory = CreateDirectory[];
@@ -62,9 +65,9 @@ Module[
         "FireFlyRevision" -> "kira-3.1-subproject"|>],
       "AnalyticBackend" -> WolframAnalyticBackend[ToString[$VersionNumber, InputForm], <|
         "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"],
-          {"FeynCalc", "HYPERDIRE", "SpecialFunctions"}],
+          {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls"}],
         "WolframKernel" -> executables["WolframKernel"],
-        "JobDirectory" -> analyticDirectory|>],
+        "JobDirectory" -> analyticDirectory,"LogDirectory"->logDirectory|>],
       "ParallelWorkers" -> workers|>,
       <|"StageDirectory" -> stageDirectory|>]],
     DeleteDirectory[formDirectory, DeleteContents -> True];

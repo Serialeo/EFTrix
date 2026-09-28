@@ -172,6 +172,8 @@ $EFTrixImplementationFiles = Join[{
   {"Mathematics", "IBP", "DifferentialSystems.wl"},
   {"Mathematics", "IBP", "PositiveCuts.wl"},
   {"Mathematics", "IBP", "FamilyIntegrals.wl"},
+  {"Mathematics", "IBP", "LightConeCuts.wl"},
+  {"Mathematics", "Integrals", "EulerMellinBarnes.wl"},
   {"Mathematics", "IBP", "ReductionResults.wl"},
   {"Integration", "IBP", "FamilyProjection.wl"},
   {"Integration", "IBP", "FamilyInventory.wl"},

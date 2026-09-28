@@ -181,7 +181,7 @@ IBP 给出
 | --- | --- |
 | `Differential` | 对运动学参数构造精确微分方程，导数目标经同一 IBP 入口约化，边界由原积分在常数化锚点处构造，整组交给 `DSolveValue` |
 | `Homogeneity` | 正尺度伸缩方程加单位尺度边界 |
-| `Symbolic` | 把每个 master 构造成完整积分输入，交给 Wolfram 解析后端（FeynCalc 参数化、分数阶积分、原生 `Integrate`） |
+| `Symbolic` | 把每个 master 构造成完整积分输入，交给 Wolfram 隔离后端；FeynCalc 参数化，Euler 型输入经 MBConicHulls 留数与 FeynGKZ 闭式求和 |
 
 微分方程由 [DifferentialSystems](Kernel/Mathematics/IBP/DifferentialSystems.wl) 增量构造，[DifferentialEvaluation](Kernel/Integration/IBP/DifferentialEvaluation.wl) 选择锚点、构造边界并先用已知成员消元；cut 积分的锥域、Riesz 表示与角积分由 [PositiveCuts](Kernel/Mathematics/IBP/PositiveCuts.wl) 构造，直接求值与边界共用 [FamilyIntegration](Kernel/Integration/IBP/FamilyIntegration.wl) 的输入与值装配；方程在 [ExactDifferentialEquations](Kernel/Backends/ExactDifferentialEquations.wl) 中求解。只有求解需要 Fuchsian／epsilon 形式时才经 [Libra](Kernel/Backends/Libra.wl) 变换。
 
@@ -197,9 +197,19 @@ IBP 给出
 
 外层测度保留测量约束、正能量与剩余支撑。剩余的动量核与参数积分回到 IBP 优先的路由；当前 IBP 表示不能承接时，再由约束消元或 `SymbolicIntegration` 等模块处理。各步保留 Jacobian、归一化、参数条件与解析分支。全部来源完成后由 [Bare 装配](Kernel/Calculation/Bare/Assembly.wl) 合并解析上下文，得到 `BareMatrixElementIR`。
 
-实 Gram 坐标得到的 cut 密度保留物理支撑：当参考动量是未来向因果 cut 动量之和时，返回其正能与未来光锥支撑。普通 Lebesgue 密度的条件在积分域与显式支撑的交集内处理；只有非退化多项式 theta 边界可以按零测集取开放支撑，含 delta 或其导数时保留闭域。自由参数条件与收敛条件继续随解析值传递。标量记号转换不改写不变量内部的空间、向量等声明。
+实 Gram 坐标按当前 master 的非零有效幂与全部 cut 构造，只保留这些分母及 cut 能量所需的外部方向；其余角方向并入横向 Gram 测度。局部几何按活跃分母索引复用，变换后的分母仍由原族索引寻址。类时参考向量可来自外部方向或其两两和、差，并保留实坐标条件与正能方向。当参考动量是未来向因果 cut 动量之和时，返回其正能与未来光锥支撑。普通 Lebesgue 密度的条件在积分域与显式支撑的交集内处理；只有非退化多项式 theta 边界可以按零测集取开放支撑，含 delta 或其导数时保留闭域。自由参数条件与收敛条件继续随解析值传递。标量记号转换不改写不变量内部的空间、向量等声明。
 
-标量后端可用外部正实尺度归一化积分变量，并把实支撑写成按原变量顺序排列的柱状区间。数值函数的有理参数在有限端点有一次极点时，使用该坐标的一维射影变换转到正半轴，保留正 Jacobian、其余变量与积分顺序。原生积分器返回的未求值操作立即转为惰性表达式；只有实际变小或改变的余项才继续求值，同一个原生请求不重复提交。
+标量后端可用外部正实尺度归一化积分变量，并把实支撑写成按原变量顺序排列的柱状区间。数值函数的有理参数在有限端点有一次极点时，使用该坐标的一维射影变换转到正半轴，保留正 Jacobian、其余变量与积分顺序。master、DE 边界与外层积分共用 [MellinBarnesIntegration](Kernel/Backends/WolframAnalytic/MellinBarnesIntegration.wl)：有限直积区间或正半轴先转单位立方体，正的端点因子保留其主支，剩余多项式幂转为 Gamma 型 MB 输入；MBConicHulls 计算原点 Taylor 留数族，FeynGKZ 求和并映射到标准超几何函数或已有的 `KampeDeFeriet`。绝对收敛域随值返回；不采用任意候选级数或截断数值和。当前闭式求和接收至多二重规范求和，其余保留真实余项。
+
+实二次支撑由 [QuadraticDomains](Kernel/Mathematics/Integrals/QuadraticDomains.wl) 检查数学形式：当两坐标仅出现在同一二次多项式幂与其 theta 支撑中，且系数为实、负 Hessian 正定时，完成平方并转为径向和角向区间。精确 Jacobian、外层 theta 与收敛条件保留；内层积分继续经过同一第三方求值链。
+
+单坐标只出现在一个负二次多项式幂及其正支撑中时，同一模块通过完成平方把支撑区间转为单位区间，保留高度的外层 theta 与正实 Jacobian。参数区间路由检查不同坐标；改变积分次序前，在显式区间上证明密度具有固定相位。相同支撑的区间构造在当前批次内复用。全参数柱状分解不作未识别域的兜底，无法构造显式区间的部分保留原有隐式区域。
+
+固定相位的二维实密度若含正的齐次线性支撑，[RealDomains](Kernel/Mathematics/Integrals/RealDomains.wl) 可转为总量与比例坐标；Tonelli 条件排除依赖抵消的换序。支撑因子按其余支撑逐项化简，柱状分解确定比例区间，简化产生的全部外层 theta 显式保留。一维仿射支撑按斜率正、负、零及端点重合自动分区；局部系数符号只用于规范化包输入，解析结果恢复原系数。每个非空分区均完成后才返回 `Piecewise`。Euler 参数化保留端点因子，必要时反射一维区间以选择收敛的级数表示；整数幂的符号及端点相等条件在构造 MB 输入前规范化。
+
+cut 导数后的标量核使用因式分解与给定条件下的 `Refine`，不逐个 master 做全表达式 `Simplify` 搜索。提取区间后，再根据区间内部的正性分解多项式幂，避免等价的乘积幂表示阻碍后续 Euler／MB 输入构造。master 集合日志同时记录族／条件任务数、各任务的 master 数与总条目数。
+
+内置 `Integrate` 只接收一个坐标、分子与分母次数均不超过二次的有理辅助积分。复杂定积分、不定积分及隐式区域不进入该回退；未求值操作以惰性表达式保留，同一请求不重复提交。专用包在调用者独占的临时目录内运行，MBConicHulls 各调用显式关闭并行；toolchain 副本禁止加载时自动启动子核，并修正 FeynGKZ 的闭式返回值与无前端目录行为。
 
 原生请求在内层求值和外系数提取后共享相同的积分核；普通逐层求积遇到未求出的内层操作时，保留该嵌套余项。标量积分后端返回已完成部分与实际剩余定积分，适配器把后者写回现有 `IRDeclaredIntegral`，连同条件进入下一轮路由。仅改换绑定变量名不构成新的求值进展。
 
@@ -230,7 +240,7 @@ IBP 给出
 | NeatIBP→Kira | `NeatIBPBackend` | IBP 约化 | [NeatIBP.wl](Kernel/Backends/IBP/NeatIBP.wl) |
 | Blade＋FiniteFlow | `BladeBackend` | IBP 约化 | [Blade.wl](Kernel/Backends/IBP/Blade.wl) |
 | Libra | `LibraBackend` | 微分方程的 epsilon 形式变换 | [Libra.wl](Kernel/Backends/Libra.wl) |
-| Wolfram 隔离内核 | `WolframAnalyticBackend` | 解析积分、微分方程求解；可配置 FeynCalc、HYPERDIRE、SpecialFunctions 包 | [WolframAnalytic](Kernel/Backends/WolframAnalytic) |
+| Wolfram 隔离内核 | `WolframAnalyticBackend` | 解析积分、微分方程求解；可配置 FeynCalc、HYPERDIRE、SpecialFunctions、FeynGKZ、MBConicHulls 包 | [WolframAnalytic](Kernel/Backends/WolframAnalytic) |
 
 第三方工具安装在仓库外，经 `Config/local.env` 引入；调用时显式传入可执行文件、包路径、作业根目录与资源配置。IBP 后端的输入范围由 [IBP 输入边界](Kernel/Backends/IBP/Input.wl) 与各适配器定义，重叠能力按请求中的显式顺序选择。
 

@@ -21,7 +21,9 @@ ClearAll[
   ibpFamilyMapPowers,
   ibpFamilyMapIntegrals,
   ibpFamilyDirectionMap,
-  ibpFamilyCompareCanonicalData
+  ibpFamilyCompareCanonicalData,
+  ibpIntegralCanonicalForm,
+  ibpIntegralCanonicalCandidate
 ];
 
 ibpFamilyEquivalenceFailure[tag_, data_Association : <||>] := Failure[tag, data];
@@ -357,3 +359,53 @@ ibpFamilySignedMomentumSymbol[value_] := Replace[value,{
 ibpFamilyInverseMomentumRules[rules_List] := Map[
   Function[rule,With[{symbol=ibpFamilySignedMomentumSymbol[Last[rule]]},
     symbol -> If[SameQ[symbol,Last[rule]],First[rule],-First[rule]]]],rules];
+
+(* Canonical form of ONE integral of a family: its active propagators with
+   effective powers, cut flags, prescriptions and cut energy momenta, the
+   scalar products of the externals they use, and the domain conditions on
+   their symbols. Loop momenta are rewritten in a unimodular basis of cut
+   energy momenta (all unimodular sign/permutation bases without cuts), and
+   every other non-System symbol is renamed in order of appearance. Equal
+   keys therefore define the same integral under the bijection of the
+   returned symbol lists. Pure inequalities only exclude measure-zero points
+   and do not enter the key. A tie in the sorting order can only leave two
+   equal integrals apart, never identify different ones. *)
+ibpIntegralCanonicalCandidate[records_List,dimension_,rules_List,scalars_List,conditions_List] := Module[
+  {mapped,placeholder,symbols,renamed,local,rename,products,domain,key},
+  local=Function[expression,DeleteDuplicates@Cases[expression,
+    s_Symbol/;Context[s]=!="System`",{0,Infinity},Heads->False]];
+  placeholder=Function[expression,expression/.
+    s_Symbol/;Context[s]=!="System`" && s=!=ibpCanonicalLoopMomentum:>ibpCanonicalSymbol];
+  rename=Function[expression,expression/.Thread[symbols->(ibpCanonicalSymbol/@Range[Length[symbols]])]];
+  mapped=Map[Function[record,MapAt[Expand[#/.rules]&,record,{{1},{5}}]],records];
+  mapped=SortBy[mapped,ToString[placeholder[#],InputForm]&];
+  symbols=local[{dimension,mapped}];
+  products=Select[scalars,SubsetQ[symbols,local[First[#]]]&];
+  products=SortBy[products,ToString[rename[First[#]],InputForm]&];
+  symbols=Join[symbols,Select[local[Last/@products],Function[symbol,!MemberQ[symbols,symbol]]]];
+  domain=Select[conditions,Head[#]=!=Unequal && SubsetQ[symbols,local[#]]&];
+  renamed=Thread[symbols->(ibpCanonicalSymbol/@Range[Length[symbols]])];
+  key=ToString[{rename[dimension],mapped/.renamed,Sort[ToString[#,InputForm]&/@(products/.renamed)],
+    Sort[ToString[#,InputForm]&/@(domain/.renamed)]},InputForm];
+  <|"Key"->key,"Symbols"->symbols|>
+];
+
+ibpIntegralCanonicalForm[problem_IBPReductionProblemIR,integral_IBPIntegralIR,conditions_List] := Module[
+  {data=problem[[2]],powers,active,loops,energy,records,momenta,subsets,candidates,canonical,bases},
+  powers=ibpIntegralEffectivePowers[integral,data];
+  active=Union[Flatten@Position[data["Cut"],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];
+  loops=data["LoopMomenta"];
+  energy=Lookup[data,"CutEnergyMomenta",ConstantArray[0,Length[data["Propagators"]]]];
+  records=Table[{data["Propagators"][[i]],powers[[i]],data["Cut"][[i]],data["Prescription"][[i]],energy[[i]]},{i,active}];
+  canonical=Table[ibpCanonicalLoopMomentum[i],{i,Length[loops]}];
+  momenta=DeleteDuplicates@Select[Expand/@energy[[active]],#=!=0 && !FreeQ[#,Alternatives@@loops]&];
+  subsets=Select[Flatten[Permutations/@Subsets[momenta,{Length[loops]}],1],
+    Abs[Det[Outer[Coefficient,#,loops]]]===1&];
+  bases=If[subsets=!={},
+    Map[Function[subset,With[{m=Outer[Coefficient,subset,loops],shift=Expand[subset/.Thread[loops->0]]},
+      Thread[loops->Expand[Inverse[m].(canonical-shift)]]]],subsets],
+    Map[Thread[loops->#.canonical]&,Select[Tuples[{-1,0,1},{Length[loops],Length[loops]}],
+      Abs[Det[#]]===1&]]];
+  candidates=ibpIntegralCanonicalCandidate[records,data["Dimension"],#,data["ScalarProducts"],conditions]&/@bases;
+  First@SortBy[candidates,#["Key"]&]
+];
