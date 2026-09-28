@@ -67,7 +67,7 @@ symbolicIntegrationResult[expression_,properties_Association] := Module[{value},
       IRDeclaredIntegral[First/@its,Rest/@its,body,
         Join[KeyTake[properties,{"AnalyticContinuation"}],
           <|"Measure"->"Lebesgue","ConvergenceConditions"->
-            analyticConditionList[Lookup[opts,Assumptions,True]]|>]]]];
+            analyticConditionList[analyticDomainCondition[Lookup[opts,Assumptions,True]]]|>]]]];
   If[!FreeQ[value,_Inactive|_Integrate|_Sum|_SeriesData|_MellinTransform|_MellinConvolve|
       _InverseMellinTransform],None,value]
 ];

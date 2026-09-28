@@ -158,9 +158,12 @@ ibpMapCanonicalEvaluation[value_FamilyIntegralEvaluationIR,from_List,to_List,
 (* items: <|"Problem","Reduction","Known","Requirements","Execution"|>.
    Build every candidate before any execution. A matching representation
    reserves nothing; canonical classes are shared by basis and direct work. *)
-ibpMasterEvaluationPlan[items_List] := ibpMasterPlanLog[items,Module[
-  {masters,remaining,forms=<||>,classes=<||>,classValues=<||>,key,form,representatives,
+ibpMasterEvaluationPlan[originalItems_List] := ibpMasterPlanLog[originalItems,Module[
+  {items,scaled,scalings,masters,remaining,forms=<||>,classes=<||>,classValues=<||>,key,form,representatives,
    candidates={},jobs,prepared,results,pending,integrals,member,event,plan,known},
+  scaled=ibpMasterScaleInput/@originalItems;
+  If[AnyTrue[scaled,FailureQ],Return[SelectFirst[scaled,FailureQ]]];
+  items=Lookup[scaled,"Item"];scalings=Lookup[scaled,"Scaling"];
   masters=ibpRequiredMasters[#["Problem"],#["Reduction"]]&/@items;
   remaining=MapThread[Complement[#1,ibpMasterEvaluationIntegral/@#2["Known"]]&,{masters,items}];
   Do[Do[
@@ -173,7 +176,8 @@ ibpMasterEvaluationPlan[items_List] := ibpMasterPlanLog[items,Module[
       If[member=!=None && !KeyExistsQ[classValues,member["Key"]],
         AssociateTo[classValues,member["Key"]-><|"Value"->value,"Symbols"->member["Symbols"]|>]],
       {value,items[[i,"Known"]]}],{i,Length[items]}];
-  plan=ibpMasterEvaluationValues[<|"Items"->items,"Masters"->masters,"Forms"->forms,"Classes"->classes,
+  plan=ibpMasterEvaluationValues[<|"Items"->items,"OriginalItems"->originalItems,"Scalings"->scalings,
+    "Masters"->masters,"Forms"->forms,"Classes"->classes,
     "ClassValues"->classValues,"Evaluations"->Lookup[items,"Known"]|>];
   remaining=MapThread[Complement[#1,ibpMasterEvaluationIntegral/@#2]&,{masters,plan["Evaluations"]}];
   pending=Select[Keys[classes],!KeyExistsQ[classValues,#]&];
@@ -335,9 +339,15 @@ ibpMasterEvaluationAccept[initial_Association,results_List] := Module[
 (* Final assembly runs only when every candidate on the remaining mathematics
    has been exhausted. It never declares an entire problem unworkable. *)
 ibpMasterEvaluationAssemble[plan_Association] := Module[
-  {items=plan["Items"],evaluations,remaining,output,event},
+  {items=plan["OriginalItems"],evaluations,remaining,output,event,known,new},
   output=Table[
-    evaluations=DeleteCases[ibpOrderMasterEvaluations[plan["Masters"][[i]],plan["Evaluations"][[i]]],_Missing];
+    (* Previously completed values are not rewritten or recomputed. Restore
+       only this invocation's new values before source coefficients act. *)
+    known=items[[i,"Known"]];
+    new=Select[plan["Evaluations"][[i]],!MemberQ[ibpMasterEvaluationIntegral/@known,
+      ibpMasterEvaluationIntegral[#]]&];
+    new=ibpMasterScaleValue[#,items[[i]],plan["Scalings"][[i]]]&/@new;
+    evaluations=DeleteCases[ibpOrderMasterEvaluations[plan["Masters"][[i]],Join[known,new]],_Missing];
     remaining=Complement[plan["Masters"][[i]],ibpMasterEvaluationIntegral/@evaluations];
     If[remaining==={},evaluations,
       IBPMasterEvaluationRemainderIR[{items[[i,"Problem"]][[1]],"IBPMasterEvaluationRemainder"},<|

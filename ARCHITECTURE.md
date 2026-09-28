@@ -175,7 +175,7 @@ IBP 给出
 
 ### 5.4 master 解析求值
 
-`EvaluateIBPMasters[problem, reduction, requirements, execution]` 为整组 master 选择求值方法；`requirements` 给出归一化与运动学条件，`execution` 给出 `IBPBackend` 与 `AnalyticBackend`。共享来源入口先对全体任务构造所有候选的数学表示与直接求值输入，跨族规范化并合并相同积分。[MasterEvaluators](Kernel/Integration/MasterEvaluators) 中整组与直接候选统一按 `Priority`、方法名排序；每轮只执行当前余项上尚未尝试的最高优先级方法，同后端的直接输入按批执行。
+`EvaluateIBPMasters[problem, reduction, requirements, execution]` 为整组 master 选择求值方法；`requirements` 给出归一化与运动学条件，`execution` 给出 `IBPBackend` 与 `AnalyticBackend`。共享来源入口先从族定义构造正尺度变换，在成立的运动学域内分离一个尺度与无量纲比值；分母、标量积、约化系数、已知值和条件同步变换。所有候选共用单位尺度问题，尺度变换不再作为独立的 `Homogeneity` 求值候选。原输入及逆变换只在本次求值中保留：回装时仅对新完成的 master 恢复尺度幂、比值和外向量，已有完成值原样返回，source 继续使用原始约化系数。带绝对尺度限制、无法使用该图景的输入沿用原问题，不阻断其他候选。随后对全体任务构造所有候选的数学表示与直接求值输入，跨族规范化并合并相同积分。[MasterEvaluators](Kernel/Integration/MasterEvaluators) 中整组与直接候选统一按 `Priority`、方法名排序；每轮只执行当前余项上尚未尝试的最高优先级方法，同后端的直接输入按批执行。
 
 `Plan` 或输入匹配不占有 master。每轮只移除实际完成的积分，并立即把完成值逆映射到所有等价来源，作为后续整族方法的已知值；正常返回的空结果或未求值成员继续路由，`Failure` 直接传播。去重键包含数学输入、方法、实际表示、条件与后端配置，局部生成坐标按 alpha 重命名；已知值改变时，先更新所有受影响的整族表示，包括先前 `Plan` 返回 `None` 的方法，再选择下一轮，直接积分输入继续复用。全部候选耗尽后才构造最终 master 余项。外层 source 路由仅在此时记住自身已耗尽的操作，避免原样重入；该记录不阻断 master 方法。
 
@@ -184,15 +184,14 @@ collection 的可选 `Continue[context, results]` 在控制器收齐一轮结果
 | 候选 | 方法 |
 | --- | --- |
 | `Differential` | 当前自动入口在正能二体 cut 图景中，对运动学参数构造精确微分方程；导数目标经同一 IBP 入口约化，边界由原积分在常数化锚点处构造，整组交给 `DSolveValue` |
-| `Homogeneity` | 正尺度伸缩方程加单位尺度边界 |
 | `LightCone` | 正能 cut 的光锥分区、横向高斯积分与 Euler／MB 表示；独立 Barnes 块至多二维时交给解析后端 |
 | `Symbolic` | 把每个 master 构造成完整积分输入，交给 Wolfram 隔离后端；FeynCalc 参数化，Euler 型输入经 MBConicHulls 留数与 FeynGKZ 闭式求和 |
 
-微分方程由 [DifferentialSystems](Kernel/Mathematics/IBP/DifferentialSystems.wl) 增量构造；这层可处理多个不变量，追加缺失目标、经 IBP 闭合并输运已有基，不含一圈限制。当前自动求值入口经 [PositiveCuts](Kernel/Mathematics/IBP/PositiveCuts.wl) 构造边界图景，要求族内一个积分动量、两个正能 cut；[DifferentialEvaluation](Kernel/Integration/IBP/DifferentialEvaluation.wl) 还要求所选参数不进入 cut、Gram 与相关幂，活跃分母沿该参数仿射变化，并存在同号、无零点的常数化边界。这些是自动边界入口的限制，不是微分方程构造层或 EFTrix 整体的圈数限制；物理微扰圈阶也不等于族内积分动量数。[FamilyIntegration](Kernel/Integration/IBP/FamilyIntegration.wl) 另有一般实 Gram 表示的回退。方程在 [ExactDifferentialEquations](Kernel/Backends/ExactDifferentialEquations.wl) 中求解。只有求解需要 Fuchsian／epsilon 形式时才经 [Libra](Kernel/Backends/Libra.wl) 变换。
+微分方程由 [DifferentialSystems](Kernel/Mathematics/IBP/DifferentialSystems.wl) 增量构造；这层可处理多个不变量，追加缺失目标、经 IBP 闭合并输运已有基，不含一圈限制。当前自动求值入口经 [PositiveCuts](Kernel/Mathematics/IBP/PositiveCuts.wl) 构造边界图景，要求族内一个积分动量、两个正能 cut；[DifferentialEvaluation](Kernel/Integration/IBP/DifferentialEvaluation.wl) 还要求所选参数不进入 cut、Gram 与相关幂，活跃分母沿该参数仿射变化，并存在同号、无零点的常数化边界。这些是自动边界入口的限制，不是微分方程构造层或 EFTrix 整体的圈数限制；物理微扰圈阶也不等于族内积分动量数。[FamilyIntegration](Kernel/Integration/IBP/FamilyIntegration.wl) 另有一般实 Gram 表示的回退。已知函数的实际条件进入方程域；代数闭包逐次保留可显式确定的成员，尚未解出的独立成员不会使这些值丢失或再次进入边界积分。方程在 [ExactDifferentialEquations](Kernel/Backends/ExactDifferentialEquations.wl) 中求解。只有求解需要 Fuchsian／epsilon 形式时才经 [Libra](Kernel/Backends/Libra.wl) 变换。
 
 完成的 master 值是 `FamilyIntegralEvaluationIR`，未求出的 master 构成余项，由 `EvaluateIBPMasters[remainder, execution]` 接续。完成表达式不含未执行积分、IBP 标签、待定常数、绑定动量或截断展开；值条件以 `ConditionalExpression` 传回，由 [AnalyticDomains](Kernel/Mathematics/Integrals/AnalyticDomains.wl) 合并。
 
-[LightConeCuts](Kernel/Mathematics/IBP/LightConeCuts.wl) 保留完整维数下的动量变换 Jacobian、cut Jacobian、正能支撑与分区条件；没有横向外部方向时，相关收缩为零。当前光锥表示要求有效 cut 幂均为 1，并且选定独立 cut 动量后至多有一个依赖的二次 cut。[EulerMellinBarnes](Kernel/Mathematics/Integrals/EulerMellinBarnes.wl) 在内存中构造 Gamma 型表示，合并 Schwinger 幂、径向积分与 MB 轮廓的初始收敛条件；轮廓消元保留外部参数的实部，不把维数或 regulator 限为实数。Euler→MB→FeynGKZ 路径当前只接收至多二维的留数求和；LightCone→MB 按耦合块判断，最大块至多二维，MB 变量总数可以更大。独立一维块经 Meijer G 求值；原 MB 标度在所带条件下严格为正时，未被 `FunctionExpand` 进一步化简的 `MeijerG` 也作为解析结果保留。二维块由 MBConicHulls 取留数后交给 FeynGKZ 求闭式；适配器只映射包返回的特殊函数并保留绝对收敛域，不自行从级数系数拼接答案。没有附加条件的解析值与 `ConditionalExpression` 使用同一 sector 回装路径。
+[LightConeCuts](Kernel/Mathematics/IBP/LightConeCuts.wl) 保留完整维数下的动量变换 Jacobian、cut Jacobian、正能支撑与分区条件；没有横向外部方向时，相关收缩为零。当前光锥表示要求有效 cut 幂均为 1，并且选定独立 cut 动量后至多有一个依赖的二次 cut。[EulerMellinBarnes](Kernel/Mathematics/Integrals/EulerMellinBarnes.wl) 在内存中构造 Gamma 型表示，合并 Schwinger 幂、径向积分与 MB 轮廓的初始收敛条件；轮廓消元保留外部参数的实部，不把维数或 regulator 限为实数。Euler→MB→FeynGKZ 路径当前只接收至多二维的留数求和；LightCone→MB 按耦合块判断，最大块至多二维，MB 变量总数可以更大。独立一维块经 Meijer G 求值；原 MB 标度在所带条件下严格为正时，未被 `FunctionExpand` 进一步化简的 `MeijerG` 也作为解析结果保留。不完整的展开保留原 G 函数，不把未定义端点改成零。二维块由 MBConicHulls 取留数后交给 FeynGKZ 求闭式；适配器只映射包返回的特殊函数并保留绝对收敛域，不自行从级数系数拼接答案。没有附加条件的解析值与 `ConditionalExpression` 使用同一 sector 回装路径。
 
 ### 5.5 来源回装与外层积分
 
@@ -212,15 +211,19 @@ collection 的可选 `Continue[context, results]` 在控制器收齐一轮结果
 
 单坐标只出现在一个负二次多项式幂及其正支撑中时，同一模块通过完成平方把支撑区间转为单位区间，保留高度的外层 theta 与正实 Jacobian。参数区间路由检查不同坐标；改变积分次序前，在显式区间上证明密度具有固定相位。相同支撑的区间构造在当前批次内复用。全参数柱状分解不作未识别域的兜底，无法构造显式区间的部分保留原有隐式区域。
 
-固定相位的二维实密度若含正的齐次线性支撑，[RealDomains](Kernel/Mathematics/Integrals/RealDomains.wl) 可转为总量与比例坐标；Tonelli 条件排除依赖抵消的换序。支撑因子按其余支撑逐项化简，柱状分解确定比例区间，简化产生的全部外层 theta 显式保留。一维仿射支撑按斜率正、负、零及端点重合自动分区；局部系数符号只用于规范化包输入，解析结果恢复原系数。每个非空分区均完成后才返回 `Piecewise`。Euler 参数化保留端点因子，必要时反射一维区间以选择收敛的级数表示；整数幂的符号及端点相等条件在构造 MB 输入前规范化。
+固定相位的二维实密度若含正的齐次线性支撑，[RealDomains](Kernel/Mathematics/Integrals/RealDomains.wl) 可转为总量与比例坐标；Tonelli 条件排除依赖抵消的换序。支撑因子按其余支撑逐项化简，柱状分解确定比例区间，简化产生的全部外层 theta 显式保留。带其他坐标依赖因子的单坐标二次支撑也可作同一精确区间变换；此时只变换原来最内层的坐标，不因 Fourier 相位而交换积分次序。有限 Euler 密度中的振荡仿射指数因子先通过精确平移与缩放交给原生 `FourierTransform`，保留适合后续 Mellin 求值的 0F1／Bessel 表示；一般仿射指数使用原生 `FractionalD`，端点收敛仍由完整的多项式权重确定；指数的常数项在调用前精确提出，不使用外部包已知有误的 Meijer 转换。
+
+一维仿射支撑按斜率正、负、零及端点重合自动分区；局部系数符号只用于规范化包输入，解析结果恢复原系数。每个非空分区均完成后才返回 `Piecewise`。Euler 参数化保留端点因子，必要时反射一维区间以选择收敛的级数表示；整数幂的符号及端点相等条件在构造 MB 输入前规范化。
 
 cut 导数后的标量核使用因式分解与给定条件下的 `Refine`，不逐个 master 做全表达式 `Simplify` 搜索。提取区间后，再根据区间内部的正性分解多项式幂，避免等价的乘积幂表示阻碍后续 Euler／MB 输入构造。master 集合日志同时记录族／条件任务数、各任务的 master 数与总条目数。
 
 内置 `Integrate` 只接收一个坐标、分子与分母次数均不超过二次的有理辅助积分。复杂定积分、不定积分及隐式区域不进入该回退；未求值操作以惰性表达式保留，同一请求不重复提交。专用包在调用者独占的临时目录内运行，MBConicHulls 各调用显式关闭并行；toolchain 副本禁止加载时自动启动子核，并修正 FeynGKZ 的闭式返回值与无前端目录行为。
 
-原生请求在内层求值和外系数提取后共享相同的积分核；普通逐层求积遇到未求出的内层操作时，保留该嵌套余项。标量积分后端返回已完成部分与实际剩余定积分，适配器把后者写回现有 `IRDeclaredIntegral`，连同条件进入下一轮路由。仅改换绑定变量名不构成新的求值进展。
+原生请求在内层求值和外系数提取后共享相同的积分核；普通逐层求积遇到未求出的内层操作时，保留该嵌套余项。标量积分后端返回已完成部分与实际剩余定积分，适配器把后者写回现有 `IRDeclaredIntegral`，连同条件进入下一轮路由。仅改换绑定变量名不构成新的求值进展。已构造的显式最内层区间不因其积分尚未求值而退回隐式区域；该嵌套余项连同条件继续进入外层求解。回装原生区间时先规范化其条件，有限实坐标的无穷端点约束不会作为无穷标量值进入 IR。
 
-连续两层正半轴积分若可表示为乘积或比值尺度的卷积，[MellinIntegration](Kernel/Backends/WolframAnalytic/MellinIntegration.wl) 用原生平方 Mellin 矩构造共同的绝对收敛域，再交给 Wolfram 的卷积与 Mellin 变换求值。平方矩在目标实部两侧的正间距存在时，由 Cauchy–Schwarz 保证加权绝对可积；间距被消去，条件随最终值返回。因子、辅助坐标和平方矩只在求值过程中使用，不新增阶段对象或保存契约。
+单个 `MeijerG` 乘 Mellin 单项式、其参数与积分变量无关且自变量是正系数实幂时，[MellinIntegration](Kernel/Backends/WolframAnalytic/MellinIntegration.wl) 把正半轴积分交给原生 `MellinTransform` 的 `MeijerG` 方法，并显式保留收敛条件。该入口由 master、边界与外层积分共同消费，不新增复杂 `Integrate` 回退；其他域与函数结构仍由已有方法处理或保留真实余项。
+
+连续两层正半轴积分若可表示为乘积或比值尺度的卷积，[MellinIntegration](Kernel/Backends/WolframAnalytic/MellinIntegration.wl) 用原生平方 Mellin 矩构造共同的绝对收敛域，再交给 Wolfram 的卷积与 Mellin 变换求值。平方矩在目标实部两侧的正间距存在时，由 Cauchy–Schwarz 保证加权绝对可积；间距被消去，条件随最终值返回。因子、辅助坐标和平方矩只在求值过程中使用，不新增阶段对象或保存契约。外层权重可在内层绑定重命名后精确移入卷积核，避免捕获同名自由参数；内层携带的坐标条件必须在实际迭代区间上消去，不能当成额外积分域假设。对数值函数参数中代数幂包裹的有理端点极点，同样可使用正 Jacobian 的射影坐标。自动合并的指数和按变量依赖拆分后再构造卷积，平方矩的绝对收敛要求保持不变。
 
 ## 6. 分层与目录
 
@@ -264,3 +267,5 @@ cut 导数后的标量核使用因式分解与给定条件下的 `Refine`，不�
 阶段文件只在调用者指定的位置读写当前格式；下游阶段直接使用读取到的上游产物。报告消费阶段对象，使用模型与 Example 声明的标题、符号与 LaTeX，以英文和标准记号展示本阶段的输入输出，并通过稳定积分编号链接上游。拓扑以顶点、腿与传播子端点编号表示，对称因子记为 \(S\)；费曼图绘制由调用者提供。最终报告展示 Bare 的总解析表达式。
 
 结果消费侧另有 FeynCalc 表达式桥接（`ToFeynCalcExpression`、`FromFeynCalcExpression`）与 `PrincipalPart`（从有限 Laurent 表达式提取负幂部分）。
+
+报告的特殊函数记号覆盖普通及正则化超几何函数与三参数 `MeijerG`。正则化函数使用带波浪号的 F，表示相应超几何函数除以下参数的 Gamma 因子；不在渲染时求值该归一化。Meijer G 的 p、q、m、n 及参数顺序由其原始参数列表直接显示，不为报告再次展开函数或启动解析后端。

@@ -163,14 +163,27 @@ reportTeX[IRGamma[x_]] := reportFunction["\\Gamma",{x}];
 reportTeX[IRAbs[x_]] := "\\left|"<>reportTeX[x]<>"\\right|";
 reportTeX[IRBesselJ[n_,x_]] := reportFunction["J_{"<>reportTeX[n]<>"}",{x}];
 reportTeX[IRBesselK[n_,x_]] := reportFunction["K_{"<>reportTeX[n]<>"}",{x}];
-reportHypergeometric[a_List,b_List,z_] :=
-  "{}_{"<>ToString[Length[a]]<>"}F_{"<>ToString[Length[b]]<>"}\\!\\left(\\begin{matrix}"<>
+reportHypergeometric[a_List,b_List,z_,regularized : (True|False) : False] :=
+  "{}_{"<>ToString[Length[a]]<>"}"<>If[regularized,"\\widetilde{F}","F"]<>"_{"<>ToString[Length[b]]<>"}\\!\\left(\\begin{matrix}"<>
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@a,","]<>"\\\\"<>StringRiffle[reportTeX[reportAffineScalar[#]]&/@b,","]<>
     "\\end{matrix};\\,"<>reportTeX[z]<>"\\right)";
 reportTeX[HypergeometricPFQ[a_List,b_List,z_]] := reportHypergeometric[a,b,z];
 reportTeX[Hypergeometric2F1[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z];
 reportTeX[Hypergeometric1F1[a_,b_,z_]] := reportHypergeometric[{a},{b},z];
 reportTeX[Hypergeometric0F1[b_,z_]] := reportHypergeometric[{},{b},z];
+(* Regularization is part of the function, not a removable Gamma prefactor. *)
+reportTeX[HypergeometricPFQRegularized[a_List,b_List,z_]] := reportHypergeometric[a,b,z,True];
+reportTeX[Hypergeometric2F1Regularized[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z,True];
+reportTeX[Hypergeometric1F1Regularized[a_,b_,z_]] := reportHypergeometric[{a},{b},z,True];
+reportTeX[Hypergeometric0F1Regularized[b_,z_]] := reportHypergeometric[{},{b},z,True];
+reportTeX[MeijerG[{a1_List,a2_List},{b1_List,b2_List},z_]] :=
+  "G^{"<>ToString[Length[b1]]<>","<>ToString[Length[a1]]<>"}_{"<>
+    ToString[Length[a1]+Length[a2]]<>","<>ToString[Length[b1]+Length[b2]]<>"}"<>
+    "\\!\\left(\\begin{matrix}"<>
+    StringRiffle[reportTeX[reportAffineScalar[#]]&/@Join[a1,a2],","]<>"\\\\"<>
+    StringRiffle[reportTeX[reportAffineScalar[#]]&/@Join[b1,b2],","]<>
+    "\\end{matrix};\\,"<>reportTeX[z]<>"\\right)";
+
 reportTeX[KampeDeFeriet[
     {upperBoth_List,upperX_List,upperY_List},
     {lowerBoth_List,lowerX_List,lowerY_List},x_,y_]] := Module[{group},

@@ -26,9 +26,8 @@ fractionalDomainQ[required_, conditions_] := Module[
 fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_, evaluate_] := Module[
   {x, width, kernel, factors, endpoint, order, body, value, path, domain,
    bases, powers, coefficients, upperCoefficients, multiplicities, positive, symbols,
-   polynomial, condition, initial, activated},
-  If[! KeyExistsQ[request["Packages"], "SpecialFunctions"] ||
-      ! FreeQ[{lower, upper}, variable | Infinity | -Infinity], Return[None]];
+   polynomial, condition, initial, activated, exponentials, exponential, exponentialOffset, fourierVariable,frequency,density},
+  If[!FreeQ[{lower,upper},variable|Infinity|-Infinity],Return[None]];
   width = upper - lower;
   If[! TrueQ[Simplify[Element[{lower, upper}, Reals] && width > 0,
       Assumptions -> conditions]], Return[None]];
@@ -40,6 +39,13 @@ fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_,
   kernel = kernel /. HoldPattern[Power[base_, power_]] /;
       ! FreeQ[base, x] && PolynomialQ[base, x] :> Collect[base, x, Factor]^power;
   factors = If[Head[kernel] === Times, List @@ kernel, {kernel}];
+  (* An exponential of an affine polynomial is bounded on this compact
+     interval, including for complex coefficients. It changes no endpoint
+     convergence power and belongs to the native fractional-derivative
+     engine, not the external package's incorrect Meijer conversion. *)
+  exponentials=Select[factors,MatchQ[#,HoldPattern[Power[E,arg_]] /;
+    PolynomialQ[arg,x] && Exponent[arg,x]<=1]&];
+  factors=Select[factors,!MemberQ[exponentials,#]&];
   bases = If[Head[#] === Power, First[#], #] & /@ factors;
   powers = If[Head[#] === Power, Last[#], 1] & /@ factors;
   If[! FreeQ[powers, x] || ! AllTrue[bases, PolynomialQ[#, x] &], Return[None]];
@@ -85,6 +91,38 @@ fractionalIntegrate[expression_, variable_Symbol, {lower_, upper_}, conditions_,
   order = 1 + Total[powers[[endpoint]]];
   If[! TrueQ[Simplify[Re[order] > 0, Assumptions -> conditions]], Return[None]];
   body = Times @@ Delete[factors, List /@ endpoint];
+  If[exponentials=!={},
+    (* Exp[c + k x] = Exp[c] Exp[k x] has no branch qualification.
+       Keep the constant outside FractionalD so its affine-exponential
+       input is not hidden behind an unevaluated coordinate translation. *)
+    exponential=Total[Last/@exponentials];
+    exponentialOffset=exponential/.x->0;
+    exponential=Expand[exponential-exponentialOffset];
+    If[TrueQ[Simplify[Element[-I Coefficient[exponential,x],Reals],Assumptions->conditions]],
+      (* Center a compact oscillatory Euler density before its native Fourier
+         transform. This keeps symmetric weights in the 0F1/Bessel class,
+         whose Mellin moments are consumed by the outer transform backend. *)
+      fourierVariable=Unique["fourierCoordinate$",{Temporary}];
+      frequency=Unique["fourierFrequency$",{Temporary}];
+      density=FullSimplify[(body (1-x)^(order-1)/2)/.x->(1+fourierVariable)/2,
+        Assumptions->conditions&&-1<fourierVariable<1];
+      value=executionLogSpan["CompactFourierIntegral",<||>,
+        FourierTransform[density HeavisideTheta[1-fourierVariable^2],fourierVariable,frequency,
+          FourierParameters->{1,1},Assumptions->conditions&&Element[frequency,Reals],
+          GenerateConditions->True]];
+      If[FailureQ[value],Return[value]];
+      If[MemberQ[{$Failed,$Aborted},value],Return[Failure["CompactFourierTransformFailed",<||>]]];
+      If[completeQ[value] && FreeQ[value,_FourierTransform|fourierVariable],
+        Return[width Exp[exponentialOffset+Coefficient[exponential,x]/2] *
+          (value/.frequency->-I Coefficient[exponential,x]/2)]]];
+    value=executionLogSpan["FractionalExponentialIntegral",<|"Order"->ToString[order,InputForm]|>,
+      Block[{$Assumptions=conditions&&0<x<1},FractionalD[body Exp[exponential],{x,-order}]]];
+    If[FailureQ[value],Return[value]];
+    If[MemberQ[{$Failed,$Aborted},value],Return[Failure["FractionalDerivativeFailed",<||>]]];
+    If[!completeQ[value] || !FreeQ[value,_FractionalD],Return[None]];
+    value=width Gamma[order] Exp[exponentialOffset](value/.x->1);
+    Return[If[completeQ[value] && FreeQ[value,x],value,None]]];
+  If[!KeyExistsQ[request["Packages"],"SpecialFunctions"],Return[None]];
   path = request["Packages"]["SpecialFunctions"];
   If[DownValues[WolframAlphaMath`SpecialFunctionsAndCalculus`FractionalOrderD] === {},
     Block[{$Context = "Global`", $ContextPath = {"Global`", "System`"}}, Get[path]]];

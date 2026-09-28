@@ -3,7 +3,19 @@
    changes of coordinates, not changes of integration order or integral
    formulas. Other real regions retain their ImplicitRegion representation.
    No distribution is removed. *)
-ClearAll[integralCellCoordinates,integralCellIntervals];
+ClearAll[integralCellCoordinates,integralCellIntervals,integralIntervalScope];
+
+(* Infinite endpoints bound a real integration coordinate; they are not
+   scalar parameter values or convergence conditions. This scope also
+   preserves reversed intervals and closed distributional endpoints. *)
+integralIntervalScope[variable_,{lower_,upper_},closed : (True|False) : False] := Module[{inside},
+  inside[lo_,hi_] := And[
+    Which[lo===-Infinity,True,lo===Infinity,False,
+      closed,lo<=variable,True,lo<variable],
+    Which[hi===Infinity,True,hi===-Infinity,False,
+      closed,variable<=hi,True,variable<hi]];
+  Element[variable,Reals]&&(inside[lower,upper]||inside[upper,lower])
+];
 ClearAll[integralConstantPhaseQ,integralConeCoordinates,integralSupportArguments,integralStrictSupport,
   integralSupportInterval];
 
@@ -252,6 +264,12 @@ integralProjectiveCoordinate[expression_,variable_Symbol,{lower_,upper_},conditi
     head_Symbol[args___] /; !MemberQ[{Plus,Times,Power},head] &&
       MemberQ[Attributes[head],NumericFunction] :> {args},{0,Infinity}],1];
   arguments=Join[arguments,Cases[expression,HoldPattern[Power[E,argument_]]:>argument,{0,Infinity}]];
+  (* A rational endpoint pole can be inside an algebraic power, e.g. a
+     Bessel or Fourier argument Sqrt[x/(1-x)]. The same exact projective
+     coordinate removes that pole without expanding the special function. *)
+  arguments=DeleteDuplicates@Join[arguments,Cases[arguments,
+    HoldPattern[Power[base_,power_]] /; FreeQ[power,variable] && !FreeQ[base,variable] :> base,
+    {0,Infinity}]];
   Do[
     If[FreeQ[argument,variable],Continue[]];
     {numerator,denominator}=Through[{Numerator,Denominator}[Together[argument]]];

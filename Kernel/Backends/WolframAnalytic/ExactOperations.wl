@@ -38,9 +38,7 @@ analyticIteratorScope[kind_,iterators_List,assumptions_,expression_] := Module[
     real=And@@(If[MemberQ[{Infinity,-Infinity},#],True,Element[#,Reals]]&/@{lower,upper});
     If[!TrueQ[Refine[real,assumptions&&scope]],Continue[]];
     If[kind===Integrate,
-      scope=scope&&If[closed,
-        (lower<=variable<=upper || upper<=variable<=lower),
-        (lower<variable<upper || upper<variable<lower)],
+      scope=scope&&integralIntervalScope[variable,{lower,upper},closed],
       step=If[Length[iterator]===4,iterator[[4]],1];
       If[TrueQ[Refine[step>0 && lower<=upper,assumptions&&scope]],
         scope=scope&&lower<=variable<=upper;
@@ -105,7 +103,7 @@ analyticWithExactOperations[body_Function] := Module[
     result=WithCleanup[
       scope=analyticIteratorScope[kind,iterators,domain,kernel];
       If[kind===Integrate && options==={} && Length[variables]===1 &&
-          MatchQ[iterators,{{_,0,Infinity}}] && Head[kernel]===Inactive[Integrate],
+          MatchQ[iterators,{{_,0,Infinity}}] && !FreeQ[kernel,Inactive[Integrate]],
         innerPool={depth+1,1};
         If[!KeyExistsQ[coordinates,innerPool],AssociateTo[coordinates,
           innerPool->{Unique["exactCoordinate$",{Temporary}]}]];

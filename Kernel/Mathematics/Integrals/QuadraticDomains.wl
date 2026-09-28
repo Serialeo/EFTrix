@@ -71,7 +71,7 @@ integralQuadraticCoordinates[expression_,variables_List,domains_List,conditions_
    resulting Euler integral is evaluated by the same analytic backend. *)
 integralQuadraticLineCoordinates[expression_,variables_List,domains_List,conditions_] := Module[
   {factors,powers,variable,base,exponent,independent,positive,scope,support,other,
-   coefficient,linear,height,heightSupport,coordinate,outer,ratio},
+   coefficient,linear,height,heightSupport,coordinate,outer,ratio,dependent,replacement},
   If[variables==={} || !FreeQ[expression,_DiracDelta|_Derivative],Return[None]];
   factors=If[Head[expression]===Times,List@@expression,{expression}];
   Do[
@@ -92,15 +92,21 @@ integralQuadraticLineCoordinates[expression_,variables_List,domains_List,conditi
         (ratio=Cancel[factor[[1]]/base];FreeQ[ratio,variable] && TrueQ[Refine[ratio>0,scope]])]];
       If[support==={},Continue[]];
       other=DeleteCases[factors,Alternatives@@Prepend[support,power]];
-      If[!FreeQ[other,variable],Continue[]];
+      (* A general density can use this exact interval change too. If it
+         depends on the quadratic coordinate, keep the original innermost
+         integration order instead of invoking a Fubini exchange. *)
+      If[!FreeQ[other,variable] && position=!=Length[variables],Continue[]];
+      dependent=Times@@Select[other,!FreeQ[#,variable]&];
+      other=Select[other,FreeQ[#,variable]&];
       coefficient=Factor[-Coefficient[base,variable,2]];
       If[!integralQuadraticPositiveQ[coefficient,outer,scope,positive],Continue[]];
       linear=Coefficient[base,variable,1];
       height=Factor[(base/.variable->0)+linear^2/(4 coefficient)];
       heightSupport=If[TrueQ[Refine[Denominator[height]>0,scope]],Numerator[height],height];
       coordinate=Unique["quadraticCoordinate$",{Temporary}];
+      replacement=variable->linear/(2 coefficient)+Sqrt[height/coefficient](2 coordinate-1);
       Return[<|"Expression"->2 Sqrt[height/coefficient](4 height)^exponent *
-          coordinate^exponent (1-coordinate)^exponent,
+          coordinate^exponent (1-coordinate)^exponent (dependent/.replacement),
         "InnerCoordinates"->{coordinate},"InnerDomains"->{{0,1}},
         "Conditions"->scope&&height>0,"OuterFactor"->Times@@other HeavisideTheta[heightSupport],
         "Coordinates"->outer,"Domains"->Delete[domains,position]|>,Module],

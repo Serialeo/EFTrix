@@ -98,7 +98,7 @@ ibpSourceMasterCollectionContinue[context_Association,results_List] := integralW
 
 (* Each source needs only the shared evaluations of its own member problems. *)
 ibpSourceMasterAssemblyData[context_Association,results_List,count_Integer] := Module[
-  {entries=ConstantArray[{},count],classes=context["Classes"],member,itemResults,items=context["Plan"]["Items"]},
+  {entries=ConstantArray[{},count],classes=context["Classes"],member,itemResults,items=context["Plan"]["OriginalItems"]},
   itemResults=ibpMasterEvaluationAssemble[context["Plan"]];
   If[FailureQ[itemResults],Return[itemResults]];
   Do[member=classes[[c,"Members",j]];

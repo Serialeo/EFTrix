@@ -95,25 +95,28 @@ ibpDifferentialKnownScalar[value_FamilyIntegralEvaluationIR,support_,normalizati
         Thread[factors->ConstantArray[IRScalar[1],Length[factors]]]]},
       If[scalar===None,None,scalar/normalization]]];
 
-(* Known basis functions can turn some original DE rows into algebraic
-   equations for all remaining members. Let native Solve eliminate them only
-   when it returns a unique explicit vector. No known function or boundary
-   integral is recalculated. *)
+(* Known basis functions can turn original DE rows into algebraic equations.
+   Retain each uniquely explicit member even when another member remains
+   free. No known function or boundary integral is recalculated. *)
 ibpDifferentialKnownClosure[equations_List,functions_List,variable_Symbol,
     known_Association,conditions_] := Module[
-  {remaining,substitutions,current,algebraic,solutions,values},
+  {valuesKnown=known,remaining,substitutions,current,algebraic,solutions,values,completed},
   If[known===<||>,Return[known]];
-  remaining=Complement[Range[Length[functions]],Keys[known]];
-  substitutions=ibpExactDEFunctionRules[functions[[Keys[known]]],{variable},Values[known]];
-  current=Simplify[equations/.substitutions,Assumptions->conditions];
-  algebraic=Select[DeleteCases[current,True],FreeQ[#,_Derivative]&];
-  If[algebraic==={},Return[known]];
-  solutions=Quiet@Solve[algebraic,(#[variable]&/@functions[[remaining]])];
-  If[!MatchQ[solutions,{{__Rule}}],Return[known]];
-  values=(#[variable]&/@functions[[remaining]])/.First[solutions];
-  If[!FreeQ[values,Alternatives@@functions] ||
-      !AllTrue[values,completedFamilyIntegralExpressionQ],Return[known]];
-  Join[known,AssociationThread[remaining,values]]
+  While[True,
+    remaining=Complement[Range[Length[functions]],Keys[valuesKnown]];
+    If[remaining==={},Break[]];
+    substitutions=ibpExactDEFunctionRules[functions[[Keys[valuesKnown]]],{variable},Values[valuesKnown]];
+    current=Simplify[equations/.substitutions,Assumptions->conditions];
+    algebraic=Select[DeleteCases[current,True],FreeQ[#,_Derivative]&];
+    If[algebraic==={},Break[]];
+    solutions=Quiet@Solve[algebraic,(#[variable]&/@functions[[remaining]])];
+    If[!MatchQ[solutions,{{__Rule}}],Break[]];
+    values=(#[variable]&/@functions[[remaining]])/.First[solutions];
+    completed=Select[Range[Length[remaining]],FreeQ[values[[#]],Alternatives@@functions] &&
+      completedFamilyIntegralExpressionQ[values[[#]]]&];
+    If[completed==={},Break[]];
+    valuesKnown=Join[valuesKnown,AssociationThread[remaining[[completed]],values[[completed]]]]];
+  valuesKnown
 ];
 
 ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
@@ -121,7 +124,7 @@ ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
     execution_Association,prepared_Association,coordinates_] := Module[
   {anchor=prepared["Anchor"],variable,data=prepared,system,basis,functions,conditions,
    equations,boundaries={},values,inputs,knownRules={},knownValues=<||>,normalization,
-   position,scalar,unknown,solution,result,domain,direction,targets},
+   position,scalar,unknown,solution,result,domain,direction,targets,valueConditions=True,pair},
   variable=First[anchor];
   system=ibpFamilyDifferentialSystem[problem,reduction,prepared["Masters"],{variable},execution["IBPBackend"],
     KeyTake[prepared,{"DerivativeData","DerivativeTerms"}]];
@@ -150,15 +153,20 @@ ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
     position=First@FirstPosition[basis,value[[2,"Integral"]]];
     scalar=ibpDifferentialKnownScalar[value,data["Interior"][[position,"Support"]],normalization];
     If[scalar===None,Return[None,Module]];
+    pair=analyticConditionalData[scalar];scalar=First[pair];
+    valueConditions=valueConditions&&Last[pair]&&And@@value[[2,"KinematicConditions"]];
     AssociateTo[knownValues,position->scalar];
     knownRules=Join[knownRules,ibpExactDEFunctionRules[{functions[[position]]},{variable},{scalar}]],
     {value,known}];
+  conditions=conditions&&valueConditions;
+  If[!analyticDomainConsistentQ[conditions],Return[None]];
   equations=Thread[(Derivative[1][#][variable]&/@functions)==
     system["Matrices"][variable].(#[variable]&/@functions)];
   knownValues=ibpDifferentialKnownClosure[equations,functions,variable,knownValues,conditions];
   knownRules=ibpExactDEFunctionRules[functions[[Keys[knownValues]]],{variable},Values[knownValues]];
   unknown=Complement[Range[Length[basis]],Keys[knownValues]];
-  If[unknown==={},Return[<|"Masters"->basis,"Values"->Lookup[knownValues,Range[Length[basis]]],
+  If[unknown==={},Return[<|"Masters"->basis,"Values"->
+      (ConditionalExpression[#,valueConditions]&/@Lookup[knownValues,Range[Length[basis]]]),
     "Support"->Lookup[data["Interior"],"Support"],"ConvergenceDomain"->domain|>]];
   direction=Which[TrueQ[Simplify[variable>Last[anchor],Assumptions->conditions]],"FromAbove",
     TrueQ[Simplify[variable<Last[anchor],Assumptions->conditions]],"FromBelow",True,"TwoSided"];
@@ -179,9 +187,12 @@ ibpSolveAutomaticDifferentialSystem[problem_IBPReductionProblemIR,
     "EFTrixSource"->FileNameJoin[{$EFTrixKernelDirectory,"EFTrix.wl"}],
     "Equations"->equations,"Functions"->functions[[unknown]],
     "Variables"->{variable},"BoundaryInputs"->inputs,"BoundaryLimits"->boundaries,"Conditions"->conditions|>,execution["AnalyticBackend"]];
-  If[solution===None || FailureQ[solution],Return[solution]];
-  values=ConstantArray[None,Length[basis]];values[[unknown]]=solution;
+  If[FailureQ[solution],Return[solution]];
+  values=ConstantArray[None,Length[basis]];
+  If[solution=!=None,values[[unknown]]=solution];
+  (* Algebraically completed members survive an unresolved boundary solve. *)
   KeyValueMap[(values[[#1]]=#2)&,knownValues];
+  values=Map[If[#===None,None,ConditionalExpression[#,valueConditions]]&,values];
   <|"Masters"->basis,"Values"->values,"Support"->Lookup[data["Interior"],"Support"],
     "ConvergenceDomain"->domain|>
 ];

@@ -91,3 +91,82 @@ ibpFamilyIntegralValue[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     "KinematicConditions"->DeleteDuplicates@Join[baseConditions,analyticConditionList[condition]],
     "ConvergenceDomain"->data["ConvergenceDomain"],"AnalyticContinuation"->data["AnalyticContinuation"]|>]
 ];
+
+(* Positive dilation is a shared coordinate change, not an alternative
+   integral evaluator. Every method receives the same unit-scale problem,
+   reduction and known functions. The original objects remain at the source
+   boundary; only newly computed values are transported back. *)
+ClearAll[ibpMasterScaleInput,ibpMasterScaleValue];
+ibpMasterScaleInput[item_Association] := Module[
+  {problem=item["Problem"],masters,scaling,rules,conditions,restored,unit,data,
+   requirements,known,reduction,fields,shapeParameters,knownConditions},
+  masters=ibpRequiredMasters[problem,item["Reduction"]];
+  If[Complement[masters,ibpMasterEvaluationIntegral/@item["Known"]]==={},
+    Return[<|"Item"->item,"Scaling"->None|>]];
+  conditions=And@@item["Requirements"]["KinematicConditions"];
+  scaling=ibpFamilyScaling[problem,masters,conditions];
+  If[FailureQ[scaling],Return[scaling]];
+  If[scaling===None,Return[<|"Item"->item,"Scaling"->None|>]];
+  rules=scaling["BoundaryRules"];
+  (* A previously completed function may have a smaller domain than the
+     requested family. Its unit-scale value must exist in this chart too;
+     a restricted function is never sampled outside its actual domain. *)
+  knownConditions=And@@Flatten[Map[Function[value,Join[
+    value[[2,"KinematicConditions"]],
+    analyticConditionList[Last[analyticConditionalData[value[[2,"Expression"]]]]]]],item["Known"]],1];
+  conditions=Block[{$Assumptions=True},Simplify[(conditions&&knownConditions)/.rules]];
+  (* A source may restrict an absolute scale, not just dimensionless ratios.
+     Use this chart only where its unit-scale assumptions follow on the
+     original domain. Otherwise all methods retain the original problem. *)
+  restored=conditions/.scaling["RestoreRules"];
+  If[conditions===False || !TrueQ[Block[{$Assumptions=True},Simplify[restored,
+      Assumptions->And@@item["Requirements"]["KinematicConditions"]]]],
+    Return[<|"Item"->item,"Scaling"->None|>]];
+  unit=ibpFamilyBoundaryProblem[problem,rules];data=unit[[2]];
+  shapeParameters=DeleteDuplicates@Join[First/@scaling["RestoreRules"],
+    Select[Keys[scaling["Variables"]["MassDimensions"]],
+      scaling["Variables"]["MassDimensions"][#]===0&]];
+  unit=IBPReductionProblemIR[unit[[1]],Join[data,<|
+    "BranchConditions"->analyticConditionList[conditions],
+    "KinematicInvariantDimensions"->AssociationThread[
+      shapeParameters,ConstantArray[0,Length[shapeParameters]]]|>]];
+  requirements=Append[item["Requirements"],"KinematicConditions"->analyticConditionList[conditions]];
+  fields={"Expression","KinematicConditions","ConvergenceDomain"};
+  known=Map[Function[value,FamilyIntegralEvaluationIR[value[[1]],
+    Join[value[[2]],Map[#/.rules&,KeyTake[value[[2]],fields]]]]],item["Known"]];
+  reduction=item["Reduction"];
+  reduction=IBPReductionResultIR[reduction[[1]],Append[reduction[[2]],
+    "Results"->(reduction[[2,"Results"]]/.rules)]];
+  <|"Item"->Join[item,<|"Problem"->unit,"Reduction"->reduction,
+      "Known"->known,"Requirements"->requirements|>],
+    "Scaling"->Append[scaling,"MasterWeights"->AssociationThread[masters,scaling["Homogeneity"]]]|>
+];
+
+ibpMasterScaleValue[value_FamilyIntegralEvaluationIR,item_Association,None] := value;
+ibpMasterScaleValue[value_FamilyIntegralEvaluationIR,item_Association,scaling_Association] := Module[
+  {data=value[[2]],integral=ibpMasterEvaluationIntegral[value],rules,factor,expression,conditions,
+   assumptions,external,positiveFactors},
+  rules=Join[scaling["RestoreRules"],scaling["ExternalRestoreRules"]];
+  assumptions=And@@item["Requirements"]["KinematicConditions"];
+  external=item["Problem"][[2,"ExternalMomenta"]];
+  (* Theta distributions are invariant under strictly positive scaling.
+     Remove only coefficient factors whose positivity follows from the
+     ORIGINAL domain, never from the support being simplified. This restores
+     the same momentum/squared-momentum form consumed by outer constraints. *)
+  positiveFactors[body_,vectors_List] := Module[{factors=Factor[body]},
+    factors=If[Head[factors]===Times,List@@factors,{factors}];
+    Times@@Select[factors,!(FreeQ[#,Alternatives@@vectors] &&
+      TrueQ[Block[{$Assumptions=True},Simplify[#>0,Assumptions->assumptions]]])&]];
+  factor=(scaling["ScaleSign"] scaling["Scale"])^
+    (scaling["MasterWeights"][integral]/scaling["ScaleDimension"]);
+  expression=data["Expression"]/.rules;
+  expression=expression/.{
+    IRPositiveEnergyTheta[momentum_]:>IRPositiveEnergyTheta[positiveFactors[momentum,external]],
+    IRTheta[IRScalar[supportScalar_]]:>IRTheta[IRScalar[positiveFactors[supportScalar,{}]]]};
+  expression=IRProduct[{IRScalar[factor],expression}];
+  conditions=DeleteDuplicates@Join[item["Requirements"]["KinematicConditions"],
+    data["KinematicConditions"]/.rules];
+  FamilyIntegralEvaluationIR[{item["Problem"][[1]],integral},Join[data,<|
+    "ProblemID"->item["Problem"][[1]],"Expression"->expression,
+    "KinematicConditions"->conditions,"ConvergenceDomain"->(data["ConvergenceDomain"]/.rules)|>]]
+];

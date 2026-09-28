@@ -88,13 +88,17 @@ ibpFamilyScaling[problem_IBPReductionProblemIR,masters_List,conditions_] := Modu
         With[{weight=Together[Total[KeyValueMap[#2 #1 D[value,#1]&,weights]]/value]},
           IntegerQ[weight] || Head[weight]===Rational]]],Return[None]];
   ratios=DeleteCases[parameters,scale];
+  (* Dimensionless coordinates retain their identity. Only dimensionful
+     parameters need new ratio coordinates. *)
+  ratios=Select[ratios,dimensions[#]=!=0&];
   ratioSymbols=Table[Unique["EFTrix`Private`dimensionless$",{Temporary}],Length[ratios]];
   boundaryRules=Join[{scale->sign},Thread[ratios->ratioSymbols]];
-  restore=Thread[ratioSymbols->Map[Function[v,If[dimensions[v]===0,v,
-    v/(sign scale)^(dimensions[v]/w)]],ratios]];
+  restore=Thread[ratioSymbols->Map[#/(sign scale)^(dimensions[#]/w)&,ratios]];
   powers=ibpIntegralEffectivePowers[#,data]&/@masters;
   <|"Scale"->scale,"ScaleSign"->sign,"ScaleDimension"->w,
     "BoundaryRules"->boundaryRules,"RestoreRules"->restore,
+    "ExternalRestoreRules"->Thread[data["ExternalMomenta"]->Map[
+      #/(sign scale)^(kinematics["MomentumDimensions"][#]/w)&,data["ExternalMomenta"]]],
     "Homogeneity"->(Length[data["LoopMomenta"]] data["Dimension"]-#.degrees&/@powers),
     "Variables"->kinematics|>
 ];

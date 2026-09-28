@@ -62,6 +62,9 @@ nativeIntegral[expression_, variables_List, domains_List, conditions_, options_L
     If[FailureQ[value],Return[value]];
     If[value=!=None,Return[coefficient value]]];
   If[options === {} && Length[variables] === 1,
+    value=mellinMeijerIntegral[kernel,First[variables],First[domains],conditions];
+    If[FailureQ[value],Return[value]];
+    If[value=!=None,Return[coefficient value]];
     value = executionLogSpan["FractionalIntegration",<||>,
       fractionalIntegrate[kernel, First[variables], First[domains], conditions,evaluate]];
     If[FailureQ[value], Return[value]];
@@ -185,7 +188,7 @@ nativeCutIntegrate[input_,variables_List,domains_List,conditions_,evaluate_] := 
   support=Select[factors,Head[#]===HeavisideTheta && !FreeQ[#,Alternatives@@variables]&];
   If[support==={},Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
   arguments=Flatten[List@@#&/@support];
-  rectangular=And@@MapThread[#2[[1]]<#1<#2[[2]]&,{variables,domains}];
+  rectangular=And@@MapThread[integralIntervalScope,{variables,domains}];
   scope=integralRealConditions[conditions]&&Element[variables,Reals]&&rectangular;
   If[!TrueQ[Refine[Element[arguments,Reals],scope]],
     Return[analyticIntegrate[expression,variables,domains,conditions,evaluate]]];
@@ -193,7 +196,7 @@ nativeCutIntegrate[input_,variables_List,domains_List,conditions_,evaluate_] := 
   If[Length[variables]>1,Do[
     inner=variables[[position]];outer=Delete[variables,position];outerDomains=Delete[domains,position];
     scope=integralRealConditions[conditions]&&Element[outer,Reals]&&
-      And@@MapThread[#2[[1]]<#1<#2[[2]]&,{outer,outerDomains}]&&
+      And@@MapThread[integralIntervalScope,{outer,outerDomains}]&&
       And@@Thread[Select[arguments,FreeQ[#,inner]&]>0];
     intervalKey=With[{a=arguments,v=inner,d=domains[[position]],c=scope},
       HoldComplete["SupportInterval",a,v,d,c]];
@@ -210,8 +213,12 @@ nativeCutIntegrate[input_,variables_List,domains_List,conditions_,evaluate_] := 
         interval["Conditions"]&&interval["Domain"][[1]]<inner<interval["Domain"][[2]]];
       value=analyticIntegrate[body,{inner},{interval["Domain"]},interval["Conditions"],evaluate];
       If[FailureQ[value],Return[value,Module]];
-      If[value=!=None && completeQ[value],Return[nativeCutIntegrate[
-        outerSupport interval["Support"] value,outer,outerDomains,conditions,evaluate],Module]]],
+      If[value=!=None && (completeQ[value] || position===Length[variables]),
+        (* An explicit innermost interval is useful even when its integral
+           stays pending. Preserve that actual nested operation so the
+           existing outer Mellin route can consume the coupled integral. *)
+        Return[nativeCutIntegrate[outerSupport interval["Support"] value,
+          outer,outerDomains,conditions,evaluate],Module]]],
     {position,Reverse@Range[Length[variables]]}]];
   If[Length[variables]===1,
     body=Times@@Select[factors,!MemberQ[support,#]&];
@@ -226,7 +233,10 @@ nativeCutIntegrate[input_,variables_List,domains_List,conditions_,evaluate_] := 
         values=Table[analyticIntegrate[parametersData["Expression"],variables,{part["Domain"]},
           parametersData["Conditions"]&&part["Condition"],evaluate],{part,affine}];
         If[AnyTrue[values,FailureQ],Return[SelectFirst[values,FailureQ]]];
-        If[AllTrue[values,#=!=None&&completeQ[#]&],Return[
+        If[AllTrue[values,#=!=None&],Return[
+          (* Keep the exact iterated interval even when its operation is
+             pending. Replacing it by an implicit region would discard
+             completed inner integrations at the source adapter boundary. *)
           Piecewise[MapThread[{#1,#2["Condition"]}&,{values,affine}],0]/.parametersData["Restore"]]]]]];
   region=rectangular&&And@@Thread[arguments>0];
   key=With[{r=region,v=variables,c=conditions},HoldComplete[r,v,c]];
