@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+eftrix_runtime_directory="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+source "$eftrix_runtime_directory/eftrix-env.sh"
+if [[ $# -eq 0 ]]; then
+    printf 'Usage: eftrix-exec COMMAND [ARGUMENT ...]\n' >&2
+    exit 64
+fi
+exec "$@"

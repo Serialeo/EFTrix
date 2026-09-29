@@ -1,0 +1,4 @@
+Config/local.env
+Examples/**/*.wxf
+Examples/*/Stages/
+.DS_Store
