@@ -41,23 +41,19 @@ ibpReductionPrepare[input_Association,context_Association] := loopScalarWithOrie
 ]];
 
 ibpReductionPrepareRepresentation[input_Association,context_Association,liftPowers_] := Module[
-  {projection,conditions,data,backends,compatible,preparedBackend},
+  {projection,conditions,data,backends},
   data=loopScalarDistributionData[input,liftPowers];
   If[data===None || FailureQ[data],Return[data,Module]];
   projection = ibpFamilyProjection[data["Input"],data["Context"]];
-  If[FailureQ[projection], Return[projection,Module]];
+  If[projection === None || FailureQ[projection], Return[projection,Module]];
   If[! KeyExistsQ[context, "IBPBackend"], Return[Failure["IBPBackendRequired", <||>],Module]];
   backends=If[ListQ[context["IBPBackend"]],context["IBPBackend"],{context["IBPBackend"]}];
-  Do[compatible=False;
-    Do[preparedBackend=ibpBackendPrepare[problem,backend];
-      If[FailureQ[preparedBackend],Return[preparedBackend,Module]];
-      If[preparedBackend=!=None,compatible=True;Break[]],{backend,backends}];
-    If[!compatible,Return[None,Module]],{problem,projection[[2,"Problems"]]}];
+  If[!AllTrue[projection[[2,"Problems"]],
+      Function[problem,AnyTrue[backends,ibpBackendAcceptsQ[problem,#]&]]],Return[None,Module]];
   conditions=ibpReductionKinematicConditions[input,#]& /@ projection[[2,"Problems"]];
   <|
     "Projection" -> projection,
     "Backend" -> context["IBPBackend"],
-    "Execution" -> KeyTake[context, {"IBPBackend", "AnalyticBackend"}],
     "Conditions" -> conditions,
     "RemainingIntegralData" -> ibpSourceRemainingIntegralData[data["Input"]]
   |>
@@ -87,9 +83,7 @@ ibpReductionKinematicConditions[
 
 ibpReductionPrepareCollection[prepared_List] := Module[{invariants,inventory,classes},
   invariants=ibpCommonFamilyInvariants[Lookup[prepared,"Projection"]];
-  inventory=BuildIBPFamilyInventory[invariants["Projections"]];If[FailureQ[inventory],Return[inventory]];
-  If[inventory[[2,"FailureRecords"]]=!={} || inventory[[2,"UnclassifiedProblems"]]=!={},
-    Return[Failure["IBPCollectionClassificationFailed",KeyTake[inventory[[2]],{"FailureRecords","UnclassifiedProblems"}]]]];
+  inventory=BuildIBPFamilyInventory[invariants["Projections"]];
   classes=inventory[[2,"Classes"]];
   <|"Inputs"->Table[<|"Problem"->class["MergedProblem"],
       "Backend"->prepared[[First[class["Members"]]["InputIndex"],"Backend"]]|>,{class,classes}],
@@ -102,8 +96,8 @@ ibpReductionPrepareCollection[prepared_List] := Module[{invariants,inventory,cla
 ibpReductionResultForProblem[problem_IBPReductionProblemIR, rules_List,
     masters_List, backend_Association] := Module[
   {index, selected, used},
-  index = Association[rules];
-  selected = Map[Function[target, target -> Lookup[index, target, target]],
+  index = Association[Join[(# -> #) & /@ masters, rules]];
+  selected = Map[Function[target, target -> index[target]],
     problem[[2, "Targets"]]];
   used = DeleteDuplicates@Cases[Last /@ selected, _IBPIntegralIR, Infinity];
   used = Select[masters, MemberQ[used, #] &];
@@ -134,7 +128,7 @@ ibpReductionAssemblyData[context_Association,results_List,count_Integer] := Modu
 ];
 
 ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
-  {reductions,member,problem,rules,masters,red,projection,net,pairs,masterResults,requirements,remainder},
+  {reductions,member,problem,rules,masters,red,projection,pairs,masterResults,requirements,remainder},
   reductions=ConstantArray[None,Length[prepared["Projection"][[2,"Problems"]]]];
   Do[member=entry["Member"];
     problem=prepared["Projection"][[2,"Problems",member["ProjectionProblemIndex"]]];
@@ -142,20 +136,19 @@ ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
     rules=ibpFamilySourceBackMap[rules,member,entry]/.data["InverseInvariantRules"];
     masters=ibpFamilySourceBackMap[entry["Reduction"][[2,"Masters"]],member,entry];
     red=ibpReductionResultForProblem[problem,rules,masters,entry["Reduction"][[2,"Backend"]]];
-    If[FailureQ[red],Return[red,Module]];
     reductions[[member["ProjectionProblemIndex"]]]=red,
     {entry,data["Entries"]}];
-  net=ibpSourceNetProjection[prepared["Projection"],reductions];If[FailureQ[net],Return[net,Module]];
-  {projection,pairs}=net;
+  {projection,pairs}=ibpSourceNetProjection[prepared["Projection"],reductions];
   If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},{},prepared["RemainingIntegralData"]],Module]];
   masterResults=MapThread[Function[{p,r},
+    masters=ibpRequiredMasters[p,r];
     requirements=ibpMasterEvaluationConditions[p,<|"Normalization"->projection[[2,"FamilyMeasure"]],
       "KinematicConditions"->prepared["Conditions"][[First@FirstPosition[First/@prepared["Projection"][[2,"Problems"]],p[[1]]]]]|>];
     IBPMasterEvaluationRemainderIR[{p[[1]],"IBPMasterEvaluationRemainder"},<|
-      "Problem"->p,"Reduction"->r,"Evaluations"->{},"RemainingMasters"->ibpRequiredMasters[p,r],
+      "Problem"->p,"Reduction"->r,"Evaluations"->{},"RemainingMasters"->masters,
       "Normalization"->requirements["Normalization"],"KinematicConditions"->requirements["KinematicConditions"],
       "RegulatorExpansion"->prepared["RemainingIntegralData"]["Regulators"]["Expansion"],
-      "ExpansionOrders"->ibpMasterExpansionOrders[projection[[2,"Components"]],ibpRequiredMasters[p,r],
+      "ExpansionOrders"->ibpMasterExpansionOrders[projection[[2,"Components"]],masters,
         prepared["RemainingIntegralData"]["Regulators"]["Expansion"]]|>]],
     {projection[[2,"Problems"]],pairs}];
   remainder=IBPSourceEvaluationRemainderIR[{projection[[1,1]],"IBPSourceEvaluationRemainder"},<|
@@ -165,9 +158,8 @@ ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
 ];
 
 (* Direct single-integral calls use exactly the same mathematical operations. *)
-ibpReductionEvaluate[prepared_Association] := integralWithEvaluationScope[Module[{collection, results, assembled, failure},
+ibpReductionEvaluate[prepared_Association] := integralWithEvaluationScope[Module[{collection, results},
   collection = ibpReductionPrepareCollection[{prepared}];
-  If[FailureQ[collection], Return[collection]];
   results=Table[With[{value=ibpReductionEvaluateFamily[input]},
     If[FailureQ[value],Return[value,Module]];value],{input,collection["Inputs"]}];
   ibpReductionAssembleSource[First[ibpReductionAssemblyData[collection["Context"], results, 1]], prepared]

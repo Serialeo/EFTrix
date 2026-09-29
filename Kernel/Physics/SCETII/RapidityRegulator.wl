@@ -17,7 +17,7 @@ ClearAll[
    encode the SCET-II value N=2 in the mathematics. *)
 SCETIIExponentialRapidityShift[scale_IRScalar] := Module[
   {basis, normalization, b0},
-  basis = SCETIIPowerCounting["LightConeBasis"];
+  basis = SCETIILightConeBasis;
   normalization = basis["Normalization"];
   b0 = IRScalar[2 Exp[-EulerGamma]];
   IRProduct[{

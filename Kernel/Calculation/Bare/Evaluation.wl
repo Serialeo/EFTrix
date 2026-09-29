@@ -9,54 +9,33 @@ bareIntegralCollectionData[
   context_Association,
   retainSourceDataQ_:False,
   requestedWorkers_:1
-] := Catch[Module[
+] := Module[
   {
-    check,sourceData,evaluationData,
+    sourceData,
     evaluations,bare,workers,inputs
   },
-
-  check[value_,stage_] := If[
-    !FreeQ[value,_Failure|$Failed|$Aborted],
-    Throw[
-      Failure[
-        "BareIntegralCollectionReductionFailed",
-        <|"Stage"->stage,"Cause"->value|>
-      ],
-      bareIntegralCollectionReductionTag
-    ],
-    value
-  ];
-
+  workers=executionWorkerCount[requestedWorkers];
+  If[FailureQ[workers],Return[workers]];
   sourceData=bareSourceCollectionData[tasks,retainSourceDataQ];
-  workers=check[
-    executionWorkerCount[requestedWorkers],
-    "ParallelWorkerCount"
-  ];
 
   inputs=MapThread[integralTaskMathematicalInput,{tasks,sourceData["SourceBindings"]}];
-  evaluations=check[integralExecuteCollection[inputs,context,workers],"IntegralPlanExecution"];
+  evaluations=integralExecuteCollection[inputs,context,workers];
+  If[FailureQ[evaluations],Return[evaluations]];
   inputs=.;
 
-  evaluationData=bareEvaluationData[evaluations];
+  bare=bareMatrixElementFromValidatedData[sourceData,evaluations];
   evaluations=.;
-
-  bare=check[
-    bareMatrixElementFromValidatedData[
-      sourceData,
-      evaluationData
-    ],
-    "CompleteIntegratedBareMatrixElement"
-  ];
+  If[FailureQ[bare],Return[bare]];
 
   If[
     TrueQ[retainSourceDataQ],
     <|
       "BareMatrixElement"->bare,
-      "SourceValidationData"->sourceData
+      "SourceData"->sourceData
     |>,
     bare
   ]
-],bareIntegralCollectionReductionTag];
+];
 
 (* Runtime capabilities supplied for this invocation do not enter a saved
    mathematical remainder or replace its mathematical context. *)
@@ -94,9 +73,8 @@ EvaluateBareIntegralCollectionWithLedger[
   If[FailureQ[runtime],Return[runtime]];
   data=bareIntegralCollectionData[tasks,runtime,True,OptionValue["ParallelWorkers"]];
   If[FailureQ[data],Return[data,Module]];
-  ledger=bareContributionLedgerFromValidatedData[
-    data["SourceValidationData"],graphs];
-  If[FailureQ[ledger],Return[ledger,Module]];
+  ledger=bareContributionLedgerFromSourceData[
+    data["SourceData"],graphs];
   <|"BareMatrixElement"->data["BareMatrixElement"],"ContributionLedger"->ledger|>
 ];
 
@@ -111,13 +89,13 @@ EvaluateBareIntegralCollectionWithLedger[___] :=
 ClearAll[bareStreamState,bareStreamRegister,
   bareStreamFinish];
 SetAttributes[bareStreamRegister,HoldFirst];
-bareStreamState[] := <|"SourceBatches"-><||>,"CalculationTarget"->None,
+bareStreamState[] := <|"SourceBatches"-><||>,"RegulatorExpansion"->None,
   "Execution"->integralExecutionState[]|>;
 
 bareStreamRegister[state_,tasks_List,cut_Integer] := Module[{data,packets},
   data=bareSourceCollectionData[tasks];
-  state[["CalculationTarget"]]=data["CalculationTarget"];
-  state[["SourceBatches"]]=Append[state["SourceBatches"],cut->data];
+  state[["RegulatorExpansion"]]=data["RegulatorExpansion"];
+  state[["SourceBatches"]]=Append[state["SourceBatches"],cut->data["SourceBindings"]];
   packets=integralExecutionSourcePackets[state[["Execution"]],
     MapThread[integralTaskMathematicalInput,{tasks,data["SourceBindings"]}]];
   If[FailureQ[packets],Return[packets]];
@@ -127,8 +105,7 @@ bareStreamRegister[state_,tasks_List,cut_Integer] := Module[{data,packets},
 bareStreamFinish[state_Association] := Module[{batches,sourceData,evaluations},
   evaluations=integralExecutionFinish[state["Execution"]];If[FailureQ[evaluations],Return[evaluations]];
   batches=Values[KeySort[state["SourceBatches"]]];
-  sourceData=Join[AssociationMap[Flatten[Lookup[batches,#],1]&,
-    {"InputIDs","SourceTargets","SourceBindings"}],
-    <|"CalculationTarget"->state["CalculationTarget"]|>];
-  bareMatrixElementFromValidatedData[sourceData,bareEvaluationData[evaluations]]
+  sourceData=<|"SourceBindings"->Flatten[batches,1],
+    "RegulatorExpansion"->state["RegulatorExpansion"]|>;
+  bareMatrixElementFromValidatedData[sourceData,evaluations]
 ];

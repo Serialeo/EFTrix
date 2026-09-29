@@ -142,8 +142,7 @@ SCETIIReferenceModel = EFTModel[
     "AlgebraSpaces" -> $scetIIAlgebraSpaces,
     "OperatorIndexFlows" -> $scetIIOperatorIndexFlows,
     "PowerCounting" -> SCETIIPowerCounting,
-    "RegionSpecifications" -> SCETIIRegionSpecifications,
-    "OverlapRegions" -> SCETIIOverlapRegions,
+    "LightConeBasis" -> SCETIILightConeBasis,
     "RapidityRegulatorPrescriptions" -> {
       SCETIIBecherBellAnalyticPrescription
     },

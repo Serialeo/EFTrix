@@ -73,11 +73,7 @@ BuildFundamentalWilsonEmissionKernel[
         "AlgebraSpace" -> flow["Space"],
         "AdjointSpace" -> adjointSpace,
         "MatrixSlots" -> {1, 2},
-        "GeneratorIndicesArgument" -> 1,
-        "LineID" -> lineID,
-        "GeneratorOrder" -> If[ordering === "Forward",
-          "IncreasingEmissionSlotLeftToRight", "DecreasingEmissionSlotLeftToRight"],
-        "ZeroEmissionValue" -> "FundamentalIdentity"
+        "GeneratorIndicesArgument" -> 1
       |>
     ],
     EmissionProduct[
@@ -93,7 +89,7 @@ BuildFundamentalWilsonEmissionKernel[
           ]
         },
         {direction},
-        <|"LineID" -> lineID, "AlgebraRole" -> "VectorComponent",
+        <|"AlgebraRole" -> "VectorComponent",
           "TensorSpace" -> lorentzSpace, "ArgumentStructure" -> {"Linear"}|>
       ]
     ],
@@ -118,10 +114,8 @@ BuildFundamentalWilsonEmissionKernel[
             IRPolePrescription[poleSign]
           },
           <|
-            "LineID" -> lineID,
             "AlgebraRole" -> "LinearDenominator",
             "TensorSpace" -> lorentzSpace,
-            "MomentumOrder" -> "CumulativeFromFirstEmission",
             (* With exp(-delta s) on each ordered emission, changing to
                positive path gaps gives j delta on the j-emission sum.
                The coefficient is irrelevant away from a pole, but must be

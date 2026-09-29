@@ -15,7 +15,7 @@ ClearAll[
   ibpSourceEvaluationData,
   ibpSourceEvaluationContextAdditions,
   ibpSourceRemainingIntegralData,
-  ibpSourceEvaluationRemainder, ibpSourceTruncatedCombination,
+  ibpSourceTruncatedCombination,
   ibpFinishSourceEvaluation,
   AssembleIBPSourceEvaluation
 ];
@@ -395,7 +395,7 @@ ibpSourceRemainingIntegralData[input_Association] := Module[
   ];
   remaining = KeyDrop[
     input,
-    {"Expression", "Sources", "SourceBinding", "ContributionKey", "CalculationTarget",
+    {"Expression", "Sources", "SourceBinding", "ContributionKey", "RegulatorExpansion",
       "AnalyticContext"}
   ];
   Join[
@@ -407,24 +407,6 @@ ibpSourceRemainingIntegralData[input_Association] := Module[
       ]
     |>
   ]
-];
-
-ibpSourceEvaluationRemainder[
-  projection_IBPFamilyProjectionIR,
-  reductions_List,
-  masterResults_List,
-  input_Association
-] := Module[{remainder},
-  remainder = IBPSourceEvaluationRemainderIR[
-    {projection[[1, 1]], "IBPSourceEvaluationRemainder"},
-    <|
-      "Projection" -> projection,
-      "Reductions" -> reductions,
-      "MasterResults" -> masterResults,
-      "RemainingIntegralData" -> ibpSourceRemainingIntegralData[input]
-    |>
-  ];
-  remainder
 ];
 
 ibpFinishSourceEvaluation[

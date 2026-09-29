@@ -14,7 +14,6 @@ ClearAll[
   neatIBPRenderConfig,
   neatIBPBuildFiles,
   neatIBPReductionContext,
-  neatIBPReductionJobContext,
   neatIBPJobPaths,
   neatIBPPreloadedCommand,
   neatIBPParseExpression,
@@ -29,7 +28,6 @@ neatIBPBackendValidation[
 ] := Module[{required, stringKeys, integerKeys, missing},
   required = {
     "PackageRoot",
-    "WolframKernel",
     "SingularExecutable",
     "SpaSMLibrary",
     "KiraExecutable",
@@ -44,7 +42,7 @@ neatIBPBackendValidation[
     "SpaSMRevision"
   };
   stringKeys = {
-    "PackageRoot", "WolframKernel", "SingularExecutable", "SpaSMLibrary",
+    "PackageRoot", "SingularExecutable", "SpaSMLibrary",
     "KiraExecutable", "FermatExecutable", "JobDirectory", "KiraVersion",
     "FireFlyRevision", "SingularVersion", "SpaSMRevision"
   };
@@ -88,12 +86,7 @@ neatIBPAliasData[
   <|
     "Parameters" -> parameters,
     "ParameterNames" -> parameterNames,
-    "ParameterSymbols" -> parameterSymbols,
-    "Loops" -> loops,
-    "LoopNames" -> loopNames,
     "LoopSymbols" -> loopSymbols,
-    "External" -> external,
-    "ExternalNames" -> externalNames,
     "ExternalSymbols" -> externalSymbols,
     "ForwardRules" -> Join[
       Thread[parameters -> parameterSymbols],
@@ -141,7 +134,7 @@ neatIBPGenericPointRules[IBPReductionProblemIR[_, data_Association], modulus_Int
 ];
 
 neatIBPRenderKinematics[
-  problem : IBPReductionProblemIR[_, data_Association],
+  IBPReductionProblemIR[_, data_Association],
   aliases_Association, generic_List, dimensionPoint_Rational
 ] := Module[{lines},
   lines = {
@@ -165,7 +158,7 @@ neatIBPRenderTargets[
 ];
 
 neatIBPRenderConfig[
-  backend : NeatIBPBackend[_, data_Association]
+  NeatIBPBackend[_, data_Association]
 ] := Module[{q},
   q[value_String] := ToString[value, InputForm];
   StringRiffle[
@@ -205,39 +198,19 @@ neatIBPBuildFiles[
 |>;
 
 neatIBPReductionContext[problem_IBPReductionProblemIR, backend_NeatIBPBackend] := Module[
-  {validatedBackend, checked, reasons, aliases, point, files},
-  validatedBackend = neatIBPBackendValidation[backend];
-  If[FailureQ[validatedBackend], Return[validatedBackend]];
-  reasons = neatIBPInputReasons[problem];
-  If[reasons =!= {}, Return[None]];
+  {aliases, point, files},
+  If[!neatIBPInputQ[problem], Return[None]];
   aliases = neatIBPAliasData[problem];
   point = neatIBPGenericPointRules[problem, backend[[2,"FiniteFieldModulus"]]];
   If[FailureQ[point], Return[point]];
   files = neatIBPBuildFiles[problem, backend, aliases, point];
-  <|"Backend" -> validatedBackend, "Problem" -> problem, "AliasData" -> aliases, "Files" -> files|>
-];
-
-neatIBPReductionJobContext[data_Association] := Module[{checked, aliases, files},
-  If[Sort[Keys[data]] =!= Sort[{"Backend", "Problem", "AliasData", "Files"}] ||
-      !MatchQ[data["Backend"], _NeatIBPBackend] ||
-      !AssociationQ[data["AliasData"]] || !AssociationQ[data["Files"]],
-    Return[neatIBPBackendFailure["InvalidNeatIBPReductionJobData", <|"Keys" -> Keys[data]|>]]];
-  aliases = data["AliasData"]; files = data["Files"];
-  If[!ContainsAll[Keys[aliases], {"Parameters", "ParameterNames", "ParameterSymbols",
-        "Loops", "LoopNames", "LoopSymbols", "External", "ExternalNames", "ExternalSymbols", "ForwardRules"}] ||
-      Sort[Keys[files]] =!= Sort[{"kinematics.txt", "targetIntegrals.txt", "config.txt"}] ||
-      !AllTrue[Values[files], StringQ],
-    Return[neatIBPBackendFailure["InvalidNeatIBPCompiledContext"]]];
-  data
+  <|"Backend" -> backend, "Problem" -> problem, "AliasData" -> aliases, "Files" -> files|>
 ];
 
 neatIBPJobPaths[root_String] := Module[{output},
   output = FileNameJoin[{root, "outputs", "eftrix"}];
   <|
-    "Kinematics" -> FileNameJoin[{root, "kinematics.txt"}],
-    "Targets" -> FileNameJoin[{root, "targetIntegrals.txt"}],
     "Config" -> FileNameJoin[{root, "config.txt"}],
-    "Output" -> output,
     "Reduction" -> FileNameJoin[
       {output, "results", "Kira_reduction_results", "reduced_IBP_Table.txt"}
     ],
@@ -262,7 +235,7 @@ neatIBPPreloadedCommand[backendData_Association, command_List] := Join[
 neatIBPParseExpression[
   text_String,
   aliases_Association,
-  problem : IBPReductionProblemIR[_, problemData_Association]
+  IBPReductionProblemIR[_, problemData_Association]
 ] := Module[
   {identifiers, allowed, parsed, gSymbol, dSymbol, parameterSymbols, family, rules},
   If[
@@ -321,21 +294,13 @@ CompileNeatIBPReductionJob[
   workID_,
   problem_IBPReductionProblemIR,
   backend_NeatIBPBackend
-] := Module[{context},
-  context = neatIBPReductionContext[problem, backend];
+] := Module[{context, validatedBackend},
+  validatedBackend = neatIBPBackendValidation[backend];
+  If[FailureQ[validatedBackend], Return[validatedBackend]];
+  context = neatIBPReductionContext[problem, validatedBackend];
   If[FailureQ[context], Return[context]];
-  If[context===None,Return[neatIBPBackendFailure["NeatIBPIBPRepresentationRequired",<|"Problem"->problem|>]]];
+  If[context===None,Return[None]];
   NeatIBPReductionJob[workID, context]
-];
-
-CompileNeatIBPReductionJob[
-  workID_,
-  projection_IBPFamilyProjectionIR,
-  backend_NeatIBPBackend
-] := Module[{problem},
-  problem = IBPFamilyProjectionProblem[projection];
-  If[FailureQ[problem], problem,
-    CompileNeatIBPReductionJob[workID, problem, backend]]
 ];
 
 CompileNeatIBPReductionJob[arguments___] := neatIBPBackendFailure[
@@ -344,14 +309,13 @@ CompileNeatIBPReductionJob[arguments___] := neatIBPBackendFailure[
 ];
 
 RunNeatIBPReduction[
-  job : NeatIBPReductionJob[workID_, data_Association]
+  NeatIBPReductionJob[workID_, data_Association]
 ] := Module[
   {
     context, backend, backendData, problem, aliases, files, packageRoot,
     dependencyPaths, missingDependencies
   },
-  context = neatIBPReductionJobContext[data];
-  If[FailureQ[context], Return[context]];
+  context = data;
   backend = context["Backend"];
   backendData = backend[[2]];
   problem = context["Problem"];
@@ -369,7 +333,7 @@ RunNeatIBPReduction[
   dependencyPaths = KeyTake[
     backendData,
     {
-      "WolframKernel", "SingularExecutable", "SpaSMLibrary",
+      "SingularExecutable", "SpaSMLibrary",
       "KiraExecutable", "FermatExecutable"
     }
   ];

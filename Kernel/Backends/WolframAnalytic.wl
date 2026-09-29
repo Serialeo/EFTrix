@@ -278,7 +278,7 @@ wolframInvariantMomentumData[input_Association] := Module[
     IRScalarProduct[momentum[[2]], #[[3, 1]], #[[3, 2]]]], momentum, directions] & /@ denominators;
   If[MemberQ[Join[weights, denominatorWeights], None], Return[None]];
   regulators = Union@Flatten[analyticExpressionScalarSymbols /@
-    input["Parameters"]["Declarations"]["Regulators"]];
+    input["Parameters"]["Regulators"]];
   If[Intersection[regulators, analyticExpressionScalarSymbols[dimension]] === {}, Return[None]];
   If[! FreeQ[native["Expression"],
       f : (_DiracDelta | _HeavisideTheta | _UnitStep | _Sign | _Abs | _Re | _Im |

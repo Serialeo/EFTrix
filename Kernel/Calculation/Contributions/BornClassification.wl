@@ -53,9 +53,7 @@ contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
   born = contributionWholeCutData /@ bornCuts;
   failure = SelectFirst[born, FailureQ, None];
   If[FailureQ[failure], Return[failure, Module]];
-  If[! AllTrue[born, #["Structure"]["TotalBranchLoopOrder"] === 0 &&
-      #["Structure"]["SubtractionRegion"] === "None" &&
-      #["Structure"]["ContributionStatus"] === "Original" &],
+  If[! AllTrue[born, #["Structure"]["TotalBranchLoopOrder"] === 0 &],
     Return[Failure["TreeBornCutReferenceRequired", <||>], Module]];
   particleContents = DeleteDuplicates[Lookup[born, "ParticleContent"]];
   If[Length[particleContents] =!= 1, Return[Failure["AmbiguousBornParticleContent", <||>]]];
@@ -76,8 +74,6 @@ contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
   classify[record_] := Module[{s = record["Structure"], additional, r, v, order},
     If[record["Context"] =!= First[contexts],
       Return[Failure["BornContributionContextMismatch", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
-    If[s["SubtractionRegion"] =!= "None" || s["ContributionStatus"] =!= "Original",
-      Return[Failure["OriginalWholeCutContributionRequired", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
     additional = contributionParticleMultisetDifference[
       record["ParticleContent"], reference["ParticleContent"]];
     If[MissingQ[additional],
@@ -92,11 +88,10 @@ contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
     If[r =!= s["CutParticleMultiplicity"] - bornMultiplicity ||
         order < 0 || order =!= r + v,
       Return[Failure["BornRelativeContributionOrderMismatch", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
-    <|"CutGraphID" -> record["CutGraphID"], "ClassificationScope" -> "WholeCutContributionRelativeToBorn",
+    <|"CutGraphID" -> record["CutGraphID"],
       "WholeContributionClass" -> If[order === 0, "Born", StringRepeat["R", r] <> StringRepeat["V", v]],
       "AdditionalFinalStateMultiplicity" -> r, "VirtualCorrectionLoopOrder" -> v,
-      "CorrectionOrder" -> order, "BranchLoopOrders" -> s["BranchLoopOrders"],
-      "ContributionMetadata" -> s|>
+      "CorrectionOrder" -> order|>
   ];
   current = classify /@ current;
   failure = SelectFirst[current, FailureQ, None];
@@ -120,10 +115,11 @@ ClassifyCutContributions[current_GraphGenerationResult, born_GraphGenerationResu
   bornCuts=graphGenerationResolveCuts[born];
   classes = contributionClassifyCuts[currentCuts,bornCuts];
   If[FailureQ[classes], Return[classes]];
-  <|"Born" -> Join[classes["BornReference"], <|
-      "DiagramCount" -> Length[reference["ForwardGraphs"]], "CutCount" -> Length[reference["CutGraphs"]]|>],
+  <|"Born" -> Join[KeyTake[classes["BornReference"],
+      {"ParticleContent","CutParticleMultiplicity"}],
+      <|"DiagramCount" -> Length[reference["ForwardGraphs"]]|>],
     "Contributions" -> Map[Join[<|"CutGraphSignature" -> Hash[#["CutGraphID"], "SHA256"]|>,
       KeyTake[#, {"WholeContributionClass", "AdditionalFinalStateMultiplicity",
-        "VirtualCorrectionLoopOrder", "CorrectionOrder", "BranchLoopOrders"}]] &, classes["Contributions"]]|>
+        "VirtualCorrectionLoopOrder", "CorrectionOrder"}]] &, classes["Contributions"]]|>
 ];
 ClassifyCutContributions[___] := Failure["CurrentAndBornGraphResultsRequired", <||>];

@@ -53,12 +53,11 @@ familyReportCollection[collection_Association,data_Association,inputReport_,offs
 
 familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {data=result[[1]],declarations,outcomes,analytic,familyCounts,offsets,sections,rows,numbers,label,outcomeSections,navigation,item},
+  {data=result[[1]],declarations,outcomes,familyCounts,offsets,sections,rows,numbers,label,outcomeSections,navigation,item},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Input integrals"->inputReport|>];
   declarations=data["Presentation"];outcomes=Values[data["Outcomes"]];
-  analytic=If[outcomes==={},<||>,bareMergeAnalyticContexts[#[[2,"AnalyticContext"]]&/@outcomes]];
-  If[FailureQ[analytic],Return[analytic,Module]];
-  reportInitialize[declarations,Join[data["IntegrationContext"],If[analytic===<||>,<||>,<|"AnalyticContext"->analytic|>]]];
+  reportInitialize[declarations,<|"IntegrationContext"->data["IntegrationContext"],
+    "AnalyticContexts"->(#[[2,"AnalyticContext"]]&/@outcomes)|>];
   familyCounts=Length[Lookup[#["Context"],"Classes",{0}]]&/@data["Collections"];
   offsets=Prepend[Accumulate[familyCounts],0];
   sections=StringJoin@MapIndexed[familyReportCollection[#1,data,inputReport,offsets[[First[#2]]]]&,data["Collections"]];
@@ -93,7 +92,6 @@ familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,over
 Options[WriteBareIntegralFamilyInventoryReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareIntegralFamilyInventoryReport[path_String,result_BareIntegralFamilyInventoryResult,OptionsPattern[]] := Module[{html},
   html=familyReportHTML[result,OptionValue["InputReport"],OptionValue["OverviewReport"]];
-  Which[FailureQ[html],html,StringQ[html],stageWriteFile[path,html,"Text"],
-    True,Failure["HumanMathematicalReportRequired",<||>]]
+  If[FailureQ[html],html,stageWriteFile[path,html,"Text"]]
 ];
 WriteBareIntegralFamilyInventoryReport[___] := Failure["ExplicitPathAndBareIntegralFamilyInventoryResultRequired",<||>];

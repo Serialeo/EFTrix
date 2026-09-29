@@ -3,7 +3,7 @@
    and operation contract. A module either computes an integral of its form or
    reports that the integral is not of its form (None). *)
 ClearAll[DefineIntegralReduction,integralModuleAdmission,integralReductionStructure,
-  integralReductionStructureFields,integralReductionKeys,
+  integralReductionKeys,
   integralNormalizeReductionStructure,integralCompileReductionRule,integralEvaluateReductionRule,
   integralCompileReduction,integralCompileReductionModules,integralLoadReductionModule,integralReductionReady];
 $integralReductionModules=<||>;
@@ -15,10 +15,7 @@ integralReductionReady[] := If[FailureQ[$integralReductionCompilationStatus],
   $integralReductionCompilationStatus, True];
 
 integralReductionStructure[_] := <||>;
-integralReductionStructureFields[_] := {};
 integralNormalizeReductionStructure[_Symbol,structure_Association] := Module[{result=structure},
-  If[KeyExistsQ[result,"CoordinateKinds"],
-    AssociateTo[result,"CoordinateKinds"->Sort[DeleteDuplicates[result["CoordinateKinds"]]]]];
   If[KeyExistsQ[result,"CoordinateRoles"],
     AssociateTo[result,"CoordinateRoles"->Sort[result["CoordinateRoles"]]]];
   KeySort[result]
@@ -76,7 +73,7 @@ integralCompileReductionRule[name_String,rule_RuleDelayed] := (
 integralEvaluateReductionRule[IntegralReductionRuleMatch[_String,body_HoldComplete]] := ReleaseHold[body];
 
 integralModuleAdmission[name_String][input_,context_Association,origin_Association,target_Symbol] := Module[
-  {definition,prepared,condition,work,failure},
+  {definition,prepared,condition,work},
   definition=$integralReductionModules[name];
   If[KeyExistsQ[definition,"Rule"],
     prepared=Replace[{input,context},definition["PreparedRule"]];
@@ -86,11 +83,9 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
       If[FailureQ[condition],Return[condition]];
       If[condition=!=True,Return[None]]]
     ,prepared=definition["Prepare"][input,context]];
-  (* A delayed rule stores executable code, including unchosen error branches.
-     Check its actual result only after execution, never its held RHS. *)
-  If[!KeyExistsQ[definition,"Rule"],
-    failure=integralReductionCheckFailure[name,prepared,"Preparation"];
-    If[FailureQ[failure],Return[failure]]];
+  If[FailureQ[prepared],Return[prepared]];
+  If[prepared===$Failed || prepared===$Aborted,
+    Return[Failure["IntegralReductionPreparationFailed",<|"Method"->name,"Cause"->prepared|>]]];
   If[prepared===None,Return[None]];
   If[MatchQ[prepared,_IntegralReductionRemainder],
     If[SameQ[input,prepared[[1]]],Return[Failure["IntegralReductionMadeNoProgress",<|"Method"->name|>]]];

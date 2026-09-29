@@ -7,32 +7,25 @@ ClearAll[
   qgrafProjectionDatabaseData,
   qgrafProjectionSlotDescriptor,
   qgrafProjectionBulkTopologyKey,
-  qgrafProjectionBulkMember,
   qgrafProjectionCompileBulkTopologyVertex,
   qgrafProjectionSourceVertices,
   qgrafProjectionSourceRole,
   qgrafProjectionSourceTopologyKey,
   qgrafProjectionCandidateSourceRuleIDs,
-  qgrafProjectionSourceMember,
   qgrafProjectionCompileSourceTopologyVertex,
   qgrafProjectionCompileTopologyVertices,
   qgrafProjectionPropagatorKey,
-  qgrafProjectionPropagatorMember,
   qgrafProjectionCompilePropagatorTopology,
   qgrafProjectionCompilePropagatorTopologies,
   qgrafProjectionMakeAliasTable,
-  qgrafProjectionAlias,
   qgrafProjectionFieldRecord,
   qgrafProjectionFieldStatistics,
-  qgrafProjectionSourceTopologyVertices,
   qgrafProjectionCompileSourceStatistics,
   qgrafProjectionCompileSourceScaffolding,
   qgrafProjectionCompileExternalDeclarations,
   qgrafProjectionProjectSourcePropagators,
   qgrafProjectionProjectPropagator,
   qgrafProjectionProjectTopologyVertex,
-  qgrafProjectionVertexRecord,
-  qgrafProjectionPropagatorRecord,
   qgrafProjectionPropagatorAliasKey,
   qgrafProjectionTopologyLoopOrder,
   qgrafProjectionBuild,
@@ -69,22 +62,6 @@ qgrafProjectionBulkTopologyKey[
   data["TopologyRole"]
 ];
 
-qgrafProjectionBulkMember[
-  BulkVertexRule[ruleID_, data_Association]
-] := TopologyKernelMember[
-  ruleID,
-  <|
-    "Kind" -> "BulkRule",
-    "RuleID" -> ruleID,
-    "OrderedSlots" -> data["Slots"],
-    "SlotSymmetry" -> data["SlotSymmetry"],
-    "EFTPower" -> data["EFTPower"],
-    "RayAssignments" -> (
-      data["Slots"][[#]] & /@ data["SlotSymmetry"]
-    )
-  |>
-];
-
 qgrafProjectionCompileBulkTopologyVertex[
   key_TopologyVertexKey,
   rules_List
@@ -96,8 +73,6 @@ qgrafProjectionCompileBulkTopologyVertex[
     "PerturbativeOrder" -> key[[2]],
     "EFTPower" -> key[[3]],
     "Role" -> "Bulk",
-    "TopologyRole" -> key[[4]],
-    "Members" -> (qgrafProjectionBulkMember /@ rules),
     "MemberRuleIDs" -> (#[[1]] & /@ rules),
     "SourceVertexIDs" -> {}
   |>
@@ -133,18 +108,6 @@ qgrafProjectionCandidateSourceRuleIDs[
   qgrafProjectionStableKey
 ];
 
-qgrafProjectionSourceMember[
-  SourceVertexIR[sourceVertexID_, data_Association]
-] := TopologyKernelMember[
-  sourceVertexID,
-  <|
-    "Kind" -> "SourceVertex",
-    "SourceVertexID" -> sourceVertexID,
-    "EFTPower" -> data["EFTPower"],
-    "KernelTermIDs" -> (#[[1]] & /@ data["KernelTerms"])
-  |>
-];
-
 qgrafProjectionCompileSourceTopologyVertex[
   key_TopologyVertexKey,
   vertices_List
@@ -158,8 +121,6 @@ qgrafProjectionCompileSourceTopologyVertex[
       "PerturbativeOrder" -> key[[2]],
       "EFTPower" -> key[[3]],
       "Role" -> qgrafProjectionSourceRole[firstData["Branch"]],
-      "TopologyRole" -> key[[4]],
-      "Members" -> (qgrafProjectionSourceMember /@ vertices),
       "MemberRuleIDs" -> SortBy[
         DeleteDuplicates@Flatten[
           qgrafProjectionCandidateSourceRuleIDs /@ vertices,
@@ -187,7 +148,6 @@ qgrafProjectionCompileTopologyVertices[
      requested total order; pre-pruning all positive-order vertices can make
      QGRAF's zero-weight model enumeration empty even at Born level. *)
   bulkRules = bulkVertexRuleRecords[problemData["RuleDatabase"]];
-  If[FailureQ[bulkRules], Return[bulkRules]];
   sourceVertices = qgrafProjectionSourceVertices[
     problemData["SourceVertexCatalog"]
   ];
@@ -209,18 +169,6 @@ qgrafProjectionPropagatorKey[
   qgrafProjectionStableKey
 ];
 
-qgrafProjectionPropagatorMember[
-  BulkPropagatorRule[ruleID_, data_Association]
-] := TopologyKernelMember[
-  ruleID,
-  <|
-    "Kind" -> "PropagatorRule",
-    "RuleID" -> ruleID,
-    "OrderedSlots" -> data["Slots"],
-    "SlotSymmetry" -> data["SlotSymmetry"]
-  |>
-];
-
 qgrafProjectionCompilePropagatorTopology[
   fields_List,
   rules_List
@@ -228,7 +176,6 @@ qgrafProjectionCompilePropagatorTopology[
   {"Propagator", fields},
   <|
     "Fields" -> fields,
-    "Members" -> (qgrafProjectionPropagatorMember /@ rules),
     "MemberRuleIDs" -> (#[[1]] & /@ rules)
   |>
 ];
@@ -239,7 +186,6 @@ qgrafProjectionCompilePropagatorTopologies[
   rules = bulkPropagatorRuleRecords[
     qgrafProjectionProblemData[problem]["RuleDatabase"]
   ];
-  If[FailureQ[rules], Return[rules]];
   groups = GroupBy[
     rules,
     qgrafProjectionPropagatorKey
@@ -254,13 +200,8 @@ qgrafProjectionMakeAliasTable[ids_List, prefix_String] := Module[
   {orderedIDs, aliases},
   orderedIDs = SortBy[DeleteDuplicates[ids], qgrafProjectionStableKey];
   aliases = MapIndexed[prefix <> ToString[First[#2]] &, orderedIDs];
-  <|
-    "Forward" -> AssociationThread[orderedIDs, aliases],
-    "Reverse" -> AssociationThread[aliases, orderedIDs]
-  |>
+  AssociationThread[orderedIDs, aliases]
 ];
-
-qgrafProjectionAlias[table_Association, id_] := table["Forward"][id];
 
 qgrafProjectionFieldRecord[
   fields_List,
@@ -274,17 +215,12 @@ qgrafProjectionFieldStatistics[
   EFTField[_, data_Association]
 ] := data["Statistics"]["QGRAFSign"];
 
-qgrafProjectionSourceTopologyVertices[topologyVertices_List] := Select[
-  topologyVertices,
-  MatchQ[#[[2]]["Role"], {"Source", _}] &
-];
-
 qgrafProjectionCompileSourceStatistics[
-  sourceTopologyVertices_List,
+  topologyVertices_List,
   fields_List
 ] := Module[{sourceFields, fieldSigns},
   sourceFields = First@Cases[
-    sourceTopologyVertices,
+    topologyVertices,
     CompiledTopologyVertex[_, data_Association] /;
       data["Role"] === {"Source", "T"} :> data["Fields"]
   ];
@@ -299,13 +235,11 @@ qgrafProjectionCompileSourceStatistics[
 
 qgrafProjectionCompileSourceScaffolding[] := <|
   "T" -> <|
-    "RoleProperty" -> "st",
     "SourceAlias" -> "jt",
     "AuxiliaryAlias" -> "at",
     "BridgeAlias" -> "xb"
   |>,
   "AntiT" -> <|
-    "RoleProperty" -> "sa",
     "SourceAlias" -> "ja",
     "AuxiliaryAlias" -> "aa",
     "BridgeAlias" -> "xb"
@@ -374,7 +308,7 @@ qgrafProjectionProjectPropagator[
 ] := Module[{fieldIDs},
   fieldIDs = data["Fields"][[All, 1]];
   <|
-    "FieldAliases" -> (qgrafProjectionAlias[fieldAliases, #] & /@ fieldIDs),
+    "FieldAliases" -> (fieldAliases[#] & /@ fieldIDs),
     "Statistics" -> qgrafProjectionFieldStatistics[
       qgrafProjectionFieldRecord[fields, First[fieldIDs]]
     ],
@@ -393,11 +327,10 @@ qgrafProjectionProjectTopologyVertex[
   {
     physicalFieldAliases,
     scaffoldAliases,
-    roleProperty,
     vertexAlias,
     propertyAssignments
   },
-  physicalFieldAliases = qgrafProjectionAlias[fieldAliases, #] & /@
+  physicalFieldAliases = fieldAliases[#] & /@
     data["Fields"][[All, 1]];
   scaffoldAliases = Replace[
     data["Role"],
@@ -410,38 +343,22 @@ qgrafProjectionProjectTopologyVertex[
       }
     }
   ];
-  roleProperty = Replace[
-    data["Role"],
-    {
-      "Bulk" :> "b",
-      {"Source", branch_} :> sourceScaffolding[branch]["RoleProperty"]
-    }
-  ];
-  vertexAlias = qgrafProjectionAlias[vertexAliases, vertexID];
+  vertexAlias = vertexAliases[vertexID];
   propertyAssignments = Join[
-    {{"v", vertexAlias}, {"r", roleProperty}},
+    {{"v", vertexAlias}},
     Map[
       {
-        qgrafProjectionAlias[perturbativeOrderAliases, #],
+        perturbativeOrderAliases[#],
         ToString[data["PerturbativeOrder"][#]]
       } &,
       perturbativeOrderNames
     ]
   ];
   <|
-    "QGRAFAlias" -> vertexAlias,
     "FieldAliases" -> Join[scaffoldAliases, physicalFieldAliases],
     "PropertyAssignments" -> propertyAssignments
   |>
 ];
-
-qgrafProjectionVertexRecord[
-  CompiledTopologyVertex[vertexID_, data_Association]
-] := <|"ID" -> vertexID, "Data" -> data|>;
-
-qgrafProjectionPropagatorRecord[
-  CompiledPropagatorTopology[topologyID_, data_Association]
-] := <|"ID" -> topologyID, "Data" -> data|>;
 
 qgrafProjectionPropagatorAliasKey[aliases_List] :=
   qgrafProjectionStableKey[Sort[aliases]];
@@ -458,15 +375,14 @@ qgrafProjectionTopologyLoopOrder[vertices_List, names_List, budget_Association] 
   rows = Map[Function[vertex, Module[{data = vertex[[2]], role, source},
     role = data["Role"];
     source = Switch[role, "Bulk", {0, 0}, {"Source", "T"}, {1, 0},
-      {"Source", "AntiT"}, {0, 1}, _, Return[Failure["UnsupportedTopologyRole", <|"Role" -> role|>], Module]];
+      {"Source", "AntiT"}, {0, 1}];
     {Join[Lookup[data["PerturbativeOrder"], names], source],
      Length[data["Fields"]] - If[role === "Bulk", 2, 0]}
   ]], vertices];
-  If[! FreeQ[rows, _Failure], Return[FirstCase[rows, f_Failure :> f, None, Infinity]]];
   matrix = First /@ rows; rhs = Last /@ rows;
   target = Join[Lookup[budget, names], {1, 1}];
   solution = Quiet[Check[LinearSolve[matrix, rhs], $Failed]];
-  If[! ListQ[solution] || matrix.solution =!= rhs,
+  If[! ListQ[solution],
     Return[Failure["ValenceCouplingLoopOrderUnresolved", <|"Matrix" -> matrix, "Valences" -> rhs|>]]];
   null = NullSpace[matrix];
   If[! AllTrue[null, target.# === 0 &],
@@ -485,7 +401,6 @@ qgrafProjectionBuild[
     databaseData,
     fields,
     topologyVertices,
-    sourceTopologyVertices,
     topologyLoopOrder,
     auxiliaryPropagators,
     propagatorTopologies,
@@ -509,7 +424,6 @@ qgrafProjectionBuild[
   databaseData = qgrafProjectionDatabaseData[problemData["RuleDatabase"]];
   fields = databaseData["Fields"];
   topologyVertices = qgrafProjectionCompileTopologyVertices[problem];
-  sourceTopologyVertices = qgrafProjectionSourceTopologyVertices[topologyVertices];
   propagatorTopologies = qgrafProjectionCompilePropagatorTopologies[problem];
   perturbativeOrderNames = databaseData["PerturbativeOrderNames"];
   targetPerturbativeOrder =
@@ -527,7 +441,7 @@ qgrafProjectionBuild[
   perturbativeOrderAliases =
     qgrafProjectionMakeAliasTable[perturbativeOrderNames, "o"];
   sourceStatistics = qgrafProjectionCompileSourceStatistics[
-    sourceTopologyVertices,
+    topologyVertices,
     fields
   ];
   sourceScaffolding = qgrafProjectionCompileSourceScaffolding[];
@@ -560,8 +474,8 @@ qgrafProjectionBuild[
   vertexAliasToRecord = Association@Map[
     Function[
       vertex,
-      qgrafProjectionAlias[vertexAliases, vertex[[1]]] ->
-        qgrafProjectionVertexRecord[vertex]
+      vertexAliases[vertex[[1]]] ->
+        <|"ID" -> vertex[[1]], "Data" -> vertex[[2]]|>
     ],
     topologyVertices
   ];
@@ -569,7 +483,7 @@ qgrafProjectionBuild[
     Function[
       {projected, topology},
       qgrafProjectionPropagatorAliasKey[projected["FieldAliases"]] ->
-        qgrafProjectionPropagatorRecord[topology]
+        <|"ID" -> topology[[1]], "Data" -> topology[[2]]|>
     ],
     {qgrafPhysicalPropagators, propagatorTopologies}
   ];
@@ -577,14 +491,15 @@ qgrafProjectionBuild[
     "QGRAFPropagators" -> qgrafPropagators,
     "QGRAFVertices" -> qgrafVertices,
     "ExternalDeclarations" -> externalDeclarations,
-    "Aliases" -> <|
-      "PerturbativeOrders" -> perturbativeOrderAliases
-    |>,
+    "PerturbativeOrderAliases" -> perturbativeOrderAliases,
     "PerturbativeOrderNames" -> perturbativeOrderNames,
     "TargetPerturbativeOrder" -> targetPerturbativeOrder,
     "LoopOrder" -> topologyLoopOrder,
     "ReverseProjection" -> <|
-      "StableFieldAliases" -> fieldAliases["Reverse"],
+      "StableFieldAliases" -> AssociationThread[
+        Values[fieldAliases],
+        Keys[fieldAliases]
+      ],
       "AuxiliaryPropagators" -> auxiliaryPropagators,
       "VertexAliasToRecord" -> vertexAliasToRecord,
       "PropagatorAliasPairToRecord" -> propagatorAliasPairToRecord

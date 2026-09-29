@@ -2,7 +2,7 @@
    representations. Preparation does no external execution. Only None means
    incompatible; configuration, construction and execution errors propagate.
    List order breaks ties between overlapping compatible capabilities. *)
-ClearAll[ibpBackendContext,ibpBackendPrepare,ibpCompileReductionJob,ibpRunReductionJob];
+ClearAll[ibpBackendAcceptsQ,ibpBackendContext,ibpBackendPrepare,ibpCompileReductionJob,ibpRunReductionJob];
 ibpBackendContext[backend_KiraBackend] := kiraBackendValidation[backend];
 ibpBackendContext[backend_BladeBackend] := bladeBackendValidation[backend];
 ibpBackendContext[backend_NeatIBPBackend] := neatIBPBackendValidation[backend];
@@ -14,14 +14,17 @@ ibpBackendContext[backends_List] := Module[{values},
 ];
 ibpBackendContext[backend_] := Failure["IBPBackendRequired",<|"Backend"->HoldForm[backend]|>];
 
+ibpBackendAcceptsQ[problem_IBPReductionProblemIR,_KiraBackend] := kiraReductionInput[problem] =!= None;
+ibpBackendAcceptsQ[problem_IBPReductionProblemIR,_BladeBackend] := bladeIBPInputQ[problem];
+ibpBackendAcceptsQ[problem_IBPReductionProblemIR,_NeatIBPBackend] := neatIBPInputQ[problem];
+
 ibpBackendPrepare[problem_IBPReductionProblemIR,backend_KiraBackend] := kiraReductionContext[problem,backend];
 ibpBackendPrepare[problem_IBPReductionProblemIR,backend_BladeBackend] := bladeReductionContext[problem,backend];
 ibpBackendPrepare[problem_IBPReductionProblemIR,backend_NeatIBPBackend] := neatIBPReductionContext[problem,backend];
 
 ibpCompileReductionJob[workID_,problem_IBPReductionProblemIR,capabilities_] := Module[
-  {validated=ibpBackendContext[capabilities],backends,context,head},
-  If[FailureQ[validated],Return[validated]];
-  backends=If[ListQ[validated],validated,{validated}];
+  {backends,context,head},
+  backends=If[ListQ[capabilities],capabilities,{capabilities}];
   Do[
     context=ibpBackendPrepare[problem,backend];
     If[FailureQ[context],Return[context,Module]];
@@ -35,4 +38,3 @@ ibpCompileReductionJob[workID_,problem_IBPReductionProblemIR,capabilities_] := M
 ibpRunReductionJob[job_KiraReductionJob] := RunKiraReduction[job];
 ibpRunReductionJob[job_BladeReductionJob] := RunBladeReduction[job];
 ibpRunReductionJob[job_NeatIBPReductionJob] := RunNeatIBPReduction[job];
-ibpRunReductionJob[job_] := Failure["IBPReductionJobRequired",<|"Job"->HoldForm[job]|>];

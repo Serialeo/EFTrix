@@ -65,15 +65,13 @@ instantiateBulkVertexFamily[
     slots, Range @@ range];
   If[FailureQ[kernel], Return[kernel]];
   If[! FreeQ[{slots, kernel}, _EmissionParameter | _EmissionIndex | _EmissionList |
-        _EmissionSum | _EmissionProduct | _EmissionNCProduct | _Failure | _Missing],
+        _EmissionSum | _EmissionProduct | _Failure | _Missing],
     Return[Failure["UnresolvedBulkVertexFamily", <|"FamilyID" -> id, "Multiplicity" -> count|>]]];
   grade = data["PerturbativeOrderPerMultiplicity"];
   order = AssociationMap[count Lookup[grade, #, 0] &, Keys[target]];
   BulkVertexRule[{id, count}, Join[KeyDrop[template, {"SymmetricSlotRange"}], <|
     "Slots" -> slots, "SlotSymmetry" -> {Range[Length[slots]]},
-    "Kernel" -> kernel, "IndexBindings" -> {}, "PerturbativeOrder" -> order,
-    "RuleFamily" -> id, "Multiplicity" -> count,
-    "VertexConvention" -> "FullBoseSymmetric"
+    "Kernel" -> kernel, "IndexBindings" -> {}, "PerturbativeOrder" -> order
   |>]]
 ];
 

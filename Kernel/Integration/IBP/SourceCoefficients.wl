@@ -47,18 +47,17 @@ ibpReducedSourceComponents[components_List,rules_List] := Module[
 
 
 ibpSourceNetProjection[projection_IBPFamilyProjectionIR,reductions_List] := Module[
-  {rules=Flatten[#[[2,"Results"]]&/@reductions,1],components,used,problems={},results={},problem,next,red,targets},
+  {rules=Flatten[#[[2,"Results"]]&/@reductions,1],components,used,problems={},results={},problem,red,targets},
   components=ibpReducedSourceComponents[projection[[2,"Components"]],rules];
   used=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination",{}],_IBPIntegralIR,{0,Infinity}];
   Do[
     problem=projection[[2,"Problems",i]];red=reductions[[i]];
     targets=Select[used,#[[1]]===problem[[2,"Family"]]&];
     If[targets==={},Continue[]];
-    next=IBPReductionProblemIR[problem[[1]],Append[problem[[2]],"Targets"->targets]];
     (* Keep all already computed relations for later DE closure. Only the
        requested targets changed; the family, measure and prescriptions did not. *)
-    AppendTo[problems,next];AppendTo[results,IBPReductionResultIR[red[[1]],
-      Join[red[[2]],<|"ProblemID"->next[[1]]|>]]],
+    AppendTo[problems,IBPReductionProblemIR[problem[[1]],Append[problem[[2]],"Targets"->targets]]];
+    AppendTo[results,red],
     {i,Length[reductions]}];
   {IBPFamilyProjectionIR[projection[[1]],Join[projection[[2]],<|
     "Components"->components,"Problems"->problems|>]],results}
@@ -99,7 +98,7 @@ ibpMergeFamilyReductions[problem_IBPReductionProblemIR,records_List] := Module[
    basis members already determined by these equations become new values. *)
 ibpMapKnownEvaluations[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
     evaluations_List,requirements_Association] := Module[
-  {masters=ibpRequiredMasters[problem,reduction],known,groups,index,eqs,vars,solution,values={},expr,conditions,domain},
+  {masters=ibpRequiredMasters[problem,reduction],known,index,eqs,vars,solution,values={},expr,conditions,domain},
   If[evaluations==={},Return[{}]];
   known=DeleteDuplicatesBy[evaluations,#[[2,"Integral"]]&];
   If[ContainsAll[reduction[[2,"Masters"]],ibpMasterEvaluationIntegral/@known],
@@ -161,10 +160,9 @@ ibpCommonFamilyInvariants[projections_List] := Module[
     (* ReplaceAll acts on association values; invariant dimensions use the
        invariant symbols as keys and therefore require an explicit key map. *)
     result[[2, "Problems"]] = Map[Function[problem,
-      If[KeyExistsQ[problem[[2]], "KinematicInvariantDimensions"],
-        IBPReductionProblemIR[problem[[1]], Append[problem[[2]],
-          "KinematicInvariantDimensions" -> Association[
-            Normal[problem[[2, "KinematicInvariantDimensions"]]] /. rules]]], problem]
+      IBPReductionProblemIR[problem[[1]], Append[problem[[2]],
+        "KinematicInvariantDimensions" -> Association[
+          Normal[problem[[2, "KinematicInvariantDimensions"]]] /. rules]]]
     ], result[[2, "Problems"]]];
     result
   ]], {projections, substitutions}];

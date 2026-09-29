@@ -1,12 +1,22 @@
 (* Graph/cut topology and optional Born-relative classification are available
    before any integrand is assembled. *)
 ClearAll[GenerateMatrixElementGraphs,graphGenerationClassification,
-  graphGenerationCompactCut];
+  graphGenerationCompactCut,graphGenerationCompactForwardGraph];
 graphGenerationCompactCut[CutGraphIR[id_,data_Association]] :=
   CutGraphIR[id,Join[
-    KeyDrop[data,{"ForwardGraph","CutSchemeID","MomentumSpace"}],
-    <|"WeightFactors"->KeyDrop[data["WeightFactors"],"DiagramCombinatorialFactor"]|>
+    KeyDrop[data,{"ForwardGraph","CutSchemeID","MomentumSpace","CanonicalContent"}],
+    <|"WeightFactors"->KeyDrop[data["WeightFactors"],"DiagramCombinatorialFactor"],
+      "CutParticles"->(CutParticleIR[#[[1]],
+        KeyDrop[#[[2]],"MomentumPlaceholder"]]&/@data["CutParticles"])|>
   ]];
+graphGenerationCompactForwardGraph[ForwardGraphIR[id_,data_Association]] :=
+  ForwardGraphIR[id,Join[KeyDrop[data,"CanonicalContent"],<|
+    "Vertices"->(GraphVertexIR[#[[1]],KeyDrop[#[[2]],
+      {"CanonicalColor","CompiledVertexID","TopologyKey","EFTPower"}]]&/@data["Vertices"]),
+    "Edges"->(GraphEdgeIR[#[[1]],KeyDrop[#[[2]],
+      {"CanonicalColor","DualSector","Spin","SpinRepresentation",
+        "PropagatorTopologyID"}]]&/@data["Edges"])
+  |>]];
 graphGenerationClassification[_,None] := None;
 graphGenerationClassification[data_Association,born_GraphGenerationResult] :=
   ClassifyCutContributions[GraphGenerationResult[Append[data, "Classification" -> None]], born];
@@ -14,15 +24,14 @@ graphGenerationClassification[___] := Failure["ExplicitBornGraphResultRequired",
 Options[GenerateMatrixElementGraphs]={"BornReference"->None};
 
 GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPattern[]] := Catch[Module[
-  {required,check,compiled,problem,job,records,graphs,cuts,contributingIDs,classification,data,result},
+  {required,check,problem,job,records,graphs,cuts,contributingIDs,classification,data},
   required={"Model","SourceContract","Request","Measurement","CutStateKinematics","CutScheme"};
   If[Sort[Keys[declaration]]=!=Sort[required],
     Return[Failure["CompletePhysicalDeclarationRequired",<|"RequiredKeys"->required|>],Module]];
   check[value_,stage_] := If[!FreeQ[value,_Failure|$Failed|$Aborted],
     Throw[Failure["GraphGenerationFailed",<|"Stage"->stage,"Cause"->value|>],graphGenerationTag],value];
-  compiled=check[compileMatrixElementProblemWithContext[declaration["Model"],
+  problem=check[CompileMatrixElementProblem[declaration["Model"],
     declaration["SourceContract"],declaration["Request"]],"Compile"];
-  problem=compiled["Problem"];
   job=check[CompileQGRAF4Job[problem[[1]],problem,qgraf],"GraphJob"];
   records=check[RunQGRAF4[job],"GraphExecutionParsingAndCleanup"];
   graphs=check[BuildForwardGraphIRFromQGRAF[
@@ -35,7 +44,8 @@ GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPa
     "Measurement"->declaration["Measurement"],"CutStateKinematics"->declaration["CutStateKinematics"],
     "CutScheme"->declaration["CutScheme"],"ForwardGraphs"->graphs,"CutGraphs"->cuts|>;
   classification=check[graphGenerationClassification[data,OptionValue["BornReference"]],"BornClassification"];
-  result=GraphGenerationResult[Append[data,"Classification"->classification]];
-  result
+  GraphGenerationResult[Join[data,<|
+    "ForwardGraphs"->(graphGenerationCompactForwardGraph/@graphs),
+    "Classification"->classification|>]]
 ],graphGenerationTag];
 GenerateMatrixElementGraphs[___] := Failure["PhysicalDeclarationAndExplicitGraphBackendRequired",<||>];

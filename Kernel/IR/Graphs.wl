@@ -124,31 +124,6 @@ graphIRCanonicalIncidenceContent[
   ]
 ];
 
-BuildForwardGraphIR[
-  forwardGraphID_,
-  data_Association
-] := CanonicalizeForwardGraph[
-  ForwardGraphIR[forwardGraphID, data]
-];
-
-CanonicalizeForwardGraph[
-  ForwardGraphIR[forwardGraphID_, data_Association]
-] := Module[
-  {content},
-  content = graphIRCanonicalIncidenceContent[
-    ForwardGraphIR[forwardGraphID, data]
-  ];
-  ForwardGraphIR[
-    forwardGraphID,
-    Join[
-      data,
-      <|
-        "CanonicalContent" -> content
-      |>
-    ]
-  ]
-];
-
 ForwardGraphCanonicalContent[
   ForwardGraphIR[_, data_Association]
 ] := data["CanonicalContent"];

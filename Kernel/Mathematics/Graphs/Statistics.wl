@@ -9,19 +9,11 @@ statisticsOccurrencePairs[occurrences_List] := Module[{labels},
 ];
 statisticsPairCrossingQ[{{a_,b_},{c_,d_}}] := (a<c<b<d)||(c<a<d<b);
 statisticsSignFromResolvedGraph[data_Association] := Module[
- {occurrences,orders,pairs,crossings,orientationRecords,reversals,value},
- occurrences=data["Occurrences"];orders=data["ContractionOrders"];
+ {occurrences=data["Occurrences"],orders=data["ContractionOrders"],pairs,crossings,reversals},
  pairs=statisticsOccurrencePairs[occurrences];
  crossings=Count[statisticsPairCrossingQ/@Subsets[pairs,{2}],True];
- orientationRecords=Map[Function[pair,Module[{actual,preferred,edge},
-   edge=occurrences[[First[pair],"EdgeLabel"]];
-   actual=Lookup[occurrences[[pair]],"Endpoint"];
-   preferred=First[Select[orders,#["EdgeLabel"]===edge&]]["OrderedEndpoints"];
-   <|"EdgeLabel"->edge,"Positions"->pair,"ActualEndpoints"->actual,
-     "KernelEndpoints"->preferred,"Reversed"->(actual=!=preferred)|>
- ]],pairs];
- reversals=Count[Lookup[orientationRecords,"Reversed",{}],True];
- value=data["PairingCrossingFactor"]^(crossings+reversals);
- StatisticsSignIR[value,<|"CutGraphID"->data["CutGraphID"],
-   "ConventionID"->data["ConventionID"]|>]
+ reversals=Count[Map[Function[pair,With[
+   {edge=occurrences[[First[pair],"EdgeLabel"]],actual=Lookup[occurrences[[pair]],"Endpoint"]},
+   actual =!= SelectFirst[orders,#["EdgeLabel"]===edge&]["OrderedEndpoints"]]],pairs],True];
+ data["PairingCrossingFactor"]^(crossings+reversals)
 ];

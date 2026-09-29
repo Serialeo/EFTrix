@@ -84,11 +84,9 @@ nullPlaneScalingSourceContext[task_IntegralTaskIR] := Module[
     "SourceMomentumRouting" -> data["Transforms"]["SourceMomentumRouting"]|>;
   If[spectators =!= {}, semantics = Join[semantics,
     <|"SpectatorVariableRecords" -> spectators,
-      "OnShellParameterization" -> Lookup[integration, "OnShellParameterization", {}],
       "ConstraintReduction" -> data["Cut"]["ConstraintReduction"],
       "Parameters" -> data["Parameters"],
-      "RegulatorPrescription" -> KeyDrop[data["Regulators"], {"Factors", "Expansion"}],
-      "RegionExpansion" -> data["RegionExpansion"]|>]];
+      "RegulatorPrescription" -> KeyDrop[data["Regulators"], {"Factors", "Expansion"}]|>]];
   independent = (! loopScalarContainsLoopQ[#, loops] &) /@ semantics;
   If[! AllTrue[Values[independent], TrueQ],
     Return[nullPlaneScalingFailure["ExternalSemanticsDependOnVirtualLoop",
@@ -161,7 +159,7 @@ nullPlaneScalingData[task : IntegralTaskIR[_, data_Association]] := Module[
   loopSymbols = Table[Unique["scalingLoop$"], {Length[loops]}];
   variables = Table[Unique["scalingU$"], {loopScalarScalarCoordinateCount[loops,records]}];
   denominators = loopScalarDenominatorRecords[core, loops, loopSymbols, records, variables, source];
-  If[FailureQ[denominators], Return[denominators, Module]];
+  If[denominators === None || FailureQ[denominators], Return[denominators, Module]];
   formal = Table[Unique["scalingDen$"], {Length[denominators]}];
   scalar = loopScalarToCoordinates[core, loops, records, variables, denominators, formal];
   If[FailureQ[scalar], Return[scalar, Module]];
@@ -192,18 +190,17 @@ nullPlaneScalingData[task : IntegralTaskIR[_, data_Association]] := Module[
   <|
     "EvaluationKind" -> "NullPlaneScalingZero",
     "Expression" -> IRScalar[0],
-    "BareRegulatorStatus" -> "Retained",
     "BranchConditions" -> DeleteDuplicates@Join[external["BranchConditions"],
       Flatten[Lookup[denominators,"BranchConditions"],1]],
     "AnalyticContinuation" -> "The nonzero generic-dimensional coefficient (L D + degree) times I is zero. Hence I is identically zero as a meromorphic dimensional-regularization integral, including continuation to exceptional integer dimensions; no fixed-dimension 0/0 division is made.",
-    "CalculationTarget" -> data["CalculationTarget"]
+    "RegulatorExpansion" -> data["RegulatorExpansion"]
   |>
 ];
 
 EvaluateNullPlaneScalingIntegral[task_IntegralTaskIR] := Module[{data},
   data = nullPlaneScalingData[task];
   If[
-    FailureQ[data],
+    data === None || FailureQ[data],
     data,
     BareIntegralEvaluationIR[
       {task[[1]],"NullPlaneScaling"},
@@ -213,7 +210,7 @@ EvaluateNullPlaneScalingIntegral[task_IntegralTaskIR] := Module[{data},
         data,
         {
           "EvaluationKind","Expression",
-          "BareRegulatorStatus","CalculationTarget"
+          "RegulatorExpansion"
         }
       ]]
     ]

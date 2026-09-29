@@ -3,7 +3,7 @@
 ClearAll[assemblyReportTask,assemblyReportHTML,WriteBareIntegralAssemblyReport];
 assemblyReportTask[task_IntegralTaskIR,number_Integer] := Block[
   {$reportLocalNames=<||>,$reportLocalCounts=<||>},Module[
-  {data=task[[2]],integration,variables,rows,formula,expression,measures,domains,name,n,role,extras,aliases,definitions={},rhs,exponentials},
+  {data=task[[2]],integration,variables,rows,formula,expression,measures,domains,name,n,role,extras,definitions={},rhs,exponentials},
   integration=data["Integration"];variables=integration["Variables"];
   Do[
     role=v["Role"];n=Lookup[$reportLocalCounts,role,0]+1;AssociateTo[$reportLocalCounts,role->n];
@@ -24,18 +24,6 @@ assemblyReportTask[task_IntegralTaskIR,number_Integer] := Block[
     If[variables==={},"","\\;"]<>If[MatchQ[expression,_IRSum|_Plus],
       "\\left[\\begin{aligned}&"<>StringRiffle[reportTeX/@If[Head[expression]===IRSum,expression[[1]],List@@expression],
         "\\\\&{}+"]<>"\\end{aligned}\\right]",reportTeX[expression]];
-  (* A declared on-shell momentum may appear expanded inside several
-     denominators. Use its ordinary local momentum symbol and print the
-     same explicit definition; this is only a TeX abbreviation. *)
-  aliases=Lookup[integration,"OnShellParameterization",{}];
-  If[ListQ[aliases],Do[
-    If[AssociationQ[aliases[[j]]] && MatchQ[Lookup[aliases[[j]],"MomentumRule",None],_Rule],
-      rhs=reportTeX[Last[aliases[[j]]["MomentumRule"]]];
-      If[StringContainsQ[formula,rhs],
-        name="k_{"<>ToString[j]<>"}";
-        formula=StringReplace[formula,rhs->name];
-        formula=StringReplace[formula,("\\left("<>name<>"\\right)")->name];
-        AppendTo[definitions,name<>"="<>rhs]]],{j,Length[aliases]}]];
   exponentials=DeleteDuplicates@Cases[expression,_IRExp,Infinity];
   Do[rhs=reportTeX[exponentials[[j]]];
     If[StringLength[rhs]>180 && StringContainsQ[formula,rhs],
@@ -60,7 +48,7 @@ assemblyReportTask[task_IntegralTaskIR,number_Integer] := Block[
 
 assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,branches,cutEdges,classification,
+  {data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,cutEdges,classification,
    metadata,cutRows,context,geometryParameter,navigation,fields,vertexNumbers},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Generated diagrams"->inputReport|>];
   data=result[[1]];tasks=data["IntegralTasks"];declarations=data["Presentation"];context=data["IntegrationContext"];
@@ -71,14 +59,13 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
   sections=StringJoin[Map[Function[c,
     topology=diagrams[c["DiagramNumber"]];edges=topology["Edges"];
     vertexNumbers=AssociationThread[Lookup[topology["Vertices"],"VertexNumber"],Range[Length[topology["Vertices"]]]];
-    branches=AssociationThread[Lookup[c["Topology"]["VertexBranches"],"VertexNumber"],Lookup[c["Topology"]["VertexBranches"],"Branch"]];
     cutEdges=Lookup[c["Topology"]["CutEdges"],"EdgeNumber",{}];
     classification=graphReportClassification[data["Classification"],c["CutGraphSignature"]];
     metadata=tasks[[First[c["TaskNumbers"]],2,"ContributionIdentity","ContributionMetadata"]];
     "<section><h2>"<>If[inputReport===None,"Diagram "<>ToString[c["DiagramNumber"]],
       "<a href='"<>graphReportEscape[inputReport<>"#diagram-"<>ToString[c["DiagramNumber"]]]<>
         "'>Diagram "<>ToString[c["DiagramNumber"]]<>"</a>"]<>" · Cut "<>ToString[c["CutNumber"]]<>
-      If[AssociationQ[classification]," · "<>classification["WholeContributionClass"],""]<>"</h2>"<>
+      If[data["Classification"]===None,""," · "<>classification["WholeContributionClass"]]<>"</h2>"<>
     reportHTMLTable[{"Contribution","Value"},{{"Final-state particles",If[c["Particles"]==={},"Vacuum",
       StringRiffle[reportField[#["Field"],declarations]&/@c["Particles"],", "]]},
       {"Loops in T / anti-T",ToString[metadata["BranchLoopOrders"]["T"]]<>" / "<>
@@ -111,8 +98,7 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
 ]],reportTag];
 Options[WriteBareIntegralAssemblyReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareIntegralAssemblyReport[path_String,result_BareIntegralAssemblyResult,OptionsPattern[]] := Module[{html},
-  html=assemblyReportHTML[result,OptionValue["InputReport"],OptionValue["OverviewReport"]];Which[FailureQ[html],html,
-    StringQ[html],stageWriteFile[path,html,"Text"],
-    True,Failure["HumanMathematicalReportRequired",<||>]]
+  html=assemblyReportHTML[result,OptionValue["InputReport"],OptionValue["OverviewReport"]];
+  If[FailureQ[html],html,stageWriteFile[path,html,"Text"]]
 ];
 WriteBareIntegralAssemblyReport[___] := Failure["ExplicitPathAndBareIntegralAssemblyResultRequired",<||>];

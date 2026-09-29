@@ -1,12 +1,8 @@
 (* Generic linear algebra on cut-state kernels and measurement operators. *)
 (* Explicit linear operators on cut-state sums. No process or detector IDs. *)
-ClearAll[ApplyCutStateMeasurement, cutMeasurementExpand, cutMeasurementTerms,
+ClearAll[ApplyCutStateMeasurement, cutMeasurementTerms,
   cutMeasurementTerm, cutMeasurementMatrixMatchQ];
 
-cutMeasurementExpand[expr_] := FixedPoint[
-  ReplaceAll[t : IRTensor[_, _List, _List, m_Association] /;
-      Lookup[m, "Role", None] === "Measurement" && KeyExistsQ[m, "Definition"] :>
-    m["Definition"]], expr];
 cutMeasurementTerms[IRSum[terms_List]] := Flatten[cutMeasurementTerms /@ terms, 1];
 cutMeasurementTerms[IRProduct[factors_List]] :=
   Flatten[Map[Function[tuple, {IRProduct[tuple]}], Tuples[cutMeasurementTerms /@ factors]], 1];
@@ -15,7 +11,7 @@ cutMeasurementMatrixMatchQ[t_, IRCutStateMatrix[name_, indices_List, _]] :=
   MatchQ[t, IRTensor[name, indices, {}, _Association]];
 
 cutMeasurementTerm[kernels_List, term_] := Module[
-  {factors, operators, matrices, bindings, weights, modified = kernels, count, key},
+  {factors, operators, matrices, bindings, weights, modified = kernels},
   factors = If[Head[term] === IRProduct, flattenIRProductFactors[term[[1]]], {term}];
   operators = Cases[factors, _IRCutStateOperator];
   If[operators === {}, Return[IRProduct[Join[kernels, {term}]]]];
@@ -43,8 +39,8 @@ cutMeasurementTerm[kernels_List, term_] := Module[
 ];
 
 ApplyCutStateMeasurement[kernels_List, measurement_] := Module[{terms, result},
-  terms = cutMeasurementTerms[cutMeasurementExpand[measurement]];
+  terms = cutMeasurementTerms[measurement];
   result = cutMeasurementTerm[kernels, #] & /@ terms;
-  If[! FreeQ[result, _Failure | $Failed | _UndefinedMeasurement],
+  If[! FreeQ[result, _Failure | $Failed],
     Failure["CutStateMeasurementFailed", <|"Terms" -> result|>], IRSum[result]]
 ];

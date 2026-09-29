@@ -1,15 +1,12 @@
 ClearAll[
-  assemblyCompiledProblemDataQ,
-  assemblyProblemData,
-  assemblyDatabaseData,
   assemblyForwardData,
   assemblySourceCatalogData,
+  assemblyIndexedCutData,
+  assemblyStatisticsContext,
+  assemblyStatisticsSign,
   assemblyCanonicalLabel,
   assemblyRawEdge,
   assemblyVertexBranch,
-  assemblyEdgeMomentum,
-  assemblyFieldRecord,
-  assemblyFieldData,
   assemblyIndicesFromSignature,
   assemblyEndpointField,
   assemblyEndpointIndices,
@@ -26,7 +23,6 @@ ClearAll[
   assemblySourceRayAssignmentsFromRemaining,
   assemblySourceRayAssignments,
   assemblyScopeExpression,
-  assemblySlotByID,
   assemblyMomentumRules,
   assemblyIndexBindings,
   assemblyInsertKernel,
@@ -36,12 +32,7 @@ ClearAll[
   assemblySourceVertices,
   assemblySourceVertex,
   assemblySourceTermData,
-  assemblySourceTermAssignmentProvenance,
-  assemblySourceOpenIndex,
   assemblySourceContraction,
-  assemblyDiracProjectionData,
-  assemblyDiracProjectionPairs,
-  assemblyResolvedDiracProjection,
   assemblySourceContributionRecords,
   assemblyChoiceGroup,
   assemblyChoiceRadices,
@@ -61,47 +52,19 @@ ClearAll[
   assemblyMeasurementIndexRules,
   assemblySourceMomentumFactor,
   assemblyGrassmannOddEdgeQ,
-  assemblyStatisticsSlots,
-  assemblyStatisticsVertexKey,
-  assemblyStatisticsOccurrences,
-  assemblyOpenIndices,
   assemblyStateSums,
   assemblyCanonicalScope,
   assemblyWeightExpression,
   assemblyBasisMomenta,
   assemblyMomentumDimension,
   assemblyIntegrationMomenta,
-  assemblyKinematicRules,
-  assemblyPhaseSpaceLightConeBasis,
   assemblyVirtualMeasureNormalization,
-  assemblyPerturbativeOrder,
-  assemblyContributionMetadata,
-  assemblyResolvedBareIntegrandDimension,
   assemblySharedBareIntegrandData,
   assemblyBareIntegrandID,
   assemblyBareIntegrandForRealization,
   assemblyBareIntegrandAt,
-  PrepareBareIntegrandAssembly,
-  BareIntegrandRealizationCount,
-  AssembleBareIntegrandRealization
+  PrepareBareIntegrandAssembly
 ];
-
-assemblyCompiledProblemDataQ[data_Association] := And @@ (
-  KeyExistsQ[data, #] & /@ {
-    "RuleDatabase",
-    "SourceContract",
-    "SourceVertexCatalog",
-    "CalculationSpecification"
-  }
-);
-
-assemblyProblemData[
-  problem : _[_, data_Association]
-] /; assemblyCompiledProblemDataQ[data] := data;
-
-assemblyDatabaseData[
-  RuleDatabase[_, data_Association]
-] := data;
 
 assemblyForwardData[
   ForwardGraphIR[_, data_Association]
@@ -111,53 +74,36 @@ assemblySourceCatalogData[
   SourceVertexCatalog[_, data_Association]
 ] := data;
 
-assemblyCanonicalLabel[labels_List, rawID_] := First@Cases[
-  labels,
-  CanonicalGraphLabel[rawID, label_] :> label
+(* Per-cut lookup tables are built from the current graph and discarded after
+   preparation. Their values are upstream data, not a second validation layer. *)
+assemblyIndexedCutData[cutData_Association] := Module[
+  {vertices, edges, vertexLabels, edgeLabels, incidents},
+  vertices = cutData["ForwardVertexLabels"];
+  edges = assemblyForwardData[cutData["ForwardGraph"]]["Edges"];
+  vertexLabels = Association[vertices /. CanonicalGraphLabel[id_, label_] :>
+    (compileIndexKey[id] -> label)];
+  edgeLabels = Association[cutData["ForwardEdgeLabels"] /.
+    CanonicalGraphLabel[id_, label_] :> (compileIndexKey[id] -> label)];
+  incidents = GroupBy[Flatten[Table[{edge, endpoint}, {edge, edges},
+      {endpoint, {"Source", "Target"}}], 1],
+    compileIndexKey[#[[1, 2]][#[[2]]]] &];
+  Join[cutData, <|
+    "AssemblyVertexLabels" -> vertexLabels,
+    "AssemblyEdgeLabels" -> edgeLabels,
+    "AssemblyEdges" -> Association[(compileIndexKey[edgeLabels[compileIndexKey[#[[1]]]]] -> #) & /@ edges],
+    "AssemblyIncidents" -> incidents,
+    "AssemblyBranches" -> Association@KeyValueMap[
+      #1 -> If[MemberQ[cutData["TVertexLabels"], #2], "T", "AntiT"] &, vertexLabels]
+  |>]
 ];
 
-assemblyRawEdge[cutData_Association, edgeLabel_] := Module[
-  {rawID, forwardData},
-  rawID = First@Cases[
-    cutData["ForwardEdgeLabels"],
-    CanonicalGraphLabel[id_, edgeLabel] :> id
-  ];
-  forwardData = assemblyForwardData[cutData["ForwardGraph"]];
-  First@Cases[
-    forwardData["Edges"],
-    edge : GraphEdgeIR[rawID, _Association] :> edge
-  ]
-];
+assemblyCanonicalLabel[labels_Association, rawID_] := labels[compileIndexKey[rawID]];
 
-assemblyVertexBranch[cutData_Association, rawVertexID_] := Module[
-  {label},
-  label = assemblyCanonicalLabel[
-    cutData["ForwardVertexLabels"],
-    rawVertexID
-  ];
-  If[MemberQ[cutData["TVertexLabels"], label], "T", "AntiT"]
-];
+assemblyRawEdge[cutData_Association, edgeLabel_] :=
+  cutData["AssemblyEdges"][compileIndexKey[edgeLabel]];
 
-assemblyEdgeMomentum[
-  MomentumRoutingIR[_, data_Association],
-  edgeLabel_
-] := First@Cases[
-  data["EdgeMomentumMap"],
-  EdgeMomentumAssignment[edgeLabel, assignment_Association] :>
-    assignment["Momentum"]
-];
-
-assemblyFieldRecord[fields_List, fieldID_] := SelectFirst[
-  fields,
-  MatchQ[#, _[fieldID, _Association]] &,
-  Missing["FieldNotAvailable", fieldID]
-];
-
-assemblyFieldData[database_RuleDatabase, fieldID_] :=
-  assemblyFieldRecord[
-    assemblyDatabaseData[database]["Fields"],
-    fieldID
-  ][[2]];
+assemblyVertexBranch[cutData_Association, rawVertexID_] :=
+  cutData["AssemblyBranches"][compileIndexKey[rawVertexID]];
 
 assemblyIndicesFromSignature[
   signature_List,
@@ -181,15 +127,12 @@ assemblyEndpointField[edgeData_Association, "Target"] :=
   edgeData["Field"];
 
 assemblyEndpointIndices[
-  database_RuleDatabase,
+  fields_Association,
   edgeLabel_,
   endpoint_,
   edgeData_Association
 ] := assemblyIndicesFromSignature[
-  assemblyFieldData[
-    database,
-    assemblyEndpointField[edgeData, endpoint]
-  ]["IndexSignature"],
+  fields[compileIndexKey[assemblyEndpointField[edgeData, endpoint]]]["IndexSignature"],
   {"GraphEdgeEndpoint", edgeLabel, endpoint}
 ];
 
@@ -198,21 +141,8 @@ assemblyNegativeMomentum[momentum_] := IRProduct[{
   momentum
 }];
 
-assemblyIncidentEdgeEndpoints[
-  cutData_Association,
-  rawVertexID_
-] := Flatten[
-  Function[edge,
-    Cases[
-      {"Source", "Target"},
-      endpoint_ /;
-        edge[[2]][endpoint] === rawVertexID :> {edge, endpoint}
-    ]
-  ] /@ assemblyForwardData[
-    cutData["ForwardGraph"]
-  ]["Edges"],
-  1
-];
+assemblyIncidentEdgeEndpoints[cutData_Association, rawVertexID_] :=
+  Lookup[cutData["AssemblyIncidents"], compileIndexKey[rawVertexID], {}];
 
 assemblyGraphRay[
   database_RuleDatabase,
@@ -223,12 +153,12 @@ assemblyGraphRay[
 ] := Module[
   {edgeLabel, rawVertexID, field, momentum, branch},
   edgeLabel = assemblyCanonicalLabel[
-    cutData["ForwardEdgeLabels"],
+    cutData["AssemblyEdgeLabels"],
     edgeID
   ];
   rawVertexID = edgeData[endpoint];
   field = assemblyEndpointField[edgeData, endpoint];
-  momentum = assemblyEdgeMomentum[routing, edgeLabel];
+  momentum = cutData["AssemblyMomenta"][compileIndexKey[edgeLabel]];
   branch = assemblyVertexBranch[cutData, rawVertexID];
   momentum = If[
     MemberQ[cutData["CutEdgeLabels"], edgeLabel],
@@ -242,7 +172,7 @@ assemblyGraphRay[
     "Field" -> field,
     "Momentum" -> momentum,
     "Indices" -> assemblyEndpointIndices[
-      database,
+      cutData["AssemblyFields"],
       edgeLabel,
       endpoint,
       edgeData
@@ -304,56 +234,26 @@ assemblySlotIndices[slot_Association] := slot["Indices"];
 assemblySlotIndices[SourceRaySlot[_, _, data_Association]] :=
   data["Indices"];
 
-assemblySlotsByRays[slots_List, rays_List] := Catch[
-  Module[
-    {remaining, matches, selected},
-  remaining = slots;
-    Map[
-      Function[ray,
-        matches = Select[
-          remaining,
-          assemblySlotField[#] === ray["Field"] &
-        ];
-        If[matches === {},
-          Throw[
-            Failure[
-              "AssemblySlotForRayMissing",
-              <|
-                "Ray" -> ray,
-                "RemainingSlotIDs" -> (assemblySlotID /@ remaining)
-              |>
-            ],
-            assemblySlotAssignmentTag
-          ]
-        ];
-        selected = First[matches];
-        remaining = DeleteCases[remaining, selected, {1}, 1];
-        selected
-      ],
-      rays
-    ]
-  ],
-  assemblySlotAssignmentTag
+assemblySlotsByRays[slots_List, rays_List] := Module[
+  {byField, positions = <||>},
+  byField = GroupBy[slots, compileIndexKey[assemblySlotField[#]] &];
+  Map[Function[ray, With[{key = compileIndexKey[ray["Field"]]},
+    AssociateTo[positions, key -> (Lookup[positions, key, 0] + 1)];
+    byField[key][[positions[key]]]
+  ]], rays]
 ];
 
-assemblyBulkRayAssignments[data_Association, rays_List] := Module[
-  {slots, assignments, failure},
-  slots = data["Slots"];
-  assignments = assemblySlotsByRays[slots[[#]], rays] & /@ data["SlotSymmetry"];
-  failure = SelectFirst[assignments, FailureQ, None];
-  If[FailureQ[failure], failure, assignments]
-];
+assemblyBulkRayAssignments[data_Association, rays_List] :=
+  assemblySlotsByRays[data["Slots"][[#]], rays] & /@ data["SlotSymmetry"];
 
 assemblySourceRayAssignmentsFromRemaining[{}, {}] := {{}};
-
-assemblySourceRayAssignmentsFromRemaining[{}, _List] := {};
 
 assemblySourceRayAssignmentsFromRemaining[slots_List, rays_List] := Module[
   {field, choices},
   field = assemblySlotField[First[slots]];
   choices = DeleteDuplicates@Select[
     rays,
-    SameQ[Lookup[#, "Field", Missing["NotSpecified"]], field] &
+    SameQ[#["Field"], field] &
   ];
   Flatten[
     Map[
@@ -375,7 +275,7 @@ assemblySourceRayAssignments[slots_List, rays_List] := Module[
     Length[slots] =!= Length[rays],
     {},
     slotFields = HoldComplete /@ (assemblySlotField /@ slots);
-    rayFields = HoldComplete /@ (Lookup[#, "Field", Missing["NotSpecified"]] & /@ rays);
+    rayFields = HoldComplete /@ (Function[ray, ray["Field"]] /@ rays);
     If[
       KeySort[Counts[slotFields]] =!= KeySort[Counts[rayFields]],
       {},
@@ -419,10 +319,7 @@ assemblyScopeExpression[expr_, scope_] := Module[
   expr /. Join[indexRules, momentumRules]
 ];
 
-assemblySlotByID[slots_List, slotID_] := First@Select[
-  slots,
-  SameQ[assemblySlotID[#], slotID] &
-];
+
 
 assemblyMomentumRules[slots_List, rays_List] := Flatten@MapThread[
   Function[{slot, ray},
@@ -453,7 +350,7 @@ assemblyInsertKernel[
   rays_List,
   scope_
 ] := Module[
-  {scoped, scopedKernel, scopedSlots, scopedBindings, slots},
+  {scoped, scopedKernel, scopedSlots, scopedBindings, slots, slotIndex},
   scoped = assemblyScopeExpression[
     IRBoundExpression[{kernel, allSlots}, declaredBindings],
     scope
@@ -461,8 +358,8 @@ assemblyInsertKernel[
   scopedKernel = scoped[[1, 1]];
   scopedSlots = scoped[[1, 2]];
   scopedBindings = scoped[[2]];
-  slots = assemblySlotByID[scopedSlots, assemblySlotID[#]] & /@
-    assignedSlots;
+  slotIndex = Association[(compileIndexKey[assemblySlotID[#]] -> #) & /@ scopedSlots];
+  slots = slotIndex[compileIndexKey[assemblySlotID[#]]] & /@ assignedSlots;
   IRBoundExpression[
     scopedKernel /. assemblyMomentumRules[slots, rays],
     Join[
@@ -500,23 +397,11 @@ assemblyBulkVertexContributionRecords[
   database = problemData["RuleDatabase"];
   branch = assemblyVertexBranch[cutData, rawVertexID];
   vertexLabel = assemblyCanonicalLabel[
-    cutData["ForwardVertexLabels"],
+    cutData["AssemblyVertexLabels"],
     rawVertexID
   ];
   rays = assemblyIncidentRays[database, cutData, routing, vertex];
-  memberRuleIDs = Lookup[
-    vertexData,
-    "MemberRuleIDs",
-    Missing["NotSpecified"]
-  ];
-  If[! ListQ[memberRuleIDs] || memberRuleIDs === {},
-    Return[
-      Failure[
-        "BulkVertexMemberRulesRequired",
-        <|"VertexLabel" -> vertexLabel, "MemberRuleIDs" -> memberRuleIDs|>
-      ]
-    ]
-  ];
+  memberRuleIDs = vertexData["MemberRuleIDs"];
   records = Flatten@MapIndexed[
     Function[{ruleID, rulePosition},
       Module[{data, assignments},
@@ -528,54 +413,24 @@ assemblyBulkVertexContributionRecords[
               <|
                 "VertexLabel" -> vertexLabel,
                 "Branch" -> branch,
-                "RuleID" -> ruleID,
                 "Cause" -> data
               |>
             ]
           }]
         ];
         assignments = assemblyBulkRayAssignments[data, rays];
-        If[FailureQ[assignments],
-          Return[{
-            Failure[
-              "BulkVertexSlotAssignmentFailed",
-              <|
-                "VertexLabel" -> vertexLabel,
-                "Branch" -> branch,
-                "RuleID" -> ruleID,
-                "Cause" -> assignments
-              |>
-            ]
-          }]
-        ];
         MapIndexed[
           Function[{assignment, assignmentPosition},
-            Module[{orderedRays, provenance},
+            Module[{orderedRays},
               orderedRays = assemblyOrderedAssignedRays[
                 data["Slots"],
                 assignment,
                 rays
               ];
-              If[FailureQ[orderedRays], Return[orderedRays]];
-              provenance = <|
-                "Kind" -> "BulkVertex",
-                "VertexLabel" -> vertexLabel,
-                "Branch" -> branch,
-                "RuleID" -> ruleID,
-                "RulePosition" -> First[rulePosition],
-                "AssignmentPosition" -> First[assignmentPosition],
-                "SlotAssignmentIDs" -> (assemblySlotID /@ assignment),
-                "AssignedEdgeLabels" -> Lookup[rays, "EdgeLabel"]
-              |>;
               <|
                 "Kind" -> "BulkVertex",
                 "ComponentLabel" -> vertexLabel,
                 "Branch" -> branch,
-                "RuleID" -> ruleID,
-                "RulePosition" -> First[rulePosition],
-                "AssignmentPosition" -> First[assignmentPosition],
-                "SlotAssignment" -> assignment,
-                "AssignedRays" -> rays,
                 "StatisticsSlots" -> data["Slots"],
                 "StatisticsRays" -> orderedRays,
                 "Expression" -> assemblyInsertKernel[
@@ -599,8 +454,7 @@ assemblyBulkVertexContributionRecords[
                   ruleID,
                   First[rulePosition],
                   First[assignmentPosition]
-                },
-                "Provenance" -> provenance
+                }
               |>
             ]
           ],
@@ -631,24 +485,12 @@ assemblyVirtualEdgeContributionRecords[
   },
   database = problemData["RuleDatabase"];
   edgeLabel = assemblyCanonicalLabel[
-    cutData["ForwardEdgeLabels"],
+    cutData["AssemblyEdgeLabels"],
     edgeID
   ];
   branch = assemblyVertexBranch[cutData, edgeData["Source"]];
   rays = assemblyEdgeRays[database, cutData, routing, edge];
-  memberRuleIDs = Lookup[
-    edgeData,
-    "MemberRuleIDs",
-    Missing["NotSpecified"]
-  ];
-  If[! ListQ[memberRuleIDs] || memberRuleIDs === {},
-    Return[
-      Failure[
-        "VirtualEdgeMemberRulesRequired",
-        <|"EdgeLabel" -> edgeLabel, "MemberRuleIDs" -> memberRuleIDs|>
-      ]
-    ]
-  ];
+  memberRuleIDs = edgeData["MemberRuleIDs"];
   records = Flatten@MapIndexed[
     Function[{ruleID, rulePosition},
       Module[{data, assignments},
@@ -660,54 +502,24 @@ assemblyVirtualEdgeContributionRecords[
               <|
                 "EdgeLabel" -> edgeLabel,
                 "Branch" -> branch,
-                "RuleID" -> ruleID,
                 "Cause" -> data
               |>
             ]
           }]
         ];
         assignments = assemblyBulkRayAssignments[data, rays];
-        If[FailureQ[assignments],
-          Return[{
-            Failure[
-              "VirtualEdgeSlotAssignmentFailed",
-              <|
-                "EdgeLabel" -> edgeLabel,
-                "Branch" -> branch,
-                "RuleID" -> ruleID,
-                "Cause" -> assignments
-              |>
-            ]
-          }]
-        ];
         MapIndexed[
           Function[{assignment, assignmentPosition},
-            Module[{orderedRays, provenance},
+            Module[{orderedRays},
               orderedRays = assemblyOrderedAssignedRays[
                 data["Slots"],
                 assignment,
                 rays
               ];
-              If[FailureQ[orderedRays], Return[orderedRays]];
-              provenance = <|
-                "Kind" -> "VirtualEdge",
-                "EdgeLabel" -> edgeLabel,
-                "Branch" -> branch,
-                "RuleID" -> ruleID,
-                "RulePosition" -> First[rulePosition],
-                "AssignmentPosition" -> First[assignmentPosition],
-                "SlotAssignmentIDs" -> (assemblySlotID /@ assignment),
-                "AssignedEndpoints" -> Lookup[rays, "Endpoint"]
-              |>;
               <|
                 "Kind" -> "VirtualEdge",
                 "ComponentLabel" -> edgeLabel,
                 "Branch" -> branch,
-                "RuleID" -> ruleID,
-                "RulePosition" -> First[rulePosition],
-                "AssignmentPosition" -> First[assignmentPosition],
-                "SlotAssignment" -> assignment,
-                "AssignedRays" -> rays,
                 "StatisticsSlots" -> data["Slots"],
                 "StatisticsRays" -> orderedRays,
                 "WickContractionOrder" -> Lookup[data, "WickContractionOrder", None],
@@ -732,8 +544,7 @@ assemblyVirtualEdgeContributionRecords[
                   ruleID,
                   First[rulePosition],
                   First[assignmentPosition]
-                },
-                "Provenance" -> provenance
+                }
               |>
             ]
           ],
@@ -767,72 +578,12 @@ assemblySourceTermData[
   SourceKernelTerm[_, data_Association]
 ] := data;
 
-assemblySourceTermAssignmentProvenance[
-  sourceVertexID_,
-  sourceVertexPosition_Integer,
-  sourceVertexLabel_,
-  branch_,
-  term : SourceKernelTerm[termID_, _Association],
-  termPosition_Integer,
-  assignmentPosition_Integer,
-  assignedRays_List
-] := Module[
-  {termData, ruleIDs},
-  termData = assemblySourceTermData[term];
-  ruleIDs = termData["RuleIDs"];
-  <|
-    "Kind" -> "SourceVertex",
-    "SourceVertexID" -> sourceVertexID,
-    "SourceVertexPosition" -> sourceVertexPosition,
-    "SourceVertexLabel" -> sourceVertexLabel,
-    "Branch" -> branch,
-    "SourceKernelTermID" -> termID,
-    "SourceKernelTermPosition" -> termPosition,
-    "AssignmentPosition" -> assignmentPosition,
-    "TermRuleIDs" -> ruleIDs,
-    "AssignedEdgeLabels" -> (Lookup[#, "EdgeLabel"] & /@ assignedRays),
-    "AssignedEndpoints" -> (Lookup[#, "Endpoint"] & /@ assignedRays)
-  |>
-];
-
-assemblySourceOpenIndex[
-  problemData_Association,
-  cutData_Association,
-  branch_String,
-  name_String
-] := Module[{sourceVertices, matches},
-  sourceVertices = Select[
-    assemblyForwardData[cutData["ForwardGraph"]]["Vertices"],
-    #[[2]]["Kind"] === "Source" &
-  ];
-  matches = Flatten@Map[
-    Function[vertex,
-      If[
-        assemblyVertexBranch[cutData, vertex[[1]]] === branch,
-        Select[
-          Flatten[assemblySourceVertex[
-            problemData,
-            #
-          ][[2]]["OpenIndices"] & /@ vertex[[2]]["SourceVertexIDs"]],
-          MatchQ[
-            #,
-            IRIndex[{_, "OpenIndex", name}, _, _, _IRFreeIndexOwner]
-          ] &
-        ],
-        {}
-      ]
-    ],
-    sourceVertices
-  ];
-  DeleteDuplicates[matches]
-];
-
 (* Resolve the explicitly declared source contraction against the selected
    source vertices of this realization. This is an ordinary algebra factor:
    color traces, spin projectors and normalization are not metadata-only. *)
 assemblySourceContraction[problemData_Association, realization_Association] := Module[
   {kernel, refs, rules, selected, result},
-  kernel = Lookup[problemData["SourceContract"][[2]], "SourceContraction", IRScalar[1]];
+  kernel = problemData["SourceContract"][[2, "SourceContraction"]];
   refs = DeleteDuplicates@Cases[kernel, _SourceOpenIndex, {0, Infinity}];
   selected = Select[realization["SelectedSlotData"], Lookup[#, "Kind"] === "SourceVertex" &];
   rules = Map[Function[ref, Module[{vertices, indices},
@@ -848,87 +599,6 @@ assemblySourceContraction[problemData_Association, realization_Association] := M
   If[FailureQ[result], result, kernel /. rules]
 ];
 
-assemblyDiracProjectionData[problemData_Association] := Lookup[
-  problemData["SourceContract"][[2]],
-  "DiracProjection",
-  None
-];
-
-assemblyDiracProjectionPairs[projection_Association] := Module[{pairs},
-  pairs = Lookup[projection, "Pairs", Missing["NotSpecified"]];
-  If[MissingQ[pairs] &&
-      KeyExistsQ[projection, "TIndex"] &&
-      KeyExistsQ[projection, "AntiTIndex"],
-    pairs = {KeyTake[projection, {
-      "TIndex", "AntiTIndex", "Basis", "Direction", "Normalization"
-    }]}
-  ];
-  pairs
-];
-
-assemblyResolvedDiracProjection[
-  problemData_Association,
-  cutData_Association
-] := Module[
-  {contract, projection, pairs, resolvedPairs},
-  contract = problemData["SourceContract"];
-  projection = assemblyDiracProjectionData[problemData];
-  If[projection === None, Return[Missing["NotDeclared"]]];
-  If[!AssociationQ[projection] ||
-      !StringQ[Lookup[projection, "Kind", Missing["NotSpecified"]]],
-    Return[$Failed]
-  ];
-  pairs = assemblyDiracProjectionPairs[projection];
-  If[!ListQ[pairs] || pairs === {} || !And @@ (AssociationQ /@ pairs),
-    Return[$Failed]
-  ];
-  resolvedPairs = Map[
-    Function[pair,
-      Module[{tIndices, antiTIndices, tIndex, antiTIndex},
-        If[
-          !StringQ[Lookup[pair, "TIndex", Missing["NotSpecified"]]] ||
-          !StringQ[Lookup[pair, "AntiTIndex", Missing["NotSpecified"]]] ||
-          !ListQ[Lookup[pair, "Basis", Missing["NotSpecified"]]] ||
-          Lookup[pair, "Basis", {}] === {} ||
-          MissingQ[Lookup[pair, "Direction", Missing["NotSpecified"]]] ||
-          MissingQ[Lookup[pair, "Normalization", Missing["NotSpecified"]]],
-          Return[$Failed]
-        ];
-        tIndices = assemblySourceOpenIndex[
-          problemData, cutData, "T", pair["TIndex"]
-        ];
-        antiTIndices = assemblySourceOpenIndex[
-          problemData, cutData, "AntiT", pair["AntiTIndex"]
-        ];
-        If[!MatchQ[tIndices, {_IRIndex}] ||
-            !MatchQ[antiTIndices, {_IRIndex}],
-          Return[$Failed]
-        ];
-        {tIndex, antiTIndex} = {First[tIndices], First[antiTIndices]};
-        If[
-          !SameQ[tIndex[[2]], antiTIndex[[2]]] ||
-          SameQ[tIndex[[3]], antiTIndex[[3]]],
-          Return[$Failed]
-        ];
-        Join[pair, <|"OpenIndexPair" -> {tIndex, antiTIndex}|>]
-      ]
-    ],
-    pairs
-  ];
-  If[MemberQ[resolvedPairs, $Failed] ||
-      !DuplicateFreeQ[Flatten[Lookup[resolvedPairs, "OpenIndexPair"]]],
-    Return[$Failed]
-  ];
-  <|
-    "Status" -> "Resolved",
-    "Kind" -> projection["Kind"],
-    "Pairs" -> resolvedPairs,
-    "OpenIndexPairs" -> Lookup[resolvedPairs, "OpenIndexPair"],
-    "Declaration" -> projection,
-    "SourceContract" -> contract
-  |>
-];
-
 assemblySourceContributionRecords[
   problemData_Association,
   cutData_Association,
@@ -941,29 +611,16 @@ assemblySourceContributionRecords[
     vertexLabel,
     branch,
     sourceVertexIDs,
-    records,
-    failure
+    records
   },
   database = problemData["RuleDatabase"];
   rays = assemblyIncidentRays[database, cutData, routing, vertex];
   vertexLabel = assemblyCanonicalLabel[
-    cutData["ForwardVertexLabels"],
+    cutData["AssemblyVertexLabels"],
     rawVertexID
   ];
   branch = assemblyVertexBranch[cutData, rawVertexID];
-  sourceVertexIDs = Lookup[
-    vertexData,
-    "SourceVertexIDs",
-    Missing["NotSpecified"]
-  ];
-  If[! ListQ[sourceVertexIDs] || sourceVertexIDs === {},
-    Return[
-      Failure[
-        "SourceVertexChoicesRequired",
-        <|"VertexLabel" -> vertexLabel, "SourceVertexIDs" -> sourceVertexIDs|>
-      ]
-    ]
-  ];
+  sourceVertexIDs = vertexData["SourceVertexIDs"];
   records = Flatten@MapIndexed[
     Function[{sourceVertexID, sourcePosition},
       Module[{sourceVertex, sourceData, kernelTerms},
@@ -972,23 +629,7 @@ assemblySourceContributionRecords[
           sourceVertexID
         ];
         sourceData = sourceVertex[[2]];
-        kernelTerms = Lookup[
-          sourceData,
-          "KernelTerms",
-          Missing["NotSpecified"]
-        ];
-        If[! ListQ[kernelTerms] || kernelTerms === {},
-          Return[{
-            Failure[
-              "SourceKernelTermsRequired",
-              <|
-                "VertexLabel" -> vertexLabel,
-                "SourceVertexID" -> sourceVertexID,
-                "KernelTerms" -> kernelTerms
-              |>
-            ]
-          }]
-        ];
+        kernelTerms = sourceData["KernelTerms"];
         Flatten@MapIndexed[
           Function[{term, termPosition},
             Module[{termData, assignments},
@@ -997,46 +638,15 @@ assemblySourceContributionRecords[
                 termData["RaySlots"],
                 rays
               ];
-              If[assignments === {},
-                Return[{
-                  Failure[
-                    "SourceRayAssignmentMissing",
-                    <|
-                      "VertexLabel" -> vertexLabel,
-                      "SourceVertexID" -> sourceVertexID,
-                      "SourceKernelTermID" -> term[[1]],
-                      "RayFields" -> Lookup[rays, "Field"]
-                    |>
-                  ]
-                }]
-              ];
               MapIndexed[
                 Function[{assignedRays, assignmentPosition},
-                  Module[{provenance, ruleIDs},
-                    provenance = assemblySourceTermAssignmentProvenance[
-                      sourceVertexID,
-                      First[sourcePosition],
-                      vertexLabel,
-                      branch,
-                      term,
-                      First[termPosition],
-                      First[assignmentPosition],
-                      assignedRays
-                    ];
-                    If[FailureQ[provenance], Return[provenance]];
-                    ruleIDs = provenance["TermRuleIDs"];
+                  Module[{ruleIDs},
+                    ruleIDs = termData["RuleIDs"];
                     <|
                       "Kind" -> "SourceVertex",
                       "ComponentLabel" -> vertexLabel,
                       "Branch" -> branch,
                       "SourceVertexID" -> sourceVertexID,
-                      "SourceVertexPosition" -> First[sourcePosition],
-                      "SourceKernelTermID" -> term[[1]],
-                      "SourceKernelTermPosition" -> First[termPosition],
-                      "RuleIDs" -> ruleIDs,
-                      "AssignmentPosition" -> First[assignmentPosition],
-                      "SlotAssignment" -> termData["RaySlots"],
-                      "AssignedRays" -> assignedRays,
                       "StatisticsSlots" -> termData["RaySlots"],
                       "StatisticsRays" -> assignedRays,
                       "Expression" -> assemblyInsertKernel[
@@ -1064,8 +674,7 @@ assemblySourceContributionRecords[
                         First[termPosition],
                         SortBy[ruleIDs, graphIRStableKey],
                         First[assignmentPosition]
-                      },
-                      "Provenance" -> provenance
+                      }
                     |>
                   ]
                 ],
@@ -1079,8 +688,7 @@ assemblySourceContributionRecords[
     ],
     sourceVertexIDs
   ];
-  failure = SelectFirst[records, FailureQ, None];
-  If[FailureQ[failure], failure, records]
+  records
 ];
 
 assemblyChoiceGroup[kind_String, componentLabel_, choices_] := If[FailureQ[choices], choices,
@@ -1137,32 +745,14 @@ assemblyRealizationRecord[
   selectedSlotData = Map[
     KeyTake[
       #,
-      {
-        "Kind",
-        "ComponentLabel",
-        "Branch",
-        "RuleID",
-        "RuleIDs",
-        "RulePosition",
-        "SourceVertexID",
-        "SourceVertexPosition",
-        "SourceKernelTermID",
-        "SourceKernelTermPosition",
-        "AssignmentPosition",
-        "ChoiceKey",
-        "SlotAssignment",
-        "AssignedRays",
-        "StatisticsSlots",
-        "StatisticsRays",
-        "WickContractionOrder"
-      }
+      {"Kind", "ComponentLabel", "Branch", "SourceVertexID", "ChoiceKey",
+        "StatisticsSlots", "StatisticsRays", "WickContractionOrder"}
     ] &,
     combination
   ];
   <|
     "Key" -> key,
     "Factors" -> Lookup[combination, "Expression", {}],
-    "SelectedExpressions" -> Lookup[combination, "Expression", {}],
     "SelectedSlotData" -> selectedSlotData
   |>
 ];
@@ -1193,13 +783,13 @@ assemblyGraphRealizationGroups[
   sourceVertices = SortBy[
     Select[vertices, #[[2]]["Kind"] === "Source" &],
     graphIRStableKey[
-      assemblyCanonicalLabel[cutData["ForwardVertexLabels"], #[[1]]]
+      assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], #[[1]]]
     ] &
   ];
   bulkVertices = SortBy[
     Select[vertices, #[[2]]["Kind"] =!= "Source" &],
     graphIRStableKey[
-      assemblyCanonicalLabel[cutData["ForwardVertexLabels"], #[[1]]]
+      assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], #[[1]]]
     ] &
   ];
   virtualEdgeLabels = SortBy[
@@ -1214,7 +804,7 @@ assemblyGraphRealizationGroups[
       With[
         {
           label = assemblyCanonicalLabel[
-            cutData["ForwardVertexLabels"],
+            cutData["AssemblyVertexLabels"],
             vertex[[1]]
           ]
         },
@@ -1237,7 +827,7 @@ assemblyGraphRealizationGroups[
       With[
         {
           label = assemblyCanonicalLabel[
-            cutData["ForwardVertexLabels"],
+            cutData["AssemblyVertexLabels"],
             vertex[[1]]
           ]
         },
@@ -1337,7 +927,7 @@ assemblyCutContribution[
   edgeLabel = particleData["EdgeID"];
   rawEdge = assemblyRawEdge[cutData, edgeLabel];
   edgeData = rawEdge[[2]];
-  momentum = assemblyEdgeMomentum[routing, edgeLabel];
+  momentum = cutData["AssemblyMomenta"][compileIndexKey[edgeLabel]];
   state = particleData["StateVariable"];
   indices = assemblyCutIndexData[
     particleID,
@@ -1350,7 +940,7 @@ assemblyCutContribution[
   endpointIndices = Association@KeyValueMap[
     Function[{branch, endpoint},
       branch -> assemblyEndpointIndices[
-        database,
+        cutData["AssemblyFields"],
         edgeLabel,
         endpoint,
         edgeData
@@ -1422,7 +1012,6 @@ assemblyCutContribution[
     "ParticleID" -> particleID,
     "Kernel" -> kernel,
     "Measure" -> measure,
-    "PhaseSpaceFactors" -> phaseSpaceFactors,
     "MeasurementIndexRules" -> measurementIndexRules,
     "ResolvedState" -> assemblyResolvedStateQ[
       particleData["StateKernel"]
@@ -1469,232 +1058,63 @@ assemblyGrassmannOddEdgeQ[
   GraphEdgeIR[_, data_Association]
 ] := data["Statistics"]["GrassmannParity"] === 1;
 
-assemblyStatisticsSlots[
-  realization_Association,
-  cutData_Association,
-  GraphVertexIR[rawVertexID_, vertexData_Association]
-] := Module[
-  {vertexLabel, expectedKind, selected},
-  vertexLabel = assemblyCanonicalLabel[
-    cutData["ForwardVertexLabels"],
-    rawVertexID
-  ];
-  expectedKind = If[
-    vertexData["Kind"] === "Source",
-    "SourceVertex",
-    "BulkVertex"
-  ];
-  selected = SelectFirst[
-    realization["SelectedSlotData"],
-    #["Kind"] === expectedKind && #["ComponentLabel"] === vertexLabel &
-  ];
-  <|
-    "Slots" -> selected["StatisticsSlots"],
-    "Rays" -> selected["StatisticsRays"],
-    "ChoiceKey" -> selected["ChoiceKey"]
-  |>
+(* Vertex order and field parities are fixed by the cut. Only selected slot
+   assignments and their Wick pairing vary between realizations. *)
+assemblyStatisticsContext[problemData_Association, cutData_Association] := Module[
+  {convention, vertices, fieldData, oddEdges, cutOrders},
+  convention = problemData["SourceContract"][[2, "StatisticsConvention", 2]];
+  vertices = SortBy[assemblyForwardData[cutData["ForwardGraph"]]["Vertices"],
+    Function[vertex, With[{data = vertex[[2]], branch = assemblyVertexBranch[cutData, vertex[[1]]]},
+      {First@FirstPosition[convention["BranchOrder"], branch],
+       If[data["Kind"] === "Source",
+         First@FirstPosition[convention["ExternalSourceOrder"], data["ContourBranch"]],
+         Length[convention["ExternalSourceOrder"]] + 1],
+       graphIRStableKey[assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], vertex[[1]]]]}]]];
+  fieldData = Association[(compileIndexKey[#[[1]]] -> #[[2, "Statistics", "GrassmannParity"]]) & /@
+    problemData["RuleDatabase"][[2, "Fields"]]];
+  oddEdges = Select[assemblyForwardData[cutData["ForwardGraph"]]["Edges"], assemblyGrassmannOddEdgeQ];
+  (* Only Grassmann edges carry a Wick endpoint order. *)
+  cutOrders = Association[Map[Function[particle,
+    compileIndexKey[particle[[2, "EdgeID"]]] -> particle[[2, "WickContractionOrder"]]],
+    Select[cutData["CutParticles"],
+      KeyExistsQ[#[[2]], "WickContractionOrder"] &]]];
+  <|"PairingCrossingFactor" -> convention["PairingCrossingFactor"],
+    "Vertices" -> Map[Function[vertex, <|
+      "Label" -> assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], vertex[[1]]],
+      "Branch" -> assemblyVertexBranch[cutData, vertex[[1]]],
+      "Kind" -> vertex[[2, "Kind"]],
+      "SourceIdentity" -> vertex[[2, "ContourBranch"]]|>], vertices],
+    "FieldParities" -> fieldData,
+    "OddEdgeLabels" -> (assemblyCanonicalLabel[cutData["AssemblyEdgeLabels"], #[[1]]] & /@ oddEdges),
+    "CutOrders" -> cutOrders|>
 ];
 
-assemblyStatisticsVertexKey[
-  problemData_Association,
-  cutData_Association,
-  conventionData_Association,
-  vertex : GraphVertexIR[rawVertexID_, data_Association]
-] := Module[{branch, label, sourceRank},
-  branch = assemblyVertexBranch[cutData, rawVertexID];
-  label = assemblyCanonicalLabel[
-    cutData["ForwardVertexLabels"],
-    rawVertexID
-  ];
-  sourceRank = If[
-    data["Kind"] === "Source",
-    First@FirstPosition[
-      conventionData["ExternalSourceOrder"],
-      data["ContourBranch"]
-    ],
-    Length[conventionData["ExternalSourceOrder"]] + 1
-  ];
-  {
-    First@FirstPosition[conventionData["BranchOrder"], branch],
-    sourceRank,
-    ToString[FullForm[label], InputForm]
-  }
-];
-
-assemblyStatisticsOccurrences[
-  problem_,
-  cutData_Association,
-  conventionData_Association,
-  realization_Association
-] := Module[
-  {
-    problemData,
-    database,
-    vertices,
-    orderedVertices,
-    occurrenceGroups,
-    failure
-  },
-  problemData = assemblyProblemData[problem];
-  database = problemData["RuleDatabase"];
-  vertices = assemblyForwardData[cutData["ForwardGraph"]]["Vertices"];
-  orderedVertices = SortBy[
-    vertices,
-    assemblyStatisticsVertexKey[
-      problemData,
-      cutData,
-      conventionData,
-      #
-    ] &
-  ];
-  occurrenceGroups = MapIndexed[
-    Function[{vertex, vertexPosition},
-      Module[
-        {
-          slotData,
-          orderedRays,
-          oddPositions,
-          vertexLabel,
-          choiceKey
-        },
-        slotData = assemblyStatisticsSlots[
-          realization,
-          cutData,
-          vertex
-        ];
-        If[FailureQ[slotData], Return[slotData]];
-        orderedRays = slotData["Rays"];
-        choiceKey = slotData["ChoiceKey"];
-        oddPositions = Select[
-          Range[Length[orderedRays]],
-          assemblyFieldData[
-            database,
-            orderedRays[[#]]["Field"]
-          ]["Statistics"]["GrassmannParity"] === 1 &
-        ];
-        vertexLabel = assemblyCanonicalLabel[
-          cutData["ForwardVertexLabels"],
-          vertex[[1]]
-        ];
-        Map[
-          Function[slotPosition,
-            With[{ray = orderedRays[[slotPosition]]},
-              <|
-                "VertexLabel" -> vertexLabel,
-                "Branch" -> assemblyVertexBranch[cutData,vertex[[1]]],
-                "VertexPosition" -> First[vertexPosition],
-                "SlotPosition" -> slotPosition,
-                "EdgeLabel" -> ray["EdgeLabel"],
-                "Endpoint" -> ray["Endpoint"],
-                "Field" -> ray["Field"],
-                "VertexKind" -> vertex[[2]]["Kind"],
-                "SourceIdentity" -> vertex[[2]]["ContourBranch"],
-                "AssemblyChoiceKey" -> choiceKey
-              |>
-            ]
-          ],
-          oddPositions
-        ]
-      ]
-    ],
-    orderedVertices
-  ];
-  failure = SelectFirst[occurrenceGroups, FailureQ, None];
-  If[FailureQ[failure], failure, Flatten[occurrenceGroups, 1]]
-];
-
-
-ComputeStatisticsSign[
-  problem_,
-  CutGraphIR[cutGraphID_, cutData_Association],
-  realization_Association
-] := Module[
-  {
-    problemData,
-    contractData,
-    convention,
-    conventionData,
-    forwardData,
-    oddEdges,
-    oddEdgeLabels,
-    occurrences,
-    realizationKey,
-    selectedSlotData,
-    contractionOrders,
-    result
-  },
-  realizationKey = realization["Key"];
-  selectedSlotData = realization["SelectedSlotData"];
-  problemData = assemblyProblemData[problem];
-  contractData = problemData["SourceContract"][[2]];
-  convention = contractData["StatisticsConvention"];
-  conventionData = convention[[2]];
-  forwardData = assemblyForwardData[cutData["ForwardGraph"]];
-  oddEdges = Select[forwardData["Edges"], assemblyGrassmannOddEdgeQ];
-  oddEdgeLabels = assemblyCanonicalLabel[
-      cutData["ForwardEdgeLabels"],
-      #1[[1]]
-    ] & /@ oddEdges;
-  occurrences = assemblyStatisticsOccurrences[
-    problem,
-    cutData,
-    conventionData,
-    realization
-  ];
-  If[FailureQ[occurrences], Return[occurrences]];
-  contractionOrders=Map[Function[edgeLabel,Module[{pair,particle,choice,endpoints},
-    pair=Select[occurrences,#["EdgeLabel"]===edgeLabel&];
-    If[MemberQ[cutData["CutEdgeLabels"],edgeLabel],
-      particle=SelectFirst[cutData["CutParticles"],#[[2,"EdgeID"]]===edgeLabel&];
-      endpoints=Table[SelectFirst[pair,#["Branch"]===br&]["Endpoint"],
-        {br,particle[[2,"WickContractionOrder"]]}],
-      choice=SelectFirst[selectedSlotData,#["Kind"]==="VirtualEdge"&&#["ComponentLabel"]===edgeLabel&];
-      endpoints=Lookup[choice["StatisticsRays"][[choice["WickContractionOrder"]]],"Endpoint"]
-    ];
-    <|"EdgeLabel"->edgeLabel,"OrderedEndpoints"->endpoints|>
-  ]],oddEdgeLabels];
-  result = statisticsSignFromResolvedGraph[
-    <|
-      "CutGraphID" -> cutGraphID,
-      "ConventionID" -> convention[[1]],
-      "BranchOrder" -> conventionData["BranchOrder"],
-      "ExternalSourceOrder" -> conventionData["ExternalSourceOrder"],
-      "PairingCrossingFactor" -> conventionData["PairingCrossingFactor"],
-      "ContractionOrders" -> contractionOrders,
-      "Occurrences" -> occurrences,
-      "OddEdgeLabels" -> oddEdgeLabels
-    |>
-  ];
-  If[FailureQ[result], Return[result]];
-  result /. StatisticsSignIR[value_, data_Association] :>
-    StatisticsSignIR[
-      value,
-      Join[data, <|"AssemblyRealizationKey" -> realizationKey|>]
-    ]
-];
-
-ComputeStatisticsSign[
-  _,
-  CutGraphIR[cutGraphID_, _Association]
-] := Failure[
-  "AssemblyRealizationRequiredForStatistics",
-  <|"CutGraphID" -> cutGraphID|>
-];
-
-assemblyOpenIndices[
-  problemData_Association,
-  cutData_Association
-] := Module[{sourceIDGroups, sourceIDs},
-  sourceIDGroups = Cases[
-    assemblyForwardData[cutData["ForwardGraph"]]["Vertices"],
-    GraphVertexIR[_, data_Association] /;
-      data["Kind"] === "Source" :> data["SourceVertexIDs"]
-  ];
-  sourceIDs = Apply[Join, sourceIDGroups];
-  DeleteDuplicates@Flatten[
-    assemblySourceVertex[problemData, #][[2]]["OpenIndices"] & /@
-      sourceIDs
-  ]
+assemblyStatisticsSign[context_Association, realization_Association] := Module[
+  {selected, occurrences, pairs, contractionOrders},
+  selected = Association[(compileIndexKey[{#["Kind"], #["ComponentLabel"]}] -> #) & /@
+    realization["SelectedSlotData"]];
+  occurrences = Flatten[MapIndexed[Function[{vertex, position}, Module[{choice, rays, odd},
+    choice = selected[compileIndexKey[{
+      If[vertex["Kind"] === "Source", "SourceVertex", "BulkVertex"], vertex["Label"]}]];
+    rays = choice["StatisticsRays"];
+    odd = Select[Range[Length[rays]], context["FieldParities"][compileIndexKey[rays[[#, "Field"]]]] === 1 &];
+    Map[Function[slot, <|"VertexLabel" -> vertex["Label"], "Branch" -> vertex["Branch"],
+      "VertexPosition" -> First[position], "SlotPosition" -> slot,
+      "EdgeLabel" -> rays[[slot, "EdgeLabel"]], "Endpoint" -> rays[[slot, "Endpoint"]],
+      "Field" -> rays[[slot, "Field"]], "VertexKind" -> vertex["Kind"],
+      "SourceIdentity" -> vertex["SourceIdentity"], "AssemblyChoiceKey" -> choice["ChoiceKey"]|>], odd]
+  ]], context["Vertices"]], 1];
+  pairs = GroupBy[occurrences, compileIndexKey[#["EdgeLabel"]] &];
+  contractionOrders = Map[Function[label, Module[{key = compileIndexKey[label], pair, choice, endpoints},
+    If[KeyExistsQ[context["CutOrders"], key],
+      pair = Association[(#["Branch"] -> #["Endpoint"]) & /@ pairs[key]];
+      endpoints = Lookup[pair, context["CutOrders"][key]],
+      choice = selected[compileIndexKey[{"VirtualEdge", label}]];
+      endpoints = Lookup[choice["StatisticsRays"][[choice["WickContractionOrder"]]], "Endpoint"]];
+    <|"EdgeLabel" -> label, "OrderedEndpoints" -> endpoints|>
+  ]], context["OddEdgeLabels"]];
+  statisticsSignFromResolvedGraph[<|"PairingCrossingFactor" -> context["PairingCrossingFactor"],
+    "ContractionOrders" -> contractionOrders, "Occurrences" -> occurrences|>]
 ];
 
 assemblyStateSums[IRScalar[0], _List] := IRScalar[0];
@@ -1744,7 +1164,7 @@ assemblyCanonicalScope[
 assemblyWeightExpression[
   diagramFactor_,
   orbitMultiplicity_,
-  StatisticsSignIR[statisticsValue_, _Association]
+  statisticsValue_
 ] := IRProduct[{
   IRScalar[diagramFactor],
   IRScalar[orbitMultiplicity],
@@ -1767,7 +1187,6 @@ assemblyMomentumDimension[
 ] := dimension;
 
 assemblyIntegrationMomenta[
-  _,
   cutBasis_List,
   tLoopBasis_List,
   antiTLoopBasis_List
@@ -1777,30 +1196,7 @@ assemblyIntegrationMomenta[
   antiTLoopBasis
 ];
 
-assemblyKinematicRules[problemData_Association] :=
-  problemData["SourceContract"][[2]]["Kinematics"][
-    "TransverseRelations"
-  ];
 
-assemblyPhaseSpaceLightConeBasis[problemData_Association] := Module[
-  {resolvedPowerCounting, definition, basis},
-  resolvedPowerCounting = resolvedPowerCountingData[
-    resolvedCalculationData[
-      problemData["CalculationSpecification"]
-    ]["PowerCounting"]
-  ];
-  definition = Lookup[
-    resolvedPowerCounting,
-    "Definition",
-    <||>
-  ];
-  basis = Lookup[
-    definition,
-    "LightConeBasis",
-    Missing["NotDeclared"]
-  ];
-  If[AssociationQ[basis], basis, Missing["NotDeclared"]]
-];
 
 assemblyVirtualMeasureNormalization[routingData_Association] :=
   IRProduct[
@@ -1812,23 +1208,6 @@ assemblyVirtualMeasureNormalization[routingData_Association] :=
     ]
   ];
 
-assemblyPerturbativeOrder[problemData_Association] := Lookup[
-  resolvedCalculationData[problemData["CalculationSpecification"]],
-  "PerturbativeOrder",
-  Missing["NotSpecified"]
-];
-
-assemblyContributionMetadata[
-  cutData_Association,
-  _Association
-] := cutData["ContributionMetadata"];
-
-assemblyResolvedBareIntegrandDimension[routingData_Association, declaredSpace_] := Module[
-  {momenta, invalid, dimensions, declaredDimension},
-  If[! MatchQ[declaredSpace, IRAlgebraSpace[_, KeyValuePattern[{"Dimension" -> _}]]],
-    Return[Failure["BareIntegrandDeclaredMomentumSpaceRequired", <|"Space" -> declaredSpace|>]]];
-  declaredSpace[[2, "Dimension"]]
-];
 assemblySharedBareIntegrandData[
   problem : _[problemID_, problemData_Association],
   cutGraph : CutGraphIR[cutGraphID_, cutData_Association],
@@ -1840,23 +1219,19 @@ assemblySharedBareIntegrandData[
     realizationGroups,
     realizationCount,
     cutContributions,
-    failure,
     cutKernels,
     cutMeasureData,
     sourceMomentumFactor,
     measurementExpression,
-    expandedMeasurementExpression,
     cutStateMeasurementAppliedQ,
     scalarSpectators,
     matrixElementReusableQ,
     measuredCutKernel,
     virtualMeasureNormalization,
     cutStateKinematicsFactor,
-    openDiracProjection,
     modelParameters,
     measurementParameters,
-    conflictingParameters,
-    dimension
+    conflictingParameters
   },
   realizationGroups = assemblyGraphRealizationGroups[
     problemData,
@@ -1870,8 +1245,6 @@ assemblySharedBareIntegrandData[
     cutData,
     routing
   ];
-  failure = SelectFirst[cutContributions, FailureQ, None];
-  If[FailureQ[failure], Return[failure]];
   cutKernels = Lookup[cutContributions, "Kernel", {}];
   cutMeasureData = assemblyCutMeasureData[cutContributions];
   sourceMomentumFactor = assemblySourceMomentumFactor[
@@ -1879,9 +1252,8 @@ assemblySharedBareIntegrandData[
   ];
   measurementExpression = measurementData["Expression"] /.
     assemblyMeasurementIndexRules[cutContributions];
-  expandedMeasurementExpression = cutMeasurementExpand[measurementExpression];
   cutStateMeasurementAppliedQ =
-    ! FreeQ[expandedMeasurementExpression, _IRCutStateOperator];
+    ! FreeQ[measurementExpression, _IRCutStateOperator];
   measuredCutKernel = ApplyCutStateMeasurement[
     cutKernels,
     measurementExpression
@@ -1889,12 +1261,9 @@ assemblySharedBareIntegrandData[
   If[FailureQ[measuredCutKernel], Return[measuredCutKernel]];
   virtualMeasureNormalization =
     assemblyVirtualMeasureNormalization[routingData];
-  cutStateKinematicsFactor = AssembleCutStateKinematics[
-    compiledKinematics
-  ];
-  If[FailureQ[cutStateKinematicsFactor], Return[cutStateKinematicsFactor]];
+  cutStateKinematicsFactor = compiledKinematics[[1,"Factor"]];
   scalarSpectators = {
-    expandedMeasurementExpression, virtualMeasureNormalization,
+    measurementExpression, virtualMeasureNormalization,
     bareIntegrandCutMeasure[cutMeasureData], sourceMomentumFactor,
     cutStateKinematicsFactor
   };
@@ -1906,18 +1275,6 @@ assemblySharedBareIntegrandData[
     FreeQ[scalarSpectators, _IRNCProduct | _IRMatrixElement | _IRTrace | _IRBoundExpression] &&
     ! colorAlgebraRelevantQ[scalarSpectators] &&
     ! diracAlgebraRelevantQ[scalarSpectators];
-  openDiracProjection = assemblyResolvedDiracProjection[
-    problemData,
-    cutData
-  ];
-  If[openDiracProjection === $Failed,
-    Return[Failure[
-      "BareIntegrandDiracProjectionResolutionFailed",
-      <|"CutGraphID" -> cutGraphID|>
-    ]]
-  ];
-  dimension = assemblyResolvedBareIntegrandDimension[routingData, cutData["MomentumSpace"]];
-  If[FailureQ[dimension], Return[dimension]];
   modelParameters = Lookup[problemData["RuleDatabase"][[2]], "Parameters", <||>];
   measurementParameters = Lookup[measurementData, "Parameters", <||>];
   conflictingParameters = Select[Intersection[Keys[modelParameters], Keys[measurementParameters]],
@@ -1925,6 +1282,7 @@ assemblySharedBareIntegrandData[
   If[conflictingParameters =!= {}, Return[Failure["ConflictingCalculationParameters", <|
     "Keys" -> conflictingParameters|>]]];
   <|
+    "StatisticsContext" -> assemblyStatisticsContext[problemData, cutData],
     "RealizationGroups" -> realizationGroups,
     "RealizationCount" -> realizationCount,
     "CutContributions" -> cutContributions,
@@ -1932,67 +1290,42 @@ assemblySharedBareIntegrandData[
     "CutMeasureData" -> cutMeasureData,
     "SourceMomentumFactor" -> sourceMomentumFactor,
     "MeasurementExpression" -> measurementExpression,
-    "ExpandedMeasurementExpression" -> expandedMeasurementExpression,
-    "CutStateMeasurementAppliedQ" -> cutStateMeasurementAppliedQ,
     "MatrixElementReusableQ" -> matrixElementReusableQ,
     "MeasuredCutKernel" -> measuredCutKernel,
     "VirtualMeasureNormalization" -> virtualMeasureNormalization,
     "CutStateKinematicsFactor" -> cutStateKinematicsFactor,
     "Parameters" -> Join[modelParameters, measurementParameters],
-    "KinematicRules" -> assemblyKinematicRules[problemData],
-    "LightConeBasis" -> assemblyPhaseSpaceLightConeBasis[problemData],
-    "OpenIndices" -> assemblyOpenIndices[problemData, cutData],
-    "OpenDiracProjection" -> openDiracProjection,
-    "PolarizationSums" -> Map[
-      <|
-        "ParticleID" -> #1["ParticleID"],
-        "StateVariable" -> #1["StateVariable"],
-        "StateDomain" -> #1["StateDomain"]
-      |> &,
-      Select[cutContributions, #1["ResolvedState"] &]
-    ],
+    "LightConeBasis" -> problemData["LightConeBasis"],
     "DiagramCombinatorialFactor" ->
       cutData["WeightFactors"]["DiagramCombinatorialFactor"],
     "CutOrbitMultiplicity" ->
       cutData["WeightFactors"]["CutOrbitMultiplicity"],
-    "Dimension" -> dimension,
-    "PerturbativeOrder" -> assemblyPerturbativeOrder[problemData],
-    "EFTPower" -> Lookup[
-      resolvedPowerCountingData[
-        resolvedCalculationData[
-          problemData["CalculationSpecification"]
-        ]["PowerCounting"]
-      ],
-      "LeadingPower",
-      Missing["NotSpecified"]
-    ],
-    "ContributionMetadata" -> assemblyContributionMetadata[
-      cutData,
-      problemData
-    ],
-    "ProblemID" -> problemID,
-    "MeasurementID" -> measurementID,
-    "CutGraphID" -> cutGraphID,
-    "MomentumRoutingID" -> routingID
+    "Dimension" -> cutData["MomentumSpace"][[2,"Dimension"]],
+    "EFTPower" -> problemData["CalculationSpecification"][[2, "PowerCounting", 2, "LeadingPower"]],
+    "ContributionMetadata" -> cutData["ContributionMetadata"],
+    "MeasurementID" -> measurementID
   |>
 ];
 
 Options[PrepareBareIntegrandAssembly] = {"CliffordBackend" -> None};
 PrepareBareIntegrandAssembly[
-  problem : _[_, problemData_Association],
+  problem : CompiledMatrixElementProblem[_, _Association],
   cutGraph : CutGraphIR[_, _Association],
   routing : MomentumRoutingIR[_, _Association],
   measurement : CompiledMeasurementIR[_, _Association],
   compiledKinematics : CompiledCutStateKinematicsIR[_Association],
   OptionsPattern[]
-] /; assemblyCompiledProblemDataQ[problemData] := Module[
-  {shared, backend = OptionValue["CliffordBackend"], validation},
-  If[backend =!= None,
-    validation = formBackendValidation[backend];
-    If[FailureQ[validation], Return[validation, Module]]];
+] := Module[
+  {shared, indexedCut, backend = OptionValue["CliffordBackend"]},
+  indexedCut = CutGraphIR[cutGraph[[1]], Join[assemblyIndexedCutData[cutGraph[[2]]], <|
+    "AssemblyFields" -> Association[(compileIndexKey[#[[1]]] -> #[[2]]) & /@
+      problem[[2, "RuleDatabase", 2, "Fields"]]],
+    "AssemblyMomenta" -> Association[routing[[2, "EdgeMomentumMap"]] /.
+      EdgeMomentumAssignment[label_, assignment_Association] :>
+        (compileIndexKey[label] -> assignment["Momentum"])]|>]];
   shared = assemblySharedBareIntegrandData[
     problem,
-    cutGraph,
+    indexedCut,
     routing,
     measurement,
     compiledKinematics
@@ -2001,18 +1334,13 @@ PrepareBareIntegrandAssembly[
     FailureQ[shared],
     shared,
     AssociateTo[shared, "CliffordBackend" -> backend];
-    BareIntegrandAssemblyContext[<|
+    <|
       "Problem" -> problem,
       "CutGraph" -> cutGraph,
       "Routing" -> routing,
       "Shared" -> shared
-    |>]
+    |>
   ]
-];
-
-PrepareBareIntegrandAssembly[arguments___] := Failure[
-  "InvalidPrepareBareIntegrandAssemblyInput",
-  <|"Arguments" -> HoldForm[{arguments}]|>
 ];
 
 assemblyBareIntegrandID[baseID_, realizationKey_] := {
@@ -2033,7 +1361,6 @@ assemblyBareIntegrandForRealization[
     statistics,
     weight,
     sourceContraction,
-    sourceContractionIndices,
     expressionWork,
     matrixElementWork,
     integrationDomainExpression,
@@ -2046,25 +1373,17 @@ assemblyBareIntegrandForRealization[
     cutBasis,
     tLoopBasis,
     antiTLoopBasis,
-    edgeMomentumMap,
     sourceMomentumMap,
     canonicalMeasurementExpression,
     integrationMomenta,
     canonicalMomentumRules,
     bare,
-    validation,
     realizationKey
   },
   realizationKey = realization["Key"];
   sourceContraction = assemblySourceContraction[problemData, realization];
   If[FailureQ[sourceContraction], Return[sourceContraction]];
-  sourceContractionIndices = algebraIndices[sourceContraction];
-  statistics = ComputeStatisticsSign[
-    problem,
-    CutGraphIR[cutGraphID, cutData],
-    realization
-  ];
-  If[FailureQ[statistics], Return[statistics]];
+  statistics = assemblyStatisticsSign[shared["StatisticsContext"], realization];
   weight = assemblyWeightExpression[
     shared["DiagramCombinatorialFactor"],
     shared["CutOrbitMultiplicity"],
@@ -2123,7 +1442,7 @@ assemblyBareIntegrandForRealization[
       shared["SourceMomentumFactor"],
       shared["CutStateKinematicsFactor"],
       matrixElementWork,
-      shared["ExpandedMeasurementExpression"]
+      shared["MeasurementExpression"]
     }];
     expressionWork = ReduceAlgebraIR[
       fullReductionInput,
@@ -2161,7 +1480,6 @@ assemblyBareIntegrandForRealization[
   cutBasis = canonicalScope[[1, 4]];
   tLoopBasis = canonicalScope[[1, 5]];
   antiTLoopBasis = canonicalScope[[1, 6]];
-  edgeMomentumMap = canonicalScope[[1, 7]];
   sourceMomentumMap = canonicalScope[[1, 8]];
   canonicalMeasurementExpression = canonicalScope[[1, 9]];
   canonicalScope =.;
@@ -2176,7 +1494,6 @@ assemblyBareIntegrandForRealization[
   integrationDomainExpression =
     integrationDomainExpression /. canonicalMomentumRules;
   integrationMomenta = assemblyIntegrationMomenta[
-    expression,
     cutBasis,
     tLoopBasis,
     antiTLoopBasis
@@ -2186,58 +1503,25 @@ assemblyBareIntegrandForRealization[
     <|
       "Expression" -> expression,
       "IntegrationDomainExpression" -> integrationDomainExpression,
-      "CutStateMeasurementAppliedQ" ->
-        TrueQ[shared["CutStateMeasurementAppliedQ"]],
       "IntegrationMomenta" -> integrationMomenta,
       "Dimension" -> shared["Dimension"],
-      "KinematicRules" -> shared["KinematicRules"],
       "LightConeBasis" -> shared["LightConeBasis"],
       "Parameters" -> shared["Parameters"],
-      "PerturbativeOrder" -> shared["PerturbativeOrder"],
       "EFTPower" -> shared["EFTPower"],
-      "GraphVertexEFTPowers" -> Map[
-        <|"VertexID" -> #[[1]], "EFTPower" -> #[[2]]["EFTPower"]|> &,
-        assemblyForwardData[cutData["ForwardGraph"]]["Vertices"]
-      ],
       "ContributionMetadata" -> shared["ContributionMetadata"],
-      "GraphWeight" -> weight,
-      "WeightFactors" -> <|
-        "DiagramCombinatorialFactor" -> shared["DiagramCombinatorialFactor"],
-        "CutOrbitMultiplicity" -> shared["CutOrbitMultiplicity"],
-        "StatisticsSign" -> statistics
-      |>,
       "CutMeasureData" -> canonicalCutMeasureData,
       "CutParticles" -> canonicalCutParticles,
       "MeasurementExpression" -> canonicalMeasurementExpression,
       "CutMomentumBasis" -> cutBasis,
       "TLoopMomentumBasis" -> tLoopBasis,
       "AntiTLoopMomentumBasis" -> antiTLoopBasis,
-      "EdgeMomentumMap" -> edgeMomentumMap,
       "SourceMomentumMap" -> sourceMomentumMap,
-      "OpenIndices" -> Complement[shared["OpenIndices"], sourceContractionIndices],
-      "OpenDiracProjection" -> shared["OpenDiracProjection"],
-      "PolarizationSums" -> shared["PolarizationSums"],
-      "ProblemID" -> problemID,
       "MeasurementID" -> shared["MeasurementID"],
-      "ForwardGraphID" -> cutGraphID[[1]],
       "CutGraphID" -> cutGraphID,
-      "GraphPerturbativeOrder" -> assemblyForwardData[
-        cutData["ForwardGraph"]
-      ]["PerturbativeOrder"],
-      "MomentumRoutingID" -> routingID,
-      "CanonicalCutContent" -> cutData["CanonicalContent"],
       "RealizationKey" -> realizationKey
     |>
   ];
   bare
-];
-
-BareIntegrandRealizationCount[BareIntegrandAssemblyContext[data_Association]] :=
-  data["Shared"]["RealizationCount"];
-
-BareIntegrandRealizationCount[arguments___] := Failure[
-  "InvalidBareIntegrandRealizationCountInput",
-  <|"Arguments" -> HoldForm[{arguments}]|>
 ];
 
 assemblyBareIntegrandAt[integrandID_, data_Association, realizationIndex_Integer] :=
@@ -2247,55 +1531,3 @@ assemblyBareIntegrandAt[integrandID_, data_Association, realizationIndex_Integer
       data["CutGraph"][[1]], data["Shared"]["RealizationGroups"], realizationIndex
     ]
   ];
-
-AssembleBareIntegrandRealization[
-  integrandID_,
-  BareIntegrandAssemblyContext[data_Association],
-  realizationIndex_Integer
-] := assemblyBareIntegrandAt[integrandID, data, realizationIndex];
-
-AssembleBareIntegrandRealization[arguments___] := Failure[
-  "InvalidBareIntegrandRealizationInput",
-  <|"Arguments" -> HoldForm[{arguments}]|>
-];
-Options[AssembleBareIntegrand] = Join[
-  Options[PrepareBareIntegrandAssembly],
-  {"ParallelWorkers" -> 1}
-];
-AssembleBareIntegrand[
-  integrandID_,
-  problem : _[_, problemData_Association],
-  cutGraph : CutGraphIR[_, _Association],
-  routing : MomentumRoutingIR[_, _Association],
-  measurement : CompiledMeasurementIR[_, _Association],
-  compiledKinematics : CompiledCutStateKinematicsIR[_Association],
-  OptionsPattern[]
-] /; assemblyCompiledProblemDataQ[problemData] := Module[
-  {
-    context,
-    count,
-    bareIntegrands,
-    failure,
-    workers,
-    worker
-  },
-  workers = executionWorkerCount[OptionValue["ParallelWorkers"]];
-  If[FailureQ[workers], Return[workers, Module]];
-  context = PrepareBareIntegrandAssembly[
-    problem,
-    cutGraph,
-    routing,
-    measurement,
-    compiledKinematics,
-    "CliffordBackend" -> OptionValue["CliffordBackend"]
-  ];
-  If[
-    FailureQ[context],
-    context,
-    count = context[[1, "Shared", "RealizationCount"]];
-    (* Only realization indices are sent after worker initialization. *)
-    worker = With[{id = integrandID, contextData = context[[1]]},
-      Function[index, assemblyBareIntegrandAt[id, contextData, index]]];
-    executionMapBounded[Range[count], worker, workers]
-  ]
-];

@@ -1,7 +1,7 @@
 (* A mathematical module returns a value or the actual remaining integral.
    Result construction and scheduling stay at this boundary. Work records
    contain compact provenance, never a request context copy. *)
-ClearAll[IntegralReductionValue,IntegralReductionRemainder,integralReductionCheckFailure,
+ClearAll[IntegralReductionValue,IntegralReductionRemainder,
   integralReductionOrigin,integralReductionAddContext,
   integralReductionAssemble,integralReductionAssembleRepresentation,integralReductionFinish,integralReductionSelectRemainder,
   integralReductionRemainderOrigin,integralExecuteReduction];
@@ -28,16 +28,10 @@ integralRecordUnresolvedWork[key_] := If[AssociationQ[$integralUnresolvedWork],
   AssociateTo[$integralUnresolvedWork,key->True];Null,Null];
 
 
-integralReductionCheckFailure[name_String,value_,stage_String] := Module[{failure},
-  failure=integralContextFieldFailure[name,value,stage];
-  If[FailureQ[failure],Failure["IntegralReductionFailed",
-    Join[<|"Method"->name|>,KeyDrop[failure[[2]],{"Field"}]]],None]
-];
-
 (* Existing representations own any nonstandard layout. A new module's local
    representation inherits provenance from its caller and needs no accessor. *)
 integralReductionOrigin[data_Association] := Join[
-  KeyTake[data,{"Sources","CalculationTarget","AnalyticContext"}],
+  KeyTake[data,{"Sources","RegulatorExpansion","AnalyticContext"}],
   If[!KeyExistsQ[data,"Sources"] && KeyExistsQ[data,"SourceBinding"],
     <|"Sources"->{data["SourceBinding"]}|>,<||>]];
 integralReductionOrigin[_[_,data_Association]] := integralReductionOrigin[data];
@@ -54,11 +48,11 @@ integralReductionAddContext[origin_Association,additions_Association] := Module[
 (* The truncation order of a regulator-expanded value belongs to the value,
    not to its analytic context. *)
 integralReductionAssemble[IntegralReductionValue[expression_,additions_Association],origin_Association,name_String] :=
- Module[{updated,result},
+ Module[{updated},
   updated=integralReductionAddContext[origin,KeyDrop[additions,"Expansion"]];
   If[FailureQ[updated],Return[updated]];
   BareIntegralEvaluationIR[{Lookup[updated["Sources"],"ID"],name},Join[updated,<|
-    "EvaluationKind"->name,"Expression"->expression,"BareRegulatorStatus"->"Retained"|>,
+    "EvaluationKind"->name,"Expression"->expression|>,
     KeyTake[additions,{"Expansion"}]]]
 ];
 
@@ -92,7 +86,7 @@ integralReductionSelectRemainder[remainder:IntegralReductionRemainder[input_,_As
    reported by Bare assembly. *)
 integralReductionExpandValue[result:IntegralReductionValue[expression_,additions_Association],
     context_Association,origin_Association] := Module[{entries,expanded},
-  entries=Lookup[Lookup[origin,"CalculationTarget",<||>],"RegulatorExpansion",{}];
+  entries=Lookup[origin,"RegulatorExpansion",{}];
   If[entries==={} || KeyExistsQ[additions,"Expansion"] || AssociationQ[expression] ||
       !KeyExistsQ[context,"AnalyticBackend"],Return[result]];
   expanded=integralExpandValues[{{expression,Association[#["Variable"]->#["Order"]&/@entries]}},
@@ -104,8 +98,10 @@ integralReductionExpandValue[result:IntegralReductionValue[expression_,additions
 integralReductionExpandValue[result_,_Association,_Association] := result;
 
 integralReductionFinish[result_,target_Symbol,context_Association,origin_Association,name_String] :=
- Module[{failure,updated,value},
-  failure=integralReductionCheckFailure[name,result,"Evaluation"];If[FailureQ[failure],Return[failure]];
+ Module[{updated,value},
+  If[FailureQ[result],Return[result]];
+  If[result===$Failed || result===$Aborted,
+    Return[Failure["IntegralReductionEvaluationFailed",<|"Method"->name,"Cause"->result|>]]];
   value=integralReductionExpandValue[result,context,origin];If[FailureQ[value],Return[value]];
   If[target===IntegralReductionOutcome &&
       !(TrueQ[$integralReductionContinueOutcomes] && MatchQ[result,_IntegralReductionRemainder]),

@@ -3,7 +3,6 @@
    this layer never manufactures a family from IntegralTaskIR. *)
 
 ClearAll[
-  ibpInputFailure,
   ibpInputUserSymbols,
   ibpInputPolynomialQ,
   ibpInputRationalScalarQ,
@@ -11,17 +10,17 @@ ClearAll[
   ibpInputScalarProductRulesQ,
   ibpInputNumericRulesQ,
   ibpBackendHeldOutputSafeQ,
-  neatIBPInputReasons,
-  ibpInputStructureReasons,
+  neatIBPInputQ,
+  bladeIBPInputQ,
+  ibpInputPolynomialFamilyQ,
+  ibpInputStructureQ,
   kiraIBPDimensionParameters,
   kiraIBPKinematicParameters,
   ibpQuadraticPropagatorData,
   ibpKiraPropagatorData,
   ibpKiraLoopDegree,
-  kiraIBPInputReasons
+  kiraIBPInputQ
 ];
-
-ibpInputFailure[tag_, data_Association : <||>] := Failure[tag, data];
 
 (* Backend text is parsed under HoldComplete.  Only rational arithmetic,
    reduction rules, lists and the declared family/parameter symbols may be
@@ -99,82 +98,31 @@ ibpInputNumericRulesQ[rules_List, parameters_List] := Module[{lhs},
   ]
 ];
 
-neatIBPInputReasons[
-  problem : IBPReductionProblemIR[_, data_Association]
-] := Module[
-  {reasons, loopCount, externalCount, scalarDimension},
-  reasons = ibpInputStructureReasons[problem];
-  (* NeatIBP introduces its own formal dimension d; the source-task dimension
-     is substituted back only after the exact reduction has been parsed. *)
-  reasons = Select[reasons, Lookup[#, "Code", None] =!= "InvalidIBPDimensionField" &];
-  If[data["SymbolicIBP"] =!= <||>,
-    AppendTo[reasons, <|"Code" -> "NeatIBPSymbolicIBPUnsupported"|>]];
-  If[MemberQ[data["Cut"], 1],
-    AppendTo[reasons, <|"Code" -> "NeatIBPPhysicalCutFamilyNotSupported"|>]];
-  loopCount = Length[data["LoopMomenta"]];
-  externalCount = Length[data["ExternalMomenta"]];
-  scalarDimension = loopCount (loopCount + 1)/2 + loopCount externalCount;
-  If[
-    Length[data["Propagators"]] =!= scalarDimension,
-    AppendTo[reasons, <|
-      "Code" -> "NeatIBPScalarProductCoordinateCountMismatch",
-      "PropagatorCount" -> Length[data["Propagators"]],
-      "RequiredCount" -> scalarDimension,
-      "LoopMomentumCount" -> loopCount,
-      "ExternalMomentumCount" -> externalCount
-    |>]
-  ];
-  If[data["MomentumConservation"] =!= {},
-    AppendTo[reasons, <|
-      "Code" -> "NeatIBPMomentumConservationMustBeResolved",
-      "RequiredRepresentation" -> "Independent external momenta and explicit scalar products"
-    |>]
-  ];
-  reasons
+(* Routing predicates describe the representations consumed by each backend. *)
+ibpInputPolynomialFamilyQ[IBPReductionProblemIR[_, data_Association]] := With[
+  {external=data["ExternalMomenta"], parameters=data["Parameters"],
+   declarations=Join[data["LoopMomenta"],data["ExternalMomenta"],data["Parameters"]]},
+  AllTrue[data["Propagators"],ibpInputPolynomialQ[#,declarations]&] &&
+    ibpInputMomentumRulesQ[data["MomentumConservation"],external,parameters] &&
+    ibpInputScalarProductRulesQ[data["ScalarProducts"],external,parameters] &&
+    ibpInputNumericRulesQ[data["NumericRules"],parameters]
 ];
 
-ibpInputStructureReasons[
-  problem : IBPReductionProblemIR[_, data_Association]
-] := Module[
-  {
-    reasons = {},
-    declarations,
-    loopMomenta,
-    externalMomenta,
-    parameters
-  },
-  loopMomenta = data["LoopMomenta"];
-  externalMomenta = data["ExternalMomenta"];
-  parameters = data["Parameters"];
-  declarations = Join[loopMomenta, externalMomenta, parameters];
-  If[
-    ! AllTrue[data["Propagators"], ibpInputPolynomialQ[#, declarations] &],
-    AppendTo[reasons, <|
-      "Code" -> "NonPolynomialIBPPropagator",
-      "RequiredRepresentation" -> "Exact polynomial propagators"
-    |>]
-  ];
-  If[
-    ! ibpInputRationalScalarQ[data["Dimension"], parameters],
-    AppendTo[reasons, <|"Code" -> "InvalidIBPDimensionField"|>]
-  ];
-  If[
-    ! ibpInputMomentumRulesQ[
-      data["MomentumConservation"], externalMomenta, parameters
-    ],
-    AppendTo[reasons, <|"Code" -> "InvalidIBPMomentumConservation"|>]
-  ];
-  If[
-    ! ibpInputScalarProductRulesQ[
-      data["ScalarProducts"], externalMomenta, parameters
-    ],
-    AppendTo[reasons, <|"Code" -> "InvalidIBPScalarProductField"|>]
-  ];
-  If[
-    ! ibpInputNumericRulesQ[data["NumericRules"], parameters],
-    AppendTo[reasons, <|"Code" -> "InvalidIBPNumericRules"|>]
-  ];
-  reasons
+ibpInputStructureQ[problem:IBPReductionProblemIR[_,data_Association]] :=
+  ibpInputPolynomialFamilyQ[problem] &&
+    ibpInputRationalScalarQ[data["Dimension"],data["Parameters"]];
+
+bladeIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] :=
+  data["SymbolicIBP"] === <||> && ibpInputStructureQ[problem];
+
+(* NeatIBP introduces its formal dimension d and substitutes the declared
+   dimension after parsing. It acts on a complete uncut scalar-product basis. *)
+neatIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] := With[
+  {loops=Length[data["LoopMomenta"]], external=Length[data["ExternalMomenta"]]},
+  data["SymbolicIBP"] === <||> && FreeQ[data["Cut"],1] &&
+    data["MomentumConservation"] === {} &&
+    Length[data["Propagators"]] === loops (loops+1)/2+loops external &&
+    ibpInputPolynomialFamilyQ[problem]
 ];
 
 kiraIBPDimensionParameters[
@@ -200,19 +148,17 @@ ibpQuadraticPropagatorData[
   matrix = Table[D[expanded, momenta[[i]], momenta[[j]]]/2,
     {i, Length[momenta]}, {j, Length[momenta]}];
   If[! AllTrue[Flatten[matrix], IntegerQ[#] || MatchQ[#, _Rational] &],
-    Return[Failure["NonRationalQuadraticMomentumForm", <|"Denominator" -> denominator|>]]];
+    Return[None]];
   pivot = SelectFirst[Range[Length[momenta]], TrueQ[matrix[[#, #]] > 0] &,
     Missing["NotFound"]];
-  If[MissingQ[pivot], Return[Failure["PositiveQuadraticNormalizationRequired",
-    <|"Denominator" -> denominator, "Reason" -> "Preserve the line's prescription"|>]]];
+  If[MissingQ[pivot], Return[None]];
   factor = matrix[[pivot, pivot]];
   weights = matrix[[pivot]]/factor;
   momentum = weights . momenta;
   massSquared = Expand[Expand[factor momentum^2 - expanded] /. scalarRules]/factor;
   If[! FreeQ[massSquared, Alternatives @@ momenta] ||
       ! ibpInputRationalScalarQ[massSquared, parameters],
-    Return[Failure["QuadraticPropagatorReconstructionFailed", <|
-      "Denominator" -> denominator, "MassSquared" -> massSquared|>]]];
+    Return[None]];
   <|"Momentum" -> momentum, "MassSquared" -> massSquared, "Factor" -> factor|>
 ];
 
@@ -234,103 +180,32 @@ ibpKiraPropagatorData[
   quadratic = ibpQuadraticPropagatorData[
     denominator, Join[loops, external], scalarRules, parameters
   ];
-  If[!FailureQ[quadratic],
+  If[quadratic =!= None,
     Return[Join[quadratic, <|"Kind" -> "Quadratic"|>]]
   ];
   degree = ibpKiraLoopDegree[denominator, loops];
-  If[cut === 1 && degree =!= 1,
-    Return[Failure["KiraCutShellQuadraticRequired", <|
-      "Propagator" -> denominator, "Cause" -> quadratic|>]]
-  ];
-  If[!IntegerQ[degree] || degree < 1 ||
-      !(degree === 1 || (topSector === 0 && prescription === 0 && degree <= 2)) ||
-      !ibpInputPolynomialQ[
-        denominator, Join[loops, external, parameters]],
-    Return[Failure["KiraGeneralPropagatorUnsupported", <|
-      "Propagator" -> denominator, "LoopDegree" -> degree,
-      "QuadraticCause" -> quadratic|>]]
-  ];
+  If[!(degree === 1 || (cut === 0 && topSector === 0 && prescription === 0 && degree === 2)) ||
+      !ibpInputPolynomialQ[denominator, Join[loops, external, parameters]],
+    Return[None]];
   <|"Kind" -> "General", "Expression" -> denominator, "Factor" -> 1|>
 ];
 
-kiraIBPInputReasons[
-  problem : IBPReductionProblemIR[_, data_Association],
-  propagatorData_List
-] := Module[
-  {
-    reasons,
-    dimensions,
-    dimensionParameters,
-    kinematicParameters,
-    standardPrescriptionQ
-  },
-  reasons = ibpInputStructureReasons[problem];
-  (* Kira's cut_propagators supplies the reverse-unitarity sector rule.
-     Positive-energy directions remain part of the problem contract. *)
-  If[MemberQ[data["Cut"], 1] &&
-      (!AllTrue[MapThread[List, {data["Cut"], data["TopSector"]}],
-         #[[1]] === 0 || #[[2]] === 1 &] ||
-       !AllTrue[data["Targets"],
-         And @@ MapThread[If[#1 === 1, #2 > 0, True] &,
-           {data["Cut"], #[[2]]}] &]),
-    AppendTo[reasons, <|
-      "Code" -> "KiraCutSectorOrTargetUnsupported",
-      "RequiredRepresentation" ->
-        "Top-sector cut lines and positive cut powers in every target"
-    |>]
-  ];
-  dimensions = Lookup[data, "KinematicInvariantDimensions", <||>];
-  dimensionParameters = kiraIBPDimensionParameters[problem];
-  kinematicParameters = kiraIBPKinematicParameters[problem];
-  (* IBP relations carry no i0.  Kira's symmetries map the propagator set onto
-     itself and are valid when the lines carrying an i0 share it: all +i0, or
-     all -i0 (the conjugate branch).  A zero declares a line that needs none.
-     Cut shells and ISPs carry no prescription. *)
-  standardPrescriptionQ = Module[{uncutTopQ},
-    uncutTopQ = MapThread[#1 === 1 && #2 =!= 1 &, {data["TopSector"], data["Cut"]}];
-    AllTrue[Pick[data["Prescription"], uncutTopQ, False], # === 0 &] &&
-      MatchQ[DeleteDuplicates@DeleteCases[Pick[data["Prescription"], uncutTopQ], 0],
-        {} | {1} | {-1}]
-  ];
-  If[data["MomentumConservation"] =!= {},
-    AppendTo[reasons, <|
-      "Code" -> "KiraMomentumConservationUnsupportedInCurrentAdapter",
-      "RequiredRepresentation" -> "Independent external momenta"
-    |>]
-  ];
-  If[data["PreferredIntegrals"] =!= {},
-    AppendTo[reasons, <|
-      "Code" -> "KiraPreferredMastersUnsupportedInCurrentAdapter",
-      "RequiredRepresentation" -> "PreferredIntegrals -> {}"
-    |>]
-  ];
-  If[! standardPrescriptionQ,
-    AppendTo[reasons, <|
-      "Code" -> "KiraNonstandardPrescriptionUnsupported",
-      "RequiredPrescription" ->
-        "A common +i0 or -i0 on the prescribed uncut top-sector lines; zero-prescription cut shells and ISPs"
-    |>]
-  ];
-  If[AnyTrue[propagatorData, FailureQ],
-    AppendTo[reasons, <|"Code" -> "KiraPropagatorNormalizationFailed",
-      "Causes" -> Select[propagatorData, FailureQ]|>]];
-  If[
-    Sort[Keys[dimensions]] =!= Sort[kinematicParameters],
-    AppendTo[reasons, <|
-      "Code" -> "KiraKinematicInvariantDimensionsRequired",
-      "ExpectedInvariants" -> kinematicParameters,
-      "DeclaredDimensions" -> dimensions
-    |>]
-  ];
-  If[
-    ! FreeQ[
-      {data["Propagators"], Last /@ data["ScalarProducts"]},
-      Alternatives @@ dimensionParameters
-    ],
-    AppendTo[reasons, <|
-      "Code" -> "KiraDimensionParameterInKinematicsUnsupported",
-      "DimensionParameters" -> dimensionParameters
-    |>]
-  ];
-  reasons
+kiraIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] := Module[
+  {uncutTop, dimensionParameters, kinematicParameters},
+  If[data["MomentumConservation"] =!= {} || data["PreferredIntegrals"] =!= {} ||
+      !ibpInputStructureQ[problem], Return[False]];
+  (* Physical cuts occupy the top sector and positive target powers. *)
+  If[!AllTrue[MapThread[List,{data["Cut"],data["TopSector"]}],
+      #[[1]] === 0 || #[[2]] === 1 &] ||
+      !AllTrue[data["Targets"],And@@MapThread[
+        If[#1===1,#2>0,True]&,{data["Cut"],#[[2]]}]&], Return[False]];
+  (* Kira symmetries preserve a common declared i0; cut shells and ISPs carry zero. *)
+  uncutTop=MapThread[#1===1 && #2=!=1&,{data["TopSector"],data["Cut"]}];
+  If[!AllTrue[Pick[data["Prescription"],uncutTop,False],#===0&] ||
+      !MatchQ[DeleteDuplicates@DeleteCases[Pick[data["Prescription"],uncutTop],0],
+        {}|{1}|{-1}], Return[False]];
+  dimensionParameters=kiraIBPDimensionParameters[problem];
+  kinematicParameters=kiraIBPKinematicParameters[problem];
+  Sort[Keys[data["KinematicInvariantDimensions"]]] === Sort[kinematicParameters] &&
+    FreeQ[{data["Propagators"],Last/@data["ScalarProducts"]},Alternatives@@dimensionParameters]
 ];

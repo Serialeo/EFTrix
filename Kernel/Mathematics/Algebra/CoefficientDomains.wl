@@ -277,7 +277,7 @@ integralTaskCoefficientVariables[
 integralTaskCoefficientParameters[
   IntegralTaskIR[_, data_Association]
 ] := DeleteDuplicates@Cases[
-  data["Parameters"]["Declarations"],
+  data["Parameters"],
   IRScalarParameter[_, parameterData_Association] :>
     Replace[parameterData["Expression"], IRScalar[value_] :> value],
   Infinity

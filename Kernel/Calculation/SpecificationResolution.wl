@@ -2,26 +2,19 @@
    and the model's perturbative Order/loop bookkeeping. The request declares
    the mathematical target, the scalar parameters/regulators needed to define
    it, and the ordered regulator expansion that truncates every value.
-   EFTrix currently calculates Leading Power EFT contributions only; internal
-   PerturbativeOrder is derived from LoopOrder. Power refers to the EFT
+   Internal PerturbativeOrder is derived from LoopOrder. Power refers to the EFT
    expansion (for SCET, lambda); Order refers to perturbative/loop expansion. *)
 
 ClearAll[
   resolveCalculationRequiredRequestKeys,
-  resolveCalculationTargetStageQ,
-  resolveCalculationAnalyticTargetKindQ,
-  resolveCalculationAnalyticTargetRepresentationQ,
   resolveCalculationExplicitValueQ,
   resolveCalculationMissingKeys,
   resolveCalculationUnknownKeys,
   resolveCalculationNonNegativeIntegerQ,
-  resolveCalculationEFTPowerQ,
   resolveCalculationParameterValidation,
   resolveCalculationParameterList,
   resolveCalculationRegulatorList,
   resolveCalculationRegulatorExpansion,
-  resolveCalculationRenormalization,
-  resolveCalculationAnalyticTarget,
   resolveCalculationParameterDeclarationConsistency,
   resolveCalculationRequestContract,
   resolveCalculationPerturbativeDefinition,
@@ -29,34 +22,17 @@ ClearAll[
   resolveCalculationModeScalingQ,
   resolveCalculationFieldModesAcceptedQ,
   resolveCalculationPowerCounting,
-  resolvedPowerCountingData,
   resolvedCalculationData,
   resolveCalculationContext,
-  CalculationParameter,
-  ResolveCalculation
+  CalculationParameter
 ];
 
 resolveCalculationRequiredRequestKeys[] := {
   "LoopOrder",
-  "TargetStage",
   "Parameters",
   "Regulators",
-  "RegulatorExpansion",
-  "Renormalization",
-  "AnalyticTarget"
+  "RegulatorExpansion"
 };
-
-resolveCalculationTargetStageQ[value_] :=
-  MemberQ[{"Bare", "Subtracted", "Renormalized"}, value];
-
-resolveCalculationAnalyticTargetKindQ[value_] :=
-  MemberQ[{"MatrixElement"}, value];
-
-resolveCalculationAnalyticTargetRepresentationQ[value_] :=
-  MemberQ[
-    {"MomentumSpace", "ImpactParameterSpace", "PositionSpace"},
-    value
-  ];
 
 resolveCalculationExplicitValueQ[value_] := FreeQ[
   HoldComplete[value],
@@ -65,8 +41,6 @@ resolveCalculationExplicitValueQ[value_] := FreeQ[
 
 resolveCalculationNonNegativeIntegerQ[value_] :=
   IntegerQ[value] && TrueQ[value >= 0];
-
-resolveCalculationEFTPowerQ[value_] := NumberQ[value];
 
 resolveCalculationMissingKeys[data_Association, required_List] := Select[
   required,
@@ -223,9 +197,9 @@ resolveCalculationRegulatorExpansion[requestID_, expansion_, regulators_List] :=
         KeyExistsQ[entry, "Variable"] =!= KeyExistsQ[entry, "Relation"],
       Return[Failure["InvalidRegulatorExpansionEntry",
         <|"RequestID" -> requestID, "Entry" -> HoldForm[entry]|>], Module]];
-    regulator = resolveCalculationParameterValidation[requestID, "Regulator", entry["Regulator"]];
-    If[FailureQ[regulator], Return[regulator, Module]];
-    id = First[regulator];
+    regulator = entry["Regulator"];
+    id = Replace[regulator, {IRScalarParameter[parameterID_, _Association] :> parameterID,
+      _ :> Missing["NotDeclared"]}];
     If[! KeyExistsQ[byID, id] || byID[id] =!= regulator,
       Return[Failure["UndeclaredExpansionRegulator",
         <|"RequestID" -> requestID, "RegulatorID" -> id|>], Module]];
@@ -264,138 +238,12 @@ resolveCalculationRegulatorExpansion[requestID_, expansion_, regulators_List] :=
   entries
 ];
 
-resolveCalculationRenormalization[
-  requestID_,
-  "Renormalized",
-  None
-] := Failure[
-  "RenormalizationSpecificationRequired",
-  <|
-    "RequestID" -> requestID,
-    "MessageTemplate" ->
-      "Calculation request `1` targets a renormalized result and must declare a renormalization Scheme and Scale.",
-    "MessageParameters" -> {requestID}
-  |>
-];
-
-resolveCalculationRenormalization[_, _, None] := None;
-
-resolveCalculationRenormalization[
-  requestID_,
-  _,
-  renormalization_Association
-] := Module[
-  {required, missing, unknown, scheme, scale, scaleDimension},
-  required = {"Scheme", "Scale"};
-  missing = resolveCalculationMissingKeys[renormalization, required];
-  unknown = Complement[Keys[renormalization], required];
-  If[missing =!= {},
-    Return[Failure[
-      "IncompleteRenormalizationSpecification",
-      <|"RequestID" -> requestID, "MissingKeys" -> missing|>
-    ]]
-  ];
-  If[unknown =!= {},
-    Return[Failure[
-      "UnknownRenormalizationSpecificationKeys",
-      <|"RequestID" -> requestID, "Keys" -> unknown|>
-    ]]
-  ];
-  scheme = renormalization["Scheme"];
-  If[! StringQ[scheme] || StringLength[StringTrim[scheme]] == 0,
-    Return[Failure[
-      "RenormalizationSchemeRequired",
-      <|"RequestID" -> requestID, "Scheme" -> scheme|>
-    ]]
-  ];
-  scale = resolveCalculationParameterValidation[
-    requestID,
-    "RenormalizationScale",
-    renormalization["Scale"]
-  ];
-  If[FailureQ[scale], Return[scale]];
-  scaleDimension = scale[[2]]["MassDimension"];
-  If[! SameQ[scaleDimension, 1],
-    Return[Failure[
-      "RenormalizationScaleMassDimensionMismatch",
-      <|
-        "RequestID" -> requestID,
-        "Scale" -> scale,
-        "MassDimension" -> scaleDimension,
-        "ExpectedMassDimension" -> 1
-      |>
-    ]]
-  ];
-  <|"Scheme" -> scheme, "Scale" -> scale|>
-];
-
-resolveCalculationRenormalization[
-  requestID_,
-  _,
-  renormalization_
-] := Failure[
-  "InvalidRenormalizationSpecification",
-  <|
-    "RequestID" -> requestID,
-    "Renormalization" -> HoldForm[renormalization]
-  |>
-];
-
-resolveCalculationAnalyticTarget[
-  requestID_,
-  target_Association
-] := Module[{required, missing, unknown, kind, representation},
-  required = {"Kind", "Representation"};
-  missing = resolveCalculationMissingKeys[target, required];
-  unknown = Complement[Keys[target], required];
-  If[missing =!= {},
-    Return[Failure[
-      "IncompleteAnalyticTarget",
-      <|"RequestID" -> requestID, "MissingKeys" -> missing|>
-    ]]
-  ];
-  If[unknown =!= {},
-    Return[Failure[
-      "UnknownAnalyticTargetKeys",
-      <|"RequestID" -> requestID, "Keys" -> unknown|>
-    ]]
-  ];
-  kind = target["Kind"];
-  representation = target["Representation"];
-  If[! resolveCalculationAnalyticTargetKindQ[kind],
-    Return[Failure[
-      "UnsupportedAnalyticTargetKind",
-      <|"RequestID" -> requestID, "Kind" -> kind|>
-    ]]
-  ];
-  If[! resolveCalculationAnalyticTargetRepresentationQ[representation],
-    Return[Failure[
-      "UnsupportedAnalyticTargetRepresentation",
-      <|
-        "RequestID" -> requestID,
-        "Representation" -> representation
-      |>
-    ]]
-  ];
-  <|"Kind" -> kind, "Representation" -> representation|>
-];
-
-resolveCalculationAnalyticTarget[requestID_, target_] := Failure[
-  "InvalidAnalyticTarget",
-  <|"RequestID" -> requestID, "AnalyticTarget" -> HoldForm[target]|>
-];
-
 resolveCalculationParameterDeclarationConsistency[
   requestID_,
   parameters_List,
-  regulators_List,
-  renormalization_
+  regulators_List
 ] := Module[{declarations, groups, conflicting},
-  declarations = Join[
-    parameters,
-    regulators,
-    If[AssociationQ[renormalization], {renormalization["Scale"]}, {}]
-  ];
+  declarations = Join[parameters, regulators];
   groups = GatherBy[declarations, First];
   conflicting = Select[
     groups,
@@ -423,12 +271,9 @@ resolveCalculationRequestContract[
     unknownKeys,
     missingKeys,
     loopOrder,
-    targetStage,
     parameters,
     regulators,
     expansion,
-    renormalization,
-    analyticTarget,
     consistency
   },
   If[! StringQ[requestID] || StringLength[StringTrim[requestID]] == 0,
@@ -445,7 +290,7 @@ resolveCalculationRequestContract[
         "RequestID" -> requestID,
         "Keys" -> unknownKeys,
         "MessageTemplate" ->
-          "Calculation request `1` contains unsupported keys `2`.",
+          "Calculation request `1` contains unknown keys `2`.",
         "MessageParameters" -> {requestID, unknownKeys}
       |>
     ]]
@@ -479,21 +324,6 @@ resolveCalculationRequestContract[
       |>
     ]]
   ];
-  targetStage = requestData["TargetStage"];
-  If[! resolveCalculationTargetStageQ[targetStage],
-    Return[Failure[
-      "InvalidCalculationTargetStage",
-      <|
-        "RequestID" -> requestID,
-        "TargetStage" -> targetStage,
-        "SupportedStages" -> {"Bare", "Subtracted", "Renormalized"}
-      |>
-    ]]
-  ];
-  If[targetStage === "Bare" && requestData["Renormalization"] =!= None,
-    Return[Failure["BareRequestWithoutRenormalizationRequired",
-      <|"RequestID" -> requestID|>]]
-  ];
   parameters = resolveCalculationParameterList[
     requestID,
     requestData["Parameters"]
@@ -510,32 +340,17 @@ resolveCalculationRequestContract[
     regulators
   ];
   If[FailureQ[expansion], Return[expansion]];
-  renormalization = resolveCalculationRenormalization[
-    requestID,
-    targetStage,
-    requestData["Renormalization"]
-  ];
-  If[FailureQ[renormalization], Return[renormalization]];
-  analyticTarget = resolveCalculationAnalyticTarget[
-    requestID,
-    requestData["AnalyticTarget"]
-  ];
-  If[FailureQ[analyticTarget], Return[analyticTarget]];
   consistency = resolveCalculationParameterDeclarationConsistency[
     requestID,
     parameters,
-    regulators,
-    renormalization
+    regulators
   ];
   If[FailureQ[consistency], Return[consistency]];
   <|
     "LoopOrder" -> loopOrder,
-    "TargetStage" -> targetStage,
     "Parameters" -> parameters,
     "Regulators" -> regulators,
-    "RegulatorExpansion" -> expansion,
-    "Renormalization" -> renormalization,
-    "AnalyticTarget" -> analyticTarget
+    "RegulatorExpansion" -> expansion
   |>
 ];
 
@@ -690,10 +505,6 @@ resolveCalculationPowerCounting[
   ]
 ];
 
-resolvedPowerCountingData[
-  ResolvedPowerCounting[_, data_Association]
-] := data;
-
 resolvedCalculationData[
   ResolvedCalculationSpecification[_, data_Association]
 ] := data;
@@ -734,20 +545,14 @@ resolveCalculationContext[
       |>,
       requestContract,
       <|
-        "PerturbativeOrder" -> perturbativeOrder,
-        "PerturbativeOrderSource" -> <|
-          "Kind" -> "DerivedFromLoopOrder",
-          "PerLoop" -> perturbativeDefinition["PerLoop"]
-        |>
+        "PerturbativeOrder" -> perturbativeOrder
       |>
     ]
   ];
   <|
-    "ModelID" -> modelID, "SpecificationID" -> specification[[1]],
+    "SpecificationID" -> specification[[1]],
     "Specification" -> specification, "RequestContract" -> requestContract,
-    "LoopOrder" -> loopOrder, "PerturbativeOrder" -> perturbativeOrder,
-    "ResolvedPowerCounting" -> resolvedPowerCounting,
-    "LeadingPower" -> resolvedPowerCounting[[2]]["LeadingPower"]
+    "PerturbativeOrder" -> perturbativeOrder
   |>
 ];
 
@@ -757,15 +562,9 @@ resolveCalculationContext[model_, request_] := Failure[
     "ModelHead" -> Head[Unevaluated[model]],
     "RequestHead" -> Head[Unevaluated[request]],
     "MessageTemplate" ->
-      "ResolveCalculation expects a model declaration and a CalculationRequest object.",
+      "A model declaration and a CalculationRequest object are required.",
     "MessageParameters" -> {}
   |>
-];
-
-(* Inspection view only: compilers consume the raw request through the same resolver. *)
-ResolveCalculation[model_, request_] := Module[{context},
-  context = resolveCalculationContext[model, request];
-  If[FailureQ[context], context, context["Specification"]]
 ];
 
 CalculationParameter[

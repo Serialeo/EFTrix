@@ -195,15 +195,8 @@ calculationCutParticle[
   fields_List,
   rules_List,
   schemeData_Association,
-  assignments_List,
-  forwardEdges_List,
   CutEdgeMark[edgeID_, ruleID_]
-] := Module[{edge, orientation, rule, ruleData, tFieldData, phaseSpaceFactors, particleField},
-  edge = First@Cases[
-    forwardEdges,
-    selected : GraphEdgeIR[edgeID, _Association] :> selected
-  ];
-  orientation = calculationCutEdgeOrientation[edge, assignments];
+] := Module[{rule, ruleData, tFieldData, phaseSpaceFactors, particleField},
   rule = calculationCutRuleByID[rules, ruleID];
   ruleData = calculationCutRuleData[rule];
   phaseSpaceFactors = calculationCutPhaseSpaceFactors[ruleID, ruleData];
@@ -217,11 +210,8 @@ calculationCutParticle[
       "EdgeID" -> edgeID,
       "CutRuleID" -> ruleID,
       "Field" -> particleField,
-      "AntiField" -> tFieldData["ConjugateField"],
       "Mode" -> ruleData["Mode"],
-      "OverlapRegions" -> Lookup[ruleData, "OverlapRegions", {}],
       "Sector" -> tFieldData["Sector"],
-      "Mass" -> tFieldData["Mass"],
       "Spin" -> tFieldData["Spin"],
       "SpinRepresentation" -> tFieldData["SpinRepresentation"],
       "QuantumNumbers" -> tFieldData["QuantumNumbers"],
@@ -239,9 +229,7 @@ calculationCutParticle[
       "WickContractionOrder" -> Lookup[ruleData, "WickContractionOrder", None],
       "OnShellKernel" -> ruleData["OnShellKernel"],
       "IntegrationMeasure" -> ruleData["IntegrationMeasure"],
-      "PhaseSpaceFactors" -> phaseSpaceFactors,
-      "Orientation" -> orientation,
-      "PositiveEnergyDirection" -> {"T", "AntiT"}
+      "PhaseSpaceFactors" -> phaseSpaceFactors
     |>
   ]
 ];
@@ -250,16 +238,12 @@ calculationCutParticles[
   fields_List,
   rules_List,
   schemeData_Association,
-  assignments_List,
-  forwardEdges_List,
   marks_List
 ] := Module[{particles, failure},
   particles = calculationCutParticle[
       fields,
       rules,
       schemeData,
-      assignments,
-      forwardEdges,
       #
     ] & /@ marks;
   failure = SelectFirst[particles, FailureQ, None];
@@ -273,20 +257,17 @@ calculationCutBuildCandidate[
   rules_List,
   assignments_List,
   marks_List
-] := Module[{fields, particles, cutEdgeIDs},
+] := Module[{fields, particles},
   fields = calculationCutDatabaseData[problemData["RuleDatabase"]]["Fields"];
   particles = calculationCutParticles[
     fields,
     rules,
     schemeData,
-    assignments,
-    forwardData["Edges"],
     marks
   ];
   If[FailureQ[particles], Return[particles]];
-  cutEdgeIDs = Cases[marks, CutEdgeMark[edgeID_, _] :> edgeID];
   CutGraphIR[
-    {forwardGraphID, "RawCut", assignments, cutEdgeIDs},
+    {forwardGraphID, "RawCut", assignments},
     <|
       "ForwardGraph" -> forwardGraph,
       "CutSchemeID" -> schemeID,
@@ -332,21 +313,12 @@ EnumeratePhysicalCuts[
   forwardGraph_ForwardGraphIR,
   cutScheme_CutScheme
 ] := Module[
-  {rules, cuttableEdgeIDs, anchors, anchorBranches, requireConnectedBranches,
+  {rules, cuttableEdgeIDs, anchors, requireConnectedBranches,
    amputatedLegs, vanishingSourceSubgraphs, series, attached, partitions},
   rules = calculationCutSelectedRules[problem, cutScheme];
   If[FailureQ[rules], Return[rules]];
   cuttableEdgeIDs = calculationCuttableEdgeIDs[forwardGraph, rules];
   anchors = calculationCutBranchAnchors[forwardGraph];
-  anchorBranches = Sort@DeleteDuplicates[
-    Cases[anchors, BranchAssignment[_, branch_] :> branch]
-  ];
-  If[anchorBranches =!= {"AntiT", "T"},
-    Return[Failure[
-      "IncompleteContourBranchAnchors",
-      <|"Anchors" -> anchors|>
-    ]]
-  ];
   requireConnectedBranches = calculationCutRequireConnectedBranches[cutScheme];
   If[! BooleanQ[requireConnectedBranches],
     Return[Failure[
@@ -374,10 +346,8 @@ EnumeratePhysicalCuts[
     anchors,
     requireConnectedBranches
   ];
-  If[FailureQ[partitions], Return[partitions, Module]];
   If[amputatedLegs,
     series = cutGraphCutLegInSeriesQ[forwardGraph, #, anchors] & /@ partitions;
-    If[! AllTrue[series, BooleanQ], Return[SelectFirst[series, FailureQ]]];
     partitions = Pick[partitions, series, False]];
   If[vanishingSourceSubgraphs,
     attached = cutGraphSingleSourceSubgraphQ[forwardGraph, #, anchors] & /@ partitions;
@@ -435,7 +405,6 @@ CanonicalizeCutGraph[
     data["RawVertexBranches"],
     data["RawCutEdgeMarks"]
   ];
-  If[marking === $Failed, Return[$Failed]];
   particles = SortBy[
     calculationCanonicalCutParticle[marking["ForwardEdgeLabels"], #] & /@
       data["RawCutParticles"],
@@ -469,8 +438,7 @@ CanonicalizeCutGraph[
         "ForwardVertexLabels" -> marking["ForwardVertexLabels"],
         "ForwardEdgeLabels" -> marking["ForwardEdgeLabels"],
         "WeightFactors" -> <|
-          "DiagramCombinatorialFactor" -> data["DiagramCombinatorialFactor"],
-          "CutOrbitMultiplicity" -> 1
+          "DiagramCombinatorialFactor" -> data["DiagramCombinatorialFactor"]
         |>,
         "CanonicalContent" -> marking["CanonicalContent"]
       |>
@@ -516,7 +484,6 @@ BuildCutGraphRecords[
   rawCuts = EnumeratePhysicalCuts[problem, forwardGraph, cutScheme];
   If[FailureQ[rawCuts], Return[rawCuts]];
   canonicalCuts = CanonicalizeCutGraph /@ rawCuts;
-  If[! FreeQ[canonicalCuts, $Failed | _Failure], Return[$Failed]];
   orbits = GatherBy[canonicalCuts, CutGraphCanonicalContent];
   calculationCutSetOrbitMultiplicity[First[#], Length[#]] & /@ orbits
 ];

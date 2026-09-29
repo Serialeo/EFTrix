@@ -1,5 +1,4 @@
 ClearAll[
-  forwardGraphDatabaseData,
   forwardGraphFieldData,
   forwardGraphVertexKind,
   forwardGraphContourBranch,
@@ -9,10 +8,6 @@ ClearAll[
   forwardGraphBuildEdge,
   forwardGraphPerturbativeOrder
 ];
-
-forwardGraphDatabaseData[
-  RuleDatabase[_, data_Association]
-] := data;
 
 forwardGraphFieldData[
   fields_List,
@@ -130,19 +125,14 @@ BuildForwardGraphIRFromQGRAF[
   CompiledMatrixElementProblem[_, problemData_Association],
   QGRAFDiagramRecord[_, diagramData_Association]
 ] := Module[
-  {fields, vertices, edges, topology},
-  fields = forwardGraphDatabaseData[
-    problemData["RuleDatabase"]
-  ]["Fields"];
+  {fields, vertices, edges, topology, graphData, graphIR},
+  fields = problemData["RuleDatabase"][[2,"Fields"]];
   vertices = forwardGraphBuildVertex /@ diagramData["Vertices"];
   edges = forwardGraphBuildEdge[fields, #] & /@
     diagramData["Propagators"];
-  topology = GraphTopologyData[First /@ vertices,
+  topology = graphTopologyFromIncidence[First /@ vertices,
     (Lookup[#[[2]], {"Source", "Target"}] &) /@ edges];
-  If[FailureQ[topology], Return[topology]];
-  BuildForwardGraphIR[
-    forwardGraphID,
-    <|
+  graphData = <|
       "Vertices" -> vertices,
       "Edges" -> edges,
       "LoopOrder" -> topology["LoopOrder"],
@@ -150,6 +140,13 @@ BuildForwardGraphIRFromQGRAF[
       "PerturbativeOrder" -> forwardGraphPerturbativeOrder[vertices],
       "CombinatorialFactor" -> diagramData["CombinatorialFactor"],
       "QGRAFRawSign" -> diagramData["RawSign"]
-    |>
+    |>;
+  graphIR = ForwardGraphIR[forwardGraphID, graphData];
+  ForwardGraphIR[
+    forwardGraphID,
+    Join[
+      graphData,
+      <|"CanonicalContent" -> graphIRCanonicalIncidenceContent[graphIR]|>
+    ]
   ]
 ];

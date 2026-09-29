@@ -98,7 +98,7 @@ oneLoopEulerQuadraticData[
     parameters
   ];
   If[
-    ! FailureQ[direct],
+    direct =!= None,
     Join[direct, <|"Representation" -> "ExplicitQuadraticMomentumForm"|>],
     oneLoopEulerProjectedQuadraticData[
       denominator, loop, externalMomenta, scalarRules, parameters
@@ -108,7 +108,7 @@ oneLoopEulerQuadraticData[
 
 oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
   requirements_Association] := Module[
-  {data, powers, active, reasons, assumptions, normalization,
+  {data, powers, active, assumptions, normalization,
    momenta, loop, dimension, quadratic, coefficients, shifts, masses,
    factors, totalPower, scalePower, x, invariant, polynomial, factorization,
    scale, endpoints, betaArguments, boundary, expression, convergence,
@@ -122,9 +122,8 @@ oneLoopEulerData[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
       ! ListQ[assumptions] || ! FreeQ[assumptions, _Real] ||
       ! ibpReductionExplicitQ[assumptions],
     Return[oneLoopEulerFailure["InvalidEulerRequirements"]]];
-  reasons = ibpInputStructureReasons[problem];
-  If[reasons =!= {},
-    Return[oneLoopEulerFailure["UnqualifiedEulerFamily", <|"Reasons" -> reasons|>]]];
+  If[!ibpInputStructureQ[problem],
+    Return[oneLoopEulerFailure["UnqualifiedEulerFamily"]]];
   If[Length[data["LoopMomenta"]] =!= 1 || data["MomentumConservation"] =!= {},
     Return[oneLoopEulerFailure["OneLoopIndependentExternalMomentaRequired"]]];
   powers = integral[[2]];

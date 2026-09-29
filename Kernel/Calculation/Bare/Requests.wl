@@ -49,7 +49,7 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
       AssociateTo[p,"Cut"->cuts[[c]]];AppendTo[sent,c]];
     AssociateTo[known,key->sent];AssociateTo[workerKeys,index->key];
     Join[p,<|"ReleaseContexts"->release|>]]];
-  accept=Function[{index,response},Module[{binding=expected[index],stage,c,value,n,i,key,aggregationKey,member,localIndex,bindings,g,fixed,ready,packet},
+  accept=Function[{index,response},Module[{binding=expected[index],stage,c,value,n,i,key,aggregationKey,member,localIndex,bindings,g,fixed,ready},
     stage=binding["Stage"];c=binding["CutIndex"];value=response["Value"];
     Switch[stage,
       "Prepare",
@@ -73,7 +73,7 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
             If[g===None,
               g=Length[groups[c]]+1;
               With[{cut=c},integralExecutionAssociate[groups[[Key[cut]]],
-                g-><|"Fixed"->fixed,"ConstraintSystems"->packet["ConstraintSystems"],"Members"-><||>|>]];
+                g-><|"Fixed"->fixed,"Members"-><||>|>]];
               With[{cut=c},integralExecutionAssociate[groupIndices[[Key[cut]]],aggregationKey->g]]];
             AssociateTo[bindings,localIndex->g];
             groupBindings[[Key[c]]]=Append[groupBindings[c],key->bindings],
@@ -120,34 +120,26 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
   Flatten[Lookup[cutTasks,Range[Length[cuts]]],1]
 ];
 
-bareExecuteRequest[graphs_GraphGenerationResult,requestedWorkers_,cliffordBackend_,retainCutGraphs_,integration_,assemblyContext_Association] :=
+bareExecuteRequest[graphs_GraphGenerationResult,requestedWorkers_,cliffordBackend_,integration_,assemblyContext_Association] :=
  Module[{workers,source,result},
-  If[!BooleanQ[retainCutGraphs],Return[Failure["BooleanRetainCutGraphsRequired",<|"RetainCutGraphs"->retainCutGraphs|>]]];
   workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
   source=barePrepareSourceRequest[graphs,cliffordBackend];If[FailureQ[source],Return[source]];
   result=bareExecuteRequestQueue[source["Cuts"],source["SourceContext"],workers,integration];
   If[FailureQ[result] || AssociationQ[integration],Return[result]];
-  bareIntegralAssemblyResult[graphs,source["Cuts"],result,assemblyContext,retainCutGraphs]
+  bareIntegralAssemblyResult[graphs,source["Cuts"],result,assemblyContext]
 ];
 
-Options[BuildBareIntegralSources]={"CliffordBackend"->None,"RetainCutGraphs"->False,"ParallelWorkers"->1};
+Options[BuildBareIntegralSources]={"CliffordBackend"->None,"ParallelWorkers"->1};
 
-BuildBareIntegralSources[graphs_GraphGenerationResult,context_Association,OptionsPattern[]] := Module[{check},
-  If[Complement[Keys[context],Keys[$integralContextFields]]=!={},
-    Return[Failure["UnsupportedIntegrationContext",<|"Fields"->Complement[Keys[context],Keys[$integralContextFields]]|>]]];
-  check=stageDataDefinitionCheck[With[{value=context},HoldComplete[value]]];
-  If[FailureQ[check],Return[check]];
-  bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],
-    OptionValue["RetainCutGraphs"],None,context]];
+BuildBareIntegralSources[graphs_GraphGenerationResult,context_Association,OptionsPattern[]] := Module[{unknown=Complement[Keys[context],Keys[$integralContextFields]]},
+  If[unknown=!={},
+    Return[Failure["UnsupportedIntegrationContext",<|"Fields"->unknown|>]]];
+  bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],None,context]];
 BuildBareIntegralSources[___] := Failure["GraphResultAndExplicitIntegrationContextRequired", <||>];
 
 Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None,"StageDirectory"->None};
 CalculateBareMatrixElement[declaration_Association,qgraf_QGRAFBackend,context_Association,opts:OptionsPattern[]] :=
-  Module[{graphs,request=Lookup[declaration,"Request",None]},
-    If[!MatchQ[request,CalculationRequest[_,_Association]] ||
-        Lookup[request[[2]],"TargetStage",None]=!="Bare" ||
-        Lookup[request[[2]],"Renormalization",None]=!=None,
-      Return[Failure["BareRequestWithoutCountertermsRequired",<||>]]];
+  Module[{graphs},
     graphs=GenerateMatrixElementGraphs[declaration,qgraf];If[FailureQ[graphs],Return[graphs]];
     CalculateBareMatrixElement[graphs,context,opts]];
 (* The graph stage is trusted as supplied; the request contract it carries is
@@ -158,7 +150,7 @@ CalculateBareMatrixElement[graphs_GraphGenerationResult,context_Association,Opti
     If[directory=!=None,Return[If[StringQ[directory],
       bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"]],
       Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
-    bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],False,prepared,context]];
+    bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],prepared,context]];
 (* Explicitly supplied reduction stages carry their mathematical context.
    Only this invocation's runtime capabilities are rebound. *)
 CalculateBareMatrixElement[reduction_BareIntegralReductionResult,execution_Association,OptionsPattern[]] :=

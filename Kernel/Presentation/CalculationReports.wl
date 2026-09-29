@@ -3,7 +3,7 @@
 ClearAll[calculationReportData,calculationReportLinks,calculationReportHTML,WriteCalculationReport];
 calculationReportData[result_GraphGenerationResult] := Module[{problem,spec,presentation},
   problem=result[[1,"Problem"]];spec=problem[[2,"CalculationSpecification",2]];
-  presentation=reportDeclarations[problem];If[FailureQ[presentation],Return[presentation]];
+  presentation=reportDeclarations[problem];
   <|"LoopOrder"->spec["LoopOrder"],"Presentation"->presentation,"MatrixElement"->None|>
 ];
 calculationReportData[result_BareIntegralAssemblyResult] :=
@@ -23,8 +23,6 @@ calculationReportLinks[links_List] := If[
     StringJoin[("<li><a href='"<>graphReportEscape[#["URL"]]<>"'>"<>
       graphReportEscape[#["Title"]]<>"</a></li>")&/@links]<>"</ol></section>"],
   Failure["ExplicitReportTitlesAndLinksRequired",<||>]];
-calculationReportLinks[_] := Failure["ExplicitReportTitlesAndLinksRequired",<||>];
-
 calculationReportHTML[result_,links_List] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
   {data,presentation,source,model,navigation,formula="",description},

@@ -1,17 +1,5 @@
 (* Explicit stage-file I/O only. No default path, discovery or cache lookup. *)
-ClearAll[stageWriteFile,stageDefinedExternalQ,
-  stageDataDefinitionCheck,stageWriteResult,stageReadResult];
-
-SetAttributes[stageDefinedExternalQ,HoldAllComplete];
-stageDefinedExternalQ[s_Symbol] :=
-  !MemberQ[{"System`","EFTrix`"},Context[Unevaluated[s]]] &&
-    (OwnValues[s]=!={} || DownValues[s]=!={} || UpValues[s]=!={} || SubValues[s]=!={});
-stageDataDefinitionCheck[held_HoldComplete] := Module[{symbols},
-  symbols=DeleteDuplicates@Cases[held,s_Symbol:>HoldComplete[s],{0,Infinity},Heads->True];
-  If[AnyTrue[symbols,Replace[#,HoldComplete[s_Symbol]:>stageDefinedExternalQ[s]]&],
-    Failure["StageDataExternalDefinitions",<|
-      "MessageTemplate"->"Stage data must contain explicit definitions and unassigned parameters; external symbol definitions would change its meaning between sessions."|>],True]
-];
+ClearAll[stageWriteFile,stageWriteResult,stageReadResult];
 
 stageWriteFile[path_String,value_,format_String] := Module[
   {target,temp=None,created,result,cleanup,cleaned},
@@ -39,7 +27,7 @@ stageWriteFile[path_String,value_,format_String] := Module[
 (* A stage file holds exactly the result produced upstream. Reading trusts that
    upstream: no digest, source binding or structural re-validation. Ordinary
    WXF import evaluates the payload as a fresh expression. *)
-stageWriteResult[path_String,result_,tag_String] := stageWriteFile[path,result,"WXF"];
+stageWriteResult[path_String,result_] := stageWriteFile[path,result,"WXF"];
 
 stageReadResult[path_String,tag_String] := Module[{result},
   result=Quiet@Check[Import[path,"WXF"],$Failed];

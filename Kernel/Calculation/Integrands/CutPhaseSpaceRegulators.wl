@@ -6,9 +6,7 @@ ClearAll[
   rapidityContext,
   rapidityPhaseSpaceFactor,
   rapidityMaterializedCutParticles,
-  rapidityMaterializeCutPhaseSpaceIntegrand,
-  ApplyCutPhaseSpaceRegulator
-];
+  rapidityMaterializeCutPhaseSpaceIntegrand];
 
 (* The compiled rapidity context carries the bound kernel. The registered
    prescription is attached for the materialized integrand. *)
@@ -28,7 +26,6 @@ rapidityMaterializedCutParticles[particles_List] := Replace[
     CutParticleIR[id, KeyDrop[particleData, "PhaseSpaceFactors"]],
   {1}
 ];
-
 
 rapidityMaterializeCutPhaseSpaceIntegrand[
   BareIntegrandIR[integrandID_, data_Association],
@@ -59,10 +56,7 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
     materializedData = Join[
       KeyTake[
         data,
-        Join[
-          cutPhaseSpaceIntegrandInheritedKeys,
-          cutPhaseSpaceIntegrandOptionalKeys
-        ]
+        cutPhaseSpaceIntegrandInheritedKeys
       ],
       <|
         "CutParticles" -> rapidityMaterializedCutParticles[data["CutParticles"]],
@@ -87,10 +81,7 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
   materializedData = Join[
     KeyTake[
       data,
-      Join[
-        cutPhaseSpaceIntegrandInheritedKeys,
-        cutPhaseSpaceIntegrandOptionalKeys
-      ]
+      cutPhaseSpaceIntegrandInheritedKeys
     ],
     <|
       "Expression" -> expression,
@@ -103,14 +94,4 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
     |>
   ];
   CutPhaseSpaceIntegrandIR[integrandID, materializedData]
-];
-ApplyCutPhaseSpaceRegulator[
-  integrand : BareIntegrandIR[_, data_Association],
-  CompiledMatrixElementProblem[problemID_,problemData_Association]
-] := rapidityMaterializeCutPhaseSpaceIntegrand[integrand, rapidityContext[problemData]];
-
-ApplyCutPhaseSpaceRegulator[integrand_, problem_] := Failure[
-  "InvalidRapidityApplicationInput",
-  <|"IntegrandHead" -> Head[integrand], "ProblemHead" -> Head[problem],
-    "ExpectedInput" -> "BareIntegrandIR and CompiledMatrixElementProblem"|>
 ];

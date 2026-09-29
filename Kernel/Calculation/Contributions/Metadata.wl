@@ -6,11 +6,10 @@ contributionStructureTag[cutMultiplicity_Integer, tLoops_Integer, antiTLoops_Int
     ",AntiT=" <> ToString[antiTLoops] <> ")";
 
 contributionStructureTags[cutMultiplicity_Integer, tLoops_Integer,
-    antiTLoops_Integer, region_String] := Join[
+    antiTLoops_Integer] := Join[
   {contributionStructureTag[cutMultiplicity, tLoops, antiTLoops]},
   If[cutMultiplicity > 0, {"HasCutParticles"}, {}],
-  If[tLoops + antiTLoops > 0, {"HasBranchLoops"}, {}],
-  Switch[region, "ZeroBin", {"ZeroBin"}, "Overlap", {"Overlap"}, _, {}]
+  If[tLoops + antiTLoops > 0, {"HasBranchLoops"}, {}]
 ];
 
 contributionMetadata[
@@ -18,9 +17,7 @@ contributionMetadata[
   tLoops_Integer,
   antiTLoops_Integer,
   forwardGraphLoopOrder_,
-  perturbativeOrder_,
-  region : ("None" | "ZeroBin" | "Overlap") : "None",
-  status_String : "Original"
+  perturbativeOrder_
 ] /; And @@ (NonNegative /@ {cutMultiplicity, tLoops, antiTLoops}) :=
   <|
     "MetadataScope" -> "CutGraphStructure",
@@ -32,10 +29,8 @@ contributionMetadata[
     |>,
     "ForwardGraphLoopOrder" -> forwardGraphLoopOrder,
     "PerturbativeOrder" -> perturbativeOrder,
-    "SubtractionRegion" -> region,
-    "ContributionStatus" -> status,
     "StructureTag" -> contributionStructureTag[cutMultiplicity, tLoops, antiTLoops],
-    "Tags" -> contributionStructureTags[cutMultiplicity, tLoops, antiTLoops, region]
+    "Tags" -> contributionStructureTags[cutMultiplicity, tLoops, antiTLoops]
   |>;
 
 contributionMetadataFor[
@@ -58,86 +53,6 @@ contributionMetadataFor[data_Association] := Which[
 ];
 
 contributionMetadataFor[_] := Missing["NotAvailable"];
-
-annotatedContributionMetadata[metadata_Association, region_String] := Module[
-  {cutMultiplicity, branches},
-  cutMultiplicity = metadata["CutParticleMultiplicity"];
-  branches = metadata["BranchLoopOrders"];
-  Join[
-    metadata,
-    <|
-      "SubtractionRegion" -> region,
-      "ContributionStatus" -> "Annotated",
-      "Tags" -> contributionStructureTags[
-        cutMultiplicity, branches["T"], branches["AntiT"], region]
-    |>
-  ]
-];
-
-AnnotateContributionRegion::region = "The subtraction region `1` must be \"None\", \"ZeroBin\", or \"Overlap\".";
-AnnotateContributionRegion::metadata = "The supplied contribution does not contain structured contribution metadata.";
-
-AnnotateContributionRegion[contribution_, region_String] /;
-    ! MemberQ[{"None", "ZeroBin", "Overlap"}, region] := (
-  Message[AnnotateContributionRegion::region, region];
-  $Failed
-);
-
-AnnotateContributionRegion[
-  CutGraphIR[id_, data_Association],
-  region : ("None" | "ZeroBin" | "Overlap")
-] := annotateContributionIR[CutGraphIR, id, data, region];
-
-annotateContributionIR[
-  head_,
-  id_,
-  data_Association,
-  region : ("None" | "ZeroBin" | "Overlap")
-] := Module[{source, metadata},
-  source = head[id, data];
-  metadata = contributionMetadataFor[source];
-  If[! AssociationQ[metadata],
-    Message[AnnotateContributionRegion::metadata];
-    Return[$Failed]
-  ];
-  head[id, Join[data, <|"ContributionMetadata" ->
-    annotatedContributionMetadata[metadata, region]|>]]
-];
-
-AnnotateContributionRegion[
-  BareIntegrandIR[id_, data_Association],
-  region : ("None" | "ZeroBin" | "Overlap")
-] := annotateContributionIR[BareIntegrandIR, id, data, region];
-
-AnnotateContributionRegion[
-  OnShellPhaseSpaceIR[id_, data_Association],
-  region : ("None" | "ZeroBin" | "Overlap")
-] := annotateContributionIR[OnShellPhaseSpaceIR, id, data, region];
-
-AnnotateContributionRegion[
-  data_Association,
-  region : ("None" | "ZeroBin" | "Overlap")
-] := Module[{key, contribution, annotated, metadata},
-  key = Which[
-    KeyExistsQ[data, "BareIntegrand"], "BareIntegrand",
-    KeyExistsQ[data, "Integrand"], "Integrand",
-    True, Missing["NotAvailable"]
-  ];
-  If[MissingQ[key],
-    Message[AnnotateContributionRegion::metadata];
-    Return[$Failed]
-  ];
-  contribution = data[key];
-  annotated = AnnotateContributionRegion[contribution, region];
-  If[annotated === $Failed, Return[$Failed]];
-  metadata = contributionMetadataFor[annotated];
-  Join[data, <|key -> annotated, "ContributionMetadata" -> metadata|>]
-];
-
-AnnotateContributionRegion[_, region : ("None" | "ZeroBin" | "Overlap")] := (
-  Message[AnnotateContributionRegion::metadata];
-  $Failed
-);
 
 contributionValueMatchesQ[value_Association, query_Association] :=
   contributionAssociationMatchesQ[value, query];

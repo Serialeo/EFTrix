@@ -7,7 +7,7 @@ ClearAll[integralReductionOutcome,integralReductionOutcomePlan,
 integralReductionOutcome[result_IntegralReductionValue,origin_Association,name_String] := Module[{value},
   value=integralReductionAssemble[result,origin,name];If[FailureQ[value],Return[value]];
   IntegralReductionOutcome[name,Join[KeyTake[value[[2]],
-    {"Sources","CalculationTarget","AnalyticContext","Expression","Expansion"}],<|"Kind"->"Value"|>]]
+    {"Sources","RegulatorExpansion","AnalyticContext","Expression","Expansion"}],<|"Kind"->"Value"|>]]
 ];
 integralReductionOutcome[result_IntegralReductionRemainder,origin_Association,name_] := Module[{updated},
   updated=integralReductionRemainderOrigin[result,origin];If[FailureQ[updated],Return[updated]];
@@ -27,4 +27,4 @@ integralPipelineApply[integralEmitReductionOutcome,
 integralReductionOutcomeEvaluation[IntegralReductionOutcome[name_String,data_Association]] /;
     Lookup[data,"Kind",None]==="Value" :=
   BareIntegralEvaluationIR[name,Join[KeyDrop[data,"Kind"],
-    <|"EvaluationKind"->name,"BareRegulatorStatus"->"Retained"|>]];
+    <|"EvaluationKind"->name|>]];

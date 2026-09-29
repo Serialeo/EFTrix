@@ -2,30 +2,37 @@
    Keep each topology once; formulas remain owned by the integral tasks. *)
 ClearAll[bareIntegralAssemblyResult];
 bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,tasks_List,
-    context_Association,retainCuts_] := Module[
-  {problem,spec,power,positions,cutCounts=<||>,contributions,diagrams,result,number,indices,topology,presentation},
+    context_Association] := Module[
+  {problem,spec,positions,cutCounts=<||>,contributions,diagrams,number,indices,topology,
+    presentation,classification},
   problem=graphs[[1,"Problem"]];spec=problem[[2,"CalculationSpecification",2]];
-  power=Lookup[spec,"PowerCounting",None];
-  presentation=reportDeclarations[problem];If[FailureQ[presentation],Return[presentation]];
+  presentation=reportDeclarations[problem];
   positions=GroupBy[Range[Length[tasks]],tasks[[#,2,"ContributionIdentity","CutGraphSignature"]]&];
-  diagrams=Map[<|"DiagramNumber"->#[[1,2]],
-    "Topology"->bareContributionGraphTopology[#]|>&,graphs[[1,"ForwardGraphs"]]];
+  diagrams=Map[Function[graph,Module[{geometry=bareContributionGraphGeometry[graph]},
+    <|"DiagramNumber"->graph[[1,2]],"Topology"-><|
+      "Vertices"->(KeyTake[#,{"VertexNumber"}]&/@geometry["Vertices"]),
+      "Edges"->(KeyTake[#,{"EdgeNumber","SourceVertex","SourceLeg",
+        "TargetVertex","TargetLeg","Field"}]&/@geometry["Edges"])|>|>
+  ]],graphs[[1,"ForwardGraphs"]]];
   contributions=Map[Function[cut,
     number=cut[[1,1,2]];
     AssociateTo[cutCounts,number->(Lookup[cutCounts,number,0]+1)];
     indices=Lookup[positions,Hash[cut[[1]],"SHA256"],{}];
-    topology=bareContributionCutTopology[cut];
-    If[FailureQ[topology],Return[topology,Module]];
-    AssociateTo[topology,"CutEdges"->(KeyTake[#,{"EdgeNumber"}]&/@topology["CutEdges"])];
+    topology=<|"CutEdges"->Cases[cutGraphRawCutEdgeMarks[cut],
+      CutEdgeMark[edge_,_]:><|"EdgeNumber"->edge|>]|>;
     <|"DiagramNumber"->number,"CutNumber"->cutCounts[number],
       "CutGraphSignature"->Hash[cut[[1]],"SHA256"],"TaskNumbers"->indices,
-      "Topology"->topology,"Particles"->bareContributionSortedParticleDescriptors[cut],
+      "Topology"->topology,"Particles"->(KeyTake[#,{"Field"}]&/@
+        bareContributionSortedParticleDescriptors[cut]),
       "WeightFactors"->cut[[2,"WeightFactors"]]|>],cuts];
-  result=BareIntegralAssemblyResult[Join[<|
-    "Request"-><|"Model"->Lookup[spec,"ModelID",None],"Name"->Lookup[spec,"RequestID",None],
-      "LoopOrder"->spec["LoopOrder"],"EFTPower"->If[MatchQ[power,ResolvedPowerCounting[_,_Association]],
-        Lookup[power[[2]],"LeadingPower",None],None]|>,
+  classification=graphs[[1,"Classification"]];
+  If[AssociationQ[classification],classification=<|
+    "Born"->KeyTake[classification["Born"],{"DiagramCount","CutParticleMultiplicity"}],
+    "Contributions"->(KeyTake[#,{"CutGraphSignature","WholeContributionClass"}]&/@
+      classification["Contributions"])|>];
+  BareIntegralAssemblyResult[<|
+    "Request"-><|"LoopOrder"->spec["LoopOrder"]|>,
     "IntegralTasks"->tasks,"IntegrationContext"->context,"Diagrams"->diagrams,
     "Contributions"->contributions,"Presentation"->presentation,
-    "Classification"->graphs[[1,"Classification"]]|>,If[TrueQ[retainCuts],<|"CutGraphs"->cuts|>,<||>]]]
+    "Classification"->classification|>]
 ];

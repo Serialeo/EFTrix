@@ -72,8 +72,7 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
       Return[<|
         "EvaluationKind" -> "OneLoopScalelessVolumeZero",
         "Expression" -> IRScalar[0],
-        "BareRegulatorStatus" -> "Retained",
-        "CalculationTarget" -> data["CalculationTarget"],
+        "RegulatorExpansion" -> data["RegulatorExpansion"],
         "AnalyticContinuation" ->
           "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation."
       |>]
@@ -92,7 +91,7 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
   denominatorRecords = loopScalarDenominatorRecords[
     loopIntegrand, loop, loopSymbol, externalRecords, uVariables, source
   ];
-  If[FailureQ[denominatorRecords], Return[denominatorRecords]];
+  If[denominatorRecords === None || FailureQ[denominatorRecords], Return[denominatorRecords]];
   zVariables = Array[
     Unique["EFTrix`Private`nullScaleZ$"] &,
     Length[denominatorRecords]
@@ -151,8 +150,7 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
     Return[<|
       "EvaluationKind" -> "OneLoopMasslessTadpoleZero",
       "Expression" -> IRScalar[0],
-      "BareRegulatorStatus" -> "Retained",
-      "CalculationTarget" -> data["CalculationTarget"],
+      "RegulatorExpansion" -> data["RegulatorExpansion"],
       "AnalyticContinuation" ->
         "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation."
     |>]
@@ -186,8 +184,7 @@ oneLoopNullScaleData[task : IntegralTaskIR[_, data_Association]] := Module[
   <|
     "EvaluationKind" -> "OneLoopNullScaleZero",
     "Expression" -> IRScalar[0],
-    "BareRegulatorStatus" -> "Retained",
-    "CalculationTarget" -> data["CalculationTarget"],
+    "RegulatorExpansion" -> data["RegulatorExpansion"],
     "AnalyticContinuation" ->
       "Identically zero as a meromorphic function of Dimension after dimensional-regularization continuation."
   |>
@@ -201,7 +198,7 @@ oneLoopNullScaleData[task_] := oneLoopNullScaleFailure[
 EvaluateOneLoopNullScaleIntegral[task_IntegralTaskIR] := Module[{data},
   data = oneLoopNullScaleData[task];
   If[
-    FailureQ[data],
+    data === None || FailureQ[data],
     data,
     BareIntegralEvaluationIR[
       {task[[1]], "OneLoopNullScaleZero"},
@@ -211,7 +208,7 @@ EvaluateOneLoopNullScaleIntegral[task_IntegralTaskIR] := Module[{data},
         data,
         {
           "EvaluationKind","Expression",
-          "BareRegulatorStatus","CalculationTarget"
+          "RegulatorExpansion"
         }
       ]]
     ]

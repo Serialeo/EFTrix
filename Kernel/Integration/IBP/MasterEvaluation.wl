@@ -312,9 +312,6 @@ ibpMasterEvaluationJob[job_Association] := Switch[job["Kind"],
       executionLogSpan["MasterMethod",<||>,evaluator["Execute"][item["Problem"],item["Reduction"],
         item["Known"],item["Requirements"],item["Execution"],job["Plan"]]]];
     If[FailureQ[result],Return[result,Module]];
-    If[result===None,result={}];
-    With[{check=integralReductionCheckFailure[job["Method"],result,"MasterBasis"]},
-      If[FailureQ[check],Return[check,Module]]];
     <|"Values"->result,"WorkKeys"->{ibpMasterJobWorkKey[job]}|>],
   "Integrals",Module[{result},
     result=Block[{$executionLogDirectory=wolframAnalyticLogDirectory[job["Backend"]]},

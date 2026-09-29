@@ -9,13 +9,25 @@ ClearAll[bareCalculateStages];
 bareCalculateStages[input:(_GraphGenerationResult|_BareIntegralReductionResult),context_Association,directory_String,
     workers_,clifford_] := Module[
   {reports={},failures={},written,assembly,families,reduction,round=1,remainders,completed=0,inputRemainders={},
-   final,name,previous,overview="index.html",result,titles,stageWrite},
+   final,name,previous,overview="index.html",result,titles,stageWrite,latest=None,writeOverview,failWithOverview},
   If[!DirectoryQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
+  titles=<|"01-graphs.html"->"Generated diagrams","02-assembly.html"->"Integral assembly",
+    "03-families.html"->"Integral families","05-bare.html"->"Bare matrix element"|>;
+  writeOverview[value_] := WriteCalculationReport[FileNameJoin[{directory,overview}],value,
+    "StageReports"->Map[<|"Title"->Lookup[titles,#,"Integral reduction, round "<>
+      StringDelete[FileBaseName[#],"04-reduction-"]],"URL"->#|>&,reports]];
+  failWithOverview[cause_] := Module[{index},
+    If[latest=!=None,
+      index=writeOverview[latest];
+      If[FailureQ[index],AppendTo[failures,<|"Stage"->"index","Cause"->index|>]]];
+    If[failures==={},cause,Failure["StageReportsIncomplete",<|
+      "Result"->cause,"ReportFailures"->failures|>]]];
   (* The data file is the stage; a report that cannot be written is recorded
      and returned with the result, without stopping the calculation. *)
   stageWrite[stage_String,value_,writer_,reporter_,links_Association] := Module[{data,report},
     data=writer[FileNameJoin[{directory,stage<>".wxf"}],value];
     If[FailureQ[data],Return[data,Module]];
+    latest=value;
     report=reporter[FileNameJoin[{directory,stage<>".html"}],value,Sequence@@Normal[links]];
     If[FailureQ[report],AppendTo[failures,<|"Stage"->stage,"Cause"->report|>],
       AppendTo[reports,stage<>".html"]];
@@ -23,30 +35,30 @@ bareCalculateStages[input:(_GraphGenerationResult|_BareIntegralReductionResult),
   If[Head[input]===GraphGenerationResult,
   written=stageWrite["01-graphs",input,WriteGraphGenerationResult,
     WriteGraphGenerationReport,<|"OverviewReport"->overview|>];
-  If[FailureQ[written],Return[written]];
+  If[FailureQ[written],Return[failWithOverview[written]]];
   assembly=BuildBareIntegralSources[input,context,"CliffordBackend"->clifford,"ParallelWorkers"->workers];
-  If[FailureQ[assembly],Return[assembly]];
+  If[FailureQ[assembly],Return[failWithOverview[assembly]]];
   written=stageWrite["02-assembly",assembly,WriteBareIntegralAssemblyResult,
     WriteBareIntegralAssemblyReport,<|"InputReport"->"01-graphs.html","OverviewReport"->overview|>];
-  If[FailureQ[written],Return[written]];
+  If[FailureQ[written],Return[failWithOverview[written]]];
   families=ProjectBareIntegralFamilies[assembly,"ParallelWorkers"->workers];
-  If[FailureQ[families],Return[families]];
+  If[FailureQ[families],Return[failWithOverview[families]]];
   written=stageWrite["03-families",families,WriteBareIntegralFamilyInventoryResult,
     WriteBareIntegralFamilyInventoryReport,<|"InputReport"->"02-assembly.html","OverviewReport"->overview|>];
-  If[FailureQ[written],Return[written]];
+  If[FailureQ[written],Return[failWithOverview[written]]];
   reduction=ReduceBareIntegralCollection[families,"ParallelWorkers"->workers];
-  previous="02-assembly.html",
+  previous="03-families.html",
   written=stageWrite["04-reduction-0",input,WriteBareIntegralReductionResult,
     WriteBareIntegralReductionReport,<|"OverviewReport"->overview|>];
-  If[FailureQ[written],Return[written]];
+  If[FailureQ[written],Return[failWithOverview[written]]];
   previous="04-reduction-0.html";
   reduction=ReduceBareIntegralCollection[input,"ParallelWorkers"->workers,"Execution"->context]];
   While[True,
-    If[FailureQ[reduction],Return[reduction]];
+    If[FailureQ[reduction],Return[failWithOverview[reduction]]];
     name="04-reduction-"<>ToString[round];
     written=stageWrite[name,reduction,WriteBareIntegralReductionResult,
       WriteBareIntegralReductionReport,<|"InputReport"->previous,"OverviewReport"->overview|>];
-    If[FailureQ[written],Return[written]];
+    If[FailureQ[written],Return[failWithOverview[written]]];
     remainders=Select[reduction[[1,"Outcomes"]],#[[2,"Kind"]]==="Remainder"&];
     If[remainders==={} || AllTrue[remainders,#[[1]]===None&],Break[]];
     (* The methods are deterministic functions of the remaining mathematics. A
@@ -60,17 +72,13 @@ bareCalculateStages[input:(_GraphGenerationResult|_BareIntegralReductionResult),
     reduction=ReduceBareIntegralCollection[reduction,"ParallelWorkers"->workers,
       "Execution"->KeyTake[context,{"IBPBackend","AnalyticBackend"}]];round++];
   final=If[AllTrue[reduction[[1,"Outcomes"]],#[[2,"Kind"]]==="Value"&],AssembleBareMatrixElementResult[reduction],None];
-  If[FailureQ[final],Return[final]];
+  If[FailureQ[final],Return[failWithOverview[final]]];
   If[final=!=None,
     previous=name<>".html";
     written=stageWrite["05-bare",final,WriteBareMatrixElementResult,
       WriteBareMatrixElementReport,<|"InputReport"->previous,"OverviewReport"->overview|>];
-    If[FailureQ[written],Return[written]]];
-  titles=<|"01-graphs.html"->"Generated diagrams","02-assembly.html"->"Integral assembly",
-    "03-families.html"->"Integral families","05-bare.html"->"Bare matrix element"|>;
-  written=WriteCalculationReport[FileNameJoin[{directory,overview}],If[final===None,reduction,final],
-    "StageReports"->Map[<|"Title"->Lookup[titles,#,"Integral reduction, round "<>
-      StringDelete[FileBaseName[#],"04-reduction-"]],"URL"->#|>&,reports]];
+    If[FailureQ[written],Return[failWithOverview[written]]]];
+  written=writeOverview[If[final===None,reduction,final]];
   If[FailureQ[written],AppendTo[failures,<|"Stage"->"index","Cause"->written|>]];
   result=If[final===None,
     Failure["BareIntegralRemaindersIncomplete",<|"StageDirectory"->directory,

@@ -3,10 +3,7 @@
    including the explicit no-binding case. The object retains only data used
    by phase-space reduction and subsequent OnShell construction. *)
 
-ClearAll[
-  cutPhaseSpaceIntegrandInheritedKeys,
-  cutPhaseSpaceIntegrandOptionalKeys
-];
+ClearAll[cutPhaseSpaceIntegrandInheritedKeys];
 
 cutPhaseSpaceIntegrandInheritedKeys = {
   "Expression",
@@ -19,18 +16,10 @@ cutPhaseSpaceIntegrandInheritedKeys = {
   "TLoopMomentumBasis",
   "AntiTLoopMomentumBasis",
   "Parameters",
-  "KinematicRules",
   "LightConeBasis",
-  "PerturbativeOrder",
   "ContributionMetadata",
   "MeasurementExpression",
-  "EdgeMomentumMap",
   "SourceMomentumMap",
-  "OpenIndices",
-  "OpenDiracProjection",
-  "ProblemID",
   "CutGraphID",
   "RealizationKey"
 };
-
-cutPhaseSpaceIntegrandOptionalKeys = {"OpenIndexPairs"};

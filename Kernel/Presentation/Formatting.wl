@@ -14,7 +14,6 @@ ClearAll[
   eftrixPresentationRequestName,
   eftrixPresentationPrescriptionID,
   eftrixPresentationExpressionState,
-  eftrixPresentationOnShellStage,
   eftrixPresentationOnShellState
 ];
 
@@ -137,12 +136,6 @@ eftrixPresentationExpressionState[_Failure | $Failed | $Aborted] :=
 eftrixPresentationExpressionState[EFTrix`IRScalar[0]] := "zero";
 eftrixPresentationExpressionState[_] := "symbolic expression available";
 
-eftrixPresentationOnShellStage[data_Association] := If[
-  KeyExistsQ[data, "RegionExpansion"],
-  "region-expanded on-shell phase space",
-  "on-shell phase space"
-];
-
 eftrixPresentationOnShellState[data_Association] := Module[
   {constraintData, constraintStatus},
   constraintData = Lookup[data, "ConstraintReduction", <||>];
@@ -170,7 +163,6 @@ EFTrix`CalculationRequest /: MakeBoxes[
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
     eftrixPresentationField["Loop order", Lookup[data, "LoopOrder", Missing["NotAvailable"]]],
-    eftrixPresentationField["Target stage", Lookup[data, "TargetStage", Missing["NotAvailable"]]],
     {"Stage", "calculation request"}
   },
   {{"Details", "Use InputForm or FullForm for the complete request."}},
@@ -185,7 +177,6 @@ EFTrix`CalculationRequest /: Format[
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
     eftrixPresentationField["LoopOrder", Lookup[data, "LoopOrder", Missing["NotAvailable"]]],
-    eftrixPresentationField["TargetStage", Lookup[data, "TargetStage", Missing["NotAvailable"]]],
     {"Stage", "request"}
   }
 ];
@@ -199,7 +190,6 @@ EFTrix`ResolvedCalculationSpecification /: MakeBoxes[
   {
     eftrixPresentationField["Name", eftrixPresentationRequestName[data]],
     eftrixPresentationField["Loop order", eftrixPresentationLoopOrder[object]],
-    eftrixPresentationField["Target stage", Lookup[data, "TargetStage", Missing["NotAvailable"]]],
     eftrixPresentationField["Leading power", eftrixPresentationLeadingPower[object]],
     {"Stage", "resolved calculation request"}
   },
@@ -583,7 +573,7 @@ EFTrix`OnShellPhaseSpaceIR /: MakeBoxes[
   EFTrix`OnShellPhaseSpaceIR,
   object,
   {
-    {"Stage", eftrixPresentationOnShellStage[data]},
+    {"Stage", "on-shell phase space"},
     {"State", eftrixPresentationOnShellState[data]},
     {"Physical result", "not integrated"}
   },
@@ -607,7 +597,7 @@ EFTrix`OnShellPhaseSpaceIR /: Format[
 ] := eftrixPresentationOutputString[
   EFTrix`OnShellPhaseSpaceIR,
   {
-    {"Stage", eftrixPresentationOnShellStage[data]},
+    {"Stage", "on-shell phase space"},
     {"State", eftrixPresentationOnShellState[data]},
     {"PhysicalResult", "not-integrated"}
   }

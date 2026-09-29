@@ -16,7 +16,7 @@ bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
   If[FailureQ[kinematics],Return[kinematics]];
   context=PrepareBareIntegrandAssembly[shared["Problem"],cut,routing,measurement,kinematics,
     "CliffordBackend"->shared["CliffordBackend"]];
-  If[FailureQ[context],context,KeyDrop[context[[1]],"Problem"]]
+  If[FailureQ[context],context,KeyDrop[context,"Problem"]]
 ];
 
 (* A worker sends each exact fixed context once per cut. Local context numbers
@@ -95,8 +95,6 @@ barePrepareSourceRequest[result_GraphGenerationResult,cliffordBackend_] := Modul
   {data,problem,contract,cuts,rapidity},
   data=result[[1]];problem=data["Problem"];
   contract=KeyTake[problem[[2,"CalculationSpecification",2]],resolveCalculationRequiredRequestKeys[]];
-  If[contract["TargetStage"]=!="Bare" || contract["Renormalization"]=!=None,
-    Return[Failure["BareRequestWithoutCountertermsRequired",<||>]]];
   cuts=graphGenerationResolveCuts[result];
   rapidity=rapidityContext[problem[[2]]];
   <|"Cuts"->cuts,"SourceContext"-><|

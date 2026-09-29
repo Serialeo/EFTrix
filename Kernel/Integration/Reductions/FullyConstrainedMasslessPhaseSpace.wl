@@ -21,7 +21,6 @@ ClearAll[
 DefineIntegralReduction["FullyConstrainedMasslessPhaseSpace", <|
   "Priority" -> 5,
   "Prepare" -> fullyConstrainedMasslessPhaseSpacePrepare,
-  "Prepared" -> Association,
   "Evaluate" -> fullyConstrainedMasslessPhaseSpaceEvaluate
 |>];
 
@@ -36,11 +35,10 @@ fullyConstrainedMasslessPhaseSpaceNullQ[space_, vector_] := SameQ[
 fullyConstrainedMasslessPhaseSpaceRationalNormalize[expression_] := Module[
   {ordinary = coefficientDomainToOrdinary[expression], normalized},
   If[MissingQ[ordinary], Return[expression, Module]];
-  normalized = Quiet@Check[Cancel[Together[ordinary]], $Failed];
-  If[normalized === $Failed || ! FreeQ[normalized, _Real],
-    expression,
-    IRScalar[normalized]
-  ]
+  normalized = Cancel[Together[ordinary]];
+  If[FailureQ[normalized] || normalized === $Failed || normalized === $Aborted,
+    Return[Failure["RationalNormalizationFailed", <|"Cause" -> normalized|>], Module]];
+  If[! FreeQ[normalized, _Real], expression, IRScalar[normalized]]
 ];
 
 fullyConstrainedMasslessPhaseSpacePrepare[
@@ -83,15 +81,6 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
   constraints = Select[input["ResidualConstraints"], ! FreeQ[#, momentum] &];
   If[Length[constraints] =!= 2, Return[None, Module]];
   constraintData = input["ConstraintReduction"];
-  If[
-    Lookup[constraintData, "Status", None] =!= "Unreduced" ||
-      Sort[Lookup[constraintData, "OriginalConstraints", {}]] =!=
-        Sort[input["ResidualConstraints"]] ||
-      Lookup[constraintData, "EliminatedConstraints", {}] =!= {} ||
-      Lookup[constraintData, "ConstraintJacobianFactors", {}] =!= {} ||
-      Lookup[constraintData, "CoordinateRules", {}] =!= {},
-    Return[None, Module]
-  ];
   longitudinal = Cases[
     constraints,
     constraint : IRCutStateConstraintDelta[
@@ -259,6 +248,7 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
     theta
   }, None]];
   reduced = fullyConstrainedMasslessPhaseSpaceRationalNormalize[reduced];
+  If[FailureQ[reduced], Return[reduced, Module]];
   remainingVariables = DeleteCases[variables, record];
   momenta = Lookup[remainingVariables, "Variable", {}];
   remainingConstraints = Complement[input["ResidualConstraints"], constraints];
@@ -281,9 +271,7 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
       "Variables" -> remainingVariables,
       "DeclaredSubintegrals" -> remainingSubintegrals,
       "Measure" -> canonicalizeIRProduct[measures],
-      "SupportFactors" -> DeleteCases[support, IRScalar[1]],
-      "OnShellParameterization" -> Select[Lookup[integration, "OnShellParameterization", {}],
-        FreeQ[#, momentum] &]|>],
+      "SupportFactors" -> DeleteCases[support, IRScalar[1]]|>],
     "CutCount" -> Length@DeleteDuplicates@Cases[reduced, _IROnShellDelta, {0, Infinity}],
     "ResidualConstraints" -> remainingConstraints,
     "MomentumBases" -> Map[Select[#, MemberQ[momenta, #[[2]]] &] &,
@@ -293,7 +281,6 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
     "SourceMomentumRouting" -> ReduceLorentzAlgebraIR[
       input["SourceMomentumRouting"] /. momentum -> solution],
     "ConstraintReduction" -> Join[constraintData, <|
-      "OriginalConstraints" -> remainingConstraints,
       "ResidualConstraints" -> remainingConstraints|>]|>];
   <|"Remainder" -> remaining|>
 ];

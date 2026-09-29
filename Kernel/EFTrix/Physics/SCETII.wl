@@ -17,9 +17,8 @@ SCETIICF::usage = "SCETIICF is the symbolic fundamental quadratic Casimir of the
 SCETIINVector::usage = "SCETIINVector is the n light-cone direction of the SCET-II model.";
 SCETIINBarVector::usage = "SCETIINBarVector is the nbar light-cone direction of the SCET-II model.";
 SCETIILambda::usage = "SCETIILambda is the SCET-II EFT power-counting parameter and is independent of loop order.";
+SCETIILightConeBasis::usage = "SCETIILightConeBasis declares the model light-cone geometry and positive-energy projection directions independently of power counting.";
 SCETIIPowerCounting::usage = "SCETIIPowerCounting declares SCET-II momentum-component, derivative, and field scaling.";
-SCETIIRegionSpecifications::usage = "SCETIIRegionSpecifications declares the structured SCET-II mode-region metadata.";
-SCETIIOverlapRegions::usage = "SCETIIOverlapRegions declares the structured SCET-II overlap/zero-bin relations.";
 SCETIIDimension::usage = "SCETIIDimension is the symbolic spacetime dimension of the SCET-II Lorentz space (presented as D).";
 SCETIIStrongCoupling::usage = "SCETIIStrongCoupling is the symbolic SCET-II strong coupling used by interaction-order metadata.";
 SCETIIQuarkElectricCharge::usage = "SCETIIQuarkElectricCharge is the symbolic electric charge of the reference quark flavor.";
@@ -43,8 +42,8 @@ Scan[
   Get[FileNameJoin[{$SCETIIDirectory, #}]] &,
   {
     "Fields.wl",
+    "Kinematics.wl",
     "PowerCounting.wl",
-    "Regions.wl",
     "Tensors.wl",
     "Measurements.wl",
     "RapidityRegulator.wl",

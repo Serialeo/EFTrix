@@ -5,19 +5,6 @@ SCETIIPowerCounting = <|
   "ExpansionParameter" -> SCETIILambda,
   "PowerConvention" -> "RelativeToLeadingPower",
   "LeadingPower" -> 0,
-  "LightConeBasis" -> <|
-    "ProjectionDirection" -> SCETIINVector,
-    "ConjugateDirection" -> SCETIINBarVector,
-    "MomentumSpace" -> SCETIILorentzSpace,
-    "TransverseSpace" -> SCETIITransverseSpace,
-    "Normalization" -> IRScalar[2],
-    (* Both null basis vectors are future directed.  This explicit domain fact
-       is required before positive k.n can discharge a positive-energy theta. *)
-    "PositiveEnergyProjectionDirections" -> {
-      SCETIINVector,
-      SCETIINBarVector
-    }
-  |>,
   "MomentumComponentConvention" -> <|
     "NDot" -> "n.p",
     "NBarDot" -> "nbar.p",

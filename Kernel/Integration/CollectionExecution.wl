@@ -227,7 +227,7 @@ integralCollectionWork[packet_Association,context_Association,target_Symbol:Bare
           Catch[Block[{$integralReductionContinuation=integralCollectionContinue,
               $integralReductionWorkPath=Append[input["ReductionPath"],IntegralReductionCall[work,resultTarget]]},
             integralReductionFinish[results,resultTarget,context,work[[3]],method]],integralCollectionTag]]];
-  If[!FreeQ[value,_Failure|$Failed|$Aborted],
+  If[FailureQ[value] || value===$Failed || value===$Aborted,
     If[FailureQ[value],value,Failure["IntegralCollectionWorkFailed",<|"Cause"->value|>]],
     <|"Kind"->packet["Kind"],"Value"->value|>]
 ]];

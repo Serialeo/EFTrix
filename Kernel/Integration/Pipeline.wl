@@ -15,8 +15,6 @@ integralPipelineContracts[inputHead_,steps_List] := Module[
     contract=integralPipelineContract[operation,expected,arguments];
     If[MissingQ[contract],Return[Failure["UnsupportedIntegralPipelineOperation",
       <|"StepIndex"->i,"Operation"->operation|>],Module]];
-    If[!MatchQ[contract,{{__Symbol},_Symbol,_Integer}] || contract[[3]]<0,
-      Return[Failure["InvalidIntegralOperationContract",<|"Operation"->operation|>],Module]];
     If[!MemberQ[contract[[1]],expected] || Length[arguments]=!=contract[[3]],
       Return[Failure["IntegralPipelineStageContractMismatch",<|"StepIndex"->i,
         "Operation"->operation,"InputHead"->expected,"Contract"->contract|>],Module]];
@@ -30,7 +28,7 @@ integralPipelineRun[input_,steps_List,context_Association] := integralWithEvalua
   Do[
     operation=steps[[i,1]];
     result=integralPipelineApply[operation,current,steps[[i,2]],context];
-    If[!FreeQ[result,_Failure|$Failed|$Aborted],
+    If[FailureQ[result] || result===$Failed || result===$Aborted,
       Return[Failure["IntegralPipelineStageFailed",<|"StepIndex"->i,"Operation"->operation,
         "Cause"->result,"LastValidResult"->current,
         "ExecutedOperations"->Take[steps[[All,1]],i-1]|>],Module]];

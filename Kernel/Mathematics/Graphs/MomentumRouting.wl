@@ -25,9 +25,6 @@ ClearAll[
   momentumTerm,
   momentumLinearExpression,
   momentumEdgeAssignments,
-  momentumTreeEdgeForPair,
-  momentumCycleEdgeTerm,
-  momentumFundamentalCycle,
   momentumBranchSourceID,
   momentumBranchRouting,
   momentumInsertionPosition,
@@ -354,87 +351,6 @@ momentumEdgeAssignments[
   {edges, coefficientMatrix}
 ];
 
-momentumTreeEdgeForPair[
-  treeEdges_List,
-  leftVertex_,
-  rightVertex_
-] := First@Select[
-  treeEdges,
-  Sort[{
-      momentumEdgeData[#]["Source"],
-      momentumEdgeData[#]["Target"]
-    }] === Sort[{leftVertex, rightVertex}] &
-];
-
-momentumCycleEdgeTerm[
-  edgeLabels_List,
-  edge_GraphEdgeIR,
-  leftVertex_,
-  rightVertex_
-] := CycleEdgeTerm[
-  momentumEdgeLabel[edgeLabels, edge],
-  If[
-    momentumEdgeData[edge]["Source"] === leftVertex &&
-      momentumEdgeData[edge]["Target"] === rightVertex,
-    1,
-    -1
-  ]
-];
-
-momentumFundamentalCycle[
-  vertices_List,
-  treeEdges_List,
-  edgeLabels_List,
-  nonTreeEdge_GraphEdgeIR,
-  loopMomentum_
-] := Module[
-  {data, treeGraph, path, pathPairs, treeTerms},
-  data = momentumEdgeData[nonTreeEdge];
-  treeGraph = Graph[
-    vertices[[All, 1]],
-    UndirectedEdge[
-      momentumEdgeData[#]["Source"],
-      momentumEdgeData[#]["Target"]
-    ] & /@ treeEdges
-  ];
-  path = FindShortestPath[
-    treeGraph,
-    data["Target"],
-    data["Source"]
-  ];
-  pathPairs = Partition[path, 2, 1];
-  treeTerms = Map[
-    Function[pair,
-      momentumCycleEdgeTerm[
-        edgeLabels,
-        momentumTreeEdgeForPair[
-          treeEdges,
-          pair[[1]],
-          pair[[2]]
-        ],
-        pair[[1]],
-        pair[[2]]
-      ]
-    ],
-    pathPairs
-  ];
-  FundamentalCycle[
-    loopMomentum,
-    <|
-      "LoopEdge" -> momentumEdgeLabel[edgeLabels, nonTreeEdge],
-      "EdgeTerms" -> Join[
-        {
-          CycleEdgeTerm[
-            momentumEdgeLabel[edgeLabels, nonTreeEdge],
-            1
-          ]
-        },
-        treeTerms
-      ]
-    |>
-  ]
-];
-
 momentumBranchSourceID[vertices_List, branch_] := Module[{matches},
   matches = Cases[
     vertices,
@@ -442,7 +358,7 @@ momentumBranchSourceID[vertices_List, branch_] := Module[{matches},
       data["Kind"] === "Source" &&
       Lookup[data, "ContourBranch", None] === branch :> vertexID
   ];
-  If[Length[matches] === 1, First[matches], $Failed]
+  First[matches]
 ];
 
 momentumBranchRouting[
@@ -466,11 +382,9 @@ momentumBranchRouting[
     treeCoefficients,
     loopCoefficients,
     treeAssignments,
-    loopAssignments,
-    cycles
+    loopAssignments
   },
   sourceID = momentumBranchSourceID[vertices, branch];
-  If[sourceID === $Failed, Return[$Failed]];
   treeEdges = momentumSpanningTree[vertices, orderedVirtualEdges];
   nonTreeEdges = momentumNonTreeEdges[
     orderedVirtualEdges,
@@ -528,28 +442,7 @@ momentumBranchRouting[
     basis,
     branch
   ];
-  cycles = MapThread[
-    momentumFundamentalCycle[
-      vertices,
-      treeEdges,
-      edgeLabels,
-      #1,
-      #2
-    ] &,
-    {nonTreeEdges, loopMomenta}
-  ];
   <|
-    "RootVertexID" -> sourceID,
-    "RootVertexLabel" -> momentumCanonicalLabel[
-      cutData["ForwardVertexLabels"],
-      sourceID
-    ],
-    "TreeEdgeLabels" -> Sort[
-      momentumEdgeLabel[edgeLabels, #] & /@ treeEdges
-    ],
-    "LoopEdgeLabels" -> (
-      momentumEdgeLabel[edgeLabels, #] & /@ nonTreeEdges
-    ),
     "LoopMomentumBasis" -> MapThread[
       MomentumBasisElement,
       {
@@ -560,8 +453,7 @@ momentumBranchRouting[
     "EdgeMomentumAssignments" -> Join[
       treeAssignments,
       loopAssignments
-    ],
-    "CycleBasis" -> cycles
+    ]
   |>
 ];
 
@@ -657,8 +549,7 @@ RouteCutGraphMomenta[
     tRouting,
     antiTRouting,
     cutEdgeAssignments,
-    sourceRouting,
-    routingContent
+    sourceRouting
   },
   forwardGraph = cutData["ForwardGraph"];
   forwardData = momentumForwardData[forwardGraph];
@@ -721,7 +612,6 @@ RouteCutGraphMomenta[
     edgeLabels,
     cutData["MomentumSpace"]
   ];
-  If[MemberQ[{tRouting, antiTRouting}, $Failed], Return[$Failed]];
   cutEdgeAssignments = MapThread[
     EdgeMomentumAssignment[
       #1,
@@ -738,38 +628,17 @@ RouteCutGraphMomenta[
     contractData,
     cutMomenta
   ];
-  routingContent = {
-    CutGraphCanonicalContent[cutGraph],
-    cutBasis,
-    tRouting["LoopMomentumBasis"],
-    antiTRouting["LoopMomentumBasis"],
-    SortBy[
-      Join[
-        cutEdgeAssignments,
-        tRouting["EdgeMomentumAssignments"],
-        antiTRouting["EdgeMomentumAssignments"]
-      ],
-      #[[1]] &
-    ],
-    sourceRouting,
-    Join[tRouting["CycleBasis"], antiTRouting["CycleBasis"]]
-  };
   MomentumRoutingIR[
     {cutGraphID, contractID, "CanonicalRouting"},
     <|
-      "CutGraphID" -> cutGraphID,
-      "SourceContractID" -> contractID,
       "CutMomentumBasis" -> cutBasis,
       "TLoopMomentumBasis" -> tRouting["LoopMomentumBasis"],
       "AntiTLoopMomentumBasis" -> antiTRouting[
         "LoopMomentumBasis"
       ],
-      "EdgeMomentumMap" -> routingContent[[5]],
-      "SourceMomentumMap" -> sourceRouting,
-      "CycleBasis" -> routingContent[[7]],
-      "TSpanningTree" -> tRouting["TreeEdgeLabels"],
-      "AntiTSpanningTree" -> antiTRouting["TreeEdgeLabels"],
-      "CanonicalContent" -> routingContent
+      "EdgeMomentumMap" -> SortBy[Join[cutEdgeAssignments,
+        tRouting["EdgeMomentumAssignments"], antiTRouting["EdgeMomentumAssignments"]], #[[1]] &],
+      "SourceMomentumMap" -> sourceRouting
     |>
   ]
 ];

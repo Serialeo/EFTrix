@@ -4,15 +4,10 @@
    an evaluated master integral. *)
 
 ClearAll[
-  ibpReductionFailure,
   ibpReductionExplicitQ,
   ibpSymbolicBaseVector,
-  ibpIntegralEffectivePowers,
-  IBPFamilyProjectionProblems,
-  IBPFamilyProjectionProblem
+  ibpIntegralEffectivePowers
 ];
-
-ibpReductionFailure[tag_, data_Association : <||>] := Failure[tag, data];
 
 ibpReductionExplicitQ[value_] := FreeQ[
   HoldComplete[value],
@@ -33,25 +28,3 @@ ibpIntegralEffectivePowers[
   data_Association
 ] /; family === data["Family"] && Length[powers] === Length[data["Propagators"]] :=
   powers + ibpSymbolicBaseVector[data];
-
-IBPFamilyProjectionProblems[IBPFamilyProjectionIR[_, data_Association]] :=
-  data["Problems"];
-
-IBPFamilyProjectionProblems[projection_] := ibpReductionFailure[
-  "InvalidIBPFamilyProjectionIR",
-  <|"Projection" -> HoldForm[projection]|>
-];
-
-IBPFamilyProjectionProblem[IBPFamilyProjectionIR[_, data_Association]] :=
-  If[Length[data["Problems"]] === 1,
-    First[data["Problems"]],
-    ibpReductionFailure[
-      "UniqueIBPFamilyProjectionProblemRequired",
-      <|"ProblemIDs" -> (#[[1]] &) /@ data["Problems"]|>
-    ]
-  ];
-
-IBPFamilyProjectionProblem[projection_] := ibpReductionFailure[
-  "InvalidIBPFamilyProjectionIR",
-  <|"Projection" -> HoldForm[projection]|>
-];

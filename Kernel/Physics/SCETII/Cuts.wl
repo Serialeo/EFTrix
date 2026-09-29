@@ -10,13 +10,11 @@ scetIIQuarkCutRule[
   antiField_,
   particleSignature_,
   antiSignature_,
-  overlapRegions_List : {},
   phaseSpaceFactors_List : {}
 ] := CutRule[
   ruleID,
   <|
     "Mode" -> mode,
-    "OverlapRegions" -> overlapRegions,
     "PhaseSpaceFactors" -> phaseSpaceFactors,
     (* The T operator creates the state; the AntiT operator annihilates it.
        For a quark the T insertion is bar[psi] and the AntiT insertion psi. *)
@@ -84,14 +82,12 @@ scetIIGluonCutRule[
   ruleID_,
   mode_,
   field_,
-  overlapRegions_List : {},
   phaseSpaceFactors_List : {},
   reference_ : $scetIIPhysicalPolarizationReference
 ] := CutRule[
   ruleID,
   <|
     "Mode" -> mode,
-    "OverlapRegions" -> overlapRegions,
     "PhaseSpaceFactors" -> phaseSpaceFactors,
     "ParticleField" -> field,
     "Orientation" -> CutOrientation[field, field],
@@ -177,21 +173,18 @@ $scetIICutRules = {
     "SoftGluonCut",
     "Soft",
     "SoftGluon",
-    {},
     {$scetIIBecherBellCutPhaseSpaceFactor}
   ],
   scetIIGluonCutRule[
     "NCollinearGluonCut",
     "NCollinear",
     "NCollinearGluon",
-    {"SCETII.NCollinearToSoft"},
     {$scetIIBecherBellCutPhaseSpaceFactor}
   ],
   scetIIGluonCutRule[
     "NBarCollinearGluonCut",
     "NBarCollinear",
     "NBarCollinearGluon",
-    {"SCETII.NBarCollinearToSoft"},
     {$scetIIBecherBellCutPhaseSpaceFactor}
   ]
 };
@@ -241,10 +234,10 @@ SCETIIWithCutPolarizationReference[EFTModel[id_, data_Association], reference_] 
     Return[Failure["SCETIICutReferenceModelRequired", <||>]]];
   rebuilt = Map[Function[cut, Module[{d = cut[[2]]},
     If[! KeyExistsQ[d, "PolarizationReference"], cut,
-      If[! ContainsAll[Keys[d], {"Mode", "ParticleField", "OverlapRegions", "PhaseSpaceFactors"}],
+      If[! ContainsAll[Keys[d], {"Mode", "ParticleField", "PhaseSpaceFactors"}],
         Return[Failure["IncompleteSCETIIGluonCutDeclaration", <|"CutID" -> cut[[1]]|>], Module]];
       scetIIGluonCutRule[cut[[1]], d["Mode"], d["ParticleField"],
-        d["OverlapRegions"], d["PhaseSpaceFactors"], reference]
+        d["PhaseSpaceFactors"], reference]
     ]]], cuts];
   If[! FreeQ[rebuilt, _Failure], Return[FirstCase[rebuilt, f_Failure :> f, None, Infinity]]];
   EFTModel[{id, "PhysicalCutReference", reference}, Join[data, <|"CutRules" -> rebuilt|>]]

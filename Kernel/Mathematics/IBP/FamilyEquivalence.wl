@@ -2,14 +2,12 @@
    relabeling and propagator reordering. *)
 
 ClearAll[
-  ibpFamilyEquivalenceFailure,
   ibpFamilyCanonicalLoop,
   ibpFamilyCanonicalExternal,
   ibpFamilyCanonicalString,
   ibpFamilyCanonicalExpression,
   ibpFamilyCanonicalRuleList,
   ibpFamilyReductionCoreData,
-  ibpFamilyReductionCore,
   ibpFamilyCanonicalCandidate,
   ibpFamilyNextPermutation,
   ibpFamilyCanonicalDataFromCore,
@@ -21,19 +19,13 @@ ClearAll[
   ibpFamilyMapPowers,
   ibpFamilyMapIntegrals,
   ibpFamilyDirectionMap,
-  ibpFamilyCompareCanonicalData,
   ibpIntegralCanonicalForm,
   ibpIntegralCanonicalCandidate
 ];
 
-ibpFamilyEquivalenceFailure[tag_, data_Association : <||>] := Failure[tag, data];
-
 ibpFamilyCanonicalString[value_] := ToString[FullForm[Unevaluated[value]], InputForm];
 
-ibpFamilyCanonicalExpression[expression_] := Quiet@Check[
-  Expand[Cancel[Together[expression]]],
-  $Failed
-];
+ibpFamilyCanonicalExpression[expression_] := Expand[Cancel[Together[expression]]];
 
 ibpFamilyCanonicalRuleList[rules_List, variableRules_List] := Module[
   {pairs},
@@ -46,7 +38,6 @@ ibpFamilyCanonicalRuleList[rules_List, variableRules_List] := Module[
     ],
     rules
   ];
-  If[! FreeQ[pairs, $Failed], Return[$Failed, Module]];
   SortBy[pairs, ibpFamilyCanonicalString]
 ];
 
@@ -73,10 +64,6 @@ ibpFamilyReductionCoreData[data_Association] := <|
     data, "KinematicInvariantDimensions", <||>
   ]
 |>;
-
-ibpFamilyReductionCore[
-  problem : IBPReductionProblemIR[_, data_Association]
-] := ibpFamilyReductionCoreData[data];
 
 ibpFamilyCanonicalCandidate[
   core_Association,
@@ -115,13 +102,6 @@ ibpFamilyCanonicalCandidate[
   numericRules = ibpFamilyCanonicalRuleList[
     core["NumericRules"], variableRules
   ];
-  If[
-    MemberQ[{dimension, momentumConservation, scalarProducts, numericRules}, $Failed] ||
-      ! FreeQ[{propagators, cutEnergyMomenta}, $Failed],
-    Return[ibpFamilyEquivalenceFailure[
-      "IBPFamilyCanonicalAlgebraFailed"
-    ], Module]
-  ];
   parameters = SortBy[core["Parameters"], ibpFamilyCanonicalString];
   parameterDimensions = SortBy[
     Normal[core["KinematicInvariantDimensions"]],
@@ -133,7 +113,6 @@ ibpFamilyCanonicalCandidate[
   ];
   records = MapIndexed[
     <|
-      "SourceIndex" -> First[#2],
       "Polynomial" -> #1,
       "Prescription" -> core["Prescription"][[First[#2]]],
       "TopSector" -> core["TopSector"][[First[#2]]],
@@ -143,21 +122,12 @@ ibpFamilyCanonicalCandidate[
     |> &,
     propagators
   ];
-  recordKeys = ibpFamilyCanonicalString[KeyDrop[#, "SourceIndex"]] & /@ records;
+  recordKeys = ibpFamilyCanonicalString /@ records;
   order = Ordering[recordKeys];
-  sortedRecords = KeyDrop[#, "SourceIndex"] & /@ records[[order]];
-  loopSourceToCanonical = Table[
-    First@FirstPosition[loopPermutation, i],
-    {i, Length[loops]}
-  ];
-  externalSourceToCanonical = Table[
-    First@FirstPosition[externalPermutation, i],
-    {i, Length[external]}
-  ];
-  propagatorSourceToCanonical = Table[
-    First@FirstPosition[order, i],
-    {i, Length[records]}
-  ];
+  sortedRecords = records[[order]];
+  loopSourceToCanonical = Ordering[loopPermutation];
+  externalSourceToCanonical = Ordering[externalPermutation];
+  propagatorSourceToCanonical = Ordering[order];
   signature = <|
     "LoopCount" -> Length[loops],
     "ExternalMomentumCount" -> Length[external],
@@ -177,7 +147,6 @@ ibpFamilyCanonicalCandidate[
     "LoopSourceToCanonical" -> loopSourceToCanonical,
     "LoopSourceSigns" -> loopSigns,
     "ExternalSourceToCanonical" -> externalSourceToCanonical,
-    "ExternalIdentities" -> externalIdentities,
     "PropagatorSourceToCanonical" -> propagatorSourceToCanonical
   |>
 ];
@@ -204,9 +173,7 @@ ibpFamilyCanonicalCoreKey[core_Association] := KeyDrop[core,
 (* These colors are invariant under signed loop permutations. They only
    partition the search; equality still uses the complete transformed core. *)
 ibpFamilyLoopColors[core_Association] := Module[{terms,loops=core["LoopMomenta"]},
-  terms=Quiet@Check[CoefficientRules[#,loops]& /@ core["Propagators"],$Failed];
-  If[terms===$Failed || !AllTrue[terms,ListQ],
-    Return[ibpFamilyEquivalenceFailure["IBPFamilyPolynomialCoordinatesRequired"]]];
+  terms=CoefficientRules[#,loops]& /@ core["Propagators"];
   Table[ibpFamilyCanonicalString@Sort@MapIndexed[
     Function[{rows,index}, {core["Cut"][[First[index]]],
       core["Prescription"][[First[index]]],core["TopSector"][[First[index]]],
@@ -225,14 +192,12 @@ ibpFamilyCanonicalDataFromCore[core_Association,externalIdentities_List] := Modu
   Do[normalized[field]=ibpFamilyCanonicalExpression /@ core[field],
     {field,{"Propagators","CutEnergyMomenta"}}];
   normalized["Dimension"]=ibpFamilyCanonicalExpression[core["Dimension"]];
-  If[!FreeQ[normalized,$Failed],Return[ibpFamilyEquivalenceFailure["IBPFamilyCanonicalAlgebraFailed"]]];
   externalPermutation=Ordering[ibpFamilyCanonicalString /@ externalIdentities];
   (* Color order must not depend on arbitrary external alias spellings. *)
   colors=ibpFamilyLoopColors[Append[normalized,"Propagators"->
     (normalized["Propagators"] /. Thread[
       core["ExternalMomenta"][[externalPermutation]] ->
       Array[ibpFamilyCanonicalExternal,Length[externalPermutation]]])]];
-  If[FailureQ[colors],Return[colors]];
   groups=SortBy[GatherBy[Range[loopCount],colors[[#]]&],colors[[First[#]]]&];
   (* Fixed external identities remove E! entirely. Enumerate only loop
      permutations within equal colors, retaining no factorial candidate table.
@@ -242,51 +207,29 @@ ibpFamilyCanonicalDataFromCore[core_Association,externalIdentities_List] := Modu
     If[level>Length[groups],
       Do[signs=1-2 IntegerDigits[mask,2,loopCount];
         candidate=ibpFamilyCanonicalCandidate[normalized,prefix,externalPermutation,signs,externalIdentities];
-        If[FailureQ[candidate],Return[candidate,Module]];
         If[best===None || OrderedQ[{candidate["CanonicalString"],best["CanonicalString"]}],best=candidate],
         {mask,0,2^loopCount-1}];Return[True]];
     group=groups[[level]];permutation=Range[Length[group]];
     While[permutation=!=None,
-      With[{result=search[level+1,Join[prefix,group[[permutation]]]]},
-        If[FailureQ[result],Return[result,Module]]];
+      search[level+1,Join[prefix,group[[permutation]]]];
       permutation=ibpFamilyNextPermutation[permutation]];
     True
   ];
-  With[{result=search[1,{}]},If[FailureQ[result],result,best]]
+  search[1,{}];
+  best
 ];
 
-ibpFamilyCanonicalIndexMap[left_List, right_List] := Table[
-  First@FirstPosition[right, left[[i]]],
-  {i, Length[left]}
-];
+ibpFamilyCanonicalIndexMap[left_List, right_List] := Ordering[right][[left]];
 
-ibpFamilyMapPowers[powers_List, indexMap_List] := Module[{mapped},
-  If[
-    Length[powers] =!= Length[indexMap] ||
-      Sort[indexMap] =!= Range[Length[indexMap]],
-    Return[$Failed, Module]
-  ];
-  mapped = ConstantArray[0, Length[powers]];
-  Do[mapped[[indexMap[[i]]]] = powers[[i]], {i, Length[powers]}];
-  mapped
-];
+ibpFamilyMapPowers[powers_List, indexMap_List] := powers[[Ordering[indexMap]]];
 
 ibpFamilyMapIntegrals[
   integrals_List,
   sourceFamily_String,
   targetFamily_String,
   indexMap_List
-] := Module[{mapped},
-  If[
-    ! AllTrue[integrals,
-      MatchQ[#, IBPIntegralIR[sourceFamily, powers_List] /;
-        Length[powers] === Length[indexMap] && AllTrue[powers, IntegerQ]] &],
-    Return[$Failed, Module]
-  ];
-  mapped = integrals /. IBPIntegralIR[sourceFamily, powers_List] :>
-    IBPIntegralIR[targetFamily, ibpFamilyMapPowers[powers, indexMap]];
-  If[! FreeQ[mapped, $Failed], $Failed, mapped]
-];
+] := integrals /. IBPIntegralIR[sourceFamily, powers_List] :>
+  IBPIntegralIR[targetFamily, ibpFamilyMapPowers[powers, indexMap]];
 
 ibpFamilyDirectionMap[
   sourceCore_Association,
@@ -319,11 +262,6 @@ ibpFamilyDirectionMap[
     targetCore["Family"],
     propagatorIndexMap
   ];
-  If[MemberQ[{mappedTargets, mappedPreferred}, $Failed],
-    Return[ibpFamilyEquivalenceFailure[
-      "IBPFamilyIntegralMapFailed"
-    ], Module]
-  ];
   <|
     "LoopMomentumRules" -> Thread[
       sourceCore["LoopMomenta"] -> (sourceCanonical["LoopSourceSigns"] *
@@ -337,20 +275,6 @@ ibpFamilyDirectionMap[
     "MappedTargets" -> mappedTargets,
     "MappedPreferredIntegrals" -> mappedPreferred
   |>
-];
-
-ibpFamilyCompareCanonicalData[
-  leftCore_Association,
-  rightCore_Association,
-  leftCanonical_Association,
-  rightCanonical_Association
-] := Module[{},
-  If[leftCanonical["CanonicalString"] =!= rightCanonical["CanonicalString"],
-    Return[ibpFamilyEquivalenceFailure[
-      "NoExactCoordinateCanonicalMatch"
-    ], Module]
-  ];
-  ibpFamilyDirectionMap[leftCore, rightCore, leftCanonical, rightCanonical]
 ];
 
 (* Reverse a signed coordinate bijection, not the syntactic Rule expression. *)

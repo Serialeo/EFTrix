@@ -6,7 +6,7 @@ ClearAll[zeroVariableIntegralAdmission, zeroVariableIntegralEvaluation, zeroVari
 
 DefineIntegralReduction["ZeroVariable", <|
   "Structure" -> <|"CoordinateRoles" -> {}|>,
-  "Priority" -> 0, "Prepare" -> zeroVariablePrepare, "Prepared" -> Association,
+  "Priority" -> 0, "Prepare" -> zeroVariablePrepare,
   "Evaluate" -> zeroVariableIntegralEvaluation|>];
 
 (* The explicit scalar kernel, or None when the integral is not of this form. *)

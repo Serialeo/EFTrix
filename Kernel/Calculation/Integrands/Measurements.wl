@@ -1,5 +1,4 @@
 ClearAll[
-  measurementParticleData,
   measurementParticleViews,
   measurementEdgeMomentum,
   measurementPropertyValue,
@@ -12,13 +11,8 @@ ClearAll[
   measurementDistinctTupleQ,
   measurementBind,
   measurementCompileExpression,
-  measurementReduce,
-  measurementStateVariables
+  measurementReduce
 ];
-
-measurementParticleData[
-  CutParticleIR[_, data_Association]
-] := data;
 
 measurementParticleViews[CutGraphIR[_, data_Association]] := MapIndexed[
   measurementParticleView[First[#2], #1] &,
@@ -38,13 +32,13 @@ measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
   "Field",
   _MomentumRoutingIR
-] := measurementParticleData[particle]["Field"];
+] := particle[[2]]["Field"];
 
 measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
   "Sector",
   _MomentumRoutingIR
-] := measurementParticleData[particle]["Sector"];
+] := particle[[2]]["Sector"];
 
 measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
@@ -52,38 +46,38 @@ measurementPropertyValue[
   routing_MomentumRoutingIR
 ] := measurementEdgeMomentum[
   routing,
-  measurementParticleData[particle]["EdgeID"]
+  particle[[2]]["EdgeID"]
 ];
 
 measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
   "Spin",
   _MomentumRoutingIR
-] := measurementParticleData[particle]["Spin"];
+] := particle[[2]]["Spin"];
 
 measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
   "SpinRepresentation",
   _MomentumRoutingIR
-] := measurementParticleData[particle]["SpinRepresentation"];
+] := particle[[2]]["SpinRepresentation"];
 
 measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
   "StateVariable",
   _MomentumRoutingIR
-] := measurementParticleData[particle]["StateVariable"];
+] := particle[[2]]["StateVariable"];
 
 measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
   "StateDomain",
   _MomentumRoutingIR
-] := measurementParticleData[particle]["StateDomain"];
+] := particle[[2]]["StateDomain"];
 
 measurementPropertyValue[
   measurementParticleView[ordinal_, particle_CutParticleIR],
   "QuantumNumbers",
   _MomentumRoutingIR
-] := measurementParticleData[particle]["QuantumNumbers"];
+] := particle[[2]]["QuantumNumbers"];
 
 measurementPropertyValue[
   view_measurementParticleView,
@@ -104,7 +98,7 @@ measurementPropertyValue[
   _MomentumRoutingIR
 ] := measurementParticleIndices[
   particleID,
-  measurementParticleData[particle]["CutIndexSignature"]
+  particle[[2]]["CutIndexSignature"]
 ];
 
 measurementParticleIndices[
@@ -180,7 +174,7 @@ measurementPredicateValue[
     routing
   ];
   If[
-    ! FreeQ[resolved, _Failure | $Failed | _UndefinedMeasurement],
+    ! FreeQ[resolved, _Failure | $Failed],
     Return[resolved]
   ];
   measurementEvaluatePredicate[resolved]
@@ -229,8 +223,8 @@ measurementEvaluatePredicate[
   MeasurementNot[value_]
 ] := Not[measurementEvaluatePredicate[value]];
 
-measurementEvaluatePredicate[predicate_] := UndefinedMeasurement[
-  "UnsupportedMeasurementPredicate",
+measurementEvaluatePredicate[predicate_] := Failure[
+  "InvalidMeasurementPredicate",
   <|"Predicate" -> HoldForm[predicate]|>
 ];
 
@@ -248,7 +242,7 @@ measurementDomain[
   values = measurementPredicateValue[predicate, #, routing] & /@ particles;
   If[
     ! VectorQ[values, BooleanQ],
-    Return[UndefinedMeasurement[
+    Return[Failure[
       "MeasurementPredicateDidNotResolve",
       <|"Predicate" -> HoldForm[predicate], "Values" -> values|>
     ]]
@@ -306,8 +300,8 @@ measurementDomain[
   Subsets[base, {size}]
 ];
 
-measurementDomain[domain_, _List, _MomentumRoutingIR] := UndefinedMeasurement[
-  "UnsupportedMeasurementDomain",
+measurementDomain[domain_, _List, _MomentumRoutingIR] := Failure[
+  "InvalidMeasurementDomain",
   <|"Domain" -> HoldForm[domain]|>
 ];
 
@@ -342,48 +336,13 @@ measurementCompileExpression[
       routing
     ] & /@ elements;
   If[
-    ! FreeQ[terms, _Failure | $Failed | _UndefinedMeasurement],
-    Return[UndefinedMeasurement[
+    ! FreeQ[terms, _Failure | $Failed],
+    Return[Failure[
       "MeasurementBodyCompilationFailed",
       <|"Domain" -> HoldForm[domain], "Terms" -> terms|>
     ]]
   ];
-  measurementReduce[operation, terms, domain]
-];
-
-measurementCompileExpression[
-  MeasurementTensor[tensorID_, arguments_List, definition_Function],
-  particles_List,
-  routing_MomentumRoutingIR
-] := Module[{compiledArguments, compiledDefinition},
-  compiledArguments =
-    measurementCompileExpression[#, particles, routing] & /@ arguments;
-  If[
-    ! FreeQ[compiledArguments, _Failure | $Failed | _UndefinedMeasurement],
-    Return[UndefinedMeasurement[
-      "MeasurementTensorArgumentCompilationFailed",
-      <|"TensorID" -> tensorID, "Arguments" -> compiledArguments|>
-    ]]
-  ];
-  compiledDefinition = definition[compiledArguments];
-  IRTensor[
-    tensorID,
-    {},
-    compiledArguments,
-    <|
-      "Role" -> "Measurement",
-      "Definition" -> compiledDefinition
-    |>
-  ]
-];
-
-measurementCompileExpression[
-  MeasurementTensor[tensorID_, arguments_List],
-  _List,
-  _MomentumRoutingIR
-] := UndefinedMeasurement[
-  "MeasurementTensorDefinitionRequired",
-  <|"TensorID" -> tensorID, "Arguments" -> arguments|>
+  measurementReduce[operation, terms]
 ];
 
 measurementCompileExpression[
@@ -413,83 +372,37 @@ measurementCompileExpression[
   routing
 ];
 
-measurementReduce[MeasurementSum, {}, _] := IRScalar[0];
+measurementReduce[MeasurementSum, {}] := IRScalar[0];
 
-measurementReduce[MeasurementSum, terms_List, _] := IRSum[terms];
+measurementReduce[MeasurementSum, terms_List] := IRSum[terms];
 
-measurementReduce[MeasurementProduct, {}, _] := IRScalar[1];
+measurementReduce[MeasurementProduct, {}] := IRScalar[1];
 
-measurementReduce[MeasurementProduct, terms_List, _] := IRProduct[terms];
+measurementReduce[MeasurementProduct, terms_List] := IRProduct[terms];
 
-measurementReduce[
-  MeasurementMinimum,
-  {},
-  domain_
-] := UndefinedMeasurement[MeasurementMinimum, domain];
-
-measurementReduce[
-  MeasurementMinimum,
-  terms_List,
-  _
-] := IRTensor[
-  "MeasurementMinimum",
-  {},
-  terms,
-  <|"Role" -> "MeasurementReduction"|>
-];
-
-measurementReduce[
-  MeasurementMaximum,
-  {},
-  domain_
-] := UndefinedMeasurement[MeasurementMaximum, domain];
-
-measurementReduce[
-  MeasurementMaximum,
-  terms_List,
-  _
-] := IRTensor[
-  "MeasurementMaximum",
-  {},
-  terms,
-  <|"Role" -> "MeasurementReduction"|>
-];
-
-measurementReduce[operation_, _List, domain_] := UndefinedMeasurement[
-  "UnsupportedMeasurementReduction",
+measurementReduce[operation_, _List] := Failure[
+  "InvalidMeasurementReduction",
   <|
-    "Operation" -> HoldForm[operation],
-    "Domain" -> HoldForm[domain]
+    "Operation" -> HoldForm[operation]
   |>
-];
-
-measurementStateVariables[expr_] := DeleteDuplicates@Cases[
-  expr,
-  state_CutStateVariable :> state,
-  Infinity
 ];
 
 CompileMeasurement[
   IdentityMeasurement[measurementID_],
-  CutGraphIR[cutGraphID_, _Association],
-  MomentumRoutingIR[routingID_, _Association]
+  CutGraphIR[_, _Association],
+  MomentumRoutingIR[_, _Association]
 ] := CompiledMeasurementIR[
   measurementID,
   <|
-    "MeasurementID" -> measurementID,
-    "CutGraphID" -> cutGraphID,
-    "MomentumRoutingID" -> routingID,
     "Expression" -> IRScalar[1],
-    "StateVariables" -> {},
-    "ParticleOrdinalsAreStructural" -> True,
     "Parameters" -> <||>
   |>
 ];
 
 CompileMeasurement[
   MeasurementOperator[measurementID_, data_Association],
-  cutGraph : CutGraphIR[cutGraphID_, _Association],
-  routing : MomentumRoutingIR[routingID_, _Association]
+  cutGraph : CutGraphIR[_, _Association],
+  routing : MomentumRoutingIR[_, _Association]
 ] := Module[{particles, expression},
   If[
     ! KeyExistsQ[data, "Expression"],
@@ -505,7 +418,7 @@ CompileMeasurement[
     routing
   ];
   If[
-    ! FreeQ[expression, _Failure | $Failed | _UndefinedMeasurement],
+    ! FreeQ[expression, _Failure | $Failed],
     Return[Failure[
       "MeasurementCompilationFailed",
       <|"MeasurementID" -> measurementID, "Expression" -> expression|>
@@ -514,12 +427,7 @@ CompileMeasurement[
   CompiledMeasurementIR[
     measurementID,
     <|
-      "MeasurementID" -> measurementID,
-      "CutGraphID" -> cutGraphID,
-      "MomentumRoutingID" -> routingID,
       "Expression" -> expression,
-      "StateVariables" -> measurementStateVariables[expression],
-      "ParticleOrdinalsAreStructural" -> True,
       "Parameters" -> Lookup[data, "Parameters", <||>]
     |>
   ]

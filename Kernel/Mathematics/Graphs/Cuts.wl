@@ -141,39 +141,24 @@ cutGraphEnumeratePartitions[
   cuttableEdgeIDs_List,
   anchors_List,
   requireConnectedBranches_?BooleanQ
-] := Module[{components, assignments},
-  If[! AllTrue[anchors, MatchQ[#, BranchAssignment[_, "T" | "AntiT"]] &],
-    Return[Failure["InvalidCutBranchAnchors", <|"Anchors" -> anchors|>], Module]
-  ];
+] := Module[{components, componentBranches, branchChoices, assignments},
   components = cutGraphSameColorComponents[forwardGraph, cuttableEdgeIDs];
-  If[
-    ContainsAll[
-      Flatten[components, 1],
-      Cases[anchors, BranchAssignment[vertexID_, _] :> vertexID]
-    ],
-    Module[{componentBranches, branchChoices},
-      componentBranches = cutGraphComponentAnchorBranch[#, anchors] & /@ components;
-      If[
-        MemberQ[componentBranches, $Failed],
-        {},
-        branchChoices = Replace[
-          componentBranches,
-          {None -> {"T", "AntiT"}, branch_ :> {branch}},
-          {1}
-        ];
-        assignments = cutGraphComponentAssignment[components, #] & /@
-          Tuples[branchChoices];
-        Select[
-          assignments,
-          cutGraphColoringAdmissibleQ[
-            forwardGraph,
-            #,
-            requireConnectedBranches
-          ] &
-        ]
-      ]
-    ],
-    {}
+  componentBranches = cutGraphComponentAnchorBranch[#, anchors] & /@ components;
+  If[MemberQ[componentBranches, $Failed], Return[{}]];
+  branchChoices = Replace[
+    componentBranches,
+    {None -> {"T", "AntiT"}, branch_ :> {branch}},
+    {1}
+  ];
+  assignments = cutGraphComponentAssignment[components, #] & /@
+    Tuples[branchChoices];
+  Select[
+    assignments,
+    cutGraphColoringAdmissibleQ[
+      forwardGraph,
+      #,
+      requireConnectedBranches
+    ] &
   ]
 ];
 
@@ -194,8 +179,6 @@ cutGraphCutLegInSeriesQ[
   vertexIDs = cutGraphVertexIDs[forwardGraph];
   t = Cases[anchors, BranchAssignment[vertexID_, "T"] :> vertexID];
   antiT = Cases[anchors, BranchAssignment[vertexID_, "AntiT"] :> vertexID];
-  If[Length[t] =!= 1 || Length[antiT] =!= 1,
-    Return[Failure["SingleTAndAntiTAnchorsRequired", <|"Anchors" -> anchors|>]]];
   edges = Append[
     ({#[[1]], cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]} & /@
       data["Edges"]),
@@ -345,15 +328,10 @@ cutGraphCanonicalizeMarking[
   assignments_List,
   marks_List
 ] := Module[
-  {data, expectedCutEdges, markedCutEdges, canonicalization, isomorphism,
+  {data, canonicalization, isomorphism,
    vertexLabels, edgeLabels, tVertices, antiTVertices, tVirtualEdges,
    antiTVirtualEdges, canonicalMarks},
   data = cutGraphForwardData[forwardGraph];
-  expectedCutEdges = Sort[#[[1]] & /@ cutGraphCrossEdges[
-    data["Edges"], assignments
-  ]];
-  markedCutEdges = Sort[Cases[marks, CutEdgeMark[edgeID_, _] :> edgeID]];
-  If[expectedCutEdges =!= markedCutEdges, Return[$Failed]];
   canonicalization = cutGraphMarkedCanonicalization[
     forwardGraph,
     markingContext,
@@ -396,7 +374,6 @@ cutGraphCanonicalizeMarking[
     "AntiTVertexLabels" -> antiTVertices,
     "TVirtualEdgeLabels" -> tVirtualEdges,
     "AntiTVirtualEdgeLabels" -> antiTVirtualEdges,
-    "CutEdgeMarks" -> canonicalMarks,
     "CutEdgeLabels" -> canonicalMarks[[All, 1]],
     "TBranchLoopOrder" -> cutGraphBranchLoopOrder[
       Cases[assignments, BranchAssignment[id_, "T"] :> id],

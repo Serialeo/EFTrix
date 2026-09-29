@@ -12,7 +12,7 @@ ClearAll[analyticExpressionScalarSymbols,
 bareAnalyticContext[tasks_List,definitions_List,conditions_List,branches_List,
     extraParameters_List] := <|
   "Parameters"->DeleteDuplicates@Join[
-    Cases[(#[[2,"Parameters","Declarations"]]&)/@tasks,
+    Cases[(#[[2,"Parameters"]]&)/@tasks,
       p:(_IRScalarParameter|_IRExternalVector):>p,Infinity],extraParameters],
   "Definitions"->DeleteDuplicates[definitions],
   "Conditions"->DeleteCases[DeleteDuplicates[conditions],True],

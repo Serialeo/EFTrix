@@ -8,21 +8,15 @@
 ClearAll[
   bareSourceCollectionData,
   bareExpandEvaluation,
-  bareEvaluationData,
   bareMatrixElementData,
   bareMatrixElementFromValidatedData,
   AssembleBareMatrixElement
 ];
 
 bareSourceCollectionData[tasks_List,retainTasks_:False] := Join[
-  <|"InputIDs"->(First/@tasks),
-    "SourceTargets"->(#[[2,"CalculationTarget"]]&/@tasks),
-    "SourceBindings"->(bareEvaluationSourceBinding/@tasks),
-    "CalculationTarget"->First[tasks][[2,"CalculationTarget"]]|>,
+  <|"SourceBindings"->(bareEvaluationSourceBinding/@tasks),
+    "RegulatorExpansion"->First[tasks][[2,"Regulators","Expansion"]]|>,
   If[TrueQ[retainTasks],<|"Tasks"->tasks|>,<||>]];
-
-bareEvaluationData[evaluations_List] :=
-  <|"Evaluations"->evaluations,"SourceBindings"->(#[[2,"Sources"]]&/@evaluations)|>;
 
 (* Every source value arrives expanded at its producing boundary. Assembly
    only truncates each Laurent polynomial at the declared orders; a value
@@ -46,13 +40,10 @@ bareExpandEvaluation[evaluation_,entries_List] := Module[
 
 bareMatrixElementData[
   sourceData_Association,
-  evaluationData_Association
+  evaluations_List
 ] := Module[
-  {evaluations,result,target,analyticContext,entries,expressions},
-
-  target=sourceData["CalculationTarget"];
-  evaluations=evaluationData["Evaluations"];
-  entries=target["RegulatorExpansion"];
+  {result,analyticContext,entries,expressions},
+  entries=sourceData["RegulatorExpansion"];
   expressions=If[entries==={},#[[2,"Expression"]]&/@evaluations,
     bareExpandEvaluation[#,entries]&/@evaluations];
   If[AnyTrue[expressions,FailureQ],Return[SelectFirst[expressions,FailureQ]]];
@@ -68,19 +59,17 @@ bareMatrixElementData[
   <|
     "Expression"->result,
     "AnalyticContext"->analyticContext,
-    "BareRegulatorStatus"->If[entries==={},"Retained","Expanded"],
-    "RegulatorExpansion"->entries,
-    "CalculationTarget"->target
+    "RegulatorExpansion"->entries
   |>
 ];
 
 bareMatrixElementFromValidatedData[
   sourceData_Association,
-  evaluationData_Association
+  evaluations_List
 ] := Module[{data},
   data=bareMatrixElementData[
     sourceData,
-    evaluationData
+    evaluations
   ];
   If[
     FailureQ[data],
@@ -97,7 +86,7 @@ AssembleBareMatrixElement[
   evaluations_List
 ] := bareMatrixElementFromValidatedData[
   bareSourceCollectionData[tasks],
-  bareEvaluationData[evaluations]
+  evaluations
 ];
 
 AssembleBareMatrixElement[___] :=

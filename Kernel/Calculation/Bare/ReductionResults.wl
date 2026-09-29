@@ -9,7 +9,7 @@ Options[ReduceBareIntegralCollection]={"ParallelWorkers"->1,"Execution"-><||>};
 
 bareReductionResult[metadata_Association,sourceData_Association,outcomes_List] :=
   BareIntegralReductionResult[Join[metadata,<|"SourceBindings"->sourceData["SourceBindings"],
-    "CalculationTarget"->sourceData["CalculationTarget"],"Outcomes"->outcomes|>]];
+    "RegulatorExpansion"->sourceData["RegulatorExpansion"],"Outcomes"->outcomes|>]];
 
 ProjectBareIntegralFamilies[assembly_BareIntegralAssemblyResult,OptionsPattern[]] := Module[
   {data=assembly[[1]],workers,context,sourceData,inputs,paused},
@@ -22,7 +22,7 @@ ProjectBareIntegralFamilies[assembly_BareIntegralAssemblyResult,OptionsPattern[]
   If[FailureQ[paused],Return[paused]];
   BareIntegralFamilyInventoryResult[Join[
     KeyTake[data,{"Request","IntegrationContext","Presentation"}],
-    <|"SourceBindings"->sourceData["SourceBindings"],"CalculationTarget"->sourceData["CalculationTarget"],
+    <|"SourceBindings"->sourceData["SourceBindings"],"RegulatorExpansion"->sourceData["RegulatorExpansion"],
       "Bindings"->paused["Bindings"],"Outcomes"->paused["Evaluations"],"Collections"->paused["Collections"]|>]]
 ];
 ProjectBareIntegralFamilies[___] := Failure["BareIntegralAssemblyResultRequired",<||>];
@@ -41,15 +41,15 @@ bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,tar
   complete=Select[data["Outcomes"],#[[2,"Kind"]]==="Value"&];
   remaining=Select[data["Outcomes"],#[[2,"Kind"]]==="Remainder"&];
   inputs=IntegralReductionInput[#[[2,"Integral"]],KeyTake[#[[2]],
-    {"Sources","CalculationTarget","AnalyticContext"}]]&/@remaining;
+    {"Sources","RegulatorExpansion","AnalyticContext"}]]&/@remaining;
   outcomes=If[inputs==={}, {},integralExecuteCollection[inputs,context,workers,target]];
   If[FailureQ[outcomes],Return[outcomes]];
   sourceData=bareReductionSourceData[data];
   If[target===IntegralReductionOutcome,
-    Return[bareReductionResult[KeyDrop[data,{"SourceBindings","CalculationTarget","Outcomes"}],
+    Return[bareReductionResult[KeyDrop[data,{"SourceBindings","RegulatorExpansion","Outcomes"}],
       sourceData,Join[complete,outcomes]]]];
   bareMatrixElementFromValidatedData[sourceData,
-    bareEvaluationData[Join[integralReductionOutcomeEvaluation/@complete,outcomes]]]
+    Join[integralReductionOutcomeEvaluation/@complete,outcomes]]
 ];
 
 ReduceBareIntegralCollection[input:(_BareIntegralFamilyInventoryResult|_BareIntegralReductionResult),OptionsPattern[]] := Module[{workers,context},

@@ -1,5 +1,4 @@
 ClearAll[scetIIWilsonEmissionRule, SCETIISemiInfiniteWilsonEmissionRule];
-Options[scetIIWilsonEmissionRule] = {"GeneratorOrdering" -> None};
 
 scetIIWilsonEmissionRule[
   ruleID_,
@@ -8,11 +7,8 @@ scetIIWilsonEmissionRule[
   direction_,
   poleSign_,
   couplingSign_,
-  OptionsPattern[]
-] := Module[{multiplicity, emissionIndex, ordering},
-  ordering = OptionValue["GeneratorOrdering"];
-  If[! MemberQ[{"Forward", "Reverse"}, ordering],
-    Return[Failure["InvalidWilsonGeneratorOrdering", <|"Ordering" -> ordering|>]]];
+  ordering_
+] := Module[{multiplicity, emissionIndex},
   multiplicity = EmissionParameter[{lineID, "Multiplicity"}];
   emissionIndex = {lineID, "EmissionIndex"};
   SourceEmissionRule[
@@ -46,8 +42,7 @@ scetIIWilsonEmissionRule[
                 EmissionIndex[emissionIndex],
                 SCETIIColorAdjointSpace
               ]
-            },
-            "Role" -> "PhysicalGaugeField"
+            }
           |>
         ]
       ],
@@ -64,9 +59,7 @@ scetIIWilsonEmissionRule[
       ],
       "IndexBindings" -> {},
       "PerturbativeOrder" -> <|"StrongCoupling" -> multiplicity|>,
-      "EFTPowerShift" -> 0,
-      "PathDirection" -> direction,
-      "PolePrescription" -> IRPolePrescription[poleSign]
+      "EFTPowerShift" -> 0
     |>
   ]
 ];
@@ -85,6 +78,6 @@ SCETIISemiInfiniteWilsonEmissionRule[ruleID_, lineID_, gaugeField_, direction_,
   pole = If[path === "Future", -1, 1];
   ordering = If[Xor[path === "Past", adjoint], "Reverse", "Forward"];
   scetIIWilsonEmissionRule[ruleID, lineID, gaugeField, direction, pole, sign,
-    "GeneratorOrdering" -> ordering]
+    ordering]
 ];
 SCETIISemiInfiniteWilsonEmissionRule[___] := Failure["ExplicitWilsonPathAndAdjointRequired", <||>];

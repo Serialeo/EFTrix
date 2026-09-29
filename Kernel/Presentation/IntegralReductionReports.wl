@@ -48,13 +48,11 @@ reductionReportRemainder[_] := Throw[Failure["UnsupportedRemainingIntegralNotati
 
 reductionReportHTML[result_BareIntegralReductionResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {data,declarations,context,index,outcomes,rows,sections,analytic,numbers,resultLabel,links,navigation},
+  {data,declarations,index,outcomes,rows,sections,numbers,resultLabel,links,navigation},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Input integrals"->inputReport|>];
   data=result[[1]];declarations=data["Presentation"];outcomes=data["Outcomes"];
-  analytic=bareMergeAnalyticContexts[#[[2,"AnalyticContext"]]&/@outcomes];
-  If[FailureQ[analytic],Return[analytic,Module]];
-  context=Join[data["IntegrationContext"],<|"AnalyticContext"->analytic|>];
-  reportInitialize[declarations,context];
+  reportInitialize[declarations,<|"IntegrationContext"->data["IntegrationContext"],
+    "AnalyticContexts"->(#[[2,"AnalyticContext"]]&/@outcomes)|>];
   index=AssociationThread[reportKey[#["ID"]]&/@data["SourceBindings"],Range[Length[data["SourceBindings"]]]];
   rows=MapIndexed[Function[{item,position},
     numbers=reductionReportIndices[item,index];
@@ -84,7 +82,6 @@ reductionReportHTML[result_BareIntegralReductionResult,inputReport_:None,overvie
 Options[WriteBareIntegralReductionReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareIntegralReductionReport[path_String,result_BareIntegralReductionResult,OptionsPattern[]] := Module[{html},
   html=reductionReportHTML[result,OptionValue["InputReport"],OptionValue["OverviewReport"]];
-  Which[FailureQ[html],html,StringQ[html],stageWriteFile[path,html,"Text"],
-    True,Failure["HumanMathematicalReportRequired",<||>]]
+  If[FailureQ[html],html,stageWriteFile[path,html,"Text"]]
 ];
 WriteBareIntegralReductionReport[___] := Failure["ExplicitPathAndBareIntegralReductionResultRequired",<||>];

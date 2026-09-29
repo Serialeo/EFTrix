@@ -54,10 +54,8 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
   {invariants,inventory,classes,items={},groups,requirements,orders,member,source,pidx,problem,records,known,
    reduction,indices,ruleData,values,conditions,forward,event,masterCounts,plan},
   invariants=ibpCommonFamilyInvariants[Lookup[prepared,"Projection"]];
-  inventory=BuildIBPFamilyInventory[invariants["Projections"]];If[FailureQ[inventory],Return[inventory]];
+  inventory=BuildIBPFamilyInventory[invariants["Projections"]];
   classes=inventory[[2,"Classes"]];
-  If[inventory[[2,"FailureRecords"]]=!={} || inventory[[2,"UnclassifiedProblems"]]=!={},
-    Return[Failure["MasterCollectionClassificationFailed",<||>]]];
   Do[
     requirements=Table[source=member["InputIndex"];pidx=member["ProjectionProblemIndex"];
       conditions=prepared[[source,"Requirements",pidx,"KinematicConditions"]]/.invariants["ForwardRules"][[source]];
@@ -133,7 +131,7 @@ ibpSourceMasterAssemblyData[context_Association,results_List,count_Integer] := M
 
 ibpSourceMasterAssembleSource[data_Association,prepared_Association] := Module[
   {reductions,values,requirements=prepared["Requirements"],member,pidx,problem,red,result,mapped,
-   projection,net,known,masterResults,remaining,ev,newData,back},
+   projection,known,masterResults,remaining,ev,newData,back},
   reductions=ConstantArray[None,Length[prepared["Reductions"]]];values=reductions;
   back=Function[{e,entry},ibpFamilySourceBackMap[e,entry["Member"],entry]/.data["InverseRules"]];
   Do[member=entry["Member"];pidx=member["ProjectionProblemIndex"];
@@ -145,8 +143,7 @@ ibpSourceMasterAssembleSource[data_Association,prepared_Association] := Module[
     known=If[ListQ[result["Result"]],result["Result"],result["Result"][[2,"Evaluations"]]];
     values[[pidx]]=Map[Function[v,FamilyIntegralEvaluationIR[v[[1]],Map[back[#,entry]&,v[[2]]]]],known],
     {entry,data["Entries"]}];
-  net=ibpSourceNetProjection[prepared["Projection"],reductions];If[FailureQ[net],Return[net,Module]];
-  {projection,newData}=net;
+  {projection,newData}=ibpSourceNetProjection[prepared["Projection"],reductions];
   masterResults=Table[pidx=First@FirstPosition[First/@prepared["Projection"][[2,"Problems"]],problem[[1]]];
     known=ibpMapKnownEvaluations[problem,newData[[j]],values[[pidx]],requirements[[pidx]]];
     If[FailureQ[known],Return[known,Module]];

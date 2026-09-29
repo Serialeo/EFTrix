@@ -2,7 +2,6 @@
    the coefficients needed to reconstruct the source integral. *)
 
 ClearAll[ibpIntegralMonomialFactorQ,ibpNonzeroIntegralMonomials,
-  ibpProjectionIneligible,
   ibpMergeParameterIntegralBindings,
   ibpProjectionParameterTerms,
   ibpProjectionComponentData,
@@ -15,27 +14,13 @@ ClearAll[ibpIntegralMonomialFactorQ,ibpNonzeroIntegralMonomials,
   BuildIBPFamilyProjection
 ];
 
-ibpProjectionIneligible[tag_String, data_Association : <||>] :=
-  loopScalarFailure[tag, data];
-
 ibpMergeParameterIntegralBindings[None, binding_] := binding;
 ibpMergeParameterIntegralBindings[binding_, None] := binding;
 ibpMergeParameterIntegralBindings[
   left_Association,
   right_Association
 ] := Module[{variables, properties},
-  If[left["Properties"]["Measure"] =!= right["Properties"]["Measure"],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionParameterMeasureMismatch"
-    ], Module]
-  ];
   variables = Join[left["Variables"], right["Variables"]];
-  If[! DuplicateFreeQ[variables],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionDuplicateFeynmanParameter",
-      <|"Variables" -> variables|>
-    ], Module]
-  ];
   properties = <|
     "VariableDimensions" -> Join[
       left["Properties"]["VariableDimensions"],
@@ -56,35 +41,9 @@ ibpMergeParameterIntegralBindings[
   |>
 ];
 
-ibpProjectionParameterTerms[combination_, markers_List] := Module[
-  {rules, invalid},
-  (* CoefficientRules can leave a non-polynomial marker inside a coefficient. *)
-  If[markers =!= {} && ! PolynomialQ[combination, markers],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionParameterComponentDecompositionFailed"
-    ], Module]
-  ];
-  rules = If[markers === {},
-    {{} -> combination},
-    Quiet@Check[CoefficientRules[combination, markers], $Failed]
-  ];
-  If[rules === $Failed || ! ListQ[rules],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionParameterComponentDecompositionFailed"
-    ], Module]
-  ];
-  rules = Select[rules, Last[#] =!= 0 &];
-  invalid = SelectFirst[rules,
-    Function[rule, ! AllTrue[First[rule], MemberQ[{0, 1}, #] &]],
-    Missing["NotFound"]
-  ];
-  If[! MissingQ[invalid],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionParameterMarkerPowerUnsupported",
-      <|"Powers" -> First[invalid]|>
-    ], Module]
-  ];
-  rules
+ibpProjectionParameterTerms[combination_, markers_List] := Select[
+  If[markers === {}, {{} -> combination}, CoefficientRules[combination, markers]],
+  Last[#] =!= 0 &
 ];
 
 ibpProjectionComponentData[
@@ -93,15 +52,13 @@ ibpProjectionComponentData[
   bindings_List,
   parameterData_List
 ] := Module[
-  {markers, distinctCombinations, decompositions, termsByCombination, failure,
+  {markers, distinctCombinations, decompositions, termsByCombination,
    components = {}, powers, coefficient, selected, merged},
   markers = Lookup[parameterData, "Marker", {}];
   (* Parameter terms depend on the combination and its markers. External
      factors and existing parameter bindings still belong to each source. *)
   distinctCombinations = DeleteDuplicates[combinations];
   decompositions = ibpProjectionParameterTerms[#, markers] & /@ distinctCombinations;
-  failure = SelectFirst[decompositions, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure, Module]];
   termsByCombination = AssociationThread[distinctCombinations, decompositions];
   Do[
     Do[
@@ -113,7 +70,6 @@ ibpProjectionComponentData[
         bindings[[i]],
         Lookup[selected, "ParameterIntegral", {}]
       ];
-      If[FailureQ[merged], Return[merged, Module]];
       AppendTo[components, <|
         "ExternalFactor" -> externalFactors[[i]],
         "IntegralCombination" -> coefficient,
@@ -162,7 +118,7 @@ ibpProjectionIndependentLoopBlockData[
   {
     loops, external, propagators, count, family, targets, preferred,
     integralRows, supports, activeIndices, activeSupports, edges, blocks,
-    lineBlocks, dropped, descriptors = {}, block, indices, blockLoops,
+    lineBlocks, descriptors = {}, block, indices, blockLoops,
     coordinates, prescribed, quadraticPrescribed, quadraticSigns,
     targetPrescription, flips, newFamily, newData, newTargets, newPreferred,
     newSymbolic, cutEnergy, oldIntegrals, rules,
@@ -177,9 +133,6 @@ ibpProjectionIndependentLoopBlockData[
   preferred = data["PreferredIntegrals"];
   integralRows = Join[targets, preferred] /.
     IBPIntegralIR[family, row_List] :> row;
-  If[! AllTrue[integralRows, ListQ[#] && Length[#] === count &],
-    Return[<|"Problems" -> {problem}, "Rules" -> {}|>, Module]
-  ];
   supports = ibpProjectionLoopSupport[#, loops] & /@ propagators;
   activeIndices = Select[
     Range[count],
@@ -216,10 +169,6 @@ ibpProjectionIndependentLoopBlockData[
       ]
     ],
     supports
-  ];
-  dropped = Flatten@Position[lineBlocks, 0];
-  If[Intersection[activeIndices, dropped] =!= {},
-    Return[<|"Problems" -> {problem}, "Rules" -> {}|>, Module]
   ];
   Do[
     block = blocks[[blockIndex]];
@@ -436,9 +385,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     parameterDimensions, dimensionSymbols, kinematicParameters,
     kinematicDimensions,
     problems, blockFactorization, projection,
-    projectionValidation,
     branchConditions, externalMomenta, familyPolynomials,
-    boundaryWeights,
     cutBases, cutMomenta, invariants
   },
   sourceID = input["SourceBinding"]["ID"];
@@ -521,7 +468,7 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     loopIntegrand, loops, loopSymbols, externalRecords, uVariables, projectionInput,
     cutBases, cutMomenta, precomputedSymbolicData
   ];
-  If[FailureQ[denominatorRecords], Return[denominatorRecords, Module]];
+  If[denominatorRecords === None || FailureQ[denominatorRecords], Return[denominatorRecords, Module]];
   decompositionData = ibpFamilyDecomposeDenominators[
     markedComponentIntegrands,
     loops,
@@ -532,14 +479,8 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     scalarRules,
     componentMarkers
   ];
-  If[FailureQ[decompositionData], Return[decompositionData, Module]];
+  If[decompositionData === None || FailureQ[decompositionData], Return[decompositionData, Module]];
   rawSubfamilies = decompositionData["Subfamilies"];
-  (* The decomposition checks the zero-kernel boundary before returning an empty list. *)
-  If[! ListQ[rawSubfamilies],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionNonemptySubfamilyDecompositionRequired"
-    ], Module]
-  ];
   (* Integral labels distinguish subfamilies within this projection. Reduction
      results are bound to the complete problem definition and target set. *)
   subfamilies = MapIndexed[
@@ -601,11 +542,6 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     componentMarkers,
     0
   ];
-  If[! FreeQ[componentCombinations, Alternatives @@ componentMarkers],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionComponentMarkerEliminationFailed"
-    ], Module]
-  ];
   decompositionParameters = Lookup[
     decompositionData, "ParameterIntegrals", {}
   ];
@@ -616,7 +552,6 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     parameterBindings,
     decompositionParameters
   ];
-  If[FailureQ[components], Return[components, Module]];
   components = DeleteCases[
     components, KeyValuePattern["IntegralCombination" -> 0]
   ];
@@ -632,18 +567,9 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     Flatten[Lookup[decompositionParameters, "Assumptions", {}], 1]
   ];
   dimension = coefficientDomainToOrdinary[input["Integration"]["Dimension"]];
-  If[MissingQ[dimension],
-    Return[ibpProjectionIneligible[
-      "IBPProjectionDimensionUnsupported",
-      <|"Dimension" -> HoldForm[input["Integration"]["Dimension"]]|>
-    ], Module]
-  ];
   externalMomenta = loopScalarExternalBackendMomenta[externalRecords];
-  boundaryWeights = Lookup[
-    decompositionData["BoundaryValueWeights"], "Weight", {}
-  ];
   excludedSymbols = Join[
-    loopSymbols, externalMomenta, boundaryWeights, parameterMarkers
+    loopSymbols, externalMomenta, parameterMarkers
   ];
   familyPolynomials = Flatten[
     (#["FamilyData"]["ProblemPolynomials"] &) /@ subfamilies,
@@ -664,12 +590,11 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
     Complement[parameters, Join[
       Lookup[invariants, "Value", {}], Keys[extraParameterDimensions]
     ]], projectionInput];
-  If[AssociationQ[parameterDimensions],
-    parameterDimensions = Join[parameterDimensions,
-      AssociationThread[Lookup[invariants, "Value", {}],
-        Lookup[invariants, "MassDimension", {}]],
-      extraParameterDimensions]];
   If[FailureQ[parameterDimensions], Return[parameterDimensions, Module]];
+  parameterDimensions = Join[parameterDimensions,
+    AssociationThread[Lookup[invariants, "Value", {}],
+      Lookup[invariants, "MassDimension", {}]],
+    extraParameterDimensions];
   dimensionSymbols = Select[parameters, ! FreeQ[dimension, #] &];
   kinematicParameters = Select[parameters, ! MemberQ[dimensionSymbols, #] &];
   kinematicDimensions = KeyTake[parameterDimensions, kinematicParameters];
@@ -695,21 +620,9 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
         cutEnergyMomenta = ConstantArray[0, Length[cut]];
         Do[
           If[cut[[i]] === 1,
-            If[i > Length[active],
-              Return[ibpProjectionIneligible[
-                "IBPProjectionCutAuxiliaryLine",
-                <|"Family" -> subfamily["Family"], "Index" -> i|>
-              ], Module]
-            ];
             base = denominatorRecords[[active[[i]], "SourceBase"]];
             If[MatchQ[base,_IRScalarPropagatorDenominator],Continue[]];
             position = FirstPosition[cutBases, base, Missing["NotFound"]];
-            If[MissingQ[position],
-              Return[ibpProjectionIneligible[
-                "IBPProjectionCutSourceMismatch",
-                <|"Family" -> subfamily["Family"], "Index" -> i|>
-              ], Module]
-            ];
             loopPosition = loopScalarVectorBackendExpression[
               cutMomenta[[First[position]]], loops, loopSymbols, externalRecords
             ];
@@ -759,7 +672,6 @@ ibpFamilyProjection[input_Association, context_Association] := Module[
       "Problems" -> problems,
       "Components" -> components,
       "FamilyMeasure" -> "MinkowskiDMeasure",
-      "BoundaryValueWeights" -> decompositionData["BoundaryValueWeights"],
       "ExternalKinematics" -> Join[
         Thread[Lookup[invariants, "Value", {}] -> Lookup[invariants, "Expression", {}]],
         (#1["BackendMomentum"] -> canonicalizeIR[IRProduct[{

@@ -8,7 +8,7 @@ ClearAll[linearMomentumConstraintsPrepare, linearMomentumConstraintsMomentum,
 
 DefineIntegralReduction["LinearMomentumConstraints", <|
   "Priority" -> 6, "Prepare" -> linearMomentumConstraintsPrepare,
-  "Prepared" -> Association, "Evaluate" -> linearMomentumConstraintsEvaluate|>];
+  "Evaluate" -> linearMomentumConstraintsEvaluate|>];
 
 linearMomentumConstraintsPrepare[input_Association, _Association] := Module[{value},
   Do[value = linearMomentumConstraintsMomentum[input, record];
@@ -118,11 +118,10 @@ linearMomentumConstraintsMomentum[input_Association, record_Association] := Modu
         m : IRTensor["DifferentialMomentumMeasure", {}, {p_}, _Association] /;
           MemberQ[momenta, p] :> m, Infinity]],
       "SupportFactors" -> (ReduceLorentzAlgebraIR[# /. replacement /. momentum -> solution] & /@ support),
-      "DeclaredSubintegrals" -> DeleteDuplicates@Cases[reduced, _IRDeclaredIntegral, {0, Infinity}],
-      "OnShellParameterization" -> Select[Lookup[integration, "OnShellParameterization", {}], FreeQ[#, momentum] &]|>],
+      "DeclaredSubintegrals" -> DeleteDuplicates@Cases[reduced, _IRDeclaredIntegral, {0, Infinity}]|>],
     "ResidualConstraints" -> residual,
     "ConstraintReduction" -> Join[input["ConstraintReduction"],
-      <|"OriginalConstraints" -> residual, "ResidualConstraints" -> residual|>],
+      <|"ResidualConstraints" -> residual|>],
     "MomentumBases" -> Map[Select[#, MemberQ[momenta, #[[2]]] &] &, input["MomentumBases"]]|>];
   <|"Remainder" -> remaining|>
 ];
