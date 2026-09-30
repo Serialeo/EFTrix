@@ -1,13 +1,15 @@
 (* A mathematical module returns a value or the actual remaining integral.
    Result construction and scheduling stay at this boundary. Work records
    contain compact provenance, never a request context copy. *)
-ClearAll[IntegralReductionValue,IntegralReductionRemainder,
+ClearAll[IntegralReductionValue,IntegralReductionRemainder,IntegralReductionMasterCombination,
   integralReductionOrigin,integralReductionAddContext,
   integralReductionAssemble,integralReductionAssembleRepresentation,integralReductionFinish,integralReductionSelectRemainder,
   integralReductionRemainderOrigin,integralExecuteReduction];
 
 IntegralReductionValue[expression_] := IntegralReductionValue[expression,<||>];
 IntegralReductionRemainder[integral_] := IntegralReductionRemainder[integral,<||>];
+IntegralReductionMasterCombination[combination_IBPMasterCombinationIR] :=
+  IntegralReductionMasterCombination[combination,<||>];
 $integralReductionWorkPath={};
 $integralReductionContinuation=None;
 $integralReductionContinueOutcomes=False;
@@ -115,6 +117,10 @@ integralReductionFinish[result_,target_Symbol,context_Association,origin_Associa
       integralEvaluateMethod[result[[1]],target,context,updated],
       $integralReductionContinuation[result[[1]],target,context,updated]]]];
   If[target===BareIntegralEvaluationIR,
+    If[MatchQ[value,_IntegralReductionMasterCombination],
+      Return[If[$integralReductionContinuation===None,
+        integralEvaluateMethod[value[[1]],target,context,origin],
+        $integralReductionContinuation[value[[1]],target,context,origin]]]];
     Return[integralReductionAssemble[value,origin,name]]];
   integralReductionAssembleRepresentation[target,value,origin]
 ];

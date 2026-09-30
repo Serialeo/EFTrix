@@ -633,13 +633,15 @@ EFTrix`BareIntegralReductionResult /: MakeBoxes[
 ] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
   InterpretationBox[ToBoxes[Panel[Column[{
     Style["Integral reduction",Bold],
-    Row[{"Analytic values: ",Count[kinds,"Value"],"; remaining integrals: ",Count[kinds,"Remainder"]}]
+    Row[{"IBP master combinations: ",Count[kinds,"MasterCombination"],
+      "; analytic values: ",Count[kinds,"Value"],"; remaining integrals: ",Count[kinds,"Remainder"]}]
   }]],StandardForm],object,Editable->False]
 ];
 EFTrix`BareIntegralReductionResult /: Format[
   EFTrix`BareIntegralReductionResult[data_Association],OutputForm
 ] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
-  "Integral reduction: "<>ToString[Count[kinds,"Value"]]<>" analytic values, "<>
+  "Integral reduction: "<>ToString[Count[kinds,"MasterCombination"]]<>" IBP master combinations, "<>
+    ToString[Count[kinds,"Value"]]<>" analytic values, "<>
     ToString[Count[kinds,"Remainder"]]<>" remaining integrals."];
 
 EFTrix`BareMatrixElementResult /: MakeBoxes[

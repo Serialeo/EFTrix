@@ -6,7 +6,7 @@ ClearAll[ibpSourceMasterEvaluationPrepare,ibpSourceMasterEvaluationEvaluate,
   ibpSourceMasterCollectionContinue,ibpSourceMasterAssembleSource,
   ibpSourceMasterExhaustedKey,ibpSourceMasterExhaustedWork];
 DefineIntegralReduction["IBPSourceMasterEvaluation",<|
-  "Input"->IBPSourceEvaluationRemainderIR,"Priority"->50,
+  "Input"->IBPMasterCombinationIR,"Priority"->50,
   "Prepare"->ibpSourceMasterEvaluationPrepare,"Evaluate"->ibpSourceMasterEvaluationEvaluate,
   "Collection"-><|"Prepare"->ibpSourceMasterCollectionPrepare,
     "Evaluate"->ibpSourceMasterCollectionEvaluate,"Continue"->ibpSourceMasterCollectionContinue,
@@ -20,10 +20,10 @@ ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_]
   ibpSourceMasterExhaustedWork[ibpMasterWorkKey[problem,reduction,
     SortBy[known,ibpMasterEvaluationIntegral],requirements,execution,ibpMasterEvaluatorDefinitions[]]];
 
-ibpSourceMasterEvaluationPrepare[input_IBPSourceEvaluationRemainderIR,context_Association] := Module[
+ibpSourceMasterEvaluationPrepare[input_IBPMasterCombinationIR,context_Association] := Module[
   {data=input[[2]],execution=KeyTake[context,{"IBPBackend","AnalyticBackend"}],net,requirements,known,entries},
   If[!KeyExistsQ[execution,"AnalyticBackend"],Return[None]];
-  If[AllTrue[data["MasterResults"],ListQ[#] || (AssociationQ[#[[2,"ExpansionOrders"]]] && integralUnresolvedWorkQ[
+  If[data["MasterResults"]=!={} && AllTrue[data["MasterResults"],ListQ[#] || (AssociationQ[#[[2,"ExpansionOrders"]]] && integralUnresolvedWorkQ[
       ibpSourceMasterExhaustedKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
         KeyTake[#[[2]],{"Normalization","KinematicConditions","RegulatorExpansion","ExpansionOrders"}],
         execution]])&],Return[None]];
@@ -32,23 +32,25 @@ ibpSourceMasterEvaluationPrepare[input_IBPSourceEvaluationRemainderIR,context_As
      its own producing boundary, not again on every continuation. *)
   net={data["Projection"],data["Reductions"]};
   known=Table[With[{old=First@FirstPosition[First/@data["Projection"][[2,"Problems"]],p[[1]]]},
-    If[ListQ[data["MasterResults"][[old]]],data["MasterResults"][[old]],data["MasterResults"][[old,2,"Evaluations"]]]],
+    If[data["MasterResults"]==={}, {},
+      If[ListQ[data["MasterResults"][[old]]],data["MasterResults"][[old]],data["MasterResults"][[old,2,"Evaluations"]]]]],
     {p,net[[1,2,"Problems"]]}];
-  entries=data["RemainingIntegralData"]["Regulators"]["Expansion"];
+  entries=data["SourceIntegrationData"]["Regulators"]["Expansion"];
   requirements=Table[With[{old=First@FirstPosition[First/@data["Projection"][[2,"Problems"]],p[[1]]]},
     <|"Normalization"->data["Projection"][[2,"FamilyMeasure"]],"KinematicConditions"->
-      If[ListQ[data["MasterResults"][[old]]],DeleteDuplicates@Flatten[#[[2,"KinematicConditions"]]&/@known[[i]],1],
-        data["MasterResults"][[old,2,"KinematicConditions"]]],
+      If[data["MasterResults"]==={},data["KinematicConditions"][[i]],
+        If[ListQ[data["MasterResults"][[old]]],DeleteDuplicates@Flatten[#[[2,"KinematicConditions"]]&/@known[[i]],1],
+          data["MasterResults"][[old,2,"KinematicConditions"]]]],
       "RegulatorExpansion"->entries,
       (* A deeper request already recorded by source completion is kept. *)
       "ExpansionOrders"->Merge[{ibpMasterExpansionOrders[net[[1,2,"Components"]],
           ibpRequiredMasters[p,net[[2,i]]],entries],
-        If[ListQ[data["MasterResults"][[old]]] ||
+        If[data["MasterResults"]==={} || ListQ[data["MasterResults"][[old]]] ||
             !AssociationQ[data["MasterResults"][[old,2,"ExpansionOrders"]]],<||>,
           data["MasterResults"][[old,2,"ExpansionOrders"]]]},Merge[#,Max]&]|>],
     {i,Length[net[[2]]]},{p,{net[[1,2,"Problems",i]]}}];
   Join[<|"Projection"->net[[1]],"Reductions"->net[[2]],"Known"->known,
-    "Requirements"->Flatten[requirements,1],"Execution"->execution|>,KeyTake[data,{"RemainingIntegralData"}]]
+    "Requirements"->Flatten[requirements,1],"Execution"->execution|>,KeyTake[data,{"SourceIntegrationData"}]]
 ];
 
 ibpSourceMasterCollectionPrepare[prepared_List] := Module[
@@ -158,10 +160,10 @@ ibpSourceMasterAssembleSource[data_Association,prepared_Association] := Module[
         requirements[[pidx]],prepared["Execution"]]];ev],
     {j,Length[newData]},{problem,{projection[[2,"Problems",j]]}}];masterResults=Flatten[masterResults,1];
   If[FreeQ[masterResults,_IBPMasterEvaluationRemainderIR,{1}],
-    ibpFinishSourceEvaluation[projection,newData,masterResults,prepared["RemainingIntegralData"]],
-    IntegralReductionRemainder[IBPSourceEvaluationRemainderIR[{projection[[1,1]],"IBPSourceEvaluationRemainder"},<|
+    ibpFinishSourceEvaluation[projection,newData,masterResults,prepared["SourceIntegrationData"]],
+    IntegralReductionRemainder[IBPMasterCombinationIR[{projection[[1,1]],"IBPMasterCombination"},<|
       "Projection"->projection,"Reductions"->newData,"MasterResults"->masterResults,
-      "RemainingIntegralData"->prepared["RemainingIntegralData"]|>]]]
+      "SourceIntegrationData"->prepared["SourceIntegrationData"]|>]]]
 ];
 
 ibpSourceMasterEvaluationEvaluate[prepared_Association] := integralWithEvaluationScope[Module[{collection,results},

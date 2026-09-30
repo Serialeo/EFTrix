@@ -2,9 +2,8 @@
    loop momenta and reverse-unitarity cut momenta. The integral is projected
    exactly onto polynomial families, each family is reduced by an explicitly
    configured compatible backend, and the
-   resulting masters enter the structure-driven analytic evaluator registry.
-   Complete values are reassembled immediately; unsupported masters remain an
-   exact source-level mathematical remainder. *)
+   resulting masters define a completed exact source combination. Analytic
+   evaluation of this combination is a separate mathematical operation. *)
 
 ClearAll[
   ibpReductionPrepare,
@@ -55,7 +54,7 @@ ibpReductionPrepareRepresentation[input_Association,context_Association,liftPowe
     "Projection" -> projection,
     "Backend" -> context["IBPBackend"],
     "Conditions" -> conditions,
-    "RemainingIntegralData" -> ibpSourceRemainingIntegralData[data["Input"]]
+    "SourceIntegrationData" -> ibpSourceIntegrationData[data["Input"]]
   |>
 ];
 
@@ -128,7 +127,7 @@ ibpReductionAssemblyData[context_Association,results_List,count_Integer] := Modu
 ];
 
 ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
-  {reductions,member,problem,rules,masters,red,projection,pairs,masterResults,requirements,remainder},
+  {reductions,member,problem,rules,masters,red,projection,pairs,conditions,combination},
   reductions=ConstantArray[None,Length[prepared["Projection"][[2,"Problems"]]]];
   Do[member=entry["Member"];
     problem=prepared["Projection"][[2,"Problems",member["ProjectionProblemIndex"]]];
@@ -139,22 +138,13 @@ ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
     reductions[[member["ProjectionProblemIndex"]]]=red,
     {entry,data["Entries"]}];
   {projection,pairs}=ibpSourceNetProjection[prepared["Projection"],reductions];
-  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},{},prepared["RemainingIntegralData"]],Module]];
-  masterResults=MapThread[Function[{p,r},
-    masters=ibpRequiredMasters[p,r];
-    requirements=ibpMasterEvaluationConditions[p,<|"Normalization"->projection[[2,"FamilyMeasure"]],
-      "KinematicConditions"->prepared["Conditions"][[First@FirstPosition[First/@prepared["Projection"][[2,"Problems"]],p[[1]]]]]|>];
-    IBPMasterEvaluationRemainderIR[{p[[1]],"IBPMasterEvaluationRemainder"},<|
-      "Problem"->p,"Reduction"->r,"Evaluations"->{},"RemainingMasters"->masters,
-      "Normalization"->requirements["Normalization"],"KinematicConditions"->requirements["KinematicConditions"],
-      "RegulatorExpansion"->prepared["RemainingIntegralData"]["Regulators"]["Expansion"],
-      "ExpansionOrders"->ibpDeferredMasterExpansionOrders[projection[[2,"Components"]],masters,
-        prepared["RemainingIntegralData"]["Regulators"]["Expansion"]]|>]],
-    {projection[[2,"Problems"]],pairs}];
-  remainder=IBPSourceEvaluationRemainderIR[{projection[[1,1]],"IBPSourceEvaluationRemainder"},<|
-    "Projection"->projection,"Reductions"->pairs,"MasterResults"->masterResults,
-    "RemainingIntegralData"->prepared["RemainingIntegralData"]|>];
-  IntegralReductionRemainder[remainder]
+  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},{},prepared["SourceIntegrationData"]],Module]];
+  conditions=prepared["Conditions"][[First@FirstPosition[
+    First/@prepared["Projection"][[2,"Problems"]],#[[1]]]]]&/@projection[[2,"Problems"]];
+  combination=IBPMasterCombinationIR[{projection[[1,1]],"IBPMasterCombination"},<|
+    "Projection"->projection,"Reductions"->pairs,"MasterResults"->{},"KinematicConditions"->conditions,
+    "SourceIntegrationData"->prepared["SourceIntegrationData"]|>];
+  IntegralReductionMasterCombination[combination]
 ];
 
 (* Direct single-integral calls use exactly the same mathematical operations. *)

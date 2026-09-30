@@ -130,6 +130,9 @@ phaseSpaceCutBasisMomenta[data_Association] := DeleteDuplicates@Cases[
 phaseSpaceMomentumName[IRMomentum[IRDummyMomentum[name_String], _]] :=
   Last[StringSplit[name, "."]];
 
+phaseSpaceMomentumName[IRMomentum[IRDummyMomentum[name_Integer], _]] :=
+  ToString[name];
+
 phaseSpaceMomentumName[IRMomentum[IRDummyMomentum[name_List], _]] :=
   StringJoin[ToString /@ Flatten[name]];
 
@@ -349,7 +352,7 @@ phaseSpaceInsertOuterMomenta[data_Association, expression_, combinations_List] :
     With[{candidates = Select[cuts, MemberQ[total, #] && ! MemberQ[singles, #] &]},
       If[candidates =!= {},
         eliminated = Last[candidates];
-        transfer = IRMomentum[IRDummyMomentum[{"Transfer", phaseSpaceMomentumName /@ total}],
+        transfer = IRMomentum[IRDummyMomentum[{"Transfer", total[[All, 1, 1]]}],
           eliminated[[2]]];
         others = DeleteCases[total, eliminated];
         AppendTo[transfers, <|"Momentum" -> transfer, "Components" -> total,

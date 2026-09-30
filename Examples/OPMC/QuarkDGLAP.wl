@@ -8,7 +8,8 @@
      Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume reduction.wxf [workers] [stageDirectory]
 
    Get loads the declarations without starting a calculation. Stages are
-   written to a new Stages/Order<order>/<time> directory unless supplied. *)
+   written to Stages/Order<order>/ unless supplied. Each invocation replaces
+   its output directory; assembly and resume inputs are read first. *)
 
 Needs["EFTrix`"];
 Needs["EFTrix`Physics`SCETII`"];
@@ -206,6 +207,7 @@ OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := CalculationRequest[
   "OPMC.QuarkDGLAP.Bare",
   <|
     "LoopOrder" -> order,
+    "Goal" -> "IBPMasterCombination",
     "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
     "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator},
     (* The analytic rapidity exponent is expanded first at fixed D. *)
@@ -263,28 +265,17 @@ OPMCQuarkDGLAPExampleDirectory = DirectoryName[$InputFileName];
 OPMCQuarkDGLAPParseCount[text_String] :=
   If[StringMatchQ[text,DigitCharacter..],FromDigits[text],Failure["NonNegativeIntegerArgumentRequired",<|"Value"->text|>]];
 
-OPMCQuarkDGLAPStageDirectory[order_Integer,path_:Automatic] := Module[{directory,root,created},
-  If[path=!=Automatic,
-    directory=ExpandFileName[path];
-    If[!DirectoryQ[directory],
-      created=Quiet@Check[CreateDirectory[directory,CreateIntermediateDirectories->True],$Failed];
-      If[!StringQ[created] && !DirectoryQ[directory],
-        Return[Failure["StageDirectoryCreationFailed",<|"Directory"->directory|>]]]];
-    If[FileNames["*",directory]=!={},
-      Return[Failure["StageDirectoryNotEmpty",<|"Directory"->directory|>]]];
-    Return[directory]];
-  root=FileNameJoin[{OPMCQuarkDGLAPExampleDirectory,"Stages","Order"<>ToString[order]}];
-  If[!DirectoryQ[root],
-    created=Quiet@Check[CreateDirectory[root,CreateIntermediateDirectories->True],$Failed];
-    If[!StringQ[created] && !DirectoryQ[root],
-      Return[Failure["StageDirectoryCreationFailed",<|"Directory"->root|>]]]];
-  While[True,
-    directory=FileNameJoin[{root,DateString[{"Year","-","Month","-","Day","T","Hour","Minute","Second"}]}];
-    If[FileExistsQ[directory],Pause[1];Continue[]];
-    created=Quiet@Check[CreateDirectory[directory],$Failed];
-    If[StringQ[created],Return[directory]];
-    If[!DirectoryQ[directory],Return[Failure["StageDirectoryCreationFailed",<|"Directory"->directory|>]]];
-    Pause[1]]
+OPMCQuarkDGLAPStageDirectory[order_Integer,path_:Automatic] := Module[{directory,created,cleaned},
+  directory=If[path===Automatic,
+    FileNameJoin[{OPMCQuarkDGLAPExampleDirectory,"Stages","Order"<>ToString[order]}],
+    ExpandFileName[path]];
+  If[DirectoryQ[directory],
+    cleaned=Quiet@Check[DeleteDirectory[directory,DeleteContents->True];True,False];
+    If[!TrueQ[cleaned],
+      Return[Failure["StageDirectoryCleanupFailed",<|"Directory"->directory|>]]]];
+  created=Quiet@Check[CreateDirectory[directory,CreateIntermediateDirectories->True],$Failed];
+  If[StringQ[created],directory,
+    Failure["StageDirectoryCreationFailed",<|"Directory"->directory|>]]
 ];
 
 OPMCQuarkDGLAPGenerateGraphs[order_Integer,executables_Association] := Module[{qgrafDirectory,result},
@@ -312,8 +303,8 @@ With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
   If[! MissingQ[scriptPosition] &&
       ExpandFileName[$CommandLine[[First[scriptPosition] + 1]]] === ExpandFileName[$InputFileName],
 Module[
-  {arguments,order,workers,executables,formDirectory,kiraDirectory,analyticDirectory,
-   input,result,summary,execution,stageDirectory,resume,logDirectory,written,
+  {arguments,order,workers,executables,formDirectory,kiraDirectory,
+   input,result,summary,execution,stageDirectory,resume,written,
    graphLinks,assemblyLinks},
   arguments = Drop[$CommandLine, First[scriptPosition] + 1];
   executables = EFTrixRuntime`$Configuration["Executables"];
@@ -394,20 +385,16 @@ Module[
   stageDirectory=OPMCQuarkDGLAPStageDirectory[order,
     If[Length[arguments]>=3,arguments[[3]],Automatic]];
   If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
-  logDirectory=FileNameJoin[{stageDirectory,"Logs"}];
-  If[!DirectoryQ[logDirectory],CreateDirectory[logDirectory]];
-  Print["Master logs: ",logDirectory];
   If[!resume,
   input = OPMCQuarkDGLAPGenerateGraphs[order,executables];
   If[FailureQ[input], Print[input]; Exit[1]];
   Print["Forward graphs: ", Length[input[[1, "ForwardGraphs"]]],
     "  cuts: ", Length[input[[1, "CutGraphs"]]]],
-  Print["Resume reduction: ",Count[input[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Value"],
+  Print["Resume reduction: ",Count[input[[1,"Outcomes"]],o_/;MemberQ[{"Value","MasterCombination"},o[[2,"Kind"]]]],
     " completed, ",Count[input[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]," remaining"]];
 
   formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
-  analyticDirectory = CreateDirectory[];
   execution = <|
       "CliffordBackend" -> FORMBackend["5.0.2", <|
         "Executable" -> executables["FORM"], "Flavor" -> "FORM",
@@ -415,30 +402,23 @@ Module[
       "IBPBackend" -> KiraBackend["3.1", <|
         "Executable" -> executables["Kira"],
         "FermatExecutable" -> executables["Fermat"],
-        "JobDirectory" -> kiraDirectory, "Parallel" -> workers,
-        "FireFlyRevision" -> "kira-3.1-subproject"|>],
-      "AnalyticBackend" -> WolframAnalyticBackend[ToString[$VersionNumber, InputForm], <|
-        "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"],
-          {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls",
-            "HPL", "HypExp", "PolyLogTools"}],
-        "WolframKernel" -> executables["WolframKernel"],
-        "JobDirectory" -> analyticDirectory,"LogDirectory"->logDirectory|>]|>;
+        "JobDirectory" -> kiraDirectory, "Parallel" -> 1,
+        "FireFlyRevision" -> "kira-3.1-subproject"|>]|>;
   result = WithCleanup[
     WithExecutionSession[<|"ParallelWorkers" -> workers|>,
       If[resume,
         CalculateBareMatrixElement[input,
-          KeyTake[execution, {"IBPBackend", "AnalyticBackend"}],
+          KeyTake[execution, {"IBPBackend"}],
           "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers],
         CalculateBareMatrixElement[input,
           Join[<|"LightConeFrame" -> SCETIILightConeBasis,
               "SquaredDistance" -> OPMCSquaredImpactParameter|>,
-            KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
+            KeyTake[execution, {"IBPBackend"}]],
           "CliffordBackend" -> execution["CliffordBackend"],
           "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers]
       ]],
     DeleteDirectory[formDirectory, DeleteContents -> True];
-    DeleteDirectory[kiraDirectory, DeleteContents -> True];
-    DeleteDirectory[analyticDirectory, DeleteContents -> True]];
+    DeleteDirectory[kiraDirectory, DeleteContents -> True]];
 
   Print["Stage directory: ", stageDirectory];
   If[FailureQ[result],
@@ -453,7 +433,11 @@ Module[
     Print["Innermost data: ", Short[InputForm[summary["InnermostData"]], 30]]];
     Exit[1],
     Print[Head[result]];
-    Print[Short[result /. IRAlgebraSpace[name_, _] :> name, 60]]
+    Print["IBP master combinations: ",Length[BareIntegralReductionOutcomes[result]],
+      "  Remaining integrals: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]];
+    summary=BareIntegralMasterCatalog[result];
+    Print["Master families: ",Length[summary["Families"]],
+      "  Family-scoped masters: ",Total[Length/@Lookup[summary["Families"],"Masters"]]]
   ]
 ]
   ]

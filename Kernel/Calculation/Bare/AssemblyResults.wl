@@ -31,7 +31,7 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,tasks_List,
     "Contributions"->(KeyTake[#,{"CutGraphSignature","WholeContributionClass"}]&/@
       classification["Contributions"])|>];
   BareIntegralAssemblyResult[<|
-    "Request"-><|"LoopOrder"->spec["LoopOrder"]|>,
+    "Request"->KeyTake[spec,{"LoopOrder","Goal"}],
     "IntegralTasks"->tasks,"IntegrationContext"->context,"Diagrams"->diagrams,
     "Contributions"->contributions,"Presentation"->presentation,
     "Classification"->classification|>]

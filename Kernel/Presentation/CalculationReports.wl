@@ -6,12 +6,12 @@ calculationReportData[result_GraphGenerationResult] := Module[{problem,spec,pres
   presentation=reportDeclarations[problem];
   <|"LoopOrder"->spec["LoopOrder"],"Presentation"->presentation,"MatrixElement"->None|>
 ];
-calculationReportData[result_BareIntegralAssemblyResult] :=
+calculationReportData[result:(_BareIntegralAssemblyResult|_BareIntegralFamilyInventoryResult)] :=
   <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
     "MatrixElement"->None|>;
 calculationReportData[result_BareIntegralReductionResult] :=
   <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
-    "MatrixElement"->None|>;
+    "MatrixElement"->None,"Reduction"->result|>;
 calculationReportData[result_BareMatrixElementResult] :=
   Join[result[[1,"ReportContext"]],<|"MatrixElement"->result[[1,"MatrixElement"]]|>];
 calculationReportData[_] := Failure["CalculationStageResultRequired",<||>];
@@ -25,13 +25,23 @@ calculationReportLinks[links_List] := If[
   Failure["ExplicitReportTitlesAndLinksRequired",<||>]];
 calculationReportHTML[result_,links_List] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {data,presentation,source,model,navigation,formula="",description},
+  {data,presentation,source,model,navigation,formula="",description,kinds,catalog},
   data=calculationReportData[result];If[FailureQ[data],Return[data,Module]];
   navigation=calculationReportLinks[links];If[FailureQ[navigation],Return[navigation,Module]];
   presentation=data["Presentation"];source=presentation["Source"];model=presentation["Model"];
   If[data["MatrixElement"]=!=None,
     reportInitialize[presentation,<|"AnalyticContext"->data["MatrixElement"][[2,"AnalyticContext"]]|>];
     formula="<section id='result'><h2>Result</h2>"<>reportBareExpression[data["MatrixElement"],data]<>"</section>"];
+  If[KeyExistsQ[data,"Reduction"],
+    kinds=#[[2,"Kind"]]&/@data["Reduction"][[1,"Outcomes"]];
+    formula="<section id='result'><h2>IBP master combinations</h2><p>"<>
+      ToString[Count[kinds,"MasterCombination"]]<>" combinations; "<>
+      ToString[Count[kinds,"Remainder"]]<>" remaining integrals.</p>";
+    If[KeyExistsQ[data["Reduction"][[1]],"MasterCatalog"],
+      catalog=BareIntegralMasterCatalog[data["Reduction"]];
+      formula=formula<>"<p>"<>ToString[Length[catalog["Families"]]]<>" master families; "<>
+        ToString[Total[Length/@Lookup[catalog["Families"],"Masters"]]]<>" family-scoped masters.</p>"];
+    formula=formula<>"</section>"];
   description=Lookup[source,"Description",""];
   reportDocument[source["Name"],
     "<p class='eyebrow'>"<>graphReportEscape[model["Name"]]<>"</p><h1>"<>

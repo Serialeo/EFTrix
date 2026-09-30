@@ -67,6 +67,7 @@ familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,over
     item=data["Outcomes"][index];
     label=Which[item[[2,"Kind"]]==="Value" && MemberQ[{0,IRScalar[0]},item[[2,"Expression"]]],reportMath["0"],
       item[[2,"Kind"]]==="Value","<a href='#outcome-"<>ToString[index]<>"'>Analytic result</a>",
+      item[[2,"Kind"]]==="MasterCombination","<a href='#outcome-"<>ToString[index]<>"'>IBP master combination</a>",
       True,"<a href='#outcome-"<>ToString[index]<>"'>Remaining integral</a>"];
     AppendTo[rows,{StringRiffle[familyReportLink[#,inputReport]&/@numbers," + "],label}];
     If[!(item[[2,"Kind"]]==="Value" && MemberQ[{0,IRScalar[0]},item[[2,"Expression"]]]),
@@ -74,7 +75,7 @@ familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,over
         If[Length[numbers]===1,"Integral ","Integrals "]<>StringRiffle[ToString/@numbers,", "]<>"</h2>"<>
         reportDisplay[reductionReportIntegralLabel[numbers]<>"="<>
           If[item[[2,"Kind"]]==="Value",reportTeX[item[[2,"Expression"]]],
-            reductionReportRemainder[item[[2,"Integral"]]]]]<>"</section>"],
+            reductionReportRemainder[reductionReportPayload[item]]]]<>"</section>"],
     {index,Keys[data["Outcomes"]]}];
   reportDocument["Integral families — "<>declarations["Source"]["Name"],
     "<p class='eyebrow'>"<>graphReportEscape[declarations["Source"]["Name"]]<>"</p>"<>

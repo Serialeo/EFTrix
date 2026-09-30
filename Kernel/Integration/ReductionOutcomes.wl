@@ -1,5 +1,5 @@
 (* An explicit reduction request stops at a mathematical module's returned
-   value or remaining integral. Runtime preparation and scheduler records do
+   value, completed master combination or remaining integral. Runtime preparation and scheduler records do
    not cross this boundary. Continuing is a separate calculation request. *)
 ClearAll[integralReductionOutcome,integralReductionOutcomePlan,
   integralEmitReductionOutcome,integralReductionOutcomeEvaluation];
@@ -12,6 +12,12 @@ integralReductionOutcome[result_IntegralReductionValue,origin_Association,name_S
 integralReductionOutcome[result_IntegralReductionRemainder,origin_Association,name_] := Module[{updated},
   updated=integralReductionRemainderOrigin[result,origin];If[FailureQ[updated],Return[updated]];
   IntegralReductionOutcome[name,Join[updated,<|"Kind"->"Remainder","Integral"->result[[1]]|>]]
+];
+
+integralReductionOutcome[IntegralReductionMasterCombination[combination_IBPMasterCombinationIR,
+    additions_Association],origin_Association,name_] := Module[{updated},
+  updated=integralReductionAddContext[origin,additions];If[FailureQ[updated],Return[updated]];
+  IntegralReductionOutcome[name,Join[updated,<|"Kind"->"MasterCombination","Combination"->combination|>]]
 ];
 
 (* Preparation may itself return a proved transformation. Emitting that

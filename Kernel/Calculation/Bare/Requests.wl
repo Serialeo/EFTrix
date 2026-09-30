@@ -2,6 +2,7 @@
    and requested final return. Sources produces physics-derived tasks;
    Integration owns admission, mathematical readiness and evaluation. *)
 ClearAll[bareRequestWork,bareExecuteRequestQueue,bareExecuteRequest,
+  bareCalculateMasterCombinations,bareFinishMasterCombinations,
   BuildBareIntegralSources,CalculateBareMatrixElement];
 
 bareRequestWork[packet_Association,integration_] := Module[{value},
@@ -150,7 +151,9 @@ CalculateBareMatrixElement[graphs_GraphGenerationResult,context_Association,Opti
     If[directory=!=None,Return[If[StringQ[directory],
       bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"]],
       Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
-    bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],prepared,context]];
+    If[graphs[[1,"Problem",2,"CalculationSpecification",2,"Goal"]]==="IBPMasterCombination",
+      bareCalculateMasterCombinations[graphs,context,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"]],
+      bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],prepared,context]]];
 (* Explicitly supplied reduction stages carry their mathematical context.
    Only this invocation's runtime capabilities are rebound. *)
 CalculateBareMatrixElement[reduction_BareIntegralReductionResult,execution_Association,OptionsPattern[]] :=
@@ -160,6 +163,33 @@ CalculateBareMatrixElement[reduction_BareIntegralReductionResult,execution_Assoc
     If[directory=!=None,Return[If[StringQ[directory],
       bareCalculateStages[reduction,execution,directory,OptionValue["ParallelWorkers"],None],
       Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
-    EvaluateBareIntegralCollection[reduction,"ParallelWorkers"->OptionValue["ParallelWorkers"],
-      "Execution"->execution]];
+    If[reduction[[1,"Request","Goal"]]==="IBPMasterCombination",
+      bareFinishMasterCombinations[reduction,execution,OptionValue["ParallelWorkers"]],
+      EvaluateBareIntegralCollection[reduction,"ParallelWorkers"->OptionValue["ParallelWorkers"],
+        "Execution"->execution]]];
 CalculateBareMatrixElement[___] := Failure["BareCalculationInputAndExecutionRequired",<||>];
+
+(* The declared master target is executed by the same source, classification
+   and reduction operations. Completed combinations are terminal mathematics. *)
+bareCalculateMasterCombinations[graphs_GraphGenerationResult,context_Association,workers_,clifford_] :=
+ Module[{assembly,families},
+  assembly=BuildBareIntegralSources[graphs,context,"ParallelWorkers"->workers,"CliffordBackend"->clifford];
+  If[FailureQ[assembly],Return[assembly]];
+  families=ProjectBareIntegralFamilies[assembly,"ParallelWorkers"->workers];
+  If[FailureQ[families],Return[families]];
+  bareFinishMasterCombinations[families,KeyTake[context,{"IBPBackend","AnalyticBackend"}],workers]
+];
+
+bareFinishMasterCombinations[input_,execution_Association,workers_] := Module[
+ {result,previous=None,pending},
+ result=ReduceBareIntegralCollection[input,"ParallelWorkers"->workers,"Execution"->execution];
+ While[True,
+  If[FailureQ[result],Return[result]];
+  pending=Select[result[[1,"Outcomes"]],#[[2,"Kind"]]==="Remainder"&];
+  If[pending==={},Return[bareCompleteMasterReduction[result]]];
+  If[AllTrue[pending,#[[1]]===None&] || (#[[2,"Integral"]]&/@pending)===previous,
+    Return[Failure["BareIntegralRemaindersIncomplete",<|"Reduction"->result,
+      "RemainingIntegrals"->Length[pending]|>]]];
+  previous=#[[2,"Integral"]]&/@pending;
+  result=ReduceBareIntegralCollection[result,"ParallelWorkers"->workers,"Execution"->execution]]
+];

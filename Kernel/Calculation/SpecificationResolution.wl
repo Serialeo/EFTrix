@@ -49,7 +49,7 @@ resolveCalculationMissingKeys[data_Association, required_List] := Select[
 
 resolveCalculationUnknownKeys[data_Association] := Complement[
   Keys[data],
-  resolveCalculationRequiredRequestKeys[]
+  Append[resolveCalculationRequiredRequestKeys[], "Goal"]
 ];
 
 resolveCalculationParameterValidation[
@@ -274,7 +274,8 @@ resolveCalculationRequestContract[
     parameters,
     regulators,
     expansion,
-    consistency
+    consistency,
+    goal
   },
   If[! StringQ[requestID] || StringLength[StringTrim[requestID]] == 0,
     Return[Failure[
@@ -312,6 +313,9 @@ resolveCalculationRequestContract[
     ]]
   ];
   loopOrder = requestData["LoopOrder"];
+  goal = Lookup[requestData, "Goal", "AnalyticValue"];
+  If[!MemberQ[{"AnalyticValue", "IBPMasterCombination"}, goal],
+    Return[Failure["InvalidCalculationGoal", <|"RequestID" -> requestID, "Goal" -> goal|>]]];
   If[! resolveCalculationNonNegativeIntegerQ[loopOrder],
     Return[Failure[
       "InvalidLoopOrder",
@@ -348,6 +352,7 @@ resolveCalculationRequestContract[
   If[FailureQ[consistency], Return[consistency]];
   <|
     "LoopOrder" -> loopOrder,
+    "Goal" -> goal,
     "Parameters" -> parameters,
     "Regulators" -> regulators,
     "RegulatorExpansion" -> expansion

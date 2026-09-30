@@ -14,7 +14,7 @@ ClearAll[
   ibpSourceComponentExpression,
   ibpSourceEvaluationData,
   ibpSourceEvaluationContextAdditions,
-  ibpSourceRemainingIntegralData,
+  ibpSourceIntegrationData,
   ibpSourceTruncatedCombination,
   ibpFinishSourceEvaluation,
   AssembleIBPSourceEvaluation
@@ -387,7 +387,7 @@ ibpSourceEvaluationContextAdditions[
   |>
 ];
 
-ibpSourceRemainingIntegralData[input_Association] := Module[
+ibpSourceIntegrationData[input_Association] := Module[
   {outer, remaining},
   outer = Select[
     input["Integration"]["Variables"],
@@ -455,10 +455,10 @@ ibpFinishSourceEvaluation[
           "RegulatorExpansion" -> entries,
           "ExpansionOrders" -> Association[(#[[2, "Integral"]] -> Merge[{#[[2, "Expansion"]], deficit}, Total] &) /@ values]|>]],
         {projection[[2, "Problems"]], reductions, masterResults}];
-      Return[IntegralReductionRemainder[IBPSourceEvaluationRemainderIR[
-        {projection[[1, 1]], "IBPSourceEvaluationRemainder"}, <|
+      Return[IntegralReductionRemainder[IBPMasterCombinationIR[
+        {projection[[1, 1]], "IBPMasterCombination"}, <|
           "Projection" -> projection, "Reductions" -> reductions, "MasterResults" -> deeper,
-          "RemainingIntegralData" -> remainingData|>]], Module]];
+          "SourceIntegrationData" -> remainingData|>]], Module]];
     additions = Append[additions, "Expansion" -> source[[2, "Expansion"]]]];
   If[outer === {} && subintegrals === {},
     IntegralReductionValue[expression, additions],
