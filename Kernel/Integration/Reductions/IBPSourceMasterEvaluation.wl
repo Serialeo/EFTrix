@@ -23,10 +23,10 @@ ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_]
 ibpSourceMasterEvaluationPrepare[input_IBPSourceEvaluationRemainderIR,context_Association] := Module[
   {data=input[[2]],execution=KeyTake[context,{"IBPBackend","AnalyticBackend"}],net,requirements,known,entries},
   If[!KeyExistsQ[execution,"AnalyticBackend"],Return[None]];
-  If[AllTrue[data["MasterResults"],ListQ[#] || integralUnresolvedWorkQ[
+  If[AllTrue[data["MasterResults"],ListQ[#] || (AssociationQ[#[[2,"ExpansionOrders"]]] && integralUnresolvedWorkQ[
       ibpSourceMasterExhaustedKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
         KeyTake[#[[2]],{"Normalization","KinematicConditions","RegulatorExpansion","ExpansionOrders"}],
-        execution]]&],Return[None]];
+        execution]])&],Return[None]];
   (* The current source producer already contracted these coefficients.
      Admission only consumes them; a later basis change is contracted at
      its own producing boundary, not again on every continuation. *)
@@ -43,8 +43,9 @@ ibpSourceMasterEvaluationPrepare[input_IBPSourceEvaluationRemainderIR,context_As
       (* A deeper request already recorded by source completion is kept. *)
       "ExpansionOrders"->Merge[{ibpMasterExpansionOrders[net[[1,2,"Components"]],
           ibpRequiredMasters[p,net[[2,i]]],entries],
-        If[ListQ[data["MasterResults"][[old]]],<||>,
-          Lookup[data["MasterResults"][[old,2]],"ExpansionOrders",<||>]]},Merge[#,Max]&]|>],
+        If[ListQ[data["MasterResults"][[old]]] ||
+            !AssociationQ[data["MasterResults"][[old,2,"ExpansionOrders"]]],<||>,
+          data["MasterResults"][[old,2,"ExpansionOrders"]]]},Merge[#,Max]&]|>],
     {i,Length[net[[2]]]},{p,{net[[1,2,"Problems",i]]}}];
   Join[<|"Projection"->net[[1]],"Reductions"->net[[2]],"Known"->known,
     "Requirements"->Flatten[requirements,1],"Execution"->execution|>,KeyTake[data,{"RemainingIntegralData"}]]

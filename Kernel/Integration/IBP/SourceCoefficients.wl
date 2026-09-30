@@ -127,7 +127,14 @@ ibpMapKnownEvaluations[problem_IBPReductionProblemIR,reduction_IBPReductionResul
    in the contracted combination. A partner master of an independent block is
    counted with leading power zero; its actual poles, and those created by an
    outer integration, are found at assembly and requested at greater depth. *)
-ClearAll[ibpMasterExpansionOrders];
+ClearAll[ibpMasterExpansionOrders,ibpDeferredMasterExpansionOrders,
+  ibpResolveMasterExpansionOrders];
+(* An IBP result retains the exact source coefficients. Expansion depths are
+   evaluated only when analytic master evaluation is actually requested. *)
+ibpResolveMasterExpansionOrders[orders_Association] := orders;
+ibpResolveMasterExpansionOrders[
+    ibpDeferredMasterExpansionOrders[components_List,masters_List,entries_List]] :=
+  ibpMasterExpansionOrders[components,masters,entries];
 ibpMasterExpansionOrders[components_List,masters_List,entries_List] := Module[
   {targets=Association[#["Variable"]->#["Order"]&/@entries],orders=<||>,coefficient,powers,required},
   If[entries==={},Return[AssociationThread[masters,ConstantArray[<||>,Length[masters]]]]];

@@ -882,8 +882,8 @@ loopScalarDenominatorPrescription[
   Module[{poles = Cases[arguments, IRPolePrescription[value_Integer] :> value]},
     If[Length[poles] === 1, First[poles], None]
   ];
-(* A denominator whose source declares no i0 has no prescription value; an
-   explicit IRPolePrescription[0] declares that none is needed. *)
+(* Read declarations on propagator/tensor objects. Ordinary algebraic inverse
+   powers are classified separately when constructing denominator records. *)
 loopScalarDenominatorPrescription[_] := None;
 
 (* On the cut support {k_i^2=0, k_i^0>0} every k_i.k_j and every k_i.v, with v a
@@ -1426,7 +1426,14 @@ loopScalarDenominatorRecords[
     Return[loopScalarInapplicable["IBPProjectionLoopDenominatorRequired"]]
   ];
   inputs = Join[
-    (<|"SourceBase" -> #, "SymbolicSources" -> {}|> &) /@ bases,
+    (* A negative integer power of an ordinary scalar polynomial is a
+       rational factor, not a propagator with a missing causal prescription.
+       Preserve its absence of i0. Explicit propagator and tensor objects
+       continue to supply their own prescription. *)
+    (Join[<|"SourceBase" -> #, "SymbolicSources" -> {}|>,
+      If[MemberQ[powered, #] &&
+          FreeQ[#, _IRPropagatorDenominator | _IRScalarPropagatorDenominator | _IRTensor],
+        <|"Prescription" -> 0|>, <||>]] &) /@ bases,
     Map[
       <|
         "SourceBase" -> #["SourceBase"],

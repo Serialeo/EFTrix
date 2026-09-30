@@ -229,7 +229,7 @@ reportTeX[IRPropagatorDenominator[p_,m_,n_Integer,s_IRPolePrescription]] := With
    own mathematical definitions, not a separate report formula. *)
 reportTeX[x_IRCutStateConstraintDelta] := reportTeX[cutStateConstraintDeltaExpression[x]];
 reportTeX[IRTensor["TransverseMomentumProjection",{},{v_},_Association]] :=
-  reportVectorFactor[v]<>"_{\\perp}";
+  "{"<>reportVectorFactor[v]<>"}_{\\perp}";
 reportTeX[IRTensor["TransverseVectorDelta",{},{v_},_Association]] :=
   "\\delta_{\\perp}\\!\\left("<>reportTeX[v]<>"\\right)";
 reportTeX[IRTensor[_,{},args_List,d_Association]] := Switch[Lookup[d,"AlgebraRole",None],

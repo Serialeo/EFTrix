@@ -148,7 +148,7 @@ ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
       "Problem"->p,"Reduction"->r,"Evaluations"->{},"RemainingMasters"->masters,
       "Normalization"->requirements["Normalization"],"KinematicConditions"->requirements["KinematicConditions"],
       "RegulatorExpansion"->prepared["RemainingIntegralData"]["Regulators"]["Expansion"],
-      "ExpansionOrders"->ibpMasterExpansionOrders[projection[[2,"Components"]],masters,
+      "ExpansionOrders"->ibpDeferredMasterExpansionOrders[projection[[2,"Components"]],masters,
         prepared["RemainingIntegralData"]["Regulators"]["Expansion"]]|>]],
     {projection[[2,"Problems"]],pairs}];
   remainder=IBPSourceEvaluationRemainderIR[{projection[[1,1]],"IBPSourceEvaluationRemainder"},<|

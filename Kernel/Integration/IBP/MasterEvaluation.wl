@@ -406,8 +406,9 @@ EvaluateIBPMasters[input_IBPMasterEvaluationRemainderIR,execution_Association] :
  integralWithEvaluationScope[Module[{data,requirements,checkedExecution,result},
   checkedExecution=ibpMasterExecutionContext[execution];If[FailureQ[checkedExecution],Return[checkedExecution]];
   data=input[[2]];
-  requirements=ibpMasterEvaluationConditions[data["Problem"],KeyTake[data,
-    {"Normalization","KinematicConditions","RegulatorExpansion","ExpansionOrders"}]];
+  requirements=ibpMasterEvaluationConditions[data["Problem"],Append[KeyTake[data,
+    {"Normalization","KinematicConditions","RegulatorExpansion"}],
+    "ExpansionOrders"->ibpResolveMasterExpansionOrders[data["ExpansionOrders"]]]];
   result=ibpMasterEvaluate[{<|"Problem"->data["Problem"],"Reduction"->data["Reduction"],
     "Known"->data["Evaluations"],"Requirements"->requirements,"Execution"->checkedExecution|>}];
   If[FailureQ[result],result,First[result]]
