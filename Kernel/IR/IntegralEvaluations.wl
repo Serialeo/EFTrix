@@ -25,6 +25,12 @@ analyticScalarStructureQ[KampeDeFeriet[
     {lowerBoth_List,lowerX_List,lowerY_List},x_,y_]] :=
   AllTrue[Join[upperBoth,upperX,upperY,lowerBoth,lowerX,lowerY,{x,y}],
     analyticScalarStructureQ];
+analyticScalarStructureQ[SrivastavaDaoust[upper_List,lower_List,
+    arguments_List,boundary_List]] :=
+  AllTrue[{upper,lower,arguments,boundary},analyticScalarArgumentQ];
+analyticScalarStructureQ[GammaNormalizedMeijerG[upper_List,lower_List,
+    argument_,normalizations_List,side_]] :=
+  AllTrue[{upper,lower,argument,normalizations,side},analyticScalarArgumentQ];
 analyticScalarStructureQ[value_] := With[{head=Head[value]},
   Head[head] === Symbol && Context[head] === "System`" &&
     MemberQ[Attributes[head], NumericFunction] && Length[value] > 0 &&
@@ -81,6 +87,8 @@ analyticExpressionStructureQ[value : (DiracDelta[__] | HeavisideTheta[__])] :=
 analyticExpressionStructureQ[value_List] := value =!= {} && AllTrue[value, analyticExpressionStructureQ];
 analyticExpressionArgumentQ[values_List] := AllTrue[values, analyticExpressionArgumentQ];
 analyticExpressionArgumentQ[value_] := analyticExpressionStructureQ[value];
+analyticExpressionStructureQ[value : (_KampeDeFeriet | _SrivastavaDaoust |
+    _GammaNormalizedMeijerG)] := AllTrue[List@@value,analyticExpressionArgumentQ];
 analyticExpressionStructureQ[value_] := analyticScalarStructureQ[value] || With[{head = Head[value]},
   Head[head] === Symbol && Context[head] === "System`" &&
     MemberQ[Attributes[head], NumericFunction] && Length[value] > 0 &&

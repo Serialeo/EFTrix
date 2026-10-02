@@ -169,6 +169,10 @@ reportHypergeometric[a_List,b_List,z_,regularized : (True|False) : False] :=
     "\\end{matrix};\\,"<>reportTeX[z]<>"\\right)";
 reportTeX[HypergeometricPFQ[a_List,b_List,z_]] := reportHypergeometric[a,b,z];
 reportTeX[Hypergeometric2F1[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z];
+reportTeX[AppellF1[a_,b1_,b2_,c_,x_,y_]] :=
+  "F_1\\!\\left("<>reportTeX[reportAffineScalar[a]]<>";"<>
+    StringRiffle[reportTeX[reportAffineScalar[#]]&/@{b1,b2},","]<>";"<>
+    reportTeX[reportAffineScalar[c]]<>";\\,"<>reportTeX[x]<>",\\,"<>reportTeX[y]<>"\\right)";
 reportTeX[Hypergeometric1F1[a_,b_,z_]] := reportHypergeometric[{a},{b},z];
 reportTeX[Hypergeometric0F1[b_,z_]] := reportHypergeometric[{},{b},z];
 (* Regularization is part of the function, not a removable Gamma prefactor. *)

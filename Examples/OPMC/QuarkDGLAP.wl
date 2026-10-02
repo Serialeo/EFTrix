@@ -207,14 +207,10 @@ OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := CalculationRequest[
   "OPMC.QuarkDGLAP.Bare",
   <|
     "LoopOrder" -> order,
-    "Goal" -> "IBPMasterCombination",
+    "Goal" -> "AnalyticValue",
     "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
     "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator},
-    (* The analytic rapidity exponent is expanded first at fixed D. *)
-    "RegulatorExpansion" -> {
-      <|"Regulator" -> OPMCAnalyticRapidityRegulator, "Order" -> 0|>,
-      <|"Regulator" -> OPMCDimensionRegulator, "Variable" -> IRScalar[\[Epsilon]],
-        "Relation" -> (SCETIIDimension == 4 - 2 \[Epsilon]), "Order" -> 0|>}
+    "RegulatorExpansion" -> {}
   |>
 ];
 
@@ -303,7 +299,7 @@ With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
   If[! MissingQ[scriptPosition] &&
       ExpandFileName[$CommandLine[[First[scriptPosition] + 1]]] === ExpandFileName[$InputFileName],
 Module[
-  {arguments,order,workers,executables,formDirectory,kiraDirectory,
+  {arguments,order,workers,executables,formDirectory,kiraDirectory,analyticDirectory,
    input,result,summary,execution,stageDirectory,resume,written,
    graphLinks,assemblyLinks},
   arguments = Drop[$CommandLine, First[scriptPosition] + 1];
@@ -395,6 +391,7 @@ Module[
 
   formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
+  analyticDirectory = CreateDirectory[];
   execution = <|
       "CliffordBackend" -> FORMBackend["5.0.2", <|
         "Executable" -> executables["FORM"], "Flavor" -> "FORM",
@@ -403,22 +400,29 @@ Module[
         "Executable" -> executables["Kira"],
         "FermatExecutable" -> executables["Fermat"],
         "JobDirectory" -> kiraDirectory, "Parallel" -> 1,
-        "FireFlyRevision" -> "kira-3.1-subproject"|>]|>;
+        "FireFlyRevision" -> "kira-3.1-subproject"|>],
+      "AnalyticBackend" -> WolframAnalyticBackend[ToString[$VersionNumber, InputForm], <|
+        "WolframKernel" -> executables["WolframKernel"],
+        "JobDirectory" -> analyticDirectory,
+        "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"],
+          {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls",
+            "HPL", "HypExp", "PolyLogTools"}]|>]|>;
   result = WithCleanup[
     WithExecutionSession[<|"ParallelWorkers" -> workers|>,
       If[resume,
         CalculateBareMatrixElement[input,
-          KeyTake[execution, {"IBPBackend"}],
+          KeyTake[execution, {"IBPBackend", "AnalyticBackend"}],
           "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers],
         CalculateBareMatrixElement[input,
           Join[<|"LightConeFrame" -> SCETIILightConeBasis,
               "SquaredDistance" -> OPMCSquaredImpactParameter|>,
-            KeyTake[execution, {"IBPBackend"}]],
+            KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
           "CliffordBackend" -> execution["CliffordBackend"],
           "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers]
       ]],
     DeleteDirectory[formDirectory, DeleteContents -> True];
-    DeleteDirectory[kiraDirectory, DeleteContents -> True]];
+    DeleteDirectory[kiraDirectory, DeleteContents -> True];
+    DeleteDirectory[analyticDirectory, DeleteContents -> True]];
 
   Print["Stage directory: ", stageDirectory];
   If[FailureQ[result],
@@ -433,11 +437,14 @@ Module[
     Print["Innermost data: ", Short[InputForm[summary["InnermostData"]], 30]]];
     Exit[1],
     Print[Head[result]];
-    Print["IBP master combinations: ",Length[BareIntegralReductionOutcomes[result]],
-      "  Remaining integrals: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]];
-    summary=BareIntegralMasterCatalog[result];
-    Print["Master families: ",Length[summary["Families"]],
-      "  Family-scoped masters: ",Total[Length/@Lookup[summary["Families"],"Masters"]]]
+    If[Head[result]===BareIntegralReductionResult,
+      Print["IBP master combinations: ",Length[BareIntegralReductionOutcomes[result]],
+        "  Remaining integrals: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]];
+      summary=BareIntegralMasterCatalog[result];
+      Print["Master catalog by loop count: ",
+        GroupBy[summary["Families"],Length[#["Problem"][[2,"LoopMomenta"]]]&,
+          <|"Families"->Length[#],"NetMasterEntries"->Total[Length/@Lookup[#,"Masters"]]|>&]],
+      Print["Analytic bare matrix element completed"]]
   ]
 ]
   ]

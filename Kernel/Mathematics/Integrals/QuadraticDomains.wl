@@ -34,6 +34,7 @@ integralQuadraticCoordinates[expression_,variables_List,domains_List,conditions_
   Do[
     pair=variables[[positions]];
     If[domains[[positions]]=!=ConstantArray[{-Infinity,Infinity},2],Continue[]];
+    If[!FreeQ[Delete[domains,List/@positions],Alternatives@@pair],Continue[]];
     Do[
       {base,exponent}=List@@power;
       If[!PolynomialQ[base,pair] || Max[Total/@(First/@CoefficientRules[base,pair])]=!=2,Continue[]];
@@ -77,6 +78,7 @@ integralQuadraticLineCoordinates[expression_,variables_List,domains_List,conditi
   Do[
     variable=variables[[position]];
     If[domains[[position]]=!={-Infinity,Infinity},Continue[]];
+    If[!FreeQ[Delete[domains,position],variable],Continue[]];
     outer=Delete[variables,position];
     independent=Select[factors,FreeQ[#,variable]&];
     positive=Flatten[List@@#&/@Select[independent,Head[#]===HeavisideTheta&]];

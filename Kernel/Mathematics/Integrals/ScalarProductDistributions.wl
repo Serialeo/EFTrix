@@ -3,7 +3,47 @@
    non-rational measurement inside its scalar integral while the momentum
    kernel is presented to ordinary reverse-unitarity IBP. *)
 ClearAll[loopScalarDistributionData,loopScalarDistributionProjectionQ,
-  loopScalarDistributionCoordinates,loopScalarDistributionRatios];
+  loopScalarDistributionCoordinates,loopScalarDistributionRatios,
+  loopScalarDistributionCausalDenominators];
+
+(* F(D(k)) = Integral[ds F(s) delta(s-D(k))] keeps an original causal
+   factor outside its real cut density. Rewrite its scalar base only; no
+   sign, scale or declared Wilson-line damping coefficient is changed.
+   In particular the two boundary values of one polynomial remain distinct. *)
+loopScalarDistributionCausalDenominators[expression_,cutLoops_List,virtualLoops_List] := Module[
+  {poles,rules={},base,spaces,arguments,data,replacement},
+  poles=DeleteDuplicates@Cases[expression,
+    pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|
+      IRTensor[_,{},_List,KeyValuePattern["AlgebraRole"->("LinearDenominator"|"ScalarDenominator")]]) /;
+      loopScalarContainsLoopQ[pole,cutLoops] &&
+        !loopScalarContainsLoopQ[pole,virtualLoops] &&
+        MemberQ[{-1,1},loopScalarDenominatorPrescription[pole]]:>pole,{0,Infinity}];
+  Do[
+    replacement=Which[
+      Head[pole]===IRPropagatorDenominator,
+        spaces=DeleteDuplicates@Cases[pole[[1]],
+          IRMomentum[_,space_]|IRExternalVector[_,space_,_Association]:>space,{0,Infinity}];
+        If[Length[spaces]=!=1,Return[None,Module]];
+        base=ReduceLorentzAlgebraIR[loopScalarSum[{
+          IRScalarProduct[First[spaces],pole[[1]],pole[[1]]],
+          loopScalarProduct[{IRScalar[-1],IRPower[pole[[2]],IRScalar[2]]}]}]];
+        IRScalarPropagatorDenominator[base,pole[[3]],pole[[4]]],
+      Head[pole]===IRScalarPropagatorDenominator,
+        base=ReduceLorentzAlgebraIR[pole[[1]]];
+        IRScalarPropagatorDenominator[base,pole[[2]],pole[[3]]],
+      True,
+        arguments=pole[[3]];data=pole[[4]];
+        base=If[data["AlgebraRole"]==="LinearDenominator",
+          ReduceLorentzAlgebraIR[IRScalarProduct[data["TensorSpace"],arguments[[1]],arguments[[2]]]],
+          ReduceLorentzAlgebraIR[First[arguments]]];
+        IRTensor["CausalScalarDenominator",{},{base,Last[arguments]},
+          Append[data,"AlgebraRole"->"ScalarDenominator"]]
+    ];
+    If[FailureQ[base],Return[base,Module]];
+    AppendTo[rules,pole->replacement],
+    {pole,poles}];
+  expression/.rules
+];
 
 loopScalarDistributionProjectionQ[IRScalarProduct[_IRAlgebraSpace,left_,right_],loops_List] :=
   Xor[loopScalarContainsLoopQ[left,loops],loopScalarContainsLoopQ[right,loops]] &&
@@ -17,7 +57,7 @@ loopScalarDistributionProjectionQ[_,_] := False;
    Other measurement factors continue through the scalar-coordinate route. *)
 loopScalarDistributionRatios[input_Association,loops_List,weights_List] := Module[
   {candidates,external,records,u,shells,polynomials,rows,rank,rewritten=weights,
-   variables={},dimensions={},cuts={},jacobians={},numerator,inverse,denominator,
+   variables={},dimensions={},cuts={},jacobians={},definitions={},numerator,inverse,denominator,
    parameter,changed,replace,orientation,a,b,scale,dimension,cut,row},
   candidates=DeleteDuplicates@Flatten[Cases[weights,IRProduct[factors_List]:>
     Flatten[Table[{n,d},
@@ -59,12 +99,14 @@ loopScalarDistributionRatios[input_Association,loops_List,weights_List] := Modul
         loopScalarSum[{loopScalarProduct[{IRScalar[parameter],denominator}],
           loopScalarProduct[{IRScalar[-1],numerator}]}]}],1,IRPolePrescription[0]];
       AppendTo[cuts,cut];AppendTo[jacobians,loopScalarProduct[{IRScalar[scale orientation],denominator}]];
+      AppendTo[definitions,parameter->loopScalarProduct[{numerator,inverse}]];
       AppendTo[variables,parameter];AppendTo[dimensions,dimension];rewritten=changed;
-      row=Coefficient[Expand[scale(parameter b-a)],u];AppendTo[rows,row];rank++,
+      row=Coefficient[Expand[scale*(parameter b-a)],u];AppendTo[rows,row];rank++,
       {candidate,candidates}]];
   <|"Expression"->If[variables==={},input["Expression"],loopScalarProduct[Join[
       {input["Expression"]/.Thread[weights->rewritten]},jacobians,cuts]]],
-    "Weights"->rewritten,"Denominators"->cuts,"Variables"->variables,"Dimensions"->dimensions|>
+    "Weights"->rewritten,"Denominators"->cuts,"Variables"->variables,"Dimensions"->dimensions,
+    "CoordinateDefinitions"->definitions|>
 ];
 
 (* Choose independent projections modulo the on-shell equations. Giving
@@ -72,10 +114,10 @@ loopScalarDistributionRatios[input_Association,loops_List,weights_List] := Modul
    between those parameters under generic-kinematics IBP reduction. *)
 loopScalarDistributionCoordinates[input_Association,loops_List,projections_List,extraCuts_List:{}] := Module[
   {external,records,u,shells,polynomials,rows,constants,targets,rank,
-   parameters={},dimensions={},rules={},denominators={},polynomial,row,constant,
+   parameters={},dimensions={},rules={},denominators={},definitions={},polynomial,row,constant,
    coefficients,parameter,scale,dimension,value,restore},
   If[projections==={},Return[<|"Rules"->{},"Denominators"->{},"Variables"->{},
-    "Dimensions"->{}|>,Module]];
+    "Dimensions"->{},"CoordinateDefinitions"->{}|>,Module]];
   external=loopScalarExternalData[input,loops,input["Expression"]];
   If[FailureQ[external],Return[external,Module]];
   records=external["Records"];
@@ -110,42 +152,58 @@ loopScalarDistributionCoordinates[input_Association,loops_List,projections_List,
       AppendTo[parameters,parameter];AppendTo[dimensions,dimension];
       AppendTo[rows,scale row];AppendTo[constants,scale constant];AppendTo[targets,parameter];rank++;
       AppendTo[rules,projection->IRScalar[parameter/scale]];
+      AppendTo[definitions,parameter->loopScalarProduct[{IRScalar[scale],projection}]];
       AppendTo[denominators,IRScalarPropagatorDenominator[canonicalizeIRSum[{
         IRScalar[parameter],loopScalarProduct[{IRScalar[-scale],projection}]}],1,IRPolePrescription[0]]]
     ],{projection,projections}];
-  <|"Rules"->rules,"Denominators"->denominators,"Variables"->parameters,"Dimensions"->dimensions|>
+  <|"Rules"->rules,"Denominators"->denominators,"Variables"->parameters,"Dimensions"->dimensions,
+    "CoordinateDefinitions"->definitions|>
 ];
 
 loopScalarDistributionData[input_Association,liftPropagatorPowers_:False] := Module[
   {variables,momenta,held,loops,weights,projections,parameters,dimensions,
-   rules,denominators,expression,representation,factors,remaining,binding,coordinates,ratios,projectedInput},
+   rules,denominators,expression,representation,factors,remaining,binding,coordinates,ratios,projectedInput,
+   causalProjections,virtualLoops},
   variables=input["Integration"]["Variables"];
   If[variables==={} || input["Expression"]===IRScalar[0],Return[None,Module]];
   If[!AllTrue[variables,MemberQ[{"Integration","CutIntegration","Outer"},#["Role"]] &&
       #["Domain"]==="Full" && #["Dimension"]===input["Integration"]["Dimension"]&],Return[None,Module]];
   momenta=Lookup[variables,"Variable"];
-  (* A constraint on an outer momentum remains outside this family. Its
-     unconstrained companion momenta can still be reduced at fixed values. *)
-  held=Select[momenta,!FreeQ[{input["ResidualConstraints"],
-    input["Integration"]["SupportFactors"]},#]&];
+  (* Residual constraints hold their outer momenta fixed. Support inequalities
+     remain weights of the integrated density; they do not fix a momentum. *)
+  held=Select[momenta,!FreeQ[input["ResidualConstraints"],#]&];
   loops=Complement[momenta,held];
   If[loops==={} || !FreeQ[input["Expression"],_IRDeclaredIntegral],Return[None,Module]];
-  weights=DeleteDuplicates@Join[phaseSpaceOuterFactors[input["Expression"],loops],
-    If[TrueQ[liftPropagatorPowers],Cases[input["Expression"],power:IRPower[_,exponent_] /;
+  virtualLoops=Intersection[loops,Lookup[Select[variables,#["Role"]==="Integration"&],"Variable",{}]];
+  expression=loopScalarDistributionCausalDenominators[input["Expression"],
+    Complement[loops,virtualLoops],virtualLoops];
+  If[expression===None || FailureQ[expression],Return[expression,Module]];
+  projectedInput=Append[input,"Expression"->expression];
+  weights=DeleteDuplicates@Join[phaseSpaceOuterFactors[expression,loops],
+    If[TrueQ[liftPropagatorPowers],Cases[expression,power:IRPower[_,exponent_] /;
       !IntegerQ[coefficientDomainToOrdinary[exponent]] &&
       loopScalarContainsLoopQ[power,loops]:>power,{0,Infinity}],{}]];
-  ratios=loopScalarDistributionRatios[input,loops,weights];
+  ratios=loopScalarDistributionRatios[projectedInput,loops,weights];
   If[FailureQ[ratios],Return[ratios,Module]];
-  weights=ratios["Weights"];projectedInput=Append[input,"Expression"->ratios["Expression"]];
+  weights=ratios["Weights"];projectedInput=Append[projectedInput,"Expression"->ratios["Expression"]];
   projections=DeleteDuplicates@Cases[weights,
     p_IRScalarProduct /; loopScalarContainsLoopQ[p,loops] :> p,Infinity];
   If[!AllTrue[projections,loopScalarDistributionProjectionQ[#,loops]&],Return[None,Module]];
+  causalProjections=DeleteDuplicates@Cases[Cases[projectedInput["Expression"],
+      pole:(_IRScalarPropagatorDenominator|IRTensor[_,{},_List,
+        KeyValuePattern["AlgebraRole"->"ScalarDenominator"]]) /;
+        !loopScalarContainsLoopQ[pole,virtualLoops] &&
+          MemberQ[{-1,1},loopScalarDenominatorPrescription[pole]]:>pole,{0,Infinity}],
+    projection_IRScalarProduct /;loopScalarContainsLoopQ[projection,loops]:>projection,Infinity];
+  projections=DeleteDuplicates@Join[projections,causalProjections];
   coordinates=loopScalarDistributionCoordinates[projectedInput,loops,projections,ratios["Denominators"]];
   If[FailureQ[coordinates],Return[coordinates,Module]];
   parameters=Join[coordinates["Variables"],ratios["Variables"]];
   dimensions=Join[coordinates["Dimensions"],ratios["Dimensions"]];
   rules=coordinates["Rules"];
-  denominators=Join[coordinates["Denominators"],ratios["Denominators"]/.rules];
+  (* New coordinate deltas still contain the momentum projection they fix.
+     Only previously inserted ratio deltas consume the new coordinate rules. *)
+  denominators=canonicalizeIR/@Join[coordinates["Denominators"],ratios["Denominators"]/.rules];
   expression=canonicalizeIR[projectedInput["Expression"]/.rules];
   remaining=Join[input,<|"Expression"->expression,"Integration"->Join[input["Integration"],<|
     "Variables"->Map[If[MemberQ[loops,#["Variable"]] && #["Role"]==="Outer",
@@ -159,6 +217,7 @@ loopScalarDistributionData[input_Association,liftPropagatorPowers_:False] := Mod
   binding=If[parameters==={},None,<|"Variables"->parameters,
     "Domains"->ConstantArray[{-Infinity,Infinity},Length[parameters]],
     "Properties"-><|"VariableDimensions"->dimensions,"Measure"->"Lebesgue",
+      "CoordinateDefinitions"->Join[coordinates["CoordinateDefinitions"],ratios["CoordinateDefinitions"]],
       "ConvergenceConditions"->{},
       "AnalyticContinuation"->"MeromorphicContinuationFromJointConvergenceDomain"|>|>];
   <|"Input"->remaining,"Context"->Join[KeyDrop[representation,"Expression"],factors,<|

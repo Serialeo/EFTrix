@@ -82,23 +82,6 @@ integralReductionSelectRemainder[remainder:IntegralReductionRemainder[input_,_As
     integralSelectMethod[input,target,context,updated]]
 ];
 
-(* A completed exact value is expanded at the boundary that produces it, to
-   the declared orders of its calculation target. A value already carrying
-   its expansion is kept; one the backend cannot expand stays exact and is
-   reported by Bare assembly. *)
-integralReductionExpandValue[result:IntegralReductionValue[expression_,additions_Association],
-    context_Association,origin_Association] := Module[{entries,expanded},
-  entries=Lookup[origin,"RegulatorExpansion",{}];
-  If[entries==={} || KeyExistsQ[additions,"Expansion"] || AssociationQ[expression] ||
-      !KeyExistsQ[context,"AnalyticBackend"],Return[result]];
-  expanded=integralExpandValues[{{expression,Association[#["Variable"]->#["Order"]&/@entries]}},
-    entries,context["AnalyticBackend"]];
-  Which[FailureQ[expanded],expanded,First[expanded]===None,result,
-    True,IntegralReductionValue[First[expanded]["Expression"],
-      Append[additions,"Expansion"->First[expanded]["Expansion"]]]]
-];
-integralReductionExpandValue[result_,_Association,_Association] := result;
-
 integralReductionFinish[result_,target_Symbol,context_Association,origin_Association,name_String] :=
  Module[{updated,value},
   If[FailureQ[result],Return[result]];

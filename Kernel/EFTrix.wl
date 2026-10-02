@@ -48,7 +48,7 @@ Scan[Symbol["EFTrix`" <> #] &, {
   "SourceVertexIR", "SourceVertexCatalog", "CompiledMatrixElementProblem", "TopologyVertexKey",
   "CompiledTopologyVertex", "CompiledPropagatorTopology", "QGRAFBackend", "QGRAF4Job",
   "QGRAFVertexRecord", "QGRAFPropagatorRecord", "QGRAFDiagramRecord", "FORMBackend",
-  "FORMExactAlgebraJob", "FORMExactAlgebraResult", "BladeBackend", "BladeReductionJob", "KiraBackend", "LibraBackend", "WolframAnalyticBackend", "KampeDeFeriet",
+  "FORMExactAlgebraJob", "FORMExactAlgebraResult", "BladeBackend", "BladeReductionJob", "KiraBackend", "LibraBackend", "WolframAnalyticBackend", "KampeDeFeriet", "SrivastavaDaoust", "GammaNormalizedMeijerG",
   "KiraReductionJob", "NeatIBPBackend", "NeatIBPReductionJob", "GraphVertexIR", "GraphEdgeIR",
   "GraphGenerationResult", "GenerateMatrixElementGraphs",
   "WriteGraphGenerationResult", "ReadGraphGenerationResult", "WriteGraphGenerationReport",
@@ -95,7 +95,7 @@ $EFTrixImplementationFiles = Join[{
   {"IR", "CutPhaseSpaceIntegrands.wl"},
   {"IR", "IBPReduction.wl"},
   {"IR", "IntegralEvaluations.wl"},
-  {"Mathematics", "Integrals", "KampeDeFeriet.wl"},
+  {"AnalyticMasters", "common", "SpecialFunctions.wl"},
   {"Mathematics", "Algebra", "Expressions.wl"},
   {"Mathematics", "Algebra", "Dimensions.wl"},
   {"Mathematics", "Algebra", "Conjugation.wl"},
@@ -163,10 +163,11 @@ $EFTrixImplementationFiles = Join[{
   {"Mathematics", "Integrals", "ScalarProductDistributions.wl"},
   {"Mathematics", "IBP", "FamilyCoordinates.wl"},
   {"Mathematics", "IBP", "DifferentialSystems.wl"},
-  {"Mathematics", "IBP", "PositiveCuts.wl"},
-  {"Mathematics", "IBP", "FamilyIntegrals.wl"},
-  {"Mathematics", "IBP", "LightConeCuts.wl"},
-  {"Mathematics", "Integrals", "EulerMellinBarnes.wl"},
+  {"AnalyticMasters", "common", "FamilyGeometry.wl"},
+  {"AnalyticMasters", "symbolic", "FamilyIntegration.wl"},
+  {"AnalyticMasters", "differential", "Entry.wl"},
+  {"AnalyticMasters", "symbolic", "Symbolic.wl"},
+  {"AnalyticMasters", "symbolic", "MasterEvaluation.wl"},
   {"Mathematics", "IBP", "ReductionResults.wl"},
   {"Integration", "IBP", "FamilyProjection.wl"},
   {"Integration", "IBP", "FamilyInventory.wl"},
@@ -176,12 +177,12 @@ $EFTrixImplementationFiles = Join[{
   {"Calculation", "Bare", "MatrixElementResults.wl"},
   {"IO", "BareMatrixElementResults.wl"},
   {"IR", "IBPSourceEvaluations.wl"},
-  {"Integration", "IBP", "SourceEvaluation.wl"},
+  {"AnalyticMasters", "common", "Assembly.wl"},
   {"Integration", "IBP", "SourceCoefficients.wl"},
-  {"Integration", "IBP", "FamilyIntegration.wl"},
+  {"AnalyticMasters", "common", "KnownValues.wl"},
+  {"AnalyticMasters", "symbolic", "SourceEvaluation.wl"},
+  {"SourceIntegrals", "SourceIntegrals.wl"},
   {"IR", "IBPMasterEvaluations.wl"},
-  {"Integration", "IBP", "MasterEvaluation.wl"},
-  {"Integration", "IBP", "DifferentialEvaluation.wl"},
   {"Integration", "IBP", "SourceBackMap.wl"},
   {"Integration", "Tasks", "MathematicalInput.wl"},
   {"Integration", "CollectionExecution.wl"},
@@ -195,7 +196,7 @@ $EFTrixImplementationFiles = Join[{
   {"Calculation", "Bare", "Stages.wl"},
   {"Backends", "FeynCalc.wl"},
   {"Mathematics", "Asymptotics", "PrincipalPart.wl"},
-  {"Mathematics", "Asymptotics", "RegulatorExpansion.wl"},
+  {"AnalyticMasters", "common", "Expansion.wl"},
   {"Execution", "ExternalProcesses.wl"},
   {"Backends", "FORM", "Configuration.wl"},
   {"Backends", "FORM", "Input.wl"},
@@ -207,19 +208,12 @@ $EFTrixImplementationFiles = Join[{
   {"Backends", "IBP", "Kira.wl"},
   {"Backends", "IBP", "NeatIBP.wl"},
   {"Backends", "IBP", "Dispatch.wl"},
-  {"Backends", "ExactDifferentialEquations.wl"},
   {"Backends", "WolframAnalytic.wl"},
-  {"Integration", "ValueExpansion.wl"},
-  {"Backends", "Libra.wl"},
   {"Mathematics", "Asymptotics", "RegionExpansion.wl"},
   {"Presentation", "Formatting.wl"}
 },
   ({"Integration","Evaluators",#}& /@
     {"NullPlaneScaling.wl","OneLoopNullScale.wl","OneLoopEuler.wl"}),
-  ({"Integration", "MasterEvaluators", FileNameTake[#]} & /@
-    Sort[FileNames["*.wl", FileNameJoin[{
-      $EFTrixKernelDirectory, "Integration", "MasterEvaluators"
-    }]]]),
   (* A module is one source file, discovered in the same way on parallel workers. *)
   ({"Integration","Reductions",FileNameTake[#]}& /@
     Sort[FileNames["*.wl",FileNameJoin[{$EFTrixKernelDirectory,"Integration","Reductions"}]]])
@@ -318,9 +312,11 @@ RapidityPrescriptionFor::usage = "RapidityPrescriptionFor[database, id] returns 
 EvaluateOneLoopEulerIntegral::usage = "EvaluateOneLoopEulerIntegral[problem, integral, requirements] evaluates an uncut one-loop positive-index quadratic integral when its Feynman polynomial is a positive-scale endpoint monomial. It returns a FamilyIntegralEvaluationIR with an explicit Normalization and KinematicAssumptions supplied through requirements. This does not select a master basis or match a source task measure.";
 IBPMasterEvaluationRemainderIR::usage = "IBPMasterEvaluationRemainderIR[id,data] is the actual unresolved part of one IBP family master-evaluation problem. It retains the matched problem and reduction, completed master values, remaining masters, normalization and kinematic conditions; it is not a completed analytic result.";
 IBPMasterCombinationIR::usage = "IBPMasterCombinationIR[id,data] is a completed exact source-level IBP master combination. Projection and Reductions define the actual master basis and coefficients; SourceIntegrationData preserves the outer measure, support and parameter binders. MasterResults contains only known analytic work and is initially empty. A proved constant or zero combination instead carries Expression. It is not an analytic master value.";
-EvaluateIBPMasters::usage = "EvaluateIBPMasters[problem,reduction,requirements,execution] routes every declared master by its mathematical structure; EvaluateIBPMasters[remainder,execution] continues only RemainingMasters. requirements contains exactly Normalization and KinematicConditions. execution explicitly supplies available IBPBackend and AnalyticBackend objects and is not stored in the remainder. Results are complete FamilyIntegralEvaluationIR values, an actual mathematical remainder, or Failure.";
+EvaluateIBPMasters::usage = "EvaluateIBPMasters[problem,reduction,requirements,execution] evaluates every declared master through parameter/Euler representations and Mellin-Barnes; EvaluateIBPMasters[remainder,execution] continues only RemainingMasters. requirements contains exactly Normalization and KinematicConditions. execution explicitly supplies available IBPBackend and AnalyticBackend objects and is not stored in the remainder. Results are complete FamilyIntegralEvaluationIR values, an actual mathematical remainder, or Failure.";
 WolframAnalyticBackend::usage = "WolframAnalyticBackend[version,<|WolframKernel->executable,JobDirectory->directory,Packages-><|FeynCalc->file,HYPERDIRE->file|>|>] supplies an isolated general symbolic engine. Packages, TimeConstraint and LogDirectory are optional. An existing LogDirectory receives live per-process JSON-lines events for master methods, batch members and native operations. Integrate consumes complete scalar problems before package transformations. Only exact completed analytic expressions are returned.";
 KampeDeFeriet::usage = "KampeDeFeriet[{{aBoth...},{aX...},{aY...}},{{bBoth...},{bX...},{bY...}},x,y] is the Kamp\[EAcute]-de-F\[EAcute]riet function defined by the double hypergeometric series at x=y=0 and its meromorphic analytic continuation.";
+SrivastavaDaoust::usage = "SrivastavaDaoust[upper,lower,z,{delta,N}] is the normalized multivariate Srivastava-Daoust function. A parameter row {a,theta} contributes Pochhammer[a,theta.n] to its defining coefficient, with n! in the denominator. The branch continues the origin germ along z_t r^(Sum N_jt) Product[(1+i epsilon delta_j)^(-N_jt)], first r from 0 to 1, then epsilon to 0 from above. Parameters remain meromorphic and nonpositive integer upper parameters terminate by finite Pochhammers.";
+GammaNormalizedMeijerG::usage = "GammaNormalizedMeijerG[upper,lower,z,normalizations,side] is the joint meromorphic continuation of MeijerG[upper,lower,z]/Product[Gamma[c],c in normalizations] from nonpinched parameters. The Gamma normalizations belong to this single special function and are never evaluated as separate zeros at parameter poles. At a negative real z, side=1/-1 selects the upper/lower boundary; the lower branch conjugates both the parameters and the value. Empty normalizations reduce to MeijerG with that same boundary.";
 RunLibraDifferentialSystem::usage = "RunLibraDifferentialSystem[system, LibraBackend[version, <|PackageFile -> path|>]] transforms an exact IBP master differential system, written through its declared regulator-expansion entry system[\"Expansion\"], using Libra and returns epsilon-form matrices in that expansion variable and the exact basis transformation. It does not determine analytic boundary values or evaluate master integrals.";
 EvaluateOneLoopNullScaleIntegral::usage = "EvaluateOneLoopNullScaleIntegral[task] establishes a full-dimensional one-loop source task is zero for either a loop-independent scaleless volume kernel or one unit-power massless quadratic propagator times a rational function of a single null external scalar product. The derivation uses loop dilation, plus Lorentz null-direction rescaling when required, and dimensional meromorphic continuation; it does not manufacture an IBP family.";
 AssembleIBPSourceEvaluation::usage = "AssembleIBPSourceEvaluation[projection, reductionResults, evaluations] substitutes FamilyIntegralEvaluationIR results for the actual declared masters, using the reduction result of every IBP subfamily problem in the projection. The source task measure is not reapplied because the exact projection already accounts for it.";

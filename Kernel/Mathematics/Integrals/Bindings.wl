@@ -7,6 +7,8 @@ integralRenameBound[expression_,rules_List] := Module[
   {head=Head[expression],parts,local=rules,iterators={},bound,replacement,limits,variables,domains={},specifications,options},
   replacement=SelectFirst[rules,First[#]===expression&,None];
   If[replacement=!=None,Return[Last[replacement]]];
+  If[AssociationQ[expression],
+    Return[Map[integralRenameBound[#,rules]&,expression]]];
   If[AtomQ[expression],Return[expression]];
   parts=List@@expression;
   If[head===EFTrix`IRDeclaredIntegral,

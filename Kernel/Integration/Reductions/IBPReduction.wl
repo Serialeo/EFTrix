@@ -123,10 +123,11 @@ ibpReductionAssemblyData[context_Association,results_List,count_Integer] := Modu
   Do[Do[AppendTo[entries[[member["InputIndex"]]],<|"Member"->member,
       "RepresentativeCore"->classes[[i,"RepresentativeCore"]],"Reduction"->results[[i,"Reduction"]]|>],
     {member,classes[[i,"Members"]]}],{i,Length[classes]}];
-  Table[<|"Entries"->entries[[k]],"InverseInvariantRules"->context["InverseInvariantRules"][[k]]|>,{k,count}]
+  Table[<|"Members"->{k},"Data"-><|"Entries"->entries[[k]],
+    "InverseInvariantRules"->context["InverseInvariantRules"][[k]]|>|>,{k,count}]
 ];
 
-ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
+ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
   {reductions,member,problem,rules,masters,red,projection,pairs,conditions,combination},
   reductions=ConstantArray[None,Length[prepared["Projection"][[2,"Problems"]]]];
   Do[member=entry["Member"];
@@ -138,6 +139,7 @@ ibpReductionAssembleSource[data_Association,prepared_Association] := Module[
     reductions[[member["ProjectionProblemIndex"]]]=red,
     {entry,data["Entries"]}];
   {projection,pairs}=ibpSourceNetProjection[prepared["Projection"],reductions];
+  If[projection[[2,"Components"]]==={},Return[IntegralReductionValue[IRScalar[0]],Module]];
   If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},{},prepared["SourceIntegrationData"]],Module]];
   conditions=prepared["Conditions"][[First@FirstPosition[
     First/@prepared["Projection"][[2,"Problems"]],#[[1]]]]]&/@projection[[2,"Problems"]];
@@ -152,5 +154,5 @@ ibpReductionEvaluate[prepared_Association] := integralWithEvaluationScope[Module
   collection = ibpReductionPrepareCollection[{prepared}];
   results=Table[With[{value=ibpReductionEvaluateFamily[input]},
     If[FailureQ[value],Return[value,Module]];value],{input,collection["Inputs"]}];
-  ibpReductionAssembleSource[First[ibpReductionAssemblyData[collection["Context"], results, 1]], prepared]
+  ibpReductionAssembleSource[First[ibpReductionAssemblyData[collection["Context"], results, 1]]["Data"], {prepared}]
 ]];

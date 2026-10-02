@@ -31,6 +31,10 @@ ibpMergeParameterIntegralBindings[
       Lookup[left["Properties"], "ConvergenceConditions", {}],
       Lookup[right["Properties"], "ConvergenceConditions", {}]
     ],
+    "CoordinateDefinitions" -> Join[
+      Lookup[left["Properties"],"CoordinateDefinitions",{}],
+      Lookup[right["Properties"],"CoordinateDefinitions",{}]
+    ],
     "AnalyticContinuation" ->
       "MeromorphicContinuationFromJointConvergenceDomain"
   |>;

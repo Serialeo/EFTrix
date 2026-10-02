@@ -614,7 +614,7 @@ loopScalarExternalData[
     Cases[loopIntegrand, IRScalarProduct[_, left_, right_] :> Sequence[left, right], Infinity],
     Cases[loopIntegrand, IRPropagatorDenominator[momentum_, ___] :> momentum, Infinity],
     Cases[loopIntegrand, IRTensor[_, _List, arguments_List, _Association] :>
-      Sequence @@ Select[arguments, ! FreeQ[#, _IRMomentum] &], Infinity]];
+      Sequence @@ Select[arguments, lorentzVectorQ], Infinity]];
   decompositions = loopScalarVectorTerms[#, loops] & /@ momentumExpressions;
   failure = SelectFirst[decompositions, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
@@ -891,11 +891,9 @@ loopScalarDenominatorPrescription[_] := None;
    prescription and the light-cone chart already use).  A denominator that is a
    combination of such products with coefficients of one proven sign under the
    source assumptions, and no constant term, is sign-definite on the support and
-   vanishes only on its boundary.  There the two i0 limits differ by a delta
-   supported on that boundary; where the regulated integral converges
-   absolutely they coincide by dominated convergence, hence also after analytic
-   continuation in the regulators.  Its prescription is therefore not part of
-   the integral's definition. *)
+   vanishes only on its boundary. This is an orientation statement, not a
+   reason to erase a declared causal prescription: boundary contributions can
+   survive the subsequent outer source integration. *)
 (* Every delta-plus pair theta(q^0) delta(q^2) of the integrand (family cut
    lines and outer on-shell momenta) makes q future causal on the support, and
    a combination of future causal momenta with coefficients of one sign is
@@ -1139,6 +1137,12 @@ loopScalarSymbolicPowerData[
       <|"Power" -> HoldForm[power]|>
     ]]
   ];
+  If[!FreeQ[base,IRPolePrescription[value_]/;value=!=0],
+    Return[loopScalarInapplicable[
+      "IBPProjectionSymbolicPowerZeroPrescriptionRequired",
+      <|"Power"->HoldForm[power]|>
+    ]]
+  ];
   factors = loopScalarTopFactors[base];
   independent = Select[factors, ! loopScalarContainsLoopQ[#, loops] &];
   dependent = Select[factors, loopScalarContainsLoopQ[#, loops] &];
@@ -1183,12 +1187,6 @@ loopScalarSymbolicPowerData[
     MatchQ[First[dependent],
       IRTensor[_, _List, _List,
         KeyValuePattern["AlgebraRole" -> ("LinearDenominator" | "ScalarDenominator")]]],
-      If[loopScalarDenominatorPrescription[First[dependent]] =!= 0,
-        Return[loopScalarInapplicable[
-          "IBPProjectionSymbolicPowerZeroPrescriptionRequired",
-          <|"Power" -> HoldForm[power]|>
-        ]]
-      ];
       denominator = First[dependent]; denominatorPower = 1;
       algebraicDenominator = denominator,
     True,
@@ -1660,6 +1658,9 @@ loopScalarToCoordinates[
       ],
     MatchQ[expression, IRPropagatorDenominator[_, _, _Integer, _IRPolePrescription]],
       If[! loopScalarContainsLoopQ[expression[[1]], loop],
+        If[loopScalarDenominatorPrescription[expression]=!=0,
+          Return[loopScalarInapplicable["IBPProjectionLoopCoefficientStructureUnsupported",
+            <|"Expression"->HoldForm[expression]|>]]];
         converted = loopScalarScalarProductU[
           expression[[1]], expression[[1]], loop, externalRecords, uVariables
         ];
@@ -1682,6 +1683,9 @@ loopScalarToCoordinates[
       ],
     MatchQ[expression, IRScalarPropagatorDenominator[_, _Integer, _IRPolePrescription]],
       If[! loopScalarContainsLoopQ[expression[[1]], loop],
+        If[loopScalarDenominatorPrescription[expression]=!=0,
+          Return[loopScalarInapplicable["IBPProjectionLoopCoefficientStructureUnsupported",
+            <|"Expression"->HoldForm[expression]|>]]];
         converted = loopScalarScalarBaseToU[
           expression[[1]], loop, externalRecords, uVariables
         ];
@@ -1696,6 +1700,9 @@ loopScalarToCoordinates[
       ],
       If[
         ! loopScalarContainsLoopQ[expression, loop],
+        If[loopScalarDenominatorPrescription[expression]=!=0,
+          Return[loopScalarInapplicable["IBPProjectionLoopCoefficientStructureUnsupported",
+            <|"Expression"->HoldForm[expression]|>]]];
         loopScalarScalarBaseToU[
           expression, loop, externalRecords, uVariables
         ],
@@ -1846,14 +1853,10 @@ loopScalarCovariantCutRepresentation[source_Association, familyRoles_List,
   cutBases = IRPropagatorDenominator[#, IRScalar[0], 1, IRPolePrescription[0]] & /@ cuts;
   substitutions = Join[Thread[shells -> cutBases],
     Thread[Join[thetas, measures] -> IRScalar[1]]];
-  (* A denominator sign-definite on the cut support needs no i0: a declared
-     one drops it, an undeclared one is marked as needing none. *)
+  (* Keep every declared causal prescription, including sign-definite lines.
+     Ordinary inverse scalar powers have no causal width to invent. Their
+     cut-support orientation only supplies the scalar denominator notation. *)
   transformed = expression /. substitutions /. {
-    denominator : (_IRPropagatorDenominator | _IRScalarPropagatorDenominator |
-        IRTensor[_, _List, _List, KeyValuePattern["AlgebraRole" -> "LinearDenominator"]]) /;
-      ! FreeQ[denominator, IRPolePrescription[Except[0]]] &&
-        loopScalarCutSupportSignDefiniteQ[denominator, loops, cuts, source] :>
-      (denominator /. IRPolePrescription[_] -> IRPolePrescription[0]),
     IRPower[base_, exponent_] /; FreeQ[base, IRPolePrescription] &&
         MatchQ[coefficientDomainToOrdinary[exponent], _Integer?Negative] &&
         loopScalarContainsLoopQ[base, loops] &&

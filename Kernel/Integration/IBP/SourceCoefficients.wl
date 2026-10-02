@@ -3,7 +3,7 @@
    analytic masters. A product of independent loop blocks remains a polynomial,
    never a linear sum. No source or cut label selects a mathematical algorithm. *)
 ClearAll[ibpRequiredMasters,ibpReducedSourceComponents,ibpSourceNetProjection,
-  ibpFamilyForwardMap,ibpMergeFamilyReductions,ibpMapKnownEvaluations];
+  ibpFamilyForwardMap,ibpMergeFamilyReductions];
 
 ibpRequiredMasters[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR] := Module[{index,used},
   index=Association@Join[Thread[reduction[[2,"Masters"]]->reduction[[2,"Masters"]]],reduction[[2,"Results"]]];
@@ -29,6 +29,7 @@ ibpReducedSourceComponents[components_List,rules_List] := Module[
     outer=canonicalizeIRProduct[Pick[factors,movable,False]];
     <|"ExternalFactor"->outer,"IntegralCombination"->scalar combination,"ParameterIntegral"->parameter|>,
     {component,components}];
+  normalized=Select[normalized,#["IntegralCombination"]=!=0&];
   groups=GatherBy[normalized,{#["ExternalFactor"],#["ParameterIntegral"]}&];
   If[AllTrue[groups,Length[#]===1&] &&
       SameQ[Lookup[normalized,"IntegralCombination",{}],Lookup[normalized,"IntegralCombination",{}]/.rules],
@@ -54,7 +55,7 @@ ibpSourceNetProjection[projection_IBPFamilyProjectionIR,reductions_List] := Modu
     problem=projection[[2,"Problems",i]];red=reductions[[i]];
     targets=Select[used,#[[1]]===problem[[2,"Family"]]&];
     If[targets==={},Continue[]];
-    (* Keep all already computed relations for later DE closure. Only the
+    (* Keep all already computed exact relations. Only the
        requested targets changed; the family, measure and prescriptions did not. *)
     AppendTo[problems,IBPReductionProblemIR[problem[[1]],Append[problem[[2]],"Targets"->targets]]];
     AppendTo[results,red],
@@ -92,61 +93,6 @@ ibpMergeFamilyReductions[problem_IBPReductionProblemIR,records_List] := Module[
   IBPReductionResultIR[{problem[[1]],"SharedRelations"},<|
     "ProblemID"->problem[[1]],
     "Results"->Normal[index],"Masters"->masters,"Backend"->First[records]["Backend"]|>]
-];
-
-(* Existing completed functions are values, not new integration jobs. Only
-   basis members already determined by these equations become new values. *)
-ibpMapKnownEvaluations[problem_IBPReductionProblemIR,reduction_IBPReductionResultIR,
-    evaluations_List,requirements_Association] := Module[
-  {masters=ibpRequiredMasters[problem,reduction],known,index,eqs,vars,solution,values={},expr,conditions,domain},
-  If[evaluations==={},Return[{}]];
-  known=DeleteDuplicatesBy[evaluations,#[[2,"Integral"]]&];
-  If[ContainsAll[reduction[[2,"Masters"]],ibpMasterEvaluationIntegral/@known],
-    Return[Map[Function[value,FamilyIntegralEvaluationIR[{problem[[1]],value[[2,"Integral"]]},
-      Join[value[[2]],<|"ProblemID"->problem[[1]]|>]]],
-      Select[known,MemberQ[masters,#[[2,"Integral"]]]&]]]];
-  index=Association@Join[Thread[reduction[[2,"Masters"]]->reduction[[2,"Masters"]]],reduction[[2,"Results"]]];
-  vars=Table[Unique["EFTrix`Private`knownMaster$",{Temporary}],Length[reduction[[2,"Masters"]]]];
-  eqs=Table[(Lookup[index,value[[2,"Integral"]],value[[2,"Integral"]]]/.
-    Thread[reduction[[2,"Masters"]]->vars])==value[[2,"Expression"]],{value,known}];
-  solution=Quiet@Solve[eqs,vars];If[!MatchQ[solution,{{___Rule}}],Return[{}]];
-  conditions=DeleteDuplicates@Flatten[#[[2,"KinematicConditions"]]&/@known,1];
-  domain=And@@(#[[2,"ConvergenceDomain"]]&/@known);
-  Do[expr=(master/.Thread[reduction[[2,"Masters"]]->vars])/.First[solution];
-    If[!FreeQ[expr,Alternatives@@vars] || !completedFamilyIntegralExpressionQ[expr],Continue[]];
-    AppendTo[values,FamilyIntegralEvaluationIR[{problem[[1]],master},<|
-      "ProblemID"->problem[[1]],"Integral"->master,
-      "Expression"->expr,"Normalization"->requirements["Normalization"],
-      "KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],conditions],
-      "ConvergenceDomain"->domain,"AnalyticContinuation"->
-        "ExactLinearCombinationOfTheDeclaredAnalyticFamilies"|>]],{master,masters}];values
-];
-
-(* Initial expansion orders of the masters a source needs: for every declared
-   variable, target order minus the leading power of the master's coefficient
-   in the contracted combination. A partner master of an independent block is
-   counted with leading power zero; its actual poles, and those created by an
-   outer integration, are found at assembly and requested at greater depth. *)
-ClearAll[ibpMasterExpansionOrders,ibpDeferredMasterExpansionOrders,
-  ibpResolveMasterExpansionOrders];
-(* An IBP result retains the exact source coefficients. Expansion depths are
-   evaluated only when analytic master evaluation is actually requested. *)
-ibpResolveMasterExpansionOrders[orders_Association] := orders;
-ibpResolveMasterExpansionOrders[
-    ibpDeferredMasterExpansionOrders[components_List,masters_List,entries_List]] :=
-  ibpMasterExpansionOrders[components,masters,entries];
-ibpMasterExpansionOrders[components_List,masters_List,entries_List] := Module[
-  {targets=Association[#["Variable"]->#["Order"]&/@entries],orders=<||>,coefficient,powers,required},
-  If[entries==={},Return[AssociationThread[masters,ConstantArray[<||>,Length[masters]]]]];
-  Do[
-    coefficient=D[component["IntegralCombination"],master]/._IBPIntegralIR->1;
-    If[coefficient===0,Continue[]];
-    powers=regulatorExpansionLeadingPowers[coefficient,entries,targets];
-    If[powers===None || powers===<||>,Continue[]];
-    required=Association@KeyValueMap[#1->#2-powers[#1]&,targets];
-    orders[master]=If[KeyExistsQ[orders,master],Merge[{orders[master],required},Max],required],
-    {component,components},{master,masters}];
-  Association[#->Lookup[orders,#,targets]&/@masters]
 ];
 
 ClearAll[ibpCommonFamilyInvariants];

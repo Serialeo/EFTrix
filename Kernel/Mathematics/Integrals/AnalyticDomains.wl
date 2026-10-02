@@ -3,7 +3,8 @@
    keeps the first applicable branch. Binders are not traversed here: their
    integrands are checked at the operation consuming that integral. *)
 ClearAll[analyticConditionList,analyticDomainCondition,analyticDomainConsistentQ,
-  analyticIntegralKernel,analyticDomainScalar,analyticKernelSupport];
+  analyticIntegralKernel,analyticDomainScalar,analyticKernelSupport,
+  analyticPolynomialExceptionalSet];
 
 analyticConditionList[conditions_] := DeleteCases[DeleteDuplicates@FixedPoint[
   Flatten[Replace[#,value_And:>List@@value,{1}],1]&,
@@ -32,19 +33,54 @@ analyticKernelSupport[expression_Times,variables_,assumptions_] :=
   And @@ (analyticKernelSupport[#,variables,assumptions]& /@ List@@expression);
 analyticKernelSupport[expression_Plus,variables_,assumptions_] :=
   Or @@ (analyticKernelSupport[#,variables,assumptions]& /@ List@@expression);
+analyticKernelSupport[expression_Piecewise,variables_,assumptions_] := Module[
+  {used=False,regions={},guard,default=If[Length[expression]===2,expression[[2]],0]},
+  Do[guard=Not[used]&&piece[[2]];used=used||piece[[2]];
+    If[piece[[1]]=!=0,AppendTo[regions,guard&&
+      analyticKernelSupport[piece[[1]],variables,assumptions&&guard]]],
+    {piece,expression[[1]]}];
+  If[default=!=0,AppendTo[regions,Not[used]&&
+    analyticKernelSupport[default,variables,assumptions&&Not[used]]]];
+  Or@@regions
+];
 analyticKernelSupport[expression_HeavisideTheta,variables_,assumptions_] := Module[
-  {argument,polynomial,coefficients,conditions={}},
+  {argument,polynomial,denominator,coefficients,denominatorCoefficients,conditions={}},
   Do[
     If[FreeQ[argument,Alternatives@@variables],Continue[]];
     polynomial=Numerator[Together[argument]];
-    If[!PolynomialQ[polynomial,variables],Continue[]];
+    denominator=Denominator[Together[argument]];
+    If[!PolynomialQ[polynomial,variables]||!PolynomialQ[denominator,variables],Continue[]];
     coefficients=Last/@CoefficientRules[polynomial,variables];
-    If[TrueQ[FullSimplify[Element[argument,Reals] && Or@@(#!=0&/@coefficients),
+    denominatorCoefficients=Last/@CoefficientRules[denominator,variables];
+    If[TrueQ[FullSimplify[Element[Join[coefficients,denominatorCoefficients],Reals] &&
+        Or@@(#!=0&/@coefficients)&&Or@@(#!=0&/@denominatorCoefficients),
         Assumptions->assumptions&&Element[variables,Reals]]],AppendTo[conditions,argument>0]],
     {argument,List@@expression}];
   And@@conditions
 ];
 analyticKernelSupport[_,_,_] := True;
+
+(* A nonzero polynomial has a Lebesgue-null zero set. The coefficient
+   condition is essential: a parameter specialization can make the entire
+   polynomial vanish. Rational nonzero conditions require this fact for
+   both numerator and denominator. This changes values on a null set only;
+   it neither asserts convergence nor chooses a distributional extension. *)
+analyticPolynomialExceptionalSet[validity_,variables_List] := Module[
+  {clauses,polynomials,guards={},masks={},parts,coefficients},
+  clauses=Select[analyticConditionList[validity],
+    Head[#]===Unequal&&Length[#]===2&&!FreeQ[#,Alternatives@@variables]&];
+  Do[
+    parts=Together[Subtract@@clause];
+    polynomials=DeleteDuplicates[{Numerator[parts],Denominator[parts]}];
+    If[!AllTrue[polynomials,PolynomialQ[#,variables]&],Continue[]];
+    Do[
+      coefficients=Last/@CoefficientRules[polynomial,variables];
+      AppendTo[guards,Or@@(#!=0&/@coefficients)];
+      AppendTo[masks,polynomial!=0],
+      {polynomial,polynomials}],
+    {clause,clauses}];
+  {And@@masks,And@@guards}
+];
 
 (* A condition on a bound variable is NOT an additional integration
    assumption. Establish it throughout the actual interval before removing
@@ -53,7 +89,8 @@ analyticKernelSupport[_,_,_] := True;
    Free parameter restrictions are returned, never silently discarded. *)
 analyticIntegralKernel[expression_,variables_List,domains_List,assumptions_] := Module[
   {data=analyticConditionalData[expression],scope,closed,condition,parameters,domain,
-   bound=variables,intervals=domains,validity,renamed,collision,offset,support=True,free},
+   bound=variables,intervals=domains,validity,renamed,collision,offset,support=True,free,
+   exceptional={True,True}},
   If[data[[2]]===True,Return[data]];
   If[Length[variables]=!=Length[domains] || !MatchQ[domains,{{_,_}...}],
     Return[Failure["AnalyticIntegralDomainRequired",<||>]]];
@@ -74,13 +111,13 @@ analyticIntegralKernel[expression_,variables_List,domains_List,assumptions_] := 
     renamed=integralRenameDeclared[IRDeclaredIntegral[variables,domains,validity,<||>],bound];
     intervals=renamed[[2]];validity=renamed[[3]];
     support=integralRenameBound[support,Thread[variables->bound]]];
-  scope=And@@MapThread[
-    If[closed,(#2[[1]]<=#1<=#2[[2]])||(#2[[2]]<=#1<=#2[[1]]),
-      (#2[[1]]<#1<#2[[2]])||(#2[[2]]<#1<#2[[1]])]&,{bound,intervals}];
-  scope=scope&&support;
+  scope=And@@MapThread[integralIntervalScope[#1,#2,closed]&,{bound,intervals}];
+  If[!closed,exceptional=analyticPolynomialExceptionalSet[validity,bound]];
+  scope=scope&&support&&First[exceptional];
   parameters=Complement[analyticExpressionScalarSymbols[{scope,validity}],bound];
   condition=integralDomainValidity[validity,bound,scope,assumptions&&free,parameters];
   If[condition===None || !analyticConditionStructureQ[condition],Return[None]];
-  condition=Block[{$Assumptions=True},Simplify[free&&condition,Assumptions->assumptions]];
+  condition=Block[{$Assumptions=True},Simplify[
+    free&&Last[exceptional]&&condition,Assumptions->assumptions]];
   {data[[1]],condition}
 ];

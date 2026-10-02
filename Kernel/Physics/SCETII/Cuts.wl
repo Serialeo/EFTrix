@@ -1,7 +1,19 @@
 ClearAll[
+  scetIIPositiveCutMeasure,
+  $scetIIReferenceCutPhaseSpaceFactors,
   scetIIQuarkCutRule,
   scetIIGluonCutRule
 ];
+
+(* The reference Becher-Bell prescription belongs to the positive-energy
+   real-cut measure, independently of the particle's spin and species. *)
+$scetIIReferenceCutPhaseSpaceFactors = {$scetIIBecherBellCutPhaseSpaceFactor};
+scetIIPositiveCutMeasure[phaseSpaceFactors_List] := <|
+  "PhaseSpaceFactors" -> phaseSpaceFactors,
+  "OnShellKernel" -> PositiveEnergyOnShellKernel[IRCutMomentum,IRScalar[0]],
+  "IntegrationMeasure" -> LorentzMomentumMeasure[
+    IRCutMomentum,SCETIILorentzSpace,SCETIIDimension]
+|>;
 
 scetIIQuarkCutRule[
   ruleID_,
@@ -10,12 +22,11 @@ scetIIQuarkCutRule[
   antiField_,
   particleSignature_,
   antiSignature_,
-  phaseSpaceFactors_List : {}
+  phaseSpaceFactors_List : $scetIIReferenceCutPhaseSpaceFactors
 ] := CutRule[
   ruleID,
-  <|
+  Join[<|
     "Mode" -> mode,
-    "PhaseSpaceFactors" -> phaseSpaceFactors,
     (* The T operator creates the state; the AntiT operator annihilates it.
        For a quark the T insertion is bar[psi] and the AntiT insertion psi. *)
     "ParticleField" -> particleField,
@@ -43,17 +54,8 @@ scetIIQuarkCutRule[
           IRCutIndex[If[antiSignature[[2, "Variance"]] === "Up", "AntiT", "T"], 2]
         ]
       }]
-    ],
-    "OnShellKernel" -> PositiveEnergyOnShellKernel[
-      IRCutMomentum,
-      IRScalar[0]
-    ],
-    "IntegrationMeasure" -> LorentzMomentumMeasure[
-      IRCutMomentum,
-      SCETIILorentzSpace,
-      SCETIIDimension
     ]
-  |>
+  |>,scetIIPositiveCutMeasure[phaseSpaceFactors]]
 ];
 
 (* Physical polarization completeness for a massless gluon. The reference
@@ -82,13 +84,12 @@ scetIIGluonCutRule[
   ruleID_,
   mode_,
   field_,
-  phaseSpaceFactors_List : {},
+  phaseSpaceFactors_List : $scetIIReferenceCutPhaseSpaceFactors,
   reference_ : $scetIIPhysicalPolarizationReference
 ] := CutRule[
   ruleID,
-  <|
+  Join[<|
     "Mode" -> mode,
-    "PhaseSpaceFactors" -> phaseSpaceFactors,
     "ParticleField" -> field,
     "Orientation" -> CutOrientation[field, field],
     "CutIndexSignature" -> <|
@@ -107,17 +108,8 @@ scetIIGluonCutRule[
           IRCutIndex["AntiT", 2]
         ]
       }]
-    ],
-    "OnShellKernel" -> PositiveEnergyOnShellKernel[
-      IRCutMomentum,
-      IRScalar[0]
-    ],
-    "IntegrationMeasure" -> LorentzMomentumMeasure[
-      IRCutMomentum,
-      SCETIILorentzSpace,
-      SCETIIDimension
     ]
-  |>
+  |>,scetIIPositiveCutMeasure[phaseSpaceFactors]]
 ];
 
 $scetIICutRules = {
@@ -172,20 +164,17 @@ $scetIICutRules = {
   scetIIGluonCutRule[
     "SoftGluonCut",
     "Soft",
-    "SoftGluon",
-    {$scetIIBecherBellCutPhaseSpaceFactor}
+    "SoftGluon"
   ],
   scetIIGluonCutRule[
     "NCollinearGluonCut",
     "NCollinear",
-    "NCollinearGluon",
-    {$scetIIBecherBellCutPhaseSpaceFactor}
+    "NCollinearGluon"
   ],
   scetIIGluonCutRule[
     "NBarCollinearGluonCut",
     "NBarCollinear",
-    "NBarCollinearGluon",
-    {$scetIIBecherBellCutPhaseSpaceFactor}
+    "NBarCollinearGluon"
   ]
 };
 

@@ -162,8 +162,9 @@ ibpQuadraticPropagatorData[
   <|"Momentum" -> momentum, "MassSquared" -> massSquared, "Factor" -> factor|>
 ];
 
-(* Kira's general-propagator syntax accepts scalar products that are linear
-   in the integration momenta.  Keep their polynomial exactly as declared:
+(* Kira's general-propagator syntax also represents quadratic scalar cut
+   constraints, including products of different loop momenta. Keep the
+   polynomial exactly as declared:
    no sign or normalization is inferred from the eikonal prescription.
    A linear cut is a scalar delta constraint. Its polynomial and normalization
    are kept literally, just as for a quadratic reverse-unitarity cut. *)
@@ -184,9 +185,15 @@ ibpKiraPropagatorData[
     Return[Join[quadratic, <|"Kind" -> "Quadratic"|>]]
   ];
   degree = ibpKiraLoopDegree[denominator, loops];
-  If[!(degree === 1 || (cut === 0 && topSector === 0 && prescription === 0 && degree === 2)) ||
+  If[!(degree === 1 || (prescription === 0 && degree === 2 &&
+      (cut === 1 || topSector === 0))) ||
       !ibpInputPolynomialQ[denominator, Join[loops, external, parameters]],
     Return[None]];
+  (* General entries are scalar polynomials, not unsquared momentum flows.
+     Every momentum monomial is a scalar product; scalar coefficients can
+     depend on the declared parameters. Kira parses a bare flow as its square. *)
+  If[!AllTrue[CoefficientRules[Expand[denominator],Join[loops,external]],
+      MemberQ[{0,2},Total[First[#]]]&],Return[None]];
   <|"Kind" -> "General", "Expression" -> denominator, "Factor" -> 1|>
 ];
 

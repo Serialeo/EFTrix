@@ -1,6 +1,6 @@
 (* A master-evaluation remainder is the unresolved mathematical family
    problem, not a solver status. Completed values and remaining masters form
-   an exact partition of the reduction's declared master basis. *)
+   an exact partition of the masters required by the reduction targets. *)
 
 ClearAll[
   ibpMasterEvaluationFailure,
