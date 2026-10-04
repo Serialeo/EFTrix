@@ -21,17 +21,19 @@ ClearAll[eulerFactorStructure, eulerMellinBarnes, eulerMellinBarnesDimension,
   eulerMellinBarnesChengWu, eulerMellinBarnesContourDomain, eulerMellinBarnesGauss,
   eulerMellinBarnesDirichlet];
 
-(* A simplex monomial with one affine principal-power factor. Equal affine
+(* A simplex monomial with one affine causal-power factor. Equal affine
    coefficients merge by Dirichlet convolution; zero coefficients integrate
    by Beta. At most two nonzero coefficient groups leave one Gauss-Barnes
-   block (DLMF 15.6.1, 15.6.7). Choose a positive constant coefficient so
-   the default Gauss branch also gives (E+i0)^-h when E crosses zero.
-   The linear principal branch is not conjugated with a virtual loop's i0.
-   The result is its meromorphic continuation, including positive integer h;
+   block (DLMF 15.6.1, 15.6.7). A negative factor has phase exp(-i eta pi h).
+   A crossing uses a positive base: the default Gauss value is the lower
+   argument boundary for eta=+1, and conjugated parameters give the upper
+   boundary for eta=-1 without conjugating the virtual Gaussian.
+   This is meromorphic in the powers, including positive integer h;
    do not split the crossing into two singular Beta terms at h=1. *)
-eulerMellinBarnesDirichlet[weights_List,coefficients_List,power_,assumptions_,convergence_] := Module[
+eulerMellinBarnesDirichlet[weights_List,coefficients_List,power_,assumptions_,
+    convergence_,prescription_Integer] := Module[
   {groups,nonzero,zero,groupWeights,groupCoefficients,base,other,t,total,
-   positiveTotal,domain,value,phase=1},
+   positiveTotal,domain,value,argument,gauss,phase=1},
   total=Together[Total[weights]];
   domain=convergence&&And@@Thread[(Re/@weights)>0];
   If[coefficients==={},
@@ -43,10 +45,10 @@ eulerMellinBarnesDirichlet[weights_List,coefficients_List,power_,assumptions_,co
     groupWeights=Together[Total[weights[[#]]]]&/@nonzero;
     groupCoefficients=coefficients[[First[#]]]&/@nonzero;
     If[!TrueQ[Simplify[Element[groupCoefficients,Reals],assumptions]],Return[None]];
-    (* An everywhere negative affine factor has its single principal phase.
-       A crossing factor instead uses the positive group as the Gauss base. *)
+    (* Negating an everywhere negative factor leaves a positive kernel
+       with its own causal phase, independent of the quadratic loop. *)
     If[AllTrue[groupCoefficients,TrueQ[Simplify[#<0,assumptions]]&],
-      groupCoefficients=-groupCoefficients;phase=Exp[-I Pi power]];
+      groupCoefficients=-groupCoefficients;phase=Exp[-I prescription Pi power]];
     base=SelectFirst[Range[Length[nonzero]],
       TrueQ[Simplify[groupCoefficients[[#]]>0,assumptions]]&,None];
     If[base===None,Return[None]];
@@ -57,8 +59,12 @@ eulerMellinBarnesDirichlet[weights_List,coefficients_List,power_,assumptions_,co
       value*=If[zero==={},1/Gamma[total],
         Gamma[Together[positiveTotal-power]]/(Gamma[positiveTotal] Gamma[Together[total-power]])],
       other=First@Complement[Range[2],{base}];t=groupWeights[[other]];
-      value*=Hypergeometric2F1Regularized[power,t,positiveTotal,
-        Together[1-groupCoefficients[[other]]/groupCoefficients[[base]]]];
+      argument=Together[1-groupCoefficients[[other]]/groupCoefficients[[base]]];
+      gauss=If[prescription===-1 && !TrueQ[Simplify[argument<1,assumptions]],
+        Conjugate[Hypergeometric2F1Regularized[Conjugate[power],Conjugate[t],
+          Conjugate[positiveTotal],argument]],
+        Hypergeometric2F1Regularized[power,t,positiveTotal,argument]];
+      value*=gauss;
       If[zero=!={},value*=Gamma[Together[positiveTotal-power]]/Gamma[Together[total-power]]]]];
   <|"Prefactor"->value,"Variables"->{},"Scales"->{},"Numerator"->{},
     "Denominator"->{},"Conditions"->domain,"ValueConditions"->True|>

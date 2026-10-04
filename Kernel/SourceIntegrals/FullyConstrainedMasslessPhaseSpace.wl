@@ -54,7 +54,7 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
   record_Association
 ] := Module[
   {
-    integration, variables, momentum, momentumSpace, dimension,
+    integration, variables, momentum, momentumSpace, dimension, expression,
     constraints, longitudinal, transverse, direction, target,
     transverseSpace, orthogonal, basisDirections, conjugate, normalization,
     normalizationOrdinary, targetOrdinary, solution, reduced, assumptions,
@@ -65,6 +65,7 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
   },
   integration = input["Integration"];
   variables = integration["Variables"];
+  expression = canonicalizeIR[input["Expression"]];
   momentum = record["Variable"];
   dimension = integration["Dimension"];
   If[
@@ -106,17 +107,15 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
   transverseSpace = First[transverse]["Space"];
   If[
     ! MatchQ[direction, IRMomentum[_IRLightConeDirection, momentumSpace]] ||
-      ! MatchQ[
-        transverseSpace,
-        IRAlgebraSpace[_, KeyValuePattern["ParentSpace" -> momentumSpace]]
-      ] ||
+      ! MatchQ[transverseSpace, _IRAlgebraSpace] ||
+      ! SameQ[Lookup[algebraSpaceData[transverseSpace], "ParentSpace", None], momentumSpace] ||
       ! phaseSpaceDimensionEquivalentQ[
         transverseSpace,
         canonicalizeIRSum[{dimension, IRScalar[-2]}]
       ],
     Return[None, Module]
   ];
-  orthogonal = Lookup[transverseSpace[[2]], "OrthogonalTo", {}];
+  orthogonal = Lookup[algebraSpaceData[transverseSpace], "OrthogonalTo", {}];
   basisDirections = IRMomentum[#, momentumSpace] & /@ orthogonal;
   If[
     Length[basisDirections] =!= 2 || ! MemberQ[basisDirections, direction],
@@ -146,7 +145,7 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
   targetOrdinary = coefficientDomainToOrdinary[target];
   assumptions = input["Assumptions"];
   If[MissingQ[targetOrdinary], Return[None, Module]];
-  shells = DeleteDuplicates@Cases[input["Expression"],
+  shells = DeleteDuplicates@Cases[expression,
     IROnShellDelta[shellMomentum_, IRScalar[0]] /; ! FreeQ[shellMomentum, momentum] :>
       shellMomentum, {0, Infinity}];
   If[Length[shells] =!= 1, Return[None, Module]];
@@ -165,9 +164,9 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
     {IROnShellDelta[shell, IRScalar[0]], IRPositiveEnergyTheta[shell]}
   ];
   terms = If[
-    MatchQ[input["Expression"], IRSum[_List]],
-    input["Expression"][[1]],
-    {input["Expression"]}
+    MatchQ[expression, IRSum[_List]],
+    expression[[1]],
+    {expression}
   ];
   If[
     terms === {} || ! AllTrue[
@@ -190,6 +189,18 @@ fullyConstrainedMasslessPhaseSpaceMomentum[
           ] === 1
       ]
     ],
+    Return[None, Module]
+  ];
+  (* With an offset the shell fixes the conjugate component of q as a rational
+     function of the offset; every other occurrence of q would become a
+     rational momentum that no polynomial family holds. Then only the linear
+     constraints are solved, and the shell remains a cut line of the family. *)
+  If[offset =!= None && ! AllTrue[terms, Function[term, FreeQ[
+      term /. Thread[constraints -> IRScalar[1]] /. {
+        IROnShellDelta[fixedMomentum_, IRScalar[0]] /; SameQ[fixedMomentum, shell] :> IRScalar[1],
+        IRPositiveEnergyTheta[fixedMomentum_] /; SameQ[fixedMomentum, shell] :> IRScalar[1],
+        IRTensor["DifferentialMomentumMeasure", {}, {fixedMomentum_}, _Association] /;
+          SameQ[fixedMomentum, momentum] :> IRScalar[1]}, momentum]]],
     Return[None, Module]
   ];
   solution = canonicalizeIRProduct[{

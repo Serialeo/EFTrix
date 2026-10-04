@@ -73,10 +73,11 @@ linearMomentumConstraintsMomentum[input_Association, record_Association] := Modu
   If[Length[longitudinal] =!= 1 || Length[transverse] =!= 1, Return[None]];
   {direction, target} = Rest[First[longitudinal]];
   transverseSpace = First[transverse][[2]];
-  If[! MatchQ[transverseSpace, IRAlgebraSpace[_, KeyValuePattern["ParentSpace" -> space]]] ||
+  If[! MatchQ[transverseSpace, _IRAlgebraSpace] ||
+      ! SameQ[Lookup[algebraSpaceData[transverseSpace], "ParentSpace", None], space] ||
       ! phaseSpaceDimensionEquivalentQ[transverseSpace,
         canonicalizeIRSum[{integration["Dimension"], IRScalar[-2]}]], Return[None]];
-  directions = IRMomentum[#, space] & /@ Lookup[transverseSpace[[2]], "OrthogonalTo", {}];
+  directions = IRMomentum[#, space] & /@ Lookup[algebraSpaceData[transverseSpace], "OrthogonalTo", {}];
   If[Length[directions] =!= 2 || ! MemberQ[directions, direction] ||
       ! AllTrue[directions, SameQ[ReduceLorentzAlgebraIR[IRScalarProduct[space, #, #]],
         IRScalar[0]] &], Return[None]];

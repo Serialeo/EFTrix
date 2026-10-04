@@ -150,9 +150,8 @@ phaseSpaceDomainExpression[expression_, _Association] := expression;
 phaseSpaceVariablesForMomenta[integrationMomenta_List] :=
   IRIntegrationVariable[#, phaseSpaceMomentumDimension[#], "Full"] & /@ integrationMomenta;
 
-phaseSpaceAlgebraSpaceDimension[
-  IRAlgebraSpace[_, properties_Association]
-] := Lookup[properties, "Dimension", Missing["NotSpecified"]];
+phaseSpaceAlgebraSpaceDimension[space_IRAlgebraSpace] :=
+  Lookup[algebraSpaceData[space], "Dimension", Missing["NotSpecified"]];
 
 phaseSpaceAlgebraSpaceDimension[_] := Missing["NotSpecified"];
 
@@ -202,9 +201,12 @@ phaseSpaceUnparameterizedData[data_Association] := Module[
 (* A non-integer power of one propagator-like scalar (a single linear
    scalar product or denominator, up to a cut-free factor) is a family line
    with a symbolic base power; it does not by itself make a momentum outer. *)
-(* v.x with one fixed vector v, or a sum of such terms with the same v. *)
+(* v.x with one fixed vector v, or a sum of such terms with the same v,
+   plus cut-free constants: an affine linear propagator. *)
 phaseSpaceLinearScalarQ[expression_, cuts_List] := Module[{terms, vectors},
-  terms = If[MatchQ[expression, IRSum[_List]], expression[[1]], {expression}];
+  terms = Select[If[MatchQ[expression, IRSum[_List]], expression[[1]], {expression}],
+    ! FreeQ[#, Alternatives @@ cuts] &];
+  If[terms === {}, Return[False, Module]];
   vectors = Map[Function[term, Module[{factors, products},
     factors = If[MatchQ[term, IRProduct[_List]], term[[1]], {term}];
     products = Cases[factors, _IRScalarProduct];
@@ -310,7 +312,8 @@ phaseSpaceOuterCombinations[expression_, cuts_List] := Module[
 
 phaseSpaceSupportCombination[vector_, combination_List, expression_] := Module[
   {transverseSets},
-  If[! MatchQ[vector, IRExternalVector[_, IRAlgebraSpace[_, KeyValuePattern["OrthogonalTo" -> {_, _}]], _]],
+  If[! MatchQ[vector, IRExternalVector[_, _IRAlgebraSpace, _]] ||
+      ! MatchQ[Lookup[algebraSpaceData[vector[[2]]], "OrthogonalTo", None], {_, _}],
     Return[combination]];
   transverseSets = Cases[expression,
     IRCutStateConstraintDelta[_, CutStateTransverseProjection[_], 0 | IRScalar[0], momenta_List] :>

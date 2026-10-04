@@ -356,3 +356,83 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
       <|"Variable" -> ibpLightConeMellin, "Scale" -> constraintSign frame["DependentCut"]["Value"]|>],
     "Assumptions" -> assumptions|>}
 ];
+
+(* Joint null-projection pushforward of two massless future shells. The
+   shell Laplace Gaussians leave a normalized Schwinger radial Gamma integral;
+   the full joint boundary gives projection deltas and a normalized power cone. *)
+ClearAll[ibpLightConeNullProjectionCutChart,ibpLightConeNullProjectionCutInput];
+
+ibpLightConeNullProjectionCutChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+  {data=problem[[2]],powers,cut,energy,physical,loops,external,matrix,shifts,q,replacement,
+   propagators,scalar,dot,scales,linear={},mixed={},p,coefficients,constant,position,direction,
+   null,transverse,n,pivot,nullMatrix,b,cross,s,contacts,normalization,conditions,i},
+  WithCleanup[
+  loops=data["LoopMomenta"];external=data["ExternalMomenta"];
+  powers=ibpIntegralEffectivePowers[integral,data];cut=Flatten@Position[data["Cut"],1];
+  If[Length[loops]=!=2 || Length[cut]=!=6 || AnyTrue[powers[[cut]],#=!=1&] ||
+      AnyTrue[powers[[Complement[Range[Length[powers]],cut]]],#=!=0&],Return[None]];
+  energy=Lookup[data,"CutEnergyMomenta",ConstantArray[0,Length[powers]]];
+  physical=Select[cut,energy[[#]]=!=0&];If[Length[physical]=!=2,Return[None]];
+  matrix=Table[Coefficient[energy[[i]],l],{i,physical},{l,loops}];
+  If[Det[matrix]===0,Return[None]];
+  shifts=Expand[energy[[physical]]/.Thread[loops->0]];
+  q=Table[Unique["EFTrix`Private`nullProjectionMomentum$",{Temporary}],2];
+  replacement=Thread[loops->(Expand/@(Inverse[matrix].(q-shifts)))];
+  scalar[value_]:=Together[Expand[value]/.data["ScalarProducts"]];dot[a_,b_]:=scalar[a b];
+  propagators=scalar/@(Expand/@(data["Propagators"]/.replacement));
+  scales=Table[constant=Coefficient[propagators[[physical[[i]]]],q[[i]],2];
+    If[constant===0 || scalar[propagators[[physical[[i]]]]-constant q[[i]]^2]=!=0,Return[None,Module]];
+    constant,{i,2}];
+  Do[
+    p=Expand[propagators[[i]]/.Thread[q^2->0]];
+    coefficients=Table[Coefficient[p,e l],{e,external},{l,q}];
+    constant=Expand[p/.Thread[q->0]];
+    If[Together[p-constant-Total[Flatten[Table[coefficients[[j,k]] external[[j]] q[[k]],
+        {j,Length[external]},{k,2}]]]]===0 && MatrixRank[coefficients]===1,
+      position=FirstPosition[coefficients,x_/;x=!=0,None,{2},Heads->False];
+      direction=Expand[coefficients[[All,position[[2]]]].external];
+      AppendTo[linear,<|"Matrix"->coefficients,"Direction"->direction,"Constant"->constant|>],
+      AppendTo[mixed,<|"Polynomial"->p,"Constant"->constant|>]],
+    {i,Complement[cut,physical]}];
+  If[Length[linear]=!=3 || Length[mixed]=!=1,Return[None]];
+  null=Select[linear,dot[#["Direction"],#["Direction"]]===0&];
+  transverse=Complement[linear,null];
+  If[Length[null]=!=2 || Length[transverse]=!=1,Return[None]];
+  n=First[null]["Direction"];pivot=SelectFirst[external,Coefficient[n,#]=!=0&];
+  nullMatrix=Table[Together[Coefficient[null[[i,"Matrix",All,j]].external,pivot]/Coefficient[n,pivot]],
+    {i,2},{j,2}];
+  If[Det[nullMatrix]===0 || !And@@Flatten[Table[
+      Expand[null[[i,"Matrix",All,j]].external-nullMatrix[[i,j]] n]===0,{i,2},{j,2}]],Return[None]];
+  b=First[transverse]["Direction"];
+  If[dot[n,b]=!=0 || Count[Transpose[First[transverse]["Matrix"]],row_/;AnyTrue[row,#=!=0&]] =!=1,Return[None]];
+  p=First[mixed]["Polynomial"];constant=First[mixed]["Constant"];
+  cross=Coefficient[Coefficient[p,q[[1]]],q[[2]]];
+  If[cross===0 || Together[p-constant-cross q[[1]]q[[2]]]=!=0,Return[None]];
+  s=Together[-constant/cross];contacts=Lookup[linear,"Constant"];
+  normalization=Abs[Det[matrix]]^-data["Dimension"]/Abs[cross Times@@scales];
+  conditions=dot[b,b]<0 && Coefficient[n,pivot]!=0 && Det[matrix]!=0 && Det[nullMatrix]!=0 &&
+    cross!=0 && And@@(#!=0&/@scales) &&
+    Element[Join[Flatten[matrix],Flatten[Lookup[linear,"Matrix"]],scales,{cross,s,dot[b,b]},contacts],Reals];
+  <|"Dimension"->data["Dimension"],"Invariant"->s,"Contacts"->contacts,
+    "Normalization"->normalization,"Conditions"->conditions,
+    "Support"->IRProduct[Join[IRDelta[IRScalar[#]]&/@contacts,{IRTheta[IRScalar[s]]}]]|>,
+  Clear[scalar,dot]]
+ ];
+
+ibpLightConeNullProjectionCutInput[chart_Association,requirements_Association,backend_] := Module[
+  {dimension=chart["Dimension"],nu,gaussian,mb,form,domain},
+  nu=dimension/2-1;domain=1<Re[dimension]<2;
+  gaussian=2^(dimension-3) Pi^nu Gamma[nu];
+  mb=<|"Variables"->{},"Scales"->{},"Numerator"->{-nu},"Denominator"->{},
+    "Prefactor"->chart["Normalization"] gaussian^2/Gamma[nu] *
+      4^-nu chart["Invariant"]^(2 nu-1)/Gamma[2 nu],
+    "Conditions"->domain,"ValueConditions"->chart["Conditions"]|>;
+  form=mellinBarnesAnalyticForm[mb,And@@requirements["KinematicConditions"]];
+  If[form===None,Return[None]];
+  <|"Input"-><|"Operation"->"MellinBarnes","Form"->form,"SectorConditions"->{},
+      "Conditions"->And@@requirements["KinematicConditions"]|>,
+    "Prefactor"->1,"Support"->chart["Support"],"Backend"->backend,
+    "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->domain,
+    "AnalyticContinuation"-><|"Definition"->"JointMeromorphicContinuationOfThePositiveEnergyShellLaplaceGaussian",
+      "Boundary"->"OriginalPositiveEnergyCutsAndNormalizedPowerCone"|>|>
+ ];

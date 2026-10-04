@@ -88,7 +88,7 @@ sourceEndpointBoundaryIntegral[integral_IRDeclaredIntegral,conditions_] := Modul
     {term,terms}];
   causal=sourceEndpointCausalEulerSum[records,scope];
   If[!AssociationQ[causal],Return[causal]];
-  ordinary=sourceEulerBetaCube[Total[regular],coordinate,scope,False];
+  ordinary=sourceEulerBetaCube[Total[regular],coordinate,scope];
   If[!AssociationQ[ordinary],Return[ordinary]];
   convergence=causal["ConvergenceDomain"]&&ordinary["ConvergenceDomain"];
   If[!sourceFourierInitialDomainQ[convergence,scope],Return[None]];

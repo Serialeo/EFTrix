@@ -86,3 +86,151 @@ ibpGramFiniteTwoFibre[gram_List,physicalMatrix_List,coordinates_List,
     {position,2}];
   None
 ];
+
+(* A positive 2 x 2 Gram slice with one affine principal minor h(t) and
+   det H = h(t) k(t)/q(t) - q(t) (v-v0(t))^2, where q is affine and k
+   is concave quadratic. The v integral and every polynomial numerator
+   moment are finite beta moments. Positivity leaves the intersection of
+   k's finite interval with two affine half-lines; its Euler integral is
+   Appell F1, including coincident endpoints. No momentum labels enter. *)
+ClearAll[ibpGramPolynomialInterval,ibpGramQuadraticFibre];
+
+ibpGramPolynomialInterval[lower_List,upper_List,numerator_,variable_,energies_List] := Module[
+  {pieces={},left,right,guard,width,alpha,beta,constant,arguments,exponents,
+   coefficients,value,hypergeometric,terms,polynomial,division,remainder,equalities,zero,endpoint,basis,i},
+  Do[
+    (* Equal endpoints share one value; use the least complicated representative
+       so polynomial divisions do not introduce avoidable quadratic radicals. *)
+    left=First@MinimalBy[lower[[leftGroup,1]],LeafCount];
+    right=First@MinimalBy[upper[[rightGroup,1]],LeafCount];
+    guard=And@@Join[(lower[[#,1]]==left&/@leftGroup),
+      (lower[[#,1]]<left&/@Complement[Range[Length[lower]],leftGroup]),
+      (upper[[#,1]]==right&/@rightGroup),
+      (upper[[#,1]]>right&/@Complement[Range[Length[upper]],rightGroup]),
+      {right>left},Thread[(energies/.variable->(left+right)/2)>0]];
+    If[guard===False,Continue[]];
+    alpha=1+Total[lower[[leftGroup,2]]];beta=1+Total[upper[[rightGroup,2]]];
+    (* Extract endpoint zeros before expanding the numerator. Individual
+       beta moments can have poles where the original polynomial moment
+       converges; their meromorphic sum must not become Infinity-Infinity. *)
+    polynomial=numerator;
+    Do[
+      basis=If[endpoint===1,variable-left,right-variable];
+      While[Exponent[polynomial,variable]>0,
+        division=PolynomialQuotientRemainder[polynomial,basis,variable];
+        remainder=Together[Last[division]];
+        If[remainder=!=0,
+          equalities=SortBy[Cases[guard,_Equal,{0,Infinity}],LeafCount];
+          Do[
+            zero=Numerator[Together[Subtract@@List@@equality]];
+            (* f^m=0 and f=0 describe the same endpoint stratum. Use its
+               square-free equation before reducing the polynomial remainder. *)
+            If[PolynomialQ[zero,DeleteDuplicates@Cases[zero,_Symbol,{0,Infinity}]],
+              zero=Times@@(First/@FactorSquareFreeList[zero]);
+              remainder=Simplify[Factor[remainder],zero==0],
+              remainder=Simplify[remainder,equality]];
+            If[remainder===0,Break[]],{equality,equalities}]];
+        If[remainder=!=0,Break[]];
+        polynomial=First[division];
+        If[endpoint===1,alpha++,beta++]],
+      {endpoint,2}];
+    width=right-left;constant=width^(alpha+beta-1);arguments={};exponents={};
+    Do[If[!MemberQ[leftGroup,i],
+      constant*=(left-lower[[i,1]])^lower[[i,2]];
+      AppendTo[arguments,-width/(left-lower[[i,1]])];AppendTo[exponents,-lower[[i,2]]]],
+      {i,Length[lower]}];
+    Do[If[!MemberQ[rightGroup,i],
+      constant*=(upper[[i,1]]-left)^upper[[i,2]];
+      AppendTo[arguments,width/(upper[[i,1]]-left)];AppendTo[exponents,-upper[[i,2]]]],
+      {i,Length[upper]}];
+    coefficients=CoefficientList[Expand[polynomial/.variable->variable+left],variable];
+    terms=Table[If[coefficients[[i+1]]===0,0,
+      hypergeometric=Switch[Length[arguments],
+        0,1,
+        1,Hypergeometric2F1[alpha+i,First[exponents],alpha+beta+i,First[arguments]],
+        2,AppellF1[alpha+i,exponents[[1]],exponents[[2]],alpha+beta+i,
+          arguments[[1]],arguments[[2]]]];
+      coefficients[[i+1]] width^i Gamma[alpha+i]Gamma[beta]/Gamma[alpha+beta+i] hypergeometric],
+      {i,0,Length[coefficients]-1}];
+    value=constant Total[terms];AppendTo[pieces,{value,guard}],
+    {leftGroup,Rest@Subsets[Range[Length[lower]]]},
+    {rightGroup,Rest@Subsets[Range[Length[upper]]]}];
+  Piecewise[pieces,0]
+ ];
+
+ibpGramQuadraticFibre[gram_List,coordinates_List,power_,numerator_,
+    energies_List,conditions_] := Module[
+  {determinant,variable,fibre,diagonal,q,b,k,curvature,center,height,scope,
+   lower,upper,slopes,offsets,roots,choices,signs,guard,prefactor,polynomial,
+   exponents,coefficient,terms,pieces,result,factors,shapeGuard,quadratic,directions,energyGuard,j,n,i},
+  If[Dimensions[gram]=!={2,2} || Length[coordinates]=!=2 ||
+      !PolynomialQ[numerator,coordinates] ||
+      (NumberQ[power]&&!TrueQ[Re[power]>-1]),Return[None]];
+  determinant=Factor[Det[gram]];
+  Do[
+    fibre=coordinates[[position]];variable=coordinates[[3-position]];
+    diagonal=SelectFirst[Diagonal[gram],FreeQ[#,fibre]&&
+      PolynomialQ[#,variable]&&Exponent[#,variable]<=1&,None];
+    If[diagonal===None || !FreeQ[energies,fibre] ||
+        !PolynomialQ[determinant,fibre] || Exponent[determinant,fibre]=!=2,Continue[]];
+    q=Factor[-Coefficient[determinant,fibre,2]];b=Factor[Coefficient[determinant,fibre]/2];
+    If[q===0 || !PolynomialQ[q,variable] || Exponent[q,variable]>1,Continue[]];
+    k=Factor[(q (determinant/.fibre->0)+b^2)/diagonal];
+    If[!PolynomialQ[k,variable] || Exponent[k,variable]>2,Continue[]];
+    curvature=Factor[-Coefficient[k,variable,2]];
+    If[!TrueQ[Refine[curvature>=0,conditions]],Continue[]];
+    scope=Element[Flatten[Last/@CoefficientRules[#,coordinates]&/@
+      Join[Flatten[gram],{numerator},energies]],Reals];
+    pieces={};
+    Do[
+      shapeGuard=Refine[If[quadratic,curvature>0,curvature==0],conditions&&scope];
+      If[shapeGuard===False,Continue[]];
+      If[quadratic,
+        center=Factor[Coefficient[k,variable]/(2curvature)];height=Factor[k/.variable->center];
+        shapeGuard=shapeGuard&&height>0;factors={diagonal,q},
+        (* On the zero-curvature stratum k is affine, so its positivity
+           is another half-line, not an empty quadratic interval. *)
+        factors=Refine[{diagonal,q,Factor[k+curvature variable^2]},conditions&&scope&&shapeGuard]];
+      slopes=Factor/@Coefficient[factors,variable];
+      offsets=Factor/@(factors/.variable->0);
+      roots=MapThread[If[#1===0,0,Factor[-#2/#1]]&,{slopes,offsets}];
+      choices=Map[Function[slope,With[{sign=Refine[Sign[slope],conditions&&scope&&shapeGuard]},
+        If[MemberQ[{-1,0,1},sign],{sign},{1,-1,0}]]],slopes];
+      Do[
+        guard=Refine[shapeGuard&&And@@MapThread[
+          If[#1===0,#2==0&&#3>0,#1 #2>0]&,{signs,slopes,offsets}],conditions&&scope];
+        If[guard===False,Continue[]];
+        terms={};
+        Do[
+          coefficient=Binomial[n,2j] Pochhammer[1/2,j]/Pochhammer[power+3/2,j];
+          polynomial=Expand[Coefficient[numerator,fibre,n] If[n===2j,1,b^(n-2j)]];
+          If[polynomial===0,Continue[]];
+          exponents={power+1/2+j,-power-1-n};
+          If[quadratic,
+            lower={{center-Sqrt[height/curvature],First[exponents]}};
+            upper={{center+Sqrt[height/curvature],First[exponents]}};
+            prefactor=curvature^First[exponents],
+            lower={};upper={};prefactor=1;AppendTo[exponents,First[exponents]]];
+          Do[If[signs[[i]]===0,prefactor*=offsets[[i]]^exponents[[i]],
+            prefactor*=(signs[[i]]slopes[[i]])^exponents[[i]];
+            If[signs[[i]]===1,AppendTo[lower,{roots[[i]],exponents[[i]]}],
+              AppendTo[upper,{roots[[i]],exponents[[i]]}]]],{i,Length[factors]}];
+          If[lower==={} || upper==={},
+            (* As at a finite midpoint, a physical cut energy has constant
+               sign on a connected positive-Gram component. On an unbounded
+               component its affine asymptote classifies that same sign. *)
+            directions=Join[If[lower==={}, {-1},{}],If[upper==={}, {1},{}]];
+            energyGuard=And@@Flatten[Table[With[{slope=Coefficient[energy,variable]},
+              direction slope>0 || (slope==0&&(energy/.variable->0)>0)],
+              {direction,directions},{energy,energies}]];
+            If[TrueQ[Refine[guard&&energyGuard,conditions&&scope]===False],Continue[]];
+            Return[None,Module]];
+          result=ibpGramPolynomialInterval[lower,upper,polynomial,variable,energies];
+          AppendTo[terms,coefficient prefactor result],
+          {n,0,Exponent[numerator,fibre]},{j,0,Floor[n/2]}];
+        AppendTo[pieces,{Total[Flatten[terms]],guard}],{signs,Tuples[choices]}],
+      {quadratic,{True,False}}];
+    Return[<|"Expression"->Sqrt[Pi]Gamma[power+1]/Gamma[power+3/2] Piecewise[pieces,0],
+      "Conditions"->scope,"ConvergenceDomain"->Re[power]>-1|>,Module],{position,2}];
+  None
+ ];

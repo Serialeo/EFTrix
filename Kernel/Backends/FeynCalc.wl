@@ -25,17 +25,17 @@ fcBridgeLoad[] := Module[{loaded},
 ];
 fcBridgeHead[name_String] := Symbol["FeynCalc`"<>name];
 
-fcBridgeRoot[s_IRAlgebraSpace] := Module[{p=Lookup[s[[2]],"ParentSpace",None]},
+fcBridgeRoot[s_IRAlgebraSpace] := Module[{p=Lookup[algebraSpaceData[s],"ParentSpace",None]},
   If[p===None,s,If[MatchQ[p,_IRAlgebraSpace],fcBridgeRoot[p],
     fcBridgeFail["InvalidEmbeddedAlgebraSpace",<|"Space"->s|>]]]];
 fcBridgeRoot[x_] := fcBridgeFail["ExplicitAlgebraSpaceRequired",<|"Space"->x|>];
 fcBridgeDimension[s_IRAlgebraSpace] := Module[
-  {d=Lookup[s[[2]],"Dimension",None]},
+  {d=Lookup[algebraSpaceData[s],"Dimension",None]},
   If[d===None,fcBridgeFail["DeclaredSpaceDimensionRequired",<|"Space"->s|>]];
   Replace[d,IRScalar[x_]:>x]
 ];
-fcBridgeIndexKind[s_IRAlgebraSpace] := Module[{m=Lookup[s[[2]],"FeynCalcIndexMap",None]},
-  If[Lookup[s[[2]],"IndexConvention",None]=!="ComponentLabels",
+fcBridgeIndexKind[s_IRAlgebraSpace] := Module[{m=Lookup[algebraSpaceData[s],"FeynCalcIndexMap",None]},
+  If[Lookup[algebraSpaceData[s],"IndexConvention",None]=!="ComponentLabels",
     fcBridgeFail["FeynCalcComponentIndexConventionRequired",<|"Space"->s|>]];
   Switch[m,
     FeynCalcIndexMap[FeynCalcHead["LorentzIndex"],"IdentityAndDimension"],"LorentzIndex",
@@ -67,7 +67,7 @@ fcBridgeScalarQ[x_] := fcBridgeScalarHeadQ[Head[x]] &&
 fcBridgeNCSpaces[IRNCProduct[s_,_]] := {s};
 fcBridgeNCSpaces[t:IRTensor[_,_,_,d_Association]] := Module[
   {role=Lookup[d,"AlgebraRole",None],space=algebraTensorSpace[t],kind},
-  kind=Lookup[space[[2]],"AlgebraKind",None];
+  kind=Lookup[algebraSpaceData[space],"AlgebraKind",None];
   Which[
     kind==="Clifford" && MemberQ[{"Gamma","Slash","DefinedAlgebraElement"},role],
       {space},
@@ -143,7 +143,7 @@ fcBridgeNormal[IRScalarProduct[s_IRAlgebraSpace,a_,b_]] := Module[{root,r,factor
   factor=If[
     SameQ[root,s],
     1,
-    Replace[Lookup[s[[2]],"EuclideanNormFactor",None],IRScalar[x_]:>x]
+    Replace[Lookup[algebraSpaceData[s],"EuclideanNormFactor",None],IRScalar[x_]:>x]
   ];
   If[!MemberQ[{-1,1},factor],
     fcBridgeFail["DeclaredEmbeddedMetricConventionRequired",<|"Space"->s|>]];
@@ -151,7 +151,7 @@ fcBridgeNormal[IRScalarProduct[s_IRAlgebraSpace,a_,b_]] := Module[{root,r,factor
   If[factor===1,r,fcBridgeNormal[IRProduct[{IRScalar[factor],r}]]]
 ];
 fcBridgeNormal[IRTransverseRadius[v_,s_IRAlgebraSpace]] := Module[{factor},
-  factor=Replace[Lookup[s[[2]],"EuclideanNormFactor",None],IRScalar[x_]:>x];
+  factor=Replace[Lookup[algebraSpaceData[s],"EuclideanNormFactor",None],IRScalar[x_]:>x];
   If[!MemberQ[{-1,1},factor],fcBridgeFail["DeclaredTransverseNormConventionRequired"]];
   Sqrt[fcBridgeNormal[IRScalarProduct[s,v,v]]]
 ];
@@ -181,7 +181,7 @@ fcBridgeTensorNormal[t:IRTensor[_,ii_List,args_List,d_Association]] := Module[
     "VectorComponent",If[Length[i]=!=1||Length[args]=!=1,fcBridgeFail["VectorComponentArity"]];
       algebraVectorTensor[s,fcBridgeVectorNormal[First[args],s],First[i]],
     "IdentityTensor",If[Length[i]=!=2,fcBridgeFail["IdentityArity"]];
-      algebraIdentityTensor[s,Sequence@@If[Lookup[s[[2]],"Representation",None]==="Adjoint",Sort[i],i]],
+      algebraIdentityTensor[s,Sequence@@If[Lookup[algebraSpaceData[s],"Representation",None]==="Adjoint",Sort[i],i]],
     "LieGenerator",g=Catch[colorGeneratorData[t],algebraFailureTag];fcBridgeCheck[g];
       colorGeneratorTensor[g["Space"],g["AdjointSpace"],fcBridgeNormal[g["Adjoint"]],
         fcBridgeNormal[g["Left"]],fcBridgeNormal[g["Right"]]],
@@ -194,7 +194,7 @@ fcBridgeTensorNormal[t:IRTensor[_,ii_List,args_List,d_Association]] := Module[
       ends=fcBridgeCheck[Catch[diracMatrixEndpoints[t,s],algebraFailureTag]];
       b=Switch[role,
         "Slash",a=Lookup[d,"VectorArgument",None];
-          If[!IntegerQ[a]||!TrueQ[1<=a<=Length[args]],fcBridgeFail["SlashSlot"]];cliffordSlash[s,fcBridgeVectorNormal[args[[a]],s[[2,"VectorSpace"]]]],
+          If[!IntegerQ[a]||!TrueQ[1<=a<=Length[args]],fcBridgeFail["SlashSlot"]];cliffordSlash[s,fcBridgeVectorNormal[args[[a]],algebraSpaceData[s]["VectorSpace"]]],
         "Gamma",a=Lookup[d,"VectorIndexSlot",None];
           If[!IntegerQ[a]||!TrueQ[1<=a<=Length[i]],fcBridgeFail["GammaSlot"]];cliffordGamma[s,i[[a]]],
         "DefinedAlgebraElement",fcBridgeNormal[fcBridgeCheck[
@@ -270,7 +270,7 @@ fcBridgeEncode[source_] := Module[{enc,vec,idx,pair,word,bindings={},spaces={},
     If[Length[ii]=!=2,fcBridgeFail["DiracMatrixEndpointArity"]];
     fcBridgeHead["DiracChain"][enc[b],Sequence@@(idx/@ii)]);
   enc[IRNCProduct[s_,xs_List]] := word[s,xs];
-  enc[IRTrace[s_,b_]] := (register[s];Switch[Lookup[s[[2]],"AlgebraKind",None],
+  enc[IRTrace[s_,b_]] := (register[s];Switch[Lookup[algebraSpaceData[s],"AlgebraKind",None],
     "Clifford",fcBridgeHead["DiracTrace"][enc[b]],
     "LieColor",fcBridgeHead["SUNTrace"][enc[b]],_,fcBridgeFail["UnsupportedTraceSpace"]]);
   enc[t:IRTensor[_,ii_List,args_List,d_Association]] := Module[{s=algebraTensorSpace[t],role=algebraTensorRole[t],g},
@@ -285,9 +285,9 @@ fcBridgeEncode[source_] := Module[{enc,vec,idx,pair,word,bindings={},spaces={},
       "LieGenerator",g=colorGeneratorData[t];
         fcBridgeHead["SUNTF"][{idx[g["Adjoint"]]},idx[g["Left"]],idx[g["Right"]]],
       "StructureConstant",fcBridgeHead["SUNF"]@@(idx/@ii),
-      "Slash",fcBridgeHead["DiracGamma"][vec[First[args],s[[2,"VectorSpace"]]],
-        fcBridgeDimension[s[[2,"VectorSpace"]]]],
-      "Gamma",fcBridgeHead["DiracGamma"][idx[First[ii]],fcBridgeDimension[s[[2,"VectorSpace"]]]],
+      "Slash",fcBridgeHead["DiracGamma"][vec[First[args],algebraSpaceData[s]["VectorSpace"]],
+        fcBridgeDimension[algebraSpaceData[s]["VectorSpace"]]],
+      "Gamma",fcBridgeHead["DiracGamma"][idx[First[ii]],fcBridgeDimension[algebraSpaceData[s]["VectorSpace"]]],
       _,fcBridgeFail["UnsupportedCanonicalTensor"]]];
   enc[IRScalarPropagatorDenominator[b_,n_,IRPolePrescription[s_]]] :=
     fcBridgeHead["FeynAmpDenominator"][fcBridgeHead["GenericPropagatorDenominator"][enc[b],{n,s}]];
@@ -321,12 +321,12 @@ fcBridgeDecode[expr_,data_Association] := Module[{dec,atom,vec,idx,spaceFor,clif
   atom[x_,kind_] := If[KeyExistsQ[map,x]&&map[x][[1]]===kind,map[x][[2]],
     fcBridgeFail["UnboundFeynCalcAtom",<|"Atom"->x,"Kind"->kind|>]];
   spaceFor[dimension_] := Module[{ss=Select[spaces,
-      Lookup[#[[2]],"AlgebraKind",None]==="Bilinear" &&
+      Lookup[algebraSpaceData[#],"AlgebraKind",None]==="Bilinear" &&
       fcBridgeDimension[#]===dimension && fcBridgeRoot[#]===#&]},
     If[Length[ss]=!=1,fcBridgeFail["AmbiguousFeynCalcLorentzSpace",<|"Dimension"->dimension|>]];First[ss]];
   cliffordFor[dimension_] := Module[{ss=Select[spaces,
-      Lookup[#[[2]],"AlgebraKind",None]==="Clifford" &&
-      fcBridgeDimension[#[[2,"VectorSpace"]]]===dimension&]},
+      Lookup[algebraSpaceData[#],"AlgebraKind",None]==="Clifford" &&
+      fcBridgeDimension[algebraSpaceData[#]["VectorSpace"]]===dimension&]},
     If[Length[ss]=!=1,fcBridgeFail["AmbiguousFeynCalcCliffordSpace"]];First[ss]];
   vec[x_,dimension_] := Module[{linear,terms},
     linear[y_Symbol] := atom[y,"vector"];
@@ -364,7 +364,7 @@ fcBridgeDecode[expr_,data_Association] := Module[{dec,atom,vec,idx,spaceFor,clif
     If[a[[2]]=!=b[[2]],fcBridgeFail["MixedDiracChainSpaces"]];
     IRMatrixElement[a[[2]],{a,b},dec[x[[1]]]]];
   dec[x_] /; Head[x]===fcBridgeHead["DiracTrace"] := Module[{b=dec[First[x]],ss},
-    ss=Select[spaces,Lookup[#[[2]],"AlgebraKind",None]==="Clifford"&];
+    ss=Select[spaces,Lookup[algebraSpaceData[#],"AlgebraKind",None]==="Clifford"&];
     If[Length[ss]=!=1,fcBridgeFail["AmbiguousFeynCalcTraceSpace"]];IRTrace[First[ss],b]];
   dec[x_] /; MemberQ[fcBridgeHead/@{"SUNDelta","SUNFDelta"},Head[x]] := Module[{ii=dec/@(List@@x)},
     If[ii[[1,2]]=!=ii[[2,2]],fcBridgeFail["MixedColorIdentitySpaces"]];

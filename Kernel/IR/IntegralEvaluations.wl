@@ -17,6 +17,9 @@ analyticScalarStructureQ[value : (Root[_Function, _Integer] | AlgebraicNumber[_,
   FreeQ[value, _Real | _Failure | _Missing] && NumericQ[value];
 analyticScalarStructureQ[HypergeometricPFQ[a_List, b_List, z_]] :=
   AllTrue[Join[a,b,{z}], analyticScalarStructureQ];
+analyticScalarStructureQ[HoldPattern[Piecewise[pieces_List,default_]]] :=
+  AllTrue[pieces,MatchQ[#,{_,_}] && analyticScalarStructureQ[#[[1]]] &&
+    analyticConditionStructureQ[#[[2]]] &] && analyticScalarStructureQ[default];
 (* Multiple polylogarithm G(a1,...,an; z) in the PolyLogTools convention. *)
 analyticScalarStructureQ[PolyLogTools`G[arguments__]] :=
   AllTrue[{arguments}, analyticScalarStructureQ];
@@ -96,7 +99,7 @@ analyticExpressionStructureQ[value_] := analyticScalarStructureQ[value] || With[
 
 analyticTensorStructureQ[t : IRTensor[_, indices_List, arguments_List, data_Association]] := Module[
   {space=algebraTensorSpace[t], role=algebraTensorRole[t], position, ends, adjoint, slots},
-  If[!MatchQ[space, IRAlgebraSpace[_,_Association]] ||
+  If[!MatchQ[space, IRAlgebraSpace[_String]] ||
       !AllTrue[indices, MatchQ[#,IRIndex[_,_IRAlgebraSpace,_,_]] &], Return[False]];
   Switch[role,
     "LinearDenominator",
@@ -119,10 +122,10 @@ analyticTensorStructureQ[t : IRTensor[_, indices_List, arguments_List, data_Asso
         "Gamma", position=Lookup[data,"VectorIndexSlot",None];
           IntegerQ[position] && 1<=position<=Length[indices] && arguments === {} &&
           Length[indices] === Length[ends]+1 && !MemberQ[Lookup[data,"MatrixSlots",{}],position] &&
-          indices[[position,2]] === space[[2,"VectorSpace"]],
+          indices[[position,2]] === cliffordSpaceData[space]["VectorSpace"],
         "Slash", Length[indices] === Length[ends] && Lookup[data,"VectorArgument",None] === 1 &&
           Length[arguments] === 1 && lorentzVectorQ[First[arguments]] &&
-          lorentzVectorCompatibleQ[First[arguments],space[[2,"VectorSpace"]]],
+          lorentzVectorCompatibleQ[First[arguments],cliffordSpaceData[space]["VectorSpace"]],
         "DefinedAlgebraElement", KeyExistsQ[data,"Definition"] && analyticExpressionStructureQ[data["Definition"]]],
     "IdentityTensor", arguments === {} && Length[indices] === 2 && AllTrue[indices,#[[2]]===space &],
     "LieGenerator" | "StructureConstant",

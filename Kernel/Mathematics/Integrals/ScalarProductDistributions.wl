@@ -9,9 +9,11 @@ ClearAll[loopScalarDistributionData,loopScalarDistributionProjectionQ,
 (* F(D(k)) = Integral[ds F(s) delta(s-D(k))] keeps an original causal
    factor outside its real cut density. Rewrite its scalar base only; no
    sign, scale or declared Wilson-line damping coefficient is changed.
-   In particular the two boundary values of one polynomial remain distinct. *)
+   This is needed only where one polynomial occurs with both boundary
+   values, which one family line cannot hold distinct. A polynomial with a
+   single prescription stays a family line carrying that prescription. *)
 loopScalarDistributionCausalDenominators[expression_,cutLoops_List,virtualLoops_List] := Module[
-  {poles,rules={},base,spaces,arguments,data,replacement},
+  {poles,rules={},base,spaces,arguments,data,replacement,bases,negative,key},
   poles=DeleteDuplicates@Cases[expression,
     pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|
       IRTensor[_,{},_List,KeyValuePattern["AlgebraRole"->("LinearDenominator"|"ScalarDenominator")]]) /;
@@ -40,9 +42,15 @@ loopScalarDistributionCausalDenominators[expression_,cutLoops_List,virtualLoops_
           Append[data,"AlgebraRole"->"ScalarDenominator"]]
     ];
     If[FailureQ[base],Return[base,Module]];
-    AppendTo[rules,pole->replacement],
+    (* -D+i0 = -(D-i0): compare boundary values of one polynomial up to sign. *)
+    negative=ReduceLorentzAlgebraIR[loopScalarProduct[{IRScalar[-1],base}]];
+    If[FailureQ[negative],Return[negative,Module]];
+    key=First[Sort[{base,negative}]];
+    AppendTo[rules,<|"Rule"->(pole->replacement),"Base"->key,
+      "Prescription"->If[key===base,1,-1]*loopScalarDenominatorPrescription[pole]|>],
     {pole,poles}];
-  expression/.rules
+  bases=Select[GatherBy[rules,#["Base"]&],Length[DeleteDuplicates[Lookup[#,"Prescription"]]]>1&];
+  expression/.Lookup[Flatten[bases,1],"Rule",{}]
 ];
 
 loopScalarDistributionProjectionQ[IRScalarProduct[_IRAlgebraSpace,left_,right_],loops_List] :=

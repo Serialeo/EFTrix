@@ -1,4 +1,4 @@
-(* Symbolic: a whole master family -> exact parameter/Euler integrals ->
+(* Symbolic: required masters -> exact parameter/Euler integrals ->
    admitted Mellin-Barnes forms -> complete analytic special functions.
    Dimension and physical regulators remain symbolic. Admission precedes
    evaluation; this entry never invokes another master route. *)
@@ -9,6 +9,7 @@ Get[FileNameJoin[{DirectoryName[$InputFileName],"GramFiniteFibres.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"GramCutDensity.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"RealVirtual.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"TwoBody.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName],"TwoBodyProjected.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"UncutOneLoop.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"ThreeBody.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"ThreeBodyMeasured.wl"}]];
@@ -50,11 +51,17 @@ ibpMellinBarnesProjectiveInputs[problem_IBPReductionProblemIR,integrals_List,req
     If[AssociationQ[chart],
       gramInput=ibpGramCutInput[chart,requirements,backend];
       If[AssociationQ[gramInput] || FailureQ[gramInput],Return[gramInput,Module]]];
+    chart=ibpLightConeNullProjectionCutChart[problem,integral];
+    If[AssociationQ[chart],Return[ibpLightConeNullProjectionCutInput[chart,requirements,backend],Module]];
     If[ibpTwoBodyShape[problem[[2]]] &&
         AllTrue[Pick[ibpIntegralEffectivePowers[integral,problem[[2]]],problem[[2,"Cut"]],1],#===1&],
       chart=ibpTwoBodyChart[problem,integral];
       If[chart===None || FailureQ[chart],Return[chart,Module]];
       Return[ibpTwoBodyInput[chart,requirements,backend],Module]];
+    chart=ibpTwoBodyProjectedChart[problem,integral];
+    If[AssociationQ[chart],
+      inputs=ibpTwoBodyProjectedInput[chart,requirements,backend];
+      If[AssociationQ[inputs] || FailureQ[inputs],Return[inputs,Module]]];
     If[ibpThreeBodyMeasuredShape[problem[[2]]],
       chart=ibpThreeBodyMeasuredChart[problem,integral];
       If[chart===None || FailureQ[chart],Return[chart,Module]];
@@ -71,6 +78,8 @@ ibpMellinBarnesProjectiveInputs[problem_IBPReductionProblemIR,integrals_List,req
     If[mixed,
       chart=ibpRealVirtualSplit[problem,integral];
       If[chart===None || FailureQ[chart],Return[chart,Module]];
+      If[Lookup[chart,"Chart",None]==="NullPair",
+        Return[ibpRealVirtualNullPairInput[chart,requirements,backend],Module]];
       If[Lookup[chart,"Chart",None]==="DirichletSphere",
         Return[ibpRealVirtualAngularInput[chart,requirements,backend],Module]];
       frameProblem=chart["Problem"];frameIntegral=chart["Integral"];
@@ -116,7 +125,10 @@ ibpMellinBarnesProjectiveInputs[problem_IBPReductionProblemIR,integrals_List,req
       "Prefactor"->1,"KinematicConditions"->requirements["KinematicConditions"],
       "Support"->If[Length[inputs]===1,First[sectors]["Support"],Lookup[sectors,"Support"]],
       "Backend"->backend,
-      "AnalyticContinuation"->"MeromorphicContinuationOfTheLightConeMellinBarnesRepresentation"|>]]],
+      "AnalyticContinuation"->If[mixed,
+        <|"Definition"->"JointMeromorphicContinuationOfTheCausalGaussianAndLightConeMellinBarnesRepresentation",
+          "Boundary"->"OriginalQuadraticAndNullLinearPowerPrescriptions"|>,
+        "MeromorphicContinuationOfTheLightConeMellinBarnesRepresentation"]|>]]],
     integrals];
   SelectFirst[results,FailureQ,results]
 ];
@@ -133,8 +145,9 @@ ibpMellinBarnesMasterInputs[problem_IBPReductionProblemIR,integrals_List,
       ibpFamilyIntegralInput[problem,integrals[[i]],requirements,execution,coordinate,gram],
       {i,pending}]]];
   If[AnyTrue[ordinary,FailureQ],Return[SelectFirst[ordinary,FailureQ]]];
-  If[!AllTrue[ordinary,AssociationQ],Return[ConstantArray[None,Length[integrals]]]];
-  ordinary=ibpMellinBarnesParameterInputs[ordinary];
+  inputs[[pending]]=ordinary;
+  pending=Select[pending,AssociationQ[inputs[[#]]]&];
+  ordinary=ibpMellinBarnesParameterInputs[inputs[[pending]]];
   If[FailureQ[ordinary],Return[ordinary]];
   If[AnyTrue[ordinary,FailureQ],Return[SelectFirst[ordinary,FailureQ]]];
   inputs[[pending]]=ordinary;inputs

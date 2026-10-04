@@ -5,10 +5,12 @@ SCETIIPowerCounting = <|
   "ExpansionParameter" -> SCETIILambda,
   "PowerConvention" -> "RelativeToLeadingPower",
   "LeadingPower" -> 0,
+  (* Each momentum component is the scalar product with this model vector,
+     or the projection on this space. *)
   "MomentumComponentConvention" -> <|
-    "NDot" -> "n.p",
-    "NBarDot" -> "nbar.p",
-    "Transverse" -> "p_perp"
+    "NDot" -> SCETIINVector,
+    "NBarDot" -> SCETIINBarVector,
+    "Transverse" -> SCETIITransverseSpace
   |>,
   "ModeScalings" -> <|
     "Soft" -> <|

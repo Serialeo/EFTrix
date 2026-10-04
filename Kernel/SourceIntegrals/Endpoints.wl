@@ -1,41 +1,96 @@
-(* Finite linearity at a common Euler endpoint. All terms use the same
-   oriented interval and density. For ordinary densities the common Mellin
-   multiplier (1-x)^delta is removed after the negative powers of the SUM
-   vanish. Causal densities keep the original factor's i0 limit and its
-   declared coefficient. No model regulator is expanded or introduced. *)
-ClearAll[sourceEndpointEulerSum,sourceEndpointEulerFinitePart,sourceEndpointCausalEulerSum];
+(* Finite linearity at common Euler endpoints. The ordinary density uses
+   the common auxiliary family x^delta0 (1-x)^delta1 on the positive real
+   interval. Both auxiliary exponents are removed only after the SUM's
+   nonintegrable endpoint terms cancel. Exact integer shifts of Euler
+   powers are finite polynomial identities, not regulator expansions.
+   Causal densities retain their original i0 and declared width weights. *)
+ClearAll[sourceEndpointEulerNormalize,sourceEndpointEulerRationalRecords,
+  sourceEndpointEulerSum,sourceEndpointEulerFinitePart,sourceEndpointCausalEulerSum];
 
-(* Gamma[a]/Gamma[a-m] is the polynomial P_m(a). Writing its derivative
-   explicitly also covers a=1,...,m, where P_m(a) psi(a-m) is indeterminate.
-   This is the exact common-endpoint limit, not a finite-part assignment
-   to a separately divergent integral. *)
+(* Gamma[a]/Gamma[a-m] is the polynomial P_m(a). Its derivative also covers
+   a=1,...,m. This constant is used only in the complete cancelled sum. *)
 sourceEndpointEulerFinitePart[a_,m_Integer?NonNegative] := Module[{t,polynomial},
   polynomial=Product[t-k,{k,1,m}];
   (-1)^m/Factorial[m] ((polynomial/.t->a)(PolyGamma[0,m+1]-PolyGamma[0,a])+
     (D[polynomial,t]/.t->a))
 ];
 
-sourceEndpointEulerSum[records_List,conditions_] := Module[
-  {singular,regular,orders,largest,jets,convergence,value},
-  singular=Select[records,IntegerQ[#["Beta"]]&&#["Beta"]<=0&];
-  regular=Select[records,!IntegerQ[#["Beta"]]||#["Beta"]>0&];
-  If[singular==={}||AnyTrue[records,
-      NumberQ[#["Alpha"]]&&!TrueQ[Re[#["Alpha"]]>0]&]||
-      AnyTrue[regular,NumberQ[#["Beta"]]&&!TrueQ[Re[#["Beta"]]>0]&],Return[None]];
-  orders=-Lookup[singular,"Beta"];largest=Max[orders]+1;
-  jets=Table[Total@MapThread[Function[{term,m},
-    If[m+1<q,0,term["Coefficient"](-1)^(m+1-q)*
-      Binomial[term["Alpha"]-1,m+1-q]]],{singular,orders}],{q,largest}];
-  (* Vanishing of every negative power is the mathematical admission test.
-     Cancellation of just the coefficient of 1/delta is insufficient. *)
-  If[!AllTrue[jets,TrueQ[FullSimplify[Together[#]==0,conditions]]&],Return[None]];
-  convergence=And@@Join[Re[#["Alpha"]]>0&/@records,
-    Re[#["Beta"]]>0&/@regular];
+(* Apart separates the two endpoints of a rational Euler density without
+   assigning a value to either endpoint integral. *)
+sourceEndpointEulerRationalRecords[expression_,coordinate_] := Module[
+  {terms=Expand[Apart[expression,coordinate]],factors,alpha,beta,coefficient,base,power,records={}},
+  terms=If[Head[terms]===Plus,List@@terms,{terms}];
+  Do[
+    factors=If[Head[term]===Times,List@@term,{term}];alpha=1;beta=1;coefficient=1;
+    Do[
+      {base,power}=If[Head[factor]===Power,List@@factor,{factor,1}];
+      Which[FreeQ[factor,coordinate],coefficient*=factor,
+        base===coordinate,alpha+=power,
+        base===1-coordinate,beta+=power,
+        base===coordinate-1,beta+=power;coefficient*=(-1)^power],{factor,factors}];
+    AppendTo[records,<|"Alpha"->alpha,"Beta"->beta,"Coefficient"->coefficient|>],{term,terms}];
+  records
+];
+
+sourceEndpointEulerNormalize[records_List,conditions_] := Module[
+  {coordinate=Unique["sourceEndpointCoordinate$",{Temporary}],endpoint,groups,shifts,
+   offsets,alpha,beta,polynomial,left,right,result={}},
+  endpoint=Unique["sourceEndpointDistance$",{Temporary}];
+  groups=Gather[records,AllTrue[Together/@(Lookup[#1,{"Alpha","Beta"}]-
+    Lookup[#2,{"Alpha","Beta"}]),IntegerQ]&];
+  Do[
+    (* A single monomial has no endpoint polynomial to combine. Its
+       coordinate-independent coefficient is already the current value. *)
+    If[Length[group]===1,AppendTo[result,First[group]];Continue[]];
+    shifts=(Together/@(Lookup[#,{"Alpha","Beta"}]-Lookup[First[group],{"Alpha","Beta"}]))&/@group;
+    offsets=Min/@Transpose[shifts];
+    {alpha,beta}=Lookup[First[group],{"Alpha","Beta"}]+offsets;
+    (* The combination is exact: each power of the coordinate keeps the
+       rational normal form of its coefficient. *)
+    polynomial=Collect[Expand[Total@MapThread[
+      #1["Coefficient"]coordinate^(#2[[1]]-offsets[[1]])(1-coordinate)^(#2[[2]]-offsets[[2]])&,
+      {group,shifts}],coordinate],coordinate,Together];
+    If[polynomial===0,Continue[]];
+    left=Min[First/@(First/@CoefficientRules[polynomial,{coordinate}])];
+    polynomial=Cancel[polynomial/coordinate^left];alpha+=left;
+    right=Min[First/@(First/@CoefficientRules[Expand[polynomial/.coordinate->1-endpoint],{endpoint}])];
+    polynomial=Expand[Cancel[polynomial/(1-coordinate)^right]];beta+=right;
+    If[IntegerQ[alpha]&&alpha<=0&&IntegerQ[beta]&&beta<=0,
+      result=Join[result,sourceEndpointEulerRationalRecords[
+        polynomial coordinate^(alpha-1)(1-coordinate)^(beta-1),coordinate]],
+      result=Join[result,(<|"Alpha"->Together[alpha+First[First[#]]],"Beta"->Together[beta],
+        "Coefficient"->Last[#]|>&/@CoefficientRules[polynomial,{coordinate}])]],{group,groups}];
+  result
+];
+
+sourceEndpointEulerSum[inputRecords_List,conditions_] := Module[
+  {records=sourceEndpointEulerNormalize[inputRecords,conditions],left,right,regular,
+   orders,largest,jets,convergence,value,total},
+  left=Select[records,IntegerQ[#["Alpha"]]&&#["Alpha"]<=0&];
+  right=Select[records,IntegerQ[#["Beta"]]&&#["Beta"]<=0&];
+  regular=Select[records,!MemberQ[Join[left,right],#]&];
+  If[AnyTrue[regular,Function[term,
+      total=Together[term["Alpha"]+term["Beta"]];
+      (IntegerQ[total]&&total<=0)||AnyTrue[Lookup[term,{"Alpha","Beta"}],
+        NumberQ[#]&&!TrueQ[Re[#]>0]&]]]||
+      AnyTrue[left,NumberQ[#["Beta"]]&&!TrueQ[Re[#["Beta"]]>0]&]||
+      AnyTrue[right,NumberQ[#["Alpha"]]&&!TrueQ[Re[#["Alpha"]]>0]&],Return[None]];
+  Do[
+    If[singular==={},Continue[]];
+    orders=-Lookup[singular,"Beta"];largest=Max[orders]+1;
+    jets=Table[Total@MapThread[Function[{term,m},
+      If[m+1<q,0,term["Coefficient"](-1)^(m+1-q)*
+        Binomial[term["Alpha"]-1,m+1-q]]],{singular,orders}],{q,largest}];
+    If[!AllTrue[jets,TrueQ[FullSimplify[Together[#]==0,conditions]]&],Return[None,Module]],
+    {singular,{right,(<|"Alpha"->#["Beta"],"Beta"->#["Alpha"],"Coefficient"->#["Coefficient"]|>&/@left)}}];
+  convergence=And@@Join[
+    (Re[#["Alpha"]]>0&&Re[#["Beta"]]>0)&/@regular,
+    Re[#["Beta"]]>0&/@left,Re[#["Alpha"]]>0&/@right];
   value=Total[#["Coefficient"]Gamma[#["Alpha"]]Gamma[#["Beta"]]/
       Gamma[#["Alpha"]+#["Beta"]]&/@regular]+
-    Total@MapThread[#1["Coefficient"]sourceEndpointEulerFinitePart[#1["Alpha"],#2]&,
-      {singular,orders}];
-  <|"Expression"->value,"ConvergenceDomain"->convergence,"MellinOrbitUsed"->False|>
+    Total[#["Coefficient"]sourceEndpointEulerFinitePart[#["Beta"],-#["Alpha"]]&/@left]+
+    Total[#["Coefficient"]sourceEndpointEulerFinitePart[#["Alpha"],-#["Beta"]]&/@right];
+  <|"Expression"->value,"ConvergenceDomain"->convergence|>
 ];
 
 (* For x^(a-1)/(1-x+i s w tau)^q, q a positive integer, write
@@ -67,6 +122,5 @@ sourceEndpointCausalEulerSum[records_List,conditions_] := Module[
     term["Coefficient"](sourceEndpointEulerFinitePart[term["Alpha"],q-1]-
       h*(Log[z]+HarmonicNumber[q-1]))],records];
   convergence=And@@(Re[#["Alpha"]]>0&/@records);
-  <|"Expression"->value,"ConvergenceDomain"->convergence,
-    "MellinOrbitUsed"->False|>
+  <|"Expression"->value,"ConvergenceDomain"->convergence|>
 ];

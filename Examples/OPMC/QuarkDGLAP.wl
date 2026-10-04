@@ -5,11 +5,13 @@
      Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl [order] [workers] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --graphs [order] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --assembly graphs.wxf [workers] [stageDirectory]
-     Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume reduction.wxf [workers] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume stageDirectory [workers] [stageDirectory]
 
    Get loads the declarations without starting a calculation. Stages are
    written to Stages/Order<order>/ unless supplied. Each invocation replaces
-   its output directory; assembly and resume inputs are read first. *)
+   its output directory; assembly and resume inputs are read first. --resume
+   continues from the latest stage of a stage directory and the completed
+   items of its unfinished round. *)
 
 Needs["EFTrix`"];
 Needs["EFTrix`Physics`SCETII`"];
@@ -85,7 +87,9 @@ OPMCQuarkDGLAPDetector[lorentzSpinParameter_] :=
           IRPower[IRScalarProduct[SCETIILorentzSpace, SCETIINVector,
             ParticleMomentum[CandidateParticle]], IRScalar[-1]]}]]}]],
     "Parameters" -> <|"HardScale" -> OPMCHardScale,
-      "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>
+      "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>,
+    (* Q is the hard scale; b is conjugate to the lambda Q transverse momenta. *)
+    "Scalings" -> <|"HardScale" -> 0, "Position" -> -1|>
   |>];
 
 (* DIS geometry in the model's W=P exp[-i g0 Integral v.A] convention.
@@ -301,7 +305,7 @@ With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
 Module[
   {arguments,order,workers,executables,formDirectory,kiraDirectory,analyticDirectory,
    input,result,summary,execution,stageDirectory,resume,written,
-   graphLinks,assemblyLinks},
+   graphLinks,assemblyLinks,itemSeconds,failure},
   arguments = Drop[$CommandLine, First[scriptPosition] + 1];
   executables = EFTrixRuntime`$Configuration["Executables"];
   graphLinks={<|"Title"->"Generated diagrams","URL"->"01-graphs.html"|>};
@@ -338,9 +342,6 @@ Module[
       If[Length[arguments]>=4,arguments[[4]],Automatic]];
     If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
     Print["Stage directory: ",stageDirectory];
-    written=OPMCQuarkDGLAPWriteStage["01-graphs",input,WriteGraphGenerationResult,
-      WriteGraphGenerationReport,stageDirectory,<|"OverviewReport"->"index.html"|>];
-    If[FailureQ[written],Print[written];Exit[1]];
     formDirectory=CreateDirectory[];
     result=WithCleanup[
       WithExecutionSession[<|"ParallelWorkers"->workers|>,
@@ -349,30 +350,22 @@ Module[
             "SquaredDistance"->OPMCSquaredImpactParameter|>,
           "CliffordBackend"->FORMBackend["5.0.2",<|
             "Executable"->executables["FORM"],"Flavor"->"FORM",
-            "JobDirectory"->formDirectory|>],"ParallelWorkers"->workers]],
+            "JobDirectory"->formDirectory|>],"ParallelWorkers"->workers,
+          "StageDirectory"->stageDirectory]],
       DeleteDirectory[formDirectory,DeleteContents->True]];
-    If[FailureQ[result],
-      written=OPMCQuarkDGLAPWriteOverview[input,stageDirectory,graphLinks];
-      If[FailureQ[written],Print[written]];
-      Export[FileNameJoin[{stageDirectory,"assembly-failure.wxf"}],result,"WXF"];
-      Print["Assembly failed: ",result[[1]]];Exit[1]];
-    written=OPMCQuarkDGLAPWriteStage["02-assembly",result,WriteBareIntegralAssemblyResult,
-      WriteBareIntegralAssemblyReport,stageDirectory,
-      <|"InputReport"->"01-graphs.html","OverviewReport"->"index.html"|>];
-    If[FailureQ[written],
-      OPMCQuarkDGLAPWriteOverview[input,stageDirectory,graphLinks];Print[written];Exit[1]];
-    written=OPMCQuarkDGLAPWriteOverview[result,stageDirectory,assemblyLinks];
-    If[FailureQ[written],Print[written];Exit[1]];
+    If[FailureQ[result],Print["Assembly failed: ",result[[1]]];Exit[1]];
     Print["Integral tasks: ",Length[result[[1,"IntegralTasks"]]],
       "  contributions: ",Length[result[[1,"Contributions"]]]];
     Exit[0]];
 
   resume=Length[arguments]>=1 && First[arguments]==="--resume";
   If[resume,
-    If[Length[arguments]<2,Print["--resume requires a reduction WXF path"];Exit[64]];
-    input=ReadBareIntegralReductionResult[ExpandFileName[arguments[[2]]]];
+    If[Length[arguments]<2,Print["--resume requires a stage directory"];Exit[64]];
+    input=ReadBareCalculationStages[ExpandFileName[arguments[[2]]]];
     If[FailureQ[input],Print[input];Exit[1]];
-    order=input[[1,"Request","LoopOrder"]];
+    If[Head[input]===BareMatrixElementResult,Print["The stage directory holds a completed Bare result"];Exit[0]];
+    order=If[Head[input]===GraphGenerationResult,
+      input[[1,"Problem",2,"CalculationSpecification",2,"LoopOrder"]],input[[1,"Request","LoopOrder"]]];
     arguments=Prepend[Drop[arguments,2],ToString[order]],
     order = If[Length[arguments] >= 1, OPMCQuarkDGLAPParseCount[arguments[[1]]], 2]];
   workers = If[Length[arguments] >= 2, OPMCQuarkDGLAPParseCount[arguments[[2]]], 4];
@@ -386,8 +379,10 @@ Module[
   If[FailureQ[input], Print[input]; Exit[1]];
   Print["Forward graphs: ", Length[input[[1, "ForwardGraphs"]]],
     "  cuts: ", Length[input[[1, "CutGraphs"]]]],
-  Print["Resume reduction: ",Count[input[[1,"Outcomes"]],o_/;MemberQ[{"Value","MasterCombination"},o[[2,"Kind"]]]],
-    " completed, ",Count[input[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]," remaining"]];
+  Print["Resume from ",Head[input],Sequence@@If[Head[input]===BareIntegralReductionResult,
+    {": ",Count[input[[1,"Outcomes"]],o_/;MemberQ[{"Value","MasterCombination"},o[[2,"Kind"]]]]," completed, ",
+      Count[input[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]," remaining, ",
+      Length[Lookup[input[[1]],"Collections",{}]]," pending shared operations"},{}]]];
 
   formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
@@ -407,34 +402,41 @@ Module[
         "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"],
           {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls",
             "HPL", "HypExp", "PolyLogTools"}]|>]|>;
+  (* An item still running after this time keeps its input and is reported. *)
+  itemSeconds = 3600;
   result = WithCleanup[
     WithExecutionSession[<|"ParallelWorkers" -> workers|>,
-      If[resume,
-        CalculateBareMatrixElement[input,
-          KeyTake[execution, {"IBPBackend", "AnalyticBackend"}],
-          "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers],
-        CalculateBareMatrixElement[input,
+      CalculateBareMatrixElement[input,
+        If[Head[input] === GraphGenerationResult,
           Join[<|"LightConeFrame" -> SCETIILightConeBasis,
               "SquaredDistance" -> OPMCSquaredImpactParameter|>,
             KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
-          "CliffordBackend" -> execution["CliffordBackend"],
-          "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers]
-      ]],
+          KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
+        "CliffordBackend" -> execution["CliffordBackend"],
+        "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers,
+        "ItemTimeSeconds" -> itemSeconds]],
     DeleteDirectory[formDirectory, DeleteContents -> True];
     DeleteDirectory[kiraDirectory, DeleteContents -> True];
     DeleteDirectory[analyticDirectory, DeleteContents -> True]];
 
   Print["Stage directory: ", stageDirectory];
   If[FailureQ[result],
-    Print["Failure: ", result[[1]]];
-    If[resume,Print[InputForm[result]],
-    summary = BareCalculationFailureSummary[result, input] /.
-      IRAlgebraSpace[name_, _] :> name;
-    Print["Failure chain: ", summary["Chain"]];
-    Scan[Print["Cut ", #["CutIndex"], " (QGRAF diagram ", #["QGRAFDiagramNumber"], "): ",
-      InputForm[#["CutParticles"]]] &, summary["Cuts"]];
-    Print["Innermost: ", summary["Innermost"]];
-    Print["Innermost data: ", Short[InputForm[summary["InnermostData"]], 30]]];
+    failure = If[result[[1]] === "StageReportsIncomplete", result[[2, "Result"]], result];
+    Print["Failure: ", failure[[1]]];
+    Which[
+      failure[[1]] === "BareItemsFailed",
+        Scan[Print["  ", #["Stage"], "  ", #["Sources"], "  ", #["Kind"], "  ", #["Method"], ": ",
+          #["Failure"], "  (", #["File"], ")"] &, failure[[2, "Failures"]]],
+      Head[input] === GraphGenerationResult,
+        summary = BareCalculationFailureSummary[failure, input] /.
+          IRAlgebraSpace[name_] :> name;
+        Print["Failure chain: ", summary["Chain"]];
+        Scan[Print["Cut ", #["CutIndex"], " (QGRAF diagram ", #["QGRAFDiagramNumber"], "): ",
+          InputForm[#["CutParticles"]]] &, summary["Cuts"]];
+        Print["Innermost: ", summary["Innermost"]];
+        Print["Innermost data: ", Short[InputForm[summary["InnermostData"]], 30]],
+      True,
+        Print[Short[InputForm[failure], 30]]];
     Exit[1],
     Print[Head[result]];
     If[Head[result]===BareIntegralReductionResult,

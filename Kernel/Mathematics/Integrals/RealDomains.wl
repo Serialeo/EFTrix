@@ -124,7 +124,7 @@ integralSupportInterval[arguments_List,variable_Symbol,domain_List,conditions_] 
 (* One-dimensional affine supports give lower or upper bounds according to
    the sign of the slope. The sign sectors and the chosen extrema form a
    disjoint partition; zero slopes retain their constant-support condition. *)
-ClearAll[integralAffineParameters,integralAffineIntervals];
+ClearAll[integralAffineParameters,integralAffineIntervals,integralFactoredAffineIntervals];
 integralAffineParameters[expression_,arguments_List,variable_Symbol,domain_List,conditions_] := Module[
   {values={},symbols={},coefficient,polynomial,factors,mapped,support,scope,restore,ratio},
   coefficient[value_] := Module[{v=Factor[value]},
@@ -182,6 +182,38 @@ integralAffineIntervals[arguments_List,variable_Symbol,domain_List,conditions_] 
         pieces=Join[pieces,(<|"Domain"->{lower,upper},"Condition"->#|>&/@faces)]],
       {i,Length[lo]},{j,Length[hi]}],{branch,branches}];
   pieces
+];
+
+(* A product of real affine factors selects sign cells of the same affine
+   arrangement. Enumerate those signs, retain the parameter-only sign of
+   every support, and use the existing disjoint interval construction.
+   Zeros of a factor are excluded by the original strict support itself. *)
+integralFactoredAffineIntervals[arguments_List,variable_Symbol,domain_List,conditions_] := Module[
+  {records={},linear={},factors,coefficient,powers,base,power,index,guard,
+   intervals,pieces={}},
+  If[AllTrue[arguments,PolynomialQ[#,variable]&&Exponent[#,variable]<=1&],
+    Return[integralAffineIntervals[arguments,variable,domain,conditions]]];
+  Do[
+    If[!PolynomialQ[argument,variable],Return[None,Module]];
+    factors=FactorList[argument];coefficient=1;powers={};
+    Do[
+      {base,power}=factor;
+      If[FreeQ[base,variable],coefficient*=base^power;Continue[]];
+      If[!PolynomialQ[base,variable]||Exponent[base,variable]=!=1||
+          !TrueQ[Refine[Element[base,Reals],conditions&&Element[variable,Reals]]],Return[None,Module]];
+      If[!MemberQ[linear,base],AppendTo[linear,base]];
+      index=First@FirstPosition[linear,base,None,{1}];AppendTo[powers,{index,power}],
+      {factor,factors}];
+    AppendTo[records,{coefficient,powers}],{argument,arguments}];
+  Do[
+    guard=Refine[And@@Map[Function[record,
+      First[record] Times@@(signs[[First[#]]]^Last[#]&/@Last[record])>0],records],conditions];
+    If[guard===False,Continue[]];
+    intervals=integralAffineIntervals[signs linear,variable,domain,conditions&&guard];
+    If[!ListQ[intervals],Return[intervals,Module]];
+    pieces=Join[pieces,Append[#,"Condition"->(guard&&#["Condition"])]&/@intervals],
+    {signs,Tuples[{-1,1},Length[linear]]}];
+  DeleteDuplicates[pieces]
 ];
 
 (* A real affine expression c0+c1 p fixes p to be real when its known
@@ -333,14 +365,90 @@ analyticConditionalData[expression_] := Module[{parts,used=False,guard,pieces,re
 ];
 
 
+(* Universal validity is checked per validity clause and per branch of the
+   region's top-level disjunctions; both splittings are equivalences.
+   Quantifier elimination receives only region clauses of degree at most two
+   in every bound coordinate (the virtual-substitution class). Omitting other
+   clauses weakens the premise, so a proof stays a proof and an unproved
+   clause leaves the integral unresolved. No unrestricted CAD is launched
+   over a nonlinear region. *)
+ClearAll[integralQuadraticClauseQ,integralDomainBranches,
+  integralRationalRegion,integralAffineSupportConsequences];
+
+(* A rational inequality describes a real region only where its denominator
+   is nonzero. Resolve must receive that region as a polynomial predicate:
+   an undefined denominator in the antecedent is not its false complement.
+   Even real denominator factors contribute a nonzero condition, not a sign.
+   Keeping them separate also avoids doubling the degree of a square. *)
+integralRationalRegion[condition:(True|False),_List,_] := condition;
+integralRationalRegion[condition:(_And|_Or|_Not|_Implies|_Equivalent),variables_List,assumptions_] :=
+  Map[integralRationalRegion[#,variables,assumptions]&,condition];
+integralRationalRegion[condition_,variables_List,assumptions_] := Module[
+  {head=Head[condition],value,numerator,denominator,coefficients,factors,sign=1,nonzero={},base,power},
+  If[!MemberQ[{Greater,Less,GreaterEqual,LessEqual,Equal,Unequal},head]||Length[condition]=!=2,
+    Return[condition]];
+  value=Together[Subtract@@condition];denominator=Denominator[value];
+  If[FreeQ[denominator,Alternatives@@variables],Return[condition]];
+  numerator=Numerator[value];
+  If[!PolynomialQ[numerator,variables]||!PolynomialQ[denominator,variables],Return[condition]];
+  coefficients=Join[Last/@CoefficientRules[numerator,variables],Last/@CoefficientRules[denominator,variables]];
+  If[!TrueQ[Refine[Element[coefficients,Reals],assumptions]],Return[condition]];
+  factors=FactorList[denominator];
+  Do[
+    {base,power}=factor;AppendTo[nonzero,base!=0];
+    sign*=If[TrueQ[Refine[Element[base,Reals],assumptions&&Element[variables,Reals]]],
+      base^Mod[power,2],base^power],{factor,factors}];
+  And@@Append[nonzero,head[If[MemberQ[{Equal,Unequal},head],numerator,numerator sign],0]]
+];
+
+(* Positive affine supports with opposite slopes imply a positive sum
+   independent of that coordinate. Retain this low-degree consequence
+   before selecting a bounded quantifier-elimination class. *)
+integralAffineSupportConsequences[clauses_List,variables_List] := Module[
+  {arguments,pairs,sums={},left,right,sum},
+  arguments=DeleteDuplicates@Cases[clauses,
+    condition:(Greater|Less)[_,_]:>If[Head[condition]===Greater,
+      Subtract@@condition,-Subtract@@condition],{1}];
+  Do[
+    pairs=Subsets[Select[arguments,PolynomialQ[#,variable]&&Exponent[#,variable]===1&],{2}];
+    Do[
+      {left,right}=pair;
+      If[Together[Coefficient[left,variable]+Coefficient[right,variable]]=!=0,Continue[]];
+      sum=Together[left+right];
+      If[integralQuadraticClauseQ[sum>0,variables],AppendTo[sums,sum>0]],
+      {pair,pairs}],{variable,variables}];
+  DeleteDuplicates@Join[clauses,sums]
+];
+
+integralQuadraticClauseQ[clause_,variables_List] := Which[
+  FreeQ[clause,Alternatives@@variables] || MatchQ[clause,Element[_,Reals]],True,
+  MatchQ[clause,(Greater|Less|GreaterEqual|LessEqual|Equal|Unequal)[_,_]],
+    With[{value=Together[Subtract@@clause]},
+      AllTrue[{Numerator[value],Denominator[value]},
+        PolynomialQ[#,variables] && AllTrue[variables,Function[x,Exponent[#,x]<=2]]&]],
+  True,False];
+integralDomainBranches[clauses_List,variables_List,assumptions_] := DeleteDuplicates[
+  Select[analyticConditionList[integralRationalRegion[
+    And@@integralAffineSupportConsequences[#,variables],variables,assumptions]],
+    integralQuadraticClauseQ[#,variables]&]&/@Fold[
+    Function[{branches,clause},If[Head[clause]===Or,
+      Flatten[Table[Join[branch,analyticConditionList[disjunct]],
+        {branch,branches},{disjunct,DeleteDuplicates[List@@clause]}],1],
+      Append[#,clause]&/@branches]],
+    {{}},clauses]];
+
 integralDomainValidity[validity_,variables_List,scope_,assumptions_,parameters_List] := Module[
-  {condition,domain},
-  condition=Block[{$Assumptions=True},Simplify[validity,Assumptions->scope&&assumptions]];
+  {condition,domain,branches,region=integralRationalRegion[scope,variables,assumptions]},
+  condition=Block[{$Assumptions=True},Simplify[validity,Assumptions->region&&assumptions]];
   If[!FreeQ[condition,Alternatives@@variables],
     domain=If[parameters==={} || TrueQ[Block[{$Assumptions=True},
       Simplify[Element[parameters,Reals],Assumptions->assumptions]]],Reals,Complexes];
-    condition=With[{v=variables,s=scope,c=condition},Block[{$Assumptions=True},
-      Resolve[ForAll[v,Implies[s,c]],domain]]]];
+    branches=integralDomainBranches[analyticConditionList[scope],variables,assumptions];
+    condition=And@@Map[Function[target,If[FreeQ[target,Alternatives@@variables],target,
+      And@@Map[Function[branch,
+        With[{v=Select[variables,!FreeQ[{branch,target},#]&],s=And@@branch,c=target},
+          Block[{$Assumptions=True},Resolve[ForAll[v,Implies[s,c]],domain]]]],branches]]],
+      analyticConditionList[condition]]];
   condition=Block[{$Assumptions=True},Simplify[condition,Assumptions->assumptions]];
   If[condition===False || !FreeQ[condition,Alternatives@@variables] ||
       !FreeQ[condition,_ForAll|_Exists|_Resolve|_Reduce|Undefined|Indeterminate],None,condition]

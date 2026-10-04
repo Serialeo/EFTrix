@@ -1,7 +1,7 @@
 (* Request orchestration owns source/mathematics hand-off, the shared queue
    and requested final return. Sources produces physics-derived tasks;
    Integration owns admission, mathematical readiness and evaluation. *)
-ClearAll[bareRequestWork,bareExecuteRequestQueue,bareExecuteRequest,
+ClearAll[bareRequestWork,bareExecuteRequestQueue,bareExecuteAssemblyQueue,bareExecuteRequest,
   bareCalculateMasterCombinations,bareFinishMasterCombinations,
   BuildBareIntegralSources,CalculateBareMatrixElement];
 
@@ -121,24 +121,81 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
   Flatten[Lookup[cutTasks,Range[Length[cuts]]],1]
 ];
 
-bareExecuteRequest[graphs_GraphGenerationResult,requestedWorkers_,cliffordBackend_,integration_,assemblyContext_Association] :=
- Module[{workers,source,result},
-  workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
-  source=barePrepareSourceRequest[graphs,cliffordBackend];If[FailureQ[source],Return[source]];
-  result=bareExecuteRequestQueue[source["Cuts"],source["SourceContext"],workers,integration];
-  If[FailureQ[result] || AssociationQ[integration],Return[result]];
-  bareIntegralAssemblyResult[graphs,source["Cuts"],result,assemblyContext]
+(* Completed cut items, including zero cuts, are recorded immediately. A
+   mathematical failure is an item response; unrelated cuts keep running. *)
+bareExecuteAssemblyQueue[cuts_List,shared_Association,workers_Integer,completed_Association,seconds_] := Module[
+  {tasks=completed,failures={},started=<||>,sourceShared,pending,prepare,accept,worker,run,recorded},
+  If[!(seconds===Infinity || (NumberQ[seconds] && seconds>0)),
+    Return[Failure["PositiveItemTimeRequired",<|"ItemTimeSeconds"->seconds|>]]];
+  sourceShared=Join[KeyTake[shared,{"Problem","SourceContract","Measurement","CutStateKinematics",
+    "CliffordBackend","RapidityContext","RequestContract"}],<|"ProblemID"->shared["Problem"][[1]]|>];
+  Do[recorded=integralRecordItem["CutCompleted",c,tasks[c]];
+    If[FailureQ[recorded],Return[recorded,Module]],{c,Keys[tasks]}];
+  pending=Complement[Range[Length[cuts]],Keys[tasks]];
+  prepare=Function[{index,c},Module[{event},
+    AssociateTo[started,index->AbsoluteTime[]];
+    event=executionLogEvent["ItemStarted",<|"Round"->"02-assembly","Kind"->"CutAssembly","Item"->c|>];
+    If[FailureQ[event],event,<|"CutIndex"->c,"Cut"->cuts[[c]]|>]]];
+  accept=Function[{index,response},Module[{c=response["CutIndex"],value=response["Value"],entry,written,event},
+    If[FailureQ[value],
+      entry=<|"CutIndex"->c,"Cut"->cuts[[c]],"Failure"->value|>;AppendTo[failures,entry];
+      written=integralRecordItem["CutFailed",entry],
+      AssociateTo[tasks,c->value];written=integralRecordItem["CutCompleted",c,value]];
+    If[FailureQ[written],Return[written,Module]];
+    event=executionLogEvent[If[FailureQ[value],"ItemFailed","ItemFinished"],
+      Join[<|"Round"->"02-assembly","Kind"->"CutAssembly","Item"->c,
+        "ElapsedSeconds"->Round[AbsoluteTime[]-started[index],0.01]|>,
+        If[FailureQ[value],<|"Failure"->integralExecutionFailureTags[value]|>,<|"IntegralTasks"->Length[value]|>]]];
+    KeyDropFrom[started,index];event]];
+  worker=With[{context=sourceShared,limit=seconds},Function[packet,Module[{value},
+    value=CheckAbort[TimeConstrained[
+      Catch[bareSourceCutWork[packet["Cut"],context],_,integralExecutionThrown],limit,
+      Failure["ItemTimeExhausted",<|"ItemTimeSeconds"->limit|>]],Failure["AssemblyItemAborted",<||>]];
+    If[!FailureQ[value] && !FreeQ[value,_Failure|$Failed|$Aborted],
+      value=Failure["AssemblyItemFailed",<|"Cause"->value|>]];
+    <|"CutIndex"->packet["CutIndex"],"Value"->value|>]]];
+  run=executionRunBoundedQueue[pending,worker,workers,prepare,accept,<|"UseWorkers"->(workers>1)|>];
+  If[FailureQ[run],
+    recorded=integralRecordItem["AssemblyFailed",run];If[FailureQ[recorded],Return[recorded]];
+    Failure["BareAssemblySchedulingIncomplete",<|"Cause"->run,"Completed"->tasks,"Failures"->failures|>],
+    <|"Completed"->tasks,"Failures"->failures|>]
 ];
 
-Options[BuildBareIntegralSources]={"CliffordBackend"->None,"ParallelWorkers"->1};
+bareExecuteRequest[graphs_GraphGenerationResult,requestedWorkers_,cliffordBackend_,integration_,assemblyContext_Association,
+    itemSeconds_:Infinity] := Module[{workers,source,result,progress,partial},
+  workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
+  source=barePrepareSourceRequest[graphs,cliffordBackend];If[FailureQ[source],Return[source]];
+  If[AssociationQ[integration],Return[bareExecuteRequestQueue[source["Cuts"],source["SourceContext"],workers,integration]]];
+  progress=Lookup[graphs[[1]],"AssemblyProgress",<||>];
+  result=bareExecuteAssemblyQueue[source["Cuts"],source["SourceContext"],workers,
+    Lookup[progress,"Completed",<||>],itemSeconds];
+  If[FailureQ[result],
+    If[KeyExistsQ[result[[2]],"Completed"],
+      partial=GraphGenerationResult[Append[graphs[[1]],"AssemblyProgress"-><|"Completed"->result[[2,"Completed"]]|>]];
+      Return[Failure["BareAssemblyIncomplete",<|"Input"->partial,"Cause"->result|>]]];
+    Return[result]];
+  If[result["Failures"]=!={},
+    partial=GraphGenerationResult[Append[graphs[[1]],"AssemblyProgress"-><|"Completed"->result["Completed"]|>]];
+    Return[Failure["BareAssemblyItemsFailed",<|"Input"->partial,"Failures"->result["Failures"]|>]]];
+  bareIntegralAssemblyResult[graphs,source["Cuts"],Flatten[Values[KeySort[result["Completed"]]],1],assemblyContext]
+];
 
-BuildBareIntegralSources[graphs_GraphGenerationResult,context_Association,OptionsPattern[]] := Module[{unknown=Complement[Keys[context],Keys[$integralContextFields]]},
+Options[BuildBareIntegralSources]={"CliffordBackend"->None,"ParallelWorkers"->1,"ItemTimeSeconds"->Infinity,
+  "StageDirectory"->None};
+
+BuildBareIntegralSources[graphs_GraphGenerationResult,context_Association,OptionsPattern[]] := Module[
+  {unknown=Complement[Keys[context],Keys[$integralContextFields]],directory=OptionValue["StageDirectory"]},
   If[unknown=!={},
     Return[Failure["UnsupportedIntegrationContext",<|"Fields"->unknown|>]]];
-  bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],None,context]];
+  If[directory=!=None,Return[If[StringQ[directory],
+    bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],
+      OptionValue["ItemTimeSeconds"],"Assembly"],
+    Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
+  bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],None,context,OptionValue["ItemTimeSeconds"]]];
 BuildBareIntegralSources[___] := Failure["GraphResultAndExplicitIntegrationContextRequired", <||>];
 
-Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None,"StageDirectory"->None};
+Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None,"StageDirectory"->None,
+  "ItemTimeSeconds"->Infinity};
 CalculateBareMatrixElement[declaration_Association,qgraf_QGRAFBackend,context_Association,opts:OptionsPattern[]] :=
   Module[{graphs},
     graphs=GenerateMatrixElementGraphs[declaration,qgraf];If[FailureQ[graphs],Return[graphs]];
@@ -149,19 +206,28 @@ CalculateBareMatrixElement[graphs_GraphGenerationResult,context_Association,Opti
   Module[{prepared=integralPrepareContext[context],directory=OptionValue["StageDirectory"]},
     If[FailureQ[prepared],Return[prepared]];
     If[directory=!=None,Return[If[StringQ[directory],
-      bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"]],
+      bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],
+        OptionValue["ItemTimeSeconds"]],
       Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
     If[graphs[[1,"Problem",2,"CalculationSpecification",2,"Goal"]]==="IBPMasterCombination",
       bareCalculateMasterCombinations[graphs,context,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"]],
       bareExecuteRequest[graphs,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],prepared,context]]];
-(* Explicitly supplied reduction stages carry their mathematical context.
-   Only this invocation's runtime capabilities are rebound. *)
+(* Explicitly supplied stages carry their mathematical context. Only this
+   invocation's runtime capabilities are rebound. An assembly or family stage
+   continues only as a staged calculation. *)
+CalculateBareMatrixElement[stage:(_BareIntegralAssemblyResult|_BareIntegralFamilyInventoryResult),
+    execution_Association,OptionsPattern[]] := Module[{context,directory=OptionValue["StageDirectory"]},
+  context=bareExecutionContext[stage[[1,"IntegrationContext"]],execution];
+  If[FailureQ[context],Return[context]];
+  If[StringQ[directory],
+    bareCalculateStages[stage,execution,directory,OptionValue["ParallelWorkers"],None,OptionValue["ItemTimeSeconds"]],
+    Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
 CalculateBareMatrixElement[reduction_BareIntegralReductionResult,execution_Association,OptionsPattern[]] :=
   Module[{context,directory=OptionValue["StageDirectory"]},
     context=bareExecutionContext[reduction[[1,"IntegrationContext"]],execution];
     If[FailureQ[context],Return[context]];
     If[directory=!=None,Return[If[StringQ[directory],
-      bareCalculateStages[reduction,execution,directory,OptionValue["ParallelWorkers"],None],
+      bareCalculateStages[reduction,execution,directory,OptionValue["ParallelWorkers"],None,OptionValue["ItemTimeSeconds"]],
       Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]]];
     If[reduction[[1,"Request","Goal"]]==="IBPMasterCombination",
       bareFinishMasterCombinations[reduction,execution,OptionValue["ParallelWorkers"]],

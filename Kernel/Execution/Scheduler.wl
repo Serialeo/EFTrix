@@ -34,10 +34,13 @@ executionWorkerValue[function_Function, item_] := Block[
 
 (* Send/ReceiveIfReady target explicit KernelObjects and do not run the global
    ParallelSubmit queue. All captured context crosses the link only here. *)
+(* Expressions reference algebra spaces by name; a worker receives the
+   declarations of this request's model once, with its initialization. *)
 executionInitializeWorker[kernel_, root_String, threads_] :=
-  With[{directory=root,threadCount=threads},
+  With[{directory=root,threadCount=threads,spaces=EFTrix`Private`$algebraSpaceDeclarations},
     Parallel`Developer`Send[kernel,Block[{$HistoryLength=0,$Assumptions=True},Module[{loaded},
       loaded=Check[Needs["EFTrix`",FileNameJoin[{directory,"EFTrix.wl"}]];True,False];
+      If[TrueQ[loaded],EFTrix`Private`$algebraSpaceDeclarations=spaces];
       If[!TrueQ[loaded] || !TrueQ[EFTrix`Private`$integralReductionCompilationStatus],
         Failure["ParallelKernelInitializationFailed",<|"KernelID"->$KernelID|>],
         If[threadCount=!=Automatic,

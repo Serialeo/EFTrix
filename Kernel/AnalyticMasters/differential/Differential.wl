@@ -910,8 +910,8 @@ wolframInvariantMomentumWeight[value_, momentum_, directions_List] := Module[{ve
     value[[3]] === momentum, value[[2]], True, Return[None]];
   If[MemberQ[directions, vector], Return[{1, -1}[[First@FirstPosition[directions, vector]]]]];
   If[MatchQ[vector, IRExternalVector[_, _IRAlgebraSpace, _Association]] &&
-      Lookup[vector[[2, 2]], "ParentSpace", None] === momentum[[2]] &&
-      ContainsAll[Lookup[vector[[2, 2]], "OrthogonalTo", {}], First /@ directions],
+      Lookup[algebraSpaceData[vector[[2]]], "ParentSpace", None] === momentum[[2]] &&
+      ContainsAll[Lookup[algebraSpaceData[vector[[2]]], "OrthogonalTo", {}], First /@ directions],
     0, None]
 ];
 

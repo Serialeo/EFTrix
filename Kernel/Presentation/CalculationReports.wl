@@ -34,9 +34,12 @@ calculationReportHTML[result_,links_List] := Catch[Block[
     formula="<section id='result'><h2>Result</h2>"<>reportBareExpression[data["MatrixElement"],data]<>"</section>"];
   If[KeyExistsQ[data,"Reduction"],
     kinds=#[[2,"Kind"]]&/@data["Reduction"][[1,"Outcomes"]];
-    formula="<section id='result'><h2>IBP master combinations</h2><p>"<>
-      ToString[Count[kinds,"MasterCombination"]]<>" combinations; "<>
-      ToString[Count[kinds,"Remainder"]]<>" remaining integrals.</p>";
+    formula="<section id='result'><h2>Current stage</h2><p>"<>
+      ToString[Length[kinds]]<>" nonzero source outcomes: "<>
+      ToString[Count[kinds,"Value"]]<>" analytic results; "<>
+      ToString[Count[kinds,"MasterCombination"]]<>" IBP master combinations; "<>
+      ToString[Count[kinds,"Remainder"]]<>" remaining integrals.</p>"<>
+      reductionReportPendingCollections[data["Reduction"][[1]]];
     If[KeyExistsQ[data["Reduction"][[1]],"MasterCatalog"],
       catalog=BareIntegralMasterCatalog[data["Reduction"]];
       formula=formula<>"<p>"<>ToString[Length[catalog["Families"]]]<>" master families; "<>

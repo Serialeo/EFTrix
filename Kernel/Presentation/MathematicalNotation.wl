@@ -16,6 +16,7 @@ reportLinkQ[url_String] := Module[{trimmed=StringTrim[url],scheme},
 ];
 reportLinkQ[_] := False;
 reportKey[x_] := With[{value=x},HoldComplete[value]];
+reportPresentation[space_IRAlgebraSpace] := Lookup[algebraSpaceData[space],"Presentation",<||>];
 reportPresentation[x_] := Lookup[Last[x],"Presentation",<||>];
 reportDeclarations[problem_CompiledMatrixElementProblem] := Module[
   {model=problem[[2,"Model",2]],source=problem[[2,"SourceContract",2]],
@@ -33,7 +34,7 @@ reportDeclarations[problem_CompiledMatrixElementProblem] := Module[
     "Parameters"->parameters,
     "Symbols"->DeleteDuplicates@Flatten[Lookup[reportPresentation[#],"Symbols",{}]&/@spaces,1],
     "Fields"->fields,
-    "Spaces"->Select[spaces,Lookup[#[[2]],"AlgebraKind",None]==="Bilinear"&]|>;
+    "Spaces"->Select[spaces,algebraSpaceKind[#]==="Bilinear"&]|>;
   result
 ];
 
@@ -188,6 +189,18 @@ reportTeX[MeijerG[{a1_List,a2_List},{b1_List,b2_List},z_]] :=
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@Join[b1,b2],","]<>
     "\\end{matrix};\\,"<>reportTeX[z]<>"\\right)";
 
+(* A parameter row {a,theta} contributes (a)_{theta.n}; the branch data stay
+   in the stage data with the function's exact arguments. *)
+reportTeX[SrivastavaDaoust[upper_List,lower_List,arguments_List,_List]] := Module[{row},
+  row[values_List] := If[values==={},"-",StringRiffle[Map[reportTeX[reportAffineScalar[#[[1]]]]<>
+    ":("<>StringRiffle[reportTeX[reportAffineScalar[#]]&/@#[[2]],","]<>")"&,values],",\\;"]];
+  "S\\!\\left(\\begin{matrix}"<>row[upper]<>"\\\\"<>row[lower]<>"\\end{matrix};\\,"<>
+    StringRiffle[reportTeX/@arguments,",\\,"]<>"\\right)"
+];
+reportTeX[GammaNormalizedMeijerG[upper_List,lower_List,argument_,normalizations_List,_]] :=
+  "\\frac{"<>reportTeX[MeijerG[upper,lower,argument]]<>"}{"<>
+    If[normalizations==={},"1",StringJoin[reportFunction["\\Gamma",{#}]&/@normalizations]]<>"}";
+
 reportTeX[KampeDeFeriet[
     {upperBoth_List,upperX_List,upperY_List},
     {lowerBoth_List,lowerX_List,lowerY_List},x_,y_]] := Module[{group},
@@ -261,9 +274,9 @@ reportTeX[value_Piecewise] := "\\begin{cases}"<>
   StringRiffle[(reportTeX[#[[1]]]<>" & "<>reportTeX[#[[2]]])& /@ value[[1]],"\\\\"]<>
   "\\\\"<>reportTeX[If[Length[value]===2,value[[2]],0]]<>" & \\text{otherwise}\\end{cases}";
 reportTeX[Exp[x_]] := reportTeX[IRExp[x]];
-reportTeX[x:(Log|Abs|Sin|Cos|Tan|Gamma|Beta|BesselJ|BesselK|DiracDelta|HeavisideTheta|Conjugate|Re|Im)[__]] :=
+reportTeX[x:(Log|Abs|Sin|Cos|Tan|ArcSin|Gamma|Beta|BesselJ|BesselK|DiracDelta|HeavisideTheta|Conjugate|Re|Im)[__]] :=
   reportFunction[Switch[Head[x],Log,"\\log",Abs,"\\operatorname{abs}",Sin,"\\sin",Cos,"\\cos",Tan,"\\tan",
-    Gamma,"\\Gamma",Beta,"\\mathrm B",BesselJ,"J",BesselK,"K",DiracDelta,"\\delta",
+    ArcSin,"\\arcsin",Gamma,"\\Gamma",Beta,"\\mathrm B",BesselJ,"J",BesselK,"K",DiracDelta,"\\delta",
     HeavisideTheta,"\\theta",Conjugate,"\\operatorname{conj}",Re,"\\operatorname{Re}",Im,"\\operatorname{Im}"],List@@x];
 reportTeX[IRDeclaredIntegral[variables_List,domains_List,integrand_,p_Association]] :=
  Block[{$reportLocalNames=$reportLocalNames,$reportLocalCounts=$reportLocalCounts},Module[{measure},
@@ -311,10 +324,10 @@ reportSource[d_Association] := Module[{s=d["Source"],model=d["Model"]},
 reportConventions[d_Association,context_Association] := Module[{geometry={},rows,frame,p,key,assumptions,objects},
   Do[
     Scan[AppendTo[geometry,reportTeX[IRScalarProduct[space,#[[1]],#[[2]]]]<>"="<>reportTeX[#[[3]]]]&,
-      Lookup[space[[2]],"BasisScalarProducts",{}]];
-    If[KeyExistsQ[space[[2]],"OrthogonalTo"],
-      AppendTo[geometry,"v_\\perp\\!\\cdot\\!"<>StringRiffle[reportTeX/@space[[2,"OrthogonalTo"]],"=v_\\perp\\!\\cdot\\!"]<>"=0"];
-      If[Lookup[space[[2]],"EuclideanNormFactor",None]===IRScalar[-1],
+      Lookup[algebraSpaceData[space],"BasisScalarProducts",{}]];
+    If[KeyExistsQ[algebraSpaceData[space],"OrthogonalTo"],
+      AppendTo[geometry,"v_\\perp\\!\\cdot\\!"<>StringRiffle[reportTeX/@algebraSpaceData[space]["OrthogonalTo"],"=v_\\perp\\!\\cdot\\!"]<>"=0"];
+      If[Lookup[algebraSpaceData[space],"EuclideanNormFactor",None]===IRScalar[-1],
         AppendTo[geometry,"|v_\\perp|_{\\mathrm E}^{2}=-v_\\perp^{2}"]]],
     {space,d["Spaces"]}];
   frame=Lookup[context,"LightConeFrame",<||>];
@@ -346,7 +359,10 @@ reportNavigation[links_Association] := Module[{present=Select[links,#=!=None&]},
       graphReportEscape[#1]<>"</a>"&,present]," "]<>"</nav>"]
 ];
 
-reportDocument[title_String,body_String] := "<!doctype html><html lang='en'><head><meta charset='utf-8'>" <>
+Options[reportDocument]={"ProgressiveMath"->False};
+reportDocument[title_String,body_String,OptionsPattern[]] := With[
+  {progressive=TrueQ[OptionValue["ProgressiveMath"]]},
+  "<!doctype html><html lang='en'><head><meta charset='utf-8'>" <>
   "<meta name='viewport' content='width=device-width,initial-scale=1'><title>"<>graphReportEscape[title]<>"</title>"<>
   "<style>body{font:16px/1.6 system-ui,sans-serif;color:#1c2932;background:#fff;margin:0}"<>
   "main{max-width:1080px;margin:auto;padding:42px 28px}h1{font-size:30px;margin:4px 0 12px}"<>
@@ -359,6 +375,14 @@ reportDocument[title_String,body_String] := "<!doctype html><html lang='en'><hea
   "mjx-container{max-width:100%}details{margin:16px 0}summary{cursor:pointer}"<>
   "@media(max-width:600px){main{padding:24px 14px}td,th{padding:8px 6px}h1{font-size:25px}}"<>
   "@media print{main{max-width:none;padding:0}details{display:block}.formula{overflow:visible}}"<>
-  "</style><script>window.MathJax={tex:{inlineMath:[['\\\\(','\\\\)']],displayMath:[['\\\\[','\\\\]']]},svg:{fontCache:'global'}};</script>"<>
-  "<script defer src='https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js'></script>"<>
-  "</head><body><main>"<>body<>"</main></body></html>";
+  If[progressive,
+    ".eft-math{display:inline-block;min-width:1em;vertical-align:baseline}.eft-display{display:flow-root;min-height:2.8em}"<>
+    ".eft-math[data-state=pending]::after{content:'…';color:#6b7d89}.eft-math[data-state=source]{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace}",""]<>
+  "</style>"<>If[progressive,
+    "<script>"<>Import[FileNameJoin[{$EFTrixKernelDirectory,"Presentation","ProgressiveMath.js"}],"Text"]<>"</script>"<>
+      "<script defer src='https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js' onerror='EFTrixReport.failed()'></script>",
+    "<script>window.MathJax={tex:{inlineMath:[['\\\\(','\\\\)']],displayMath:[['\\\\[','\\\\]']]},svg:{fontCache:'global'}};</script>"<>
+      "<script defer src='https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js'></script>"]<>
+  "</head><body><main>"<>body<>"</main>"<>
+    If[progressive,"<script>EFTrixReport.start();</script>",""]<>"</body></html>"
+];

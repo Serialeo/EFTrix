@@ -181,7 +181,7 @@ cliffordTraceEvaluateWord[space_, word_List, blockedKeys_List] := Module[
     middle = Take[Rest[rotated], k];
     tail = Drop[rotated, pair[[3]]];
     If[pair[[4]] === "Index",
-      dimension = Lookup[cliffordSpaceData[space]["VectorSpace"][[2]],
+      dimension = Lookup[algebraSpaceData[cliffordSpaceData[space]["VectorSpace"]],
         "Dimension", Missing["NotDeclared"]];
       If[MissingQ[dimension], algebraFail["AlgebraTraceDimensionRequired", <|"Space" -> space|>]];
       square = If[MatchQ[dimension, _IRScalar], dimension, IRScalar[dimension]];

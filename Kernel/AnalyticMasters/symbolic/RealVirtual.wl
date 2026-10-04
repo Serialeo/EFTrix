@@ -1,17 +1,16 @@
 (* A cut of rank one with one independent virtual momentum. Integrate the
    virtual Gaussian in Schwinger parameters. Measured real cuts use their
-   light-cone chart; an unmeasured two-body cut retains its full sphere.
+   real Gram or light-cone chart; an unmeasured two-body cut retains its full sphere.
    These are parameter charts of Symbolic, selected before evaluation.
 
    For Q_i=l^2+2 l.r_i+c_i, U=Sum x_i, R=Sum x_i r_i,
    F=U Sum x_i c_i-R^2. A null linear factor n.l+c becomes
    E=c U-n.R. Its own power prescription is retained independently of the
-   quadratic Gaussian phase. The Fourier-Schwinger shift is real and its
-   beta^2 term vanishes at n^2=0.
-   With F=f x_i x_j, the simplex is a Dirichlet/Gauss-Barnes integral.
+   quadratic Gaussian phase. Each null direction has no beta^2 term; a pair
+   contributes -beta_1 beta_2 n_1.n_2/2 to the Gaussian polynomial.
    No cut, dimension or regulator is expanded. *)
 ClearAll[ibpRealVirtualCutRank,ibpRealVirtualSplit,ibpRealVirtualEuler,
-  ibpRealVirtualMoments,ibpRealVirtualAngularInput];
+  ibpRealVirtualMoments,ibpRealVirtualAngularInput,ibpRealVirtualNullPairInput];
 
 ibpRealVirtualCutRank[data_Association] := Module[{energy,physical},
   energy=Lookup[data,"CutEnergyMomenta",{}];
@@ -23,8 +22,9 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
   {data=problem[[2]],loops,external,cut,physical,powers,energy,k,l,matrix,inverse,
    shift,replacements,propagators,monomials,coordinates,scalarRules,solution,
    onCut,dot,active,quadratic,linear,coefficients,directions,constants,eta,
-   xi,u,r,f,terms,weights,omega,e={},h=0,direction,constant,
-   realData,realIntegral,total,invariant,i,real,denominators,numerators,numerator,
+   xi,u,r,f,terms,weights,omega,e={},h=0,direction,constant,linearDirections,
+   linearConstants,linearCoefficients,beta,polynomial,
+   realData,realIntegral,total,invariant,i,j,real,denominators,numerators,numerator,
    cutScales,angular,virtual,activeExternal,valueScalarProducts},
   WithCleanup[
   loops=data["LoopMomenta"];external=data["ExternalMomenta"];
@@ -32,7 +32,7 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
   cut=Flatten@Position[data["Cut"],1];energy=data["CutEnergyMomenta"];
   physical=Select[cut,energy[[#]]=!=0&];
   powers=ibpIntegralEffectivePowers[integral,data];
-  If[Length[physical]=!=2 || AnyTrue[powers[[cut]],#=!=1&],Return[None]];
+  If[!MemberQ[{1,2},Length[physical]] || AnyTrue[powers[[cut]],#=!=1&],Return[None]];
   k=Unique["EFTrix`Private`realCutMomentum$",{Temporary}];
   l=Unique["EFTrix`Private`virtualMomentum$",{Temporary}];
   matrix=SelectFirst[Table[{Coefficient[energy[[First[physical]]],#]&/@loops,
@@ -43,9 +43,11 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
   propagators=Expand[Expand[data["Propagators"]/.replacements]/.data["ScalarProducts"]];
   energy=Expand[data["CutEnergyMomenta"]/.replacements];
   If[!FreeQ[propagators[[cut]],l],Return[None]];
-  (* Solve only the coordinates fixed by the cut. Unmeasured projections
-     remain scalar products of k; no angular coordinate is fixed by hand. *)
-  monomials=Prepend[k external,k^2];
+  active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
+  activeExternal=Select[external,!FreeQ[{propagators[[Join[cut,active]]],energy[[cut]]},#]&];
+  (* Solve only the coordinates fixed by the active cut geometry.
+     Unmeasured projections remain scalar products of k. *)
+  monomials=Prepend[k activeExternal,k^2];
   coordinates=Table[Unique["EFTrix`Private`realCutScalar$",{Temporary}],Length[monomials]];
   scalarRules=Thread[monomials->coordinates];
   solution=Quiet@Solve[Thread[(propagators[[cut]]/.scalarRules)==0],coordinates];
@@ -56,14 +58,12 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
     First[solution]/.Thread[coordinates->monomials]];
   dot[a_,b_] := onCut[a b];
   total=Expand[Total[energy[[physical]]]];
-  If[!FreeQ[total,k|l],Return[None]];
-  (* The real chart is the interior of the causal two-body cone. *)
+  If[Length[physical]===2 && !FreeQ[total,k|l],Return[None]];
+  (* Physical cuts are massless causal shells, including a single shell. *)
   Do[With[{scale=Coefficient[propagators[[i]],k,2]/Coefficient[energy[[i]],k]^2},
     If[scale===0 || onCut[Expand[energy[[i]]^2-propagators[[i]]/scale]]=!=0,
       Return[None,Module]]],{i,physical}];
   invariant=dot[total,total];
-  active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
-  activeExternal=Select[external,!FreeQ[{propagators[[Join[cut,active]]],energy[[cut]]},#]&];
   valueScalarProducts=Select[data["ScalarProducts"],
     FreeQ[First[#],Alternatives@@Complement[external,activeExternal]]&];
   real=Select[active,FreeQ[propagators[[#]],l]&];
@@ -73,14 +73,13 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
       (!angular && (real=!={} || numerators=!={})),Return[None]];
   quadratic=Select[denominators,Exponent[propagators[[#]],l]===2&];
   linear=Complement[denominators,quadratic];
-  If[Length[quadratic]<2 || Length[linear]>1 ||
+  If[Length[quadratic]<2 || Length[linear]>If[Length[physical]===1,2,1] ||
       !AllTrue[linear,Exponent[propagators[[#]],l]===1&],Return[None]];
   coefficients=Coefficient[propagators[[#]],l,2]&/@quadratic;
   If[!AllTrue[coefficients,NumberQ[#]&&TrueQ[#>0]&],Return[None]];
   eta=DeleteDuplicates[data["Prescription"][[quadratic]]];
   If[!MatchQ[eta,{1}|{-1}] ||
       !AllTrue[data["Prescription"][[linear]],MemberQ[{0,First[eta]},#]&] ||
-      (!angular && AnyTrue[data["Prescription"][[linear]],#=!=0&]) ||
       AnyTrue[data["Prescription"][[real]],#=!=0&],Return[None]];
   eta=First[eta];
   directions=MapThread[Coefficient[propagators[[#1]],l]/(2 #2)&,{quadratic,coefficients}];
@@ -97,13 +96,24 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
   omega=Total[powers[[quadratic]]]-data["Dimension"]/2;
   weights=If[f===0,{},powers[[quadratic]]-omega First[First[terms]]];
   direction=0;constant=0;
-  If[linear=!={},
+  If[Length[linear]===1,
     direction=Coefficient[propagators[[First[linear]]],l];
     If[dot[direction,direction]=!=0,Return[None]];
     constant=onCut[propagators[[First[linear]]]/.l->0];
     e=Table[onCut[constant-dot[direction,directions[[i]]]],{i,Length[xi]}];
     h=powers[[First[linear]]]];
   numerator=Times@@(propagators[[#]]^-powers[[#]]&/@numerators);
+  If[Length[physical]===1,
+    If[angular || f=!=0 || Length[quadratic]=!=2 || Length[linear]=!=2 ||
+        !AllTrue[data["Prescription"][[linear]],#===eta&],Return[None]];
+    linearDirections=Coefficient[propagators[[#]],l]&/@linear;
+    If[AnyTrue[linearDirections,dot[#,#]=!=0&],Return[None]];
+    linearConstants=onCut[propagators[[#]]/.l->0]&/@linear;
+    linearCoefficients=Table[onCut[linearConstants[[j]]-
+      dot[linearDirections[[j]],directions[[i]]]],{j,2},{i,Length[xi]}];
+    beta=Table[Unique["EFTrix`Private`nullParameter$",{Temporary}],2];
+    polynomial=Expand[beta.linearCoefficients.xi-
+      beta[[1]]beta[[2]]dot[linearDirections[[1]],linearDirections[[2]]]/2]];
   cutScales=Coefficient[propagators[[#]],k,2]&/@physical;
   If[!AllTrue[cutScales,NumberQ[#]&&TrueQ[#>0]&],Return[None]];
   virtual=<|"Weights"->weights,"LinearCoefficients"->e,"LinearPower"->h,
@@ -119,6 +129,16 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
       Times@@MapThread[#1^-#2&,{coefficients,powers[[quadratic]]}] *
       I eta Exp[-I eta Pi data["Dimension"]/2] Pi^(data["Dimension"]/2)/
         Times@@(Gamma/@powers[[quadratic]])|>;
+  realIntegral=IBPIntegralIR[integral[[1]],powers[[cut]]];
+  realData=Join[data,<|"Propagators"->propagators[[cut]],"LoopMomenta"->{k},
+    "Cut"->ConstantArray[1,Length[cut]],"Prescription"->ConstantArray[0,Length[cut]],
+    "CutEnergyMomenta"->energy[[cut]],"TopSector"->ConstantArray[1,Length[cut]],
+    "Targets"->{realIntegral}|>];
+  If[Length[physical]===1,
+    Return[<|"Chart"->"NullPair","Problem"->IBPReductionProblemIR[problem[[1]],realData],
+      "Integral"->realIntegral,"ValueConditions"->Element[Last/@valueScalarProducts,Reals],
+      "Virtual"->Join[virtual,<|"LinearPowers"->powers[[linear]],
+        "LinearParameters"->beta,"Polynomial"->polynomial,"Eta"->eta|>]|>,Module]];
   If[angular || f===0,
     Return[<|"Chart"->"DirichletSphere","Virtual"->virtual,
       "RealMomentum"->k,"TotalMomentum"->total,"Invariant"->invariant,
@@ -128,11 +148,6 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
       "CutNormalization"->Times@@(cutScales^-1),
       "ValueConditions"->Element[Last/@valueScalarProducts,Reals],
       "Support"->IRProduct[{IRPositiveEnergyTheta[total],IRTheta[IRScalar[invariant]]}]|>,Module]];
-  realIntegral=IBPIntegralIR[integral[[1]],powers[[cut]]];
-  realData=Join[data,<|"Propagators"->propagators[[cut]],"LoopMomenta"->{k},
-    "Cut"->ConstantArray[1,Length[cut]],"Prescription"->ConstantArray[0,Length[cut]],
-    "CutEnergyMomenta"->energy[[cut]],"TopSector"->ConstantArray[1,Length[cut]],
-    "Targets"->{realIntegral}|>];
   <|"Problem"->IBPReductionProblemIR[problem[[1]],realData],"Integral"->realIntegral,
     "Conditions"->{invariant>0},
     "ValueConditions"->Element[Last/@valueScalarProducts,Reals],
@@ -143,10 +158,63 @@ ibpRealVirtualSplit[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Mod
 ibpRealVirtualEuler[virtual_Association,assumptions_] := Module[{mb},
   If[!TrueQ[Simplify[virtual["Coefficient"]>0,assumptions]],Return[None]];
   mb=eulerMellinBarnesDirichlet[virtual["Weights"],virtual["LinearCoefficients"],
-    virtual["LinearPower"],assumptions,Re[virtual["Omega"]]>0];
+    virtual["LinearPower"],assumptions,Re[virtual["Omega"]]>0,virtual["LinearPrescription"]];
   If[mb===None,Return[None]];
   Append[mb,"Prefactor"->mb["Prefactor"] virtual["Prefactor"] *
     virtual["Coefficient"]^-virtual["Omega"]]
+];
+
+(* Two nonorthogonal null directions retain their mixed Schwinger term.
+   On the real-cut cone their two affine coefficients have opposite signs.
+   Rotating the negative coefficient's beta contour by -eta Pi gives the
+   positive Euler polynomial and its original causal power phase. *)
+ibpRealVirtualNullPairInput[chart_Association,requirements_Association,backend_] := Module[
+  {virtual=chart["Virtual"],gram,input,inputs,results={},xi,beta,h,omega,linearTerms,
+   coefficients,cross,cone,assumptions,rotations,polynomial,mb,form,domains={}},
+  gram=ibpGramCutChart[chart["Problem"],chart["Integral"],And@@requirements["KinematicConditions"]];
+  If[!AssociationQ[gram],Return[gram]];
+  input=ibpGramCutInput[gram,requirements,backend];
+  If[!AssociationQ[input],Return[input]];
+  inputs=Lookup[input["Input"],"Inputs",{input["Input"]}];
+  xi=virtual["Parameters"];beta=virtual["LinearParameters"];h=virtual["LinearPowers"];
+  omega=virtual["Omega"]+Total[h];
+  linearTerms=CoefficientRules[Coefficient[virtual["Polynomial"],#]/.Thread[beta->0],xi]&/@beta;
+  If[AnyTrue[linearTerms,Length[#]=!=1 || !MemberQ[IdentityMatrix[Length[xi]],First[First[#]]]&] ||
+      First[First[linearTerms[[1]]]]===First[First[linearTerms[[2]]]],Return[None]];
+  coefficients=Last[First[#]]&/@linearTerms;
+  cross=-Coefficient[Coefficient[virtual["Polynomial"],beta[[1]]],beta[[2]]];
+  cone=And@@Cases[gram["Support"],IRTheta[IRScalar[value_]]:>value>0,{0,Infinity}];
+  Do[
+    assumptions=gram["Conditions"]&&chart["ValueConditions"];
+    If[Reduce[assumptions&&((cone&&And@@sector["SectorConditions"])/.
+        {Greater->GreaterEqual,Less->LessEqual}),Complexes]===False,
+      AppendTo[results,Append[sector,"Form"-><|"Factor"->0,"Forms"->{},"Conditions"->True|>]];
+      Continue[]];
+    assumptions=assumptions&&cone&&And@@sector["SectorConditions"];
+    If[!TrueQ[Simplify[cross>0,assumptions]],Return[None,Module]];
+    rotations=Map[Which[TrueQ[Simplify[#>0,assumptions]],1,
+      TrueQ[Simplify[#<0,assumptions]],-1,True,None]&,coefficients];
+    If[Sort[rotations]=!={-1,1},Return[None,Module]];
+    polynomial=Expand[virtual["Polynomial"]/.Thread[beta->rotations beta]];
+    mb=eulerMellinBarnes[<|"Projective"->Join[xi,beta],"Fraction"->None,"Mellin"->None,
+      "Assumptions"->assumptions,"ValueConditions"->gram["MellinBarnes"]["ValueConditions"]&&chart["ValueConditions"],
+      "ConvergenceConditions"->Re[omega]>0&&gram["ConvergenceDomain"],
+      "Prefactor"->virtual["GaussianPrefactor"] Gamma[omega] *
+        Exp[-I virtual["Eta"] Pi Total[Pick[h,rotations,-1]]]/Times@@(Gamma/@h),
+      "Integrand"->Times@@MapThread[#1^(#2-1)&,{xi,virtual["QuadraticPowers"]}] *
+        Times@@MapThread[#1^(#2-1)&,{beta,h}] *
+        Total[xi]^(Total[virtual["QuadraticPowers"]]+Total[h]-virtual["Dimension"]) polynomial^-omega|>];
+    If[mb===None || FailureQ[mb],Return[mb,Module]];
+    mb=Append[mb,"Prefactor"->mb["Prefactor"] gram["MellinBarnes"]["Prefactor"]];
+    form=mellinBarnesAnalyticForm[mb,assumptions];
+    If[form===None,Return[None,Module]];
+    AppendTo[results,Append[sector,"Form"->form]];AppendTo[domains,mb["Conditions"]],
+    {sector,inputs}];
+  Join[input,<|"Input"->If[Length[results]===1,First[results],
+      <|"Operation"->"Batch","CommonInput"-><||>,"Inputs"->results|>],
+    "ConvergenceDomain"->And@@domains,"AnalyticContinuation"-><|
+      "Definition"->"JointMeromorphicContinuationOfTheCausalGaussianAndMeasuredGramRepresentation",
+      "Boundary"->"OriginalQuadraticAndNullLinearPowerPrescriptions"|>|>]
 ];
 
 (* Finite Gaussian tensor moments. In scalar coordinates q=l^2, y_i=l.v_i,

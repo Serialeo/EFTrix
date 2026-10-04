@@ -1,7 +1,7 @@
 (* Physical source production: consume completed graph generation, construct
    prepared cuts, then materialize and aggregate their mathematical tasks.
    Request scheduling and final return policy belong to Requests.wl. *)
-ClearAll[bareSourcePrepareCut,bareSourceInstallCut,bareSourceWork,barePrepareSourceRequest,
+ClearAll[bareSourcePrepareCut,bareSourceInstallCut,bareSourceWork,bareSourceCutWork,barePrepareSourceRequest,
   bareReleaseCutContexts,bareReleaseSourceContexts,bareSourcePackRealization,
   $bareSourceContexts,$bareSourceAggregationContexts,$bareSourceShared];
 $bareSourceContexts=<||>;
@@ -11,7 +11,8 @@ $bareSourceShared=<||>;
 bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
   {routing,measurement,kinematics,context},
   routing=RouteCutGraphMomenta[cut,shared["SourceContract"]];If[FailureQ[routing],Return[routing]];
-  measurement=CompileMeasurement[shared["Measurement"],cut,routing];If[FailureQ[measurement],Return[measurement]];
+  measurement=CompileMeasurement[shared["Measurement"],cut,routing,shared["Problem"]];
+  If[FailureQ[measurement],Return[measurement]];
   kinematics=CompileCutStateKinematics[shared["CutStateKinematics"],cut,routing];
   If[FailureQ[kinematics],Return[kinematics]];
   context=PrepareBareIntegrandAssembly[shared["Problem"],cut,routing,measurement,kinematics,
@@ -81,7 +82,9 @@ bareSourceWork[packet_Association] := Module[
       aggregated=calculationPhaseSpaceCloseAggregate/@packet["Groups"];
       If[AnyTrue[aggregated,FailureQ],Return[SelectFirst[aggregated,FailureQ]]];
       value=integralTaskFromContract[#,$bareSourceShared["ProblemID"],$bareSourceShared["RequestContract"]]&/@aggregated;
-      aggregated=.;value
+      aggregated=.;
+      (* An identically zero integrand is not an integral: no task is emitted. *)
+      Select[value,FailureQ[#] || #[[2,"Expression"]]=!=IRScalar[0]&]
   ];
   value
 ];
@@ -90,6 +93,26 @@ bareReleaseCutContexts[] := (
   $bareSourceContexts=<||>;$bareSourceAggregationContexts=<||>;Null
 );
 bareReleaseSourceContexts[] := (bareReleaseCutContexts[];$bareSourceShared=<||>;Null);
+
+(* A cut is one independent source-assembly item. Its realizations share
+   their fixed contexts in this worker and accumulate in the original order. *)
+bareSourceCutWork[cut_CutGraphIR,shared_Association] := Block[
+  {$bareSourceContexts=<||>,$bareSourceAggregationContexts=<||>,$bareSourceShared=shared},
+  Module[{prepared,value,groups=<||>,index,packet,i},
+    prepared=bareSourceWork[<|"Stage"->"Prepare","CutIndex"->1,"Cut"->cut|>];
+    If[!FreeQ[prepared,_Failure|$Failed|$Aborted],Return[
+      Failure["BareAssemblyPrepareFailed",<|"Cause"->prepared|>]]];
+    Do[value=bareSourceWork[<|"Stage"->"Realization","CutIndex"->1,"RealizationIndex"->i|>];
+      If[!FreeQ[value,_Failure|$Failed|$Aborted],Return[
+        Failure["BareAssemblyRealizationFailed",<|"RealizationIndex"->i,"Cause"->value|>],Module]];
+      Do[index=packet["ContextIndex"];
+        If[KeyExistsQ[packet,"Fixed"],AssociateTo[groups,index-><|"Fixed"->packet["Fixed"],"Members"-><||>|>]];
+        groups[index]=calculationPhaseSpaceAccumulateMember[groups[index],i,packet["Member"]],
+        {packet,value}],{i,prepared["RealizationCount"]}];
+    bareSourceWork[<|"Stage"->"Aggregate","CutIndex"->1,
+      "Groups"->SortBy[Values[groups],Min[Keys[#["Members"]]]&]|>]
+  ]
+];
 
 barePrepareSourceRequest[result_GraphGenerationResult,cliffordBackend_] := Module[
   {data,problem,contract,cuts,rapidity},

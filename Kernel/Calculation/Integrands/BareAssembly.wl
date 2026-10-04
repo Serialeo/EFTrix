@@ -1176,15 +1176,8 @@ assemblyBasisMomenta[bases__List] := Cases[
   MomentumBasisElement[_, momentum_] :> momentum
 ];
 
-assemblyMomentumDimension[
-  IRMomentum[
-    _,
-    IRAlgebraSpace[
-      _,
-      KeyValuePattern[{"Dimension" -> dimension_}]
-    ]
-  ]
-] := dimension;
+assemblyMomentumDimension[IRMomentum[_, space_IRAlgebraSpace]] :=
+  algebraSpaceData[space]["Dimension"];
 
 assemblyIntegrationMomenta[
   cutBasis_List,
@@ -1300,7 +1293,7 @@ assemblySharedBareIntegrandData[
       cutData["WeightFactors"]["DiagramCombinatorialFactor"],
     "CutOrbitMultiplicity" ->
       cutData["WeightFactors"]["CutOrbitMultiplicity"],
-    "Dimension" -> cutData["MomentumSpace"][[2,"Dimension"]],
+    "Dimension" -> algebraSpaceData[cutData["MomentumSpace"]]["Dimension"],
     "EFTPower" -> problemData["CalculationSpecification"][[2, "PowerCounting", 2, "LeadingPower"]],
     "ContributionMetadata" -> cutData["ContributionMetadata"],
     "MeasurementID" -> measurementID

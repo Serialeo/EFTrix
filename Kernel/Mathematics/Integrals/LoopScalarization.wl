@@ -573,7 +573,7 @@ loopScalarBasisScalarProduct[
       <|"Left" -> HoldForm[left], "Right" -> HoldForm[right]|>
     ]]
   ];
-  rules = Lookup[leftSpace[[2]], "BasisScalarProducts", {}];
+  rules = Lookup[algebraSpaceData[leftSpace], "BasisScalarProducts", {}];
   match = SelectFirst[
     rules,
     (SameQ[#[[1]], leftPrimitive] && SameQ[#[[2]], rightPrimitive]) ||
@@ -670,7 +670,7 @@ loopScalarOuterInvariants[source_Association, records_List] := Module[
   pairs = Select[Subsets[Range[Length[primitives]], {1, 2}] /. {i_} :> {i, i},
     outerQ[primitives[[#[[1]]]]] || outerQ[primitives[[#[[2]]]]] &];
   Map[Function[pair, With[{a = primitives[[pair[[1]]]], b = primitives[[pair[[2]]]]},
-    space=Lookup[a[[2,2]],"ParentSpace",a[[2]]];
+    space=Lookup[algebraSpaceData[a[[2]]],"ParentSpace",a[[2]]];
     product=ReduceLorentzAlgebraIR[IRScalarProduct[space,a,b]];
     value=If[MatchQ[product,IRScalar[_]],product[[1]],
       If[a===b && MemberQ[onShell,a],0,Unique["EFTrix`Private`ibpv$",{Temporary}]]];

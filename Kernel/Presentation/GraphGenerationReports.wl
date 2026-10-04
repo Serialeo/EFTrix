@@ -50,7 +50,7 @@ graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,
   "<section id='diagram-"<>ToString[number]<>"'><h2>Diagram "<>ToString[number]<>"</h2>"<>
     "<p>"<>reportMath["S"]<>": "<>reportMath[reportTeX[data["CombinatorialFactor"]]]<>"</p>"<>
     reportHTMLTable[{"Cut","Class","Final-state particles","Loops in T / anti-T"},cutRows]<>
-    "<details open><summary>Topology</summary>"<>
+    "<details><summary>Topology</summary>"<>
     reportHTMLTable[{"Vertex","Type","Legs"},vertexRows]<>
     reportHTMLTable[{"Propagator","Endpoint 1 (vertex, leg)","Endpoint 2 (vertex, leg)"},edgeRows]<>"</details></section>"
 ];
@@ -71,7 +71,8 @@ graphGenerationReportHTML[result_GraphGenerationResult,overviewReport_:None] := 
   fields=reportFieldLegend[Flatten[Map[Function[g,
     Flatten[#[[2,"Fields"]]&/@g[[2,"Vertices"]],1]],graphs],1],declarations];
   reportDocument["Diagram generation — "<>declarations["Source"]["Name"],source<>
-    "<h2>Diagram generation</h2>"<>navigation<>summary<>graphReportBorn[data["Classification"]]<>conventions<>fields<>sections]
+    "<h2>Diagram generation</h2>"<>navigation<>summary<>graphReportBorn[data["Classification"]]<>conventions<>fields<>sections,
+    "ProgressiveMath"->True]
 ]] ,reportTag];
 
 Options[WriteGraphGenerationReport]={"OverviewReport"->None};

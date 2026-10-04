@@ -70,7 +70,7 @@ ibpGramCutCoordinateChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
    positive,block,blockMinors,gramMinors,energyValues,massValues,energyCoefficients,numeratorFactors,
    quadratic,linear,center,height,shapeConditions,covariance,ball,
    factors={},constant,direction,power,prefactor,mb,support,signature,
-   candidates,selected,active,activeExpressions,finiteFibre,i,j,index,pair,scalar},
+   candidates,selected,active,activeExpressions,finiteFibre,numerator,i,j,index,pair,scalar},
   WithCleanup[
   loops=data["LoopMomenta"];L=Length[loops];
   cut=Flatten@Position[data["Cut"],1];
@@ -166,10 +166,20 @@ ibpGramCutCoordinateChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
       FreeQ[H[[#,#]],Alternatives@@z]&,None];
     If[block===None || !PolynomialQ[determinant,z] ||
         Max[Total/@(First/@CoefficientRules[determinant,z])]>2,
-      If[L=!=2 || Length[z]=!=2 || Length[physical]=!=2 ||
-          numeratorFactors=!={} || !FreeQ[energyValues,Alternatives@@z],Return[None]];
-      finiteFibre=ibpGramFiniteTwoFibre[H,
-        (Coefficient[#,loops]&/@energy[[physical]]),z,lambda,conditions];
+      finiteFibre=None;
+      If[L===2 && Length[z]===2 && future &&
+          AllTrue[powers[[numeratorFactors]],IntegerQ[#]&&#<=0&],
+        numerator=Expand[Times@@Table[(polynomials[[i]]/.rules)^(-powers[[i]]),
+          {i,numeratorFactors}]];
+        finiteFibre=ibpGramQuadraticFibre[H,z,lambda,numerator,energyValues,conditions];
+        (* This fibre already classified every physical energy on each
+           connected positive-Gram interval. Only the anchor orientation remains. *)
+        If[AssociationQ[finiteFibre],energyValues={tSquared}]];
+      If[finiteFibre===None,
+        If[L=!=2 || Length[z]=!=2 || Length[physical]=!=2 ||
+            numeratorFactors=!={} || !FreeQ[energyValues,Alternatives@@z],Return[None]];
+        finiteFibre=ibpGramFiniteTwoFibre[H,
+          (Coefficient[#,loops]&/@energy[[physical]]),z,lambda,conditions]];
       If[!AssociationQ[finiteFibre],Return[None]];
       mb=<|"Variables"->{},"Numerator"->{},"Denominator"->{},
         "Prefactor"->prefactor finiteFibre["Expression"],

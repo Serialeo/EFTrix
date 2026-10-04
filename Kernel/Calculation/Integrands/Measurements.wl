@@ -390,7 +390,8 @@ measurementReduce[operation_, _List] := Failure[
 CompileMeasurement[
   IdentityMeasurement[measurementID_],
   CutGraphIR[_, _Association],
-  MomentumRoutingIR[_, _Association]
+  MomentumRoutingIR[_, _Association],
+  _
 ] := CompiledMeasurementIR[
   measurementID,
   <|
@@ -399,11 +400,14 @@ CompileMeasurement[
   |>
 ];
 
+(* The declared measurement is compiled on the cut and expanded at the
+   problem's leading power in the modes of its cut particles. *)
 CompileMeasurement[
   MeasurementOperator[measurementID_, data_Association],
   cutGraph : CutGraphIR[_, _Association],
-  routing : MomentumRoutingIR[_, _Association]
-] := Module[{particles, expression},
+  routing : MomentumRoutingIR[_, _Association],
+  problem_
+] := Module[{particles, expression, context},
   If[
     ! KeyExistsQ[data, "Expression"],
     Return[Failure[
@@ -424,6 +428,12 @@ CompileMeasurement[
       <|"MeasurementID" -> measurementID, "Expression" -> expression|>
     ]]
   ];
+  context = measurementPowerCountingContext[data, cutGraph, routing, problem];
+  If[FailureQ[context], Return[context]];
+  expression = MeasurementLeadingPower[expression, context];
+  If[FailureQ[expression],
+    Return[Failure["MeasurementPowerCountingFailed",
+      <|"MeasurementID" -> measurementID, "Cause" -> expression|>]]];
   CompiledMeasurementIR[
     measurementID,
     <|

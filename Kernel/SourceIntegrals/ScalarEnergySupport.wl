@@ -4,7 +4,7 @@
    cannot hide a zero-vector endpoint. All original pole objects and branch
    conditions remain unchanged. Geometry facts come from the input. *)
 ClearAll[sourceEnergyClosedCondition,sourceScalarEnergyTheta,
-  sourceScalarEnergySupport];
+  sourceScalarEnergySupport,sourceEnergySupportScoped];
 
 sourceEnergyClosedCondition[condition:(True|False)] := condition;
 sourceEnergyClosedCondition[condition:(_And|_Or)] :=
@@ -17,15 +17,22 @@ sourceEnergyClosedCondition[condition:(_Equal|_Element|_GreaterEqual|_LessEqual)
 sourceEnergyClosedCondition[_] := True;
 
 sourceScalarEnergyTheta[theta_IRPositiveEnergyTheta,directions_List,conditions_] :=
- Block[{$Assumptions=True},Module[{momentum=theta[[1]],spaces,terms,coefficients,scope},
+ Block[{$Assumptions=True},Module[{momentum=theta[[1]],spaces,terms,coefficients,scope,known,candidates,scalar},
   If[directions==={},Return[theta]];
   spaces=DeleteDuplicates@Cases[momentum,
     IRMomentum[_,space_]|IRExternalVector[_,space_,_Association]:>space,{0,Infinity}];
   If[Length[spaces]=!=1,Return[theta]];
   terms=lorentzVectorTerms[momentum,First[spaces]];
-  If[terms==={} || FailureQ[terms] ||
-      !AllTrue[terms,MemberQ[directions,Last[#]]&],Return[theta]];
-  coefficients=wolframScalarNative/@(First/@terms);scope=wolframScalarNative[conditions];
+  If[terms==={} || FailureQ[terms],Return[theta]];
+  scope=wolframScalarNative[conditions];
+  scalar[u_,v_]:=wolframScalarNative[ReduceLorentzAlgebraIR[
+    IRScalarProduct[First[spaces],u,v]]];
+  candidates=Complement[Last/@terms,directions];
+  known=Join[directions,Select[candidates,Function[vector,
+    SameQ[ReduceLorentzAlgebraIR[IRScalarProduct[First[spaces],vector,vector]],IRScalar[0]]&&
+    AnyTrue[directions,TrueQ[Refine[scalar[vector,#]>0,scope]]&]]]];
+  If[!AllTrue[terms,MemberQ[known,Last[#]]&],Return[theta]];
+  coefficients=wolframScalarNative/@(First/@terms);
   If[!TrueQ[Refine[Element[coefficients,Reals],scope]],Return[theta]];
   Which[
     TrueQ[Refine[And@@Thread[coefficients>=0]&&Or@@Thread[coefficients>0],scope]],IRScalar[1],
@@ -33,32 +40,47 @@ sourceScalarEnergyTheta[theta_IRPositiveEnergyTheta,directions_List,conditions_]
     True,theta]
  ]];
 
-sourceScalarEnergySupport[expression_,directions_List,conditions_] := Module[
-  {properties,scope,pieces,used=False,default,renamed,fresh,value},
+sourceScalarEnergySupport[input_,directions_List,conditions_] :=
+  sourceEnergySupportScoped[input,directions,conditions,{}];
+
+(* Freshen only the small support objects used by the proof. Completed
+   scalar coefficients remain the same subexpressions throughout; renaming
+   their full density and restoring it would reevaluate them twice. *)
+sourceEnergySupportScoped[input_,directions_List,conditions_,rules_List] := Module[
+  {expression=input,properties,scope,pieces,used=False,default,renamed,fresh,value,
+   variables,localRules,guard},
+  If[directions==={} || FreeQ[expression,_IRPositiveEnergyTheta],Return[expression]];
   Switch[Head[expression],
-    IRPositiveEnergyTheta,sourceScalarEnergyTheta[expression,directions,conditions],
+    IRPositiveEnergyTheta,integralRenameBound[sourceScalarEnergyTheta[
+      integralRenameBound[expression,rules],directions,conditions],Reverse/@rules],
     IRSum|IRProduct,
-      canonicalizeIR[Head[expression][sourceScalarEnergySupport[#,directions,conditions]&/@expression[[1]]]],
+      value=sourceEnergySupportScoped[#,directions,conditions,rules]&/@expression[[1]];
+      If[value===expression[[1]],expression,
+        If[Head[expression]===IRSum,canonicalizeIRSum[value],canonicalizeIRProduct[value]]],
     ConditionalExpression,
-      scope=conditions&&sourceEnergyClosedCondition[wolframScalarNative[expression[[2]]]];
-      ConditionalExpression[sourceScalarEnergySupport[expression[[1]],directions,scope],expression[[2]]],
+      guard=integralRenameBound[expression[[2]],rules];
+      scope=conditions&&sourceEnergyClosedCondition[wolframScalarNative[guard]];
+      ConditionalExpression[sourceEnergySupportScoped[expression[[1]],directions,scope,rules],expression[[2]]],
     Piecewise,
       pieces=Table[
-        scope=conditions&&sourceEnergyClosedCondition[wolframScalarNative[piece[[2]]]];
-        used=used||piece[[2]];
-        {sourceScalarEnergySupport[piece[[1]],directions,scope],piece[[2]]},
+        guard=integralRenameBound[piece[[2]],rules];
+        scope=conditions&&sourceEnergyClosedCondition[wolframScalarNative[guard]];
+        used=used||guard;
+        {sourceEnergySupportScoped[piece[[1]],directions,scope,rules],piece[[2]]},
         {piece,expression[[1]]}];
       default=If[Length[expression]===2,expression[[2]],IRScalar[0]];
-      Piecewise[pieces,sourceScalarEnergySupport[default,directions,
-        conditions&&sourceEnergyClosedCondition[wolframScalarNative[Not[used]]]]],
+      Piecewise[pieces,sourceEnergySupportScoped[default,directions,
+        conditions&&sourceEnergyClosedCondition[wolframScalarNative[Not[used]]],rules]],
     IRDeclaredIntegral,
       properties=expression[[4]];
       If[Lookup[properties,"Measure",None]=!="Lebesgue",Return[expression]];
-      (* A binder shadows same-named ambient parameters and outer
-         coordinates. Fresh coordinates isolate its own support proof;
-         the shared binding-aware renamer restores the original syntax. *)
+      (* The binding-aware renamer handles the small domains/properties;
+         a child shadows parent coordinate rules only in its own body. *)
+      variables=expression[[1]];
       fresh=Table[Unique["EFTrix`Private`energyCoordinate$",{Temporary}],Length[expression[[1]]]];
-      renamed=integralRenameDeclared[expression,fresh];properties=renamed[[4]];
+      renamed=integralRenameDeclared[integralRenameBound[
+        ReplacePart[expression,3->IRScalar[0]],rules],fresh];properties=renamed[[4]];
+      localRules=Join[Thread[variables->fresh],Select[rules,!MemberQ[variables,First[#]]&]];
       scope=conditions&&Element[fresh,Reals]&&
         And@@MapThread[Function[{variable,domain},
           If[First[domain]===-Infinity,True,variable>=wolframScalarNative[First[domain]]]&&
@@ -66,8 +88,9 @@ sourceScalarEnergySupport[expression_,directions_List,conditions_] := Module[
           {fresh,renamed[[2]]}]&&
         And@@(sourceEnergyClosedCondition[wolframScalarNative[#]]&/@
           Lookup[properties,"ConvergenceConditions",{}]);
-      value=IRDeclaredIntegral[fresh,renamed[[2]],
-        sourceScalarEnergySupport[renamed[[3]],directions,scope],properties];
-      integralRenameDeclared[value,expression[[1]]],
+      value=sourceEnergySupportScoped[expression[[3]],directions,scope,localRules];
+      If[value===expression[[3]],Return[expression]];
+      If[value===IRScalar[0],Return[value]];
+      IRDeclaredIntegral[variables,expression[[2]],value,expression[[4]]],
     _,expression]
 ];

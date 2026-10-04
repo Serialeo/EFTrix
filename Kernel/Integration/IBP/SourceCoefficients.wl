@@ -100,7 +100,7 @@ ibpCommonFamilyInvariants[projections_List] := Module[
   {symbols = <||>, substitutions, mapped},
   substitutions = Map[Function[projection,
     Map[Function[invariant, Module[{symbol = First[invariant], expression = Last[invariant]},
-      If[MatchQ[expression,_IRScalarProduct] && TrueQ[Lookup[expression[[1, 2]], "Symmetric", False]],
+      If[MatchQ[expression,_IRScalarProduct] && TrueQ[Lookup[algebraSpaceData[expression[[1]]], "Symmetric", False]],
         expression = IRScalarProduct[expression[[1]], Sequence @@ Sort[{expression[[2]], expression[[3]]}]]];
       (* Different workers can generate the same local symbol for different
          invariants. Allocate request-local symbols by definition, never name. *)

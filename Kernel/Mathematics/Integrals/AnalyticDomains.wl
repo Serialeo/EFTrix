@@ -29,10 +29,12 @@ analyticDomainConsistentQ[conditions_] := analyticDomainCondition[conditions]=!=
 (* For an ordinary density, nonzero polynomial theta boundaries are null
    sets. Its validity is needed on its support, not where it vanishes.
    Unknown support is True; no support is inferred from validity itself. *)
+(* And/Or keep repeated arguments; summands sharing their support give
+   one region, not a disjunction of identical copies. *)
 analyticKernelSupport[expression_Times,variables_,assumptions_] :=
-  And @@ (analyticKernelSupport[#,variables,assumptions]& /@ List@@expression);
+  And @@ DeleteDuplicates[analyticKernelSupport[#,variables,assumptions]& /@ List@@expression];
 analyticKernelSupport[expression_Plus,variables_,assumptions_] :=
-  Or @@ (analyticKernelSupport[#,variables,assumptions]& /@ List@@expression);
+  Or @@ DeleteDuplicates[analyticKernelSupport[#,variables,assumptions]& /@ List@@expression];
 analyticKernelSupport[expression_Piecewise,variables_,assumptions_] := Module[
   {used=False,regions={},guard,default=If[Length[expression]===2,expression[[2]],0]},
   Do[guard=Not[used]&&piece[[2]];used=used||piece[[2]];
@@ -92,6 +94,11 @@ analyticIntegralKernel[expression_,variables_List,domains_List,assumptions_] := 
    bound=variables,intervals=domains,validity,renamed,collision,offset,support=True,free,
    exceptional={True,True}},
   If[data[[2]]===True,Return[data]];
+  (* A parameter-only condition does not depend on the integration support.
+     Retain it directly instead of traversing a large completed density to
+     prove the same condition at every coordinate. *)
+  If[FreeQ[data[[2]],Alternatives@@variables],
+    Return[{data[[1]],Refine[data[[2]],assumptions]}]];
   If[Length[variables]=!=Length[domains] || !MatchQ[domains,{{_,_}...}],
     Return[Failure["AnalyticIntegralDomainRequired",<||>]]];
   closed=!FreeQ[data[[1]],_DiracDelta|_IRDelta|_IROnShellDelta|_IRPlusDistribution|_Derivative];

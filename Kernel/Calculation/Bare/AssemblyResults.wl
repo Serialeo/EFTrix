@@ -25,6 +25,8 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,tasks_List,
       "Topology"->topology,"Particles"->(KeyTake[#,{"Field"}]&/@
         bareContributionSortedParticleDescriptors[cut]),
       "WeightFactors"->cut[[2,"WeightFactors"]]|>],cuts];
+  (* A cut whose integrands all vanish has no task and is not a contribution. *)
+  contributions=Select[contributions,#["TaskNumbers"]=!={}&];
   classification=graphs[[1,"Classification"]];
   If[AssociationQ[classification],classification=<|
     "Born"->KeyTake[classification["Born"],{"DiagramCount","CutParticleMultiplicity"}],
@@ -32,7 +34,7 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,tasks_List,
       classification["Contributions"])|>];
   BareIntegralAssemblyResult[<|
     "Request"->KeyTake[spec,{"LoopOrder","Goal"}],
-    "IntegralTasks"->tasks,"IntegrationContext"->context,"Diagrams"->diagrams,
+    "IntegralTasks"->tasks,"IntegrationContext"->bareMathematicalContext[context],"Diagrams"->diagrams,
     "Contributions"->contributions,"Presentation"->presentation,
     "Classification"->classification|>]
 ];

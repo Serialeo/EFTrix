@@ -4,8 +4,8 @@
 ClearAll[sourceIntegrationPrepare,sourceIntegrationEvaluate,sourceIntegrationKey,
   sourceIntegrationDomainKey,sourceIntegrationClosedMomentumDomainQ,
   sourceIntegrationBinderKeys,sourceIntegrationCollectionPrepare,
-  sourceIntegrationCollectionEvaluate,sourceIntegrationAssemblyData,
-  sourceIntegrationAssemble,sourceIntegrationJointInput];
+  sourceIntegrationCollectionEvaluate,sourceIntegrationAssemblyData,sourceIntegrationItemMembers,
+  sourceIntegrationAssemble,sourceIntegrationJointInput,sourceIntegrationKeyCoordinates];
 
 sourceIntegrationKey[input_Association] := {"SourceIntegration",
   KeyDrop[input,{"Sources","SourceBinding","RegulatorExpansion","ContributionKey"}]};
@@ -26,11 +26,16 @@ sourceIntegrationClosedMomentumDomainQ[input_Association] :=
     input["CutCount"]===0 && input["Integration"]["SupportFactors"]==={} &&
     input["Integration"]["Measure"]===IRScalar[1];
 
-(* Admission prepares the actual integral; it does not close individual
-   endpoint poles before the other members have reached this collection. *)
-sourceIntegrationPrepare[input_Association,context_Association] := Module[{expression,integrals,mathematical},
-  If[!KeyExistsQ[context,"AnalyticBackend"]||
-      integralUnresolvedWorkQ[sourceIntegrationKey[input]],Return[None]];
+(* Binder keys of different sources are compared, so every source renames
+   its binders to the same named coordinates. *)
+sourceIntegrationKeyCoordinates[n_Integer] :=
+  Table[Symbol["EFTrix`Private`sourceIntegrationKeyCoordinate$"<>ToString[k]],{k,n}];
+
+(* Admission prepares the actual integral and its comparison keys, source by
+   source; it does not close individual endpoint poles before the other
+   members have reached this collection. *)
+sourceIntegrationPrepare[input_Association,_Association] := Module[{expression,integrals,mathematical,prepared},
+  If[integralUnresolvedWorkQ[sourceIntegrationKey[input]],Return[None]];
   expression=sourceIntegrationCombine[input["Expression"],Lookup[input,"Assumptions",True]];
   If[FailureQ[expression],Return[expression]];
   integrals=DeleteDuplicates@Cases[expression,
@@ -39,14 +44,21 @@ sourceIntegrationPrepare[input_Association,context_Association] := Module[{expre
       MatchQ[integral[[1]],{__Symbol}]:>integral,{0,Infinity}];
   If[integrals==={},Return[None]];
   mathematical=KeyDrop[input,{"Sources","SourceBinding","RegulatorExpansion","ContributionKey"}];
-  <|"Input"->Append[mathematical,"Expression"->expression],"Integrals"->integrals,
-    "Execution"->KeyTake[context,{"AnalyticBackend"}]|>
+  prepared=<|"Input"->Append[mathematical,"Expression"->expression]|>;
+  Join[prepared,<|"BinderKeys"->sourceIntegrationBinderKeys[integrals,
+      sourceIntegrationKeyCoordinates[Max[Length[First[#]]&/@integrals]],
+      Lookup[input,"Assumptions",True]],
+    "DomainKey"->sourceIntegrationDomainKey[prepared["Input"]]|>]
 ];
 
-sourceIntegrationBinderKeys[prepared_Association,coordinates_List] :=
-  ({Length[#[[1]]],#[[2]],#[[4]]}&/@
-    (sourceIntegrationRename[#,Take[coordinates,Length[#[[1]]]],
-      Lookup[prepared["Input"],"Assumptions",True]]&/@prepared["Integrals"]));
+(* Only free momentum names in the density affect a binder key. Preserve
+   that scope on a small IR skeleton; coordinate changes and alpha-renaming
+   do not need to copy the density merely to discard it afterwards. *)
+sourceIntegrationBinderKeys[integrals_List,coordinates_List,conditions_] :=
+  Map[Function[integral,With[{key=sourceIntegrationRename[
+    ReplacePart[integral,3->IRProduct[sourceIntegrationSkeletonBody[integral]]],
+    Take[coordinates,Length[integral[[1]]]],conditions]},
+    {Length[key[[1]]],key[[2]],key[[4]]}]],integrals];
 
 sourceIntegrationJointInput[prepared_List] := Module[{inputs,expression,context},
   inputs=Lookup[prepared,"Input"];
@@ -64,36 +76,42 @@ sourceIntegrationJointInput[prepared_List] := Module[{inputs,expression,context}
       DeleteDuplicates@Cases[expression,_IRDeclaredIntegral,{0,Infinity}]|>]|>]
 ];
 
-sourceIntegrationCollectionPrepare[prepared_List] := Module[
-  {coordinates,keys,domains,edges,groups,inputs},
-  coordinates=Table[Unique["sourceCollectionCoordinate$",{Temporary}],
-    Max[Flatten[(Length[#[[1]]]&/@#["Integrals"])&/@prepared]]];
-  keys=sourceIntegrationBinderKeys[#,coordinates]&/@prepared;
-  domains=sourceIntegrationDomainKey[#["Input"]]&/@prepared;
-  edges=UndirectedEdge@@#&/@Select[Subsets[Range[Length[prepared]],{2}],
+(* Grouping compares the keys computed at admission. Each group is one
+   item; its members are combined by linearity when that item is evaluated. *)
+sourceIntegrationCollectionPrepare[collection_List] := Module[
+  {prepared=collection,keys,domains,closed,inputs,edges,groups},
+  keys=Lookup[prepared,"BinderKeys"];
+  domains=Lookup[prepared,"DomainKey"];
+  closed=sourceIntegrationClosedMomentumDomainQ[#["Input"]]&/@prepared;
+  inputs=KeyTake[#,{"Input"}]&/@prepared;
+  edges=UndirectedEdge@@#&/@Select[Subsets[Range[Length[keys]],{2}],
     (SameQ[domains[[First[#]]],domains[[Last[#]]]] ||
-      (AllTrue[prepared[[#]],sourceIntegrationClosedMomentumDomainQ[#["Input"]]&]&&
+      (And@@closed[[#]]&&
         SameQ[domains[[First[#]]]["Assumptions"],domains[[Last[#]]]["Assumptions"]]))&&
       !DisjointQ[keys[[First[#]]],keys[[Last[#]]]]&];
-  groups=SortBy[ConnectedComponents[Graph[Range[Length[prepared]],edges]],Min];
-  inputs=Map[Function[members,With[{input=sourceIntegrationJointInput[prepared[[members]]]},
-    If[FailureQ[input],Return[input,Module]];
-    <|"Input"->input,"Execution"->First[prepared[[members]]]["Execution"]|>]],groups];
-  If[AnyTrue[inputs,FailureQ],Return[SelectFirst[inputs,FailureQ]]];
-  <|"Inputs"->inputs,"Context"-><|"Members"->groups|>|>
+  groups=SortBy[ConnectedComponents[Graph[Range[Length[keys]],edges]],Min];
+  <|"Inputs"->Map[<|"Members"->inputs[[#]]|>&,groups],
+    "Context"-><|"Members"->groups|>|>
 ];
 
-sourceIntegrationCollectionEvaluate[prepared_Association] := Module[{result},
-  result=sourceIntegrationCompute[prepared["Input"],prepared["Execution"]];
+sourceIntegrationCollectionEvaluate[item_Association] := Module[{input,result},
+  input=sourceIntegrationJointInput[item["Members"]];
+  If[FailureQ[input],Return[input]];
+  result=sourceIntegrationCompute[input];
   If[FailureQ[result],Return[result]];
   If[result===None,
-    integralRecordUnresolvedWork[sourceIntegrationKey[prepared["Input"]]];
-    Return[IntegralReductionRemainder[prepared["Input"]]]];
+    integralRecordUnresolvedWork[sourceIntegrationKey[input]];
+    Return[IntegralReductionRemainder[input]]];
   sourceIntegrationResultValue[result]
 ];
 
-sourceIntegrationAssemblyData[context_Association,results_List,_Integer] :=
-  MapThread[<|"Members"->#1,"Data"->#2|>&,{context["Members"],results}];
+sourceIntegrationItemMembers[context_Association] := context["Members"];
+
+sourceIntegrationAssemblyData[context_Association,results_Association,members_List] :=
+  Map[<|"Members"->context["Members"][[#]],"Data"->results[#]|>&,
+    Select[Range[Length[context["Members"]]],SubsetQ[members,context["Members"][[#]]]&]];
+(* Each item is one group of members. A failed item is its group's value,
+   so only that group keeps its input; the other groups complete. *)
 sourceIntegrationAssemble[value_,_List] := value;
 
-sourceIntegrationEvaluate[prepared_Association] := sourceIntegrationCollectionEvaluate[prepared];
+sourceIntegrationEvaluate[prepared_Association] := sourceIntegrationCollectionEvaluate[<|"Members"->{prepared}|>];

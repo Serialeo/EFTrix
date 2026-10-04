@@ -2,7 +2,10 @@
    diagnostics. Integration derives the internal operation plan from
    mathematical structure; Execution owns worker scheduling. *)
 ClearAll[bareIntegralCollectionData,EvaluateBareIntegralCollection,
-  EvaluateBareIntegralCollectionWithLedger, bareExecutionContext];
+  EvaluateBareIntegralCollectionWithLedger, bareExecutionContext,bareMathematicalContext,
+  $bareRuntimeContextFields];
+$bareRuntimeContextFields={"IBPBackend","AnalyticBackend"};
+bareMathematicalContext[context_Association] := KeyDrop[context,$bareRuntimeContextFields];
 
 bareIntegralCollectionData[
   tasks_List,
@@ -41,8 +44,8 @@ bareIntegralCollectionData[
    mathematical remainder or replace its mathematical context. *)
 bareExecutionContext[context_Association, execution_] :=
   If[! AssociationQ[execution] ||
-      Complement[Keys[execution], {"IBPBackend", "AnalyticBackend"}] =!= {},
-    Failure["InvalidBareExecution", <||>], Join[context, execution]];
+      Complement[Keys[execution], $bareRuntimeContextFields] =!= {},
+    Failure["InvalidBareExecution", <||>], Join[bareMathematicalContext[context], execution]];
 
 Options[EvaluateBareIntegralCollection] = {
   "ParallelWorkers" -> 1, "Execution" -> <||>

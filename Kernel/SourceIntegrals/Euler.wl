@@ -4,7 +4,7 @@
    principal powers. Admission requires closure of the entire integral. *)
 ClearAll[sourceEulerPositivePowers,sourceEulerFibres,sourceEulerInterval,
   sourceEulerForm,sourceEulerGuardSupport,sourceEulerBetaCube,
-  sourceEulerSupportArguments,sourceEulerPeel,sourceEulerRealSign];
+  sourceEulerSupportArguments,sourceEulerPeel,sourceEulerRealSign,sourceEulerFibreCandidateQ];
 
 (* Order comparisons are meaningful only for real factors. Complex phase
    factors keep their principal power throughout the change of coordinate. *)
@@ -43,41 +43,24 @@ sourceEulerSupportArguments[arguments_List,variables_List,conditions_] := Module
   result
 ];
 
-(* A finite polynomial numerator is a finite Euler moment, not a parameter
-   expansion. For an ORIGINAL complete half line, alpha+beta=-m makes its
-   affine distance from the finite endpoint a finite sum of pure powers.
-   The declared two-endpoint Mellin functional applies to those orbits.
-   A finite original interval cannot acquire that definition by a
-   projective change of coordinate. Fixed endpoint poles are treated only
-   after the common density's negative powers cancel. *)
-sourceEulerBetaCube[expression_,coordinate_,conditions_,completeHalfLine_] := Module[
-  {endpoint=Unique["sourceEulerEndpoint$",{Temporary}],kernel,terms,factors,
-   alpha,beta,total,coefficient,values={},convergence={},orbit=False,base,power,records={}},
+(* The complete density is combined before either Euler endpoint is removed.
+   A projective coordinate change cannot give an individual pure power a
+   value: both endpoints retain the common auxiliary family. *)
+sourceEulerBetaCube[expression_,coordinate_,conditions_] := Module[
+  {endpoint=Unique["sourceEulerEndpoint$",{Temporary}],kernel,terms,
+   alpha,beta,coefficient,base,power,degrees,records={}},
   kernel=expression/.(1-coordinate)->endpoint;
   kernel=kernel/.Power[base_,power_Integer?Positive]/;
-      !FreeQ[base,coordinate]&&PolynomialQ[base,coordinate]:>Expand[base^power];
-  kernel=Expand[kernel];terms=If[Head[kernel]===Plus,List@@kernel,{kernel}];
+      !FreeQ[base,coordinate]&&PolynomialQ[base,coordinate]:>Expand[base^power,coordinate|endpoint];
+  kernel=Expand[kernel,coordinate|endpoint];terms=If[Head[kernel]===Plus,List@@kernel,{kernel}];
   Do[
-    factors=If[Head[term]===Times,List@@term,{term}];alpha=1;beta=1;coefficient=1;
-    Do[
-      {base,power}=If[Head[factor]===Power,List@@factor,{factor,1}];
-      Which[FreeQ[factor,coordinate|endpoint],coefficient*=factor,
-        base===coordinate&&FreeQ[power,coordinate|endpoint],alpha+=power,
-        base===endpoint&&FreeQ[power,coordinate|endpoint],beta+=power,
-        True,Return[None,Module]],{factor,factors}];
-    {alpha,beta}=Together/@{alpha,beta};total=Together[alpha+beta];
-    If[TrueQ[completeHalfLine]&&IntegerQ[total]&&total<=0,orbit=True;Continue[]];
-    AppendTo[records,<|"Alpha"->alpha,"Beta"->beta,"Coefficient"->coefficient|>],{term,terms}];
-  If[AnyTrue[records,IntegerQ[#["Beta"]]&&#["Beta"]<=0&],
-    If[TrueQ[completeHalfLine],Return[None]];
-    Return[sourceEndpointEulerSum[records,conditions]]];
-  Do[
-    {alpha,beta,coefficient}=Lookup[record,{"Alpha","Beta","Coefficient"}];
-    If[AnyTrue[{alpha,beta},NumberQ[#]&&!TrueQ[Re[#]>0]&],Return[None,Module]];
-    AppendTo[values,coefficient Gamma[alpha]Gamma[beta]/Gamma[alpha+beta]];
-    AppendTo[convergence,Re[alpha]>0&&Re[beta]>0],{record,records}];
-  <|"Expression"->Total[values],"ConvergenceDomain"->And@@convergence,
-    "MellinOrbitUsed"->orbit|>
+    degrees=sourceFourierHomogeneousDegrees[term,{coordinate,endpoint},
+      conditions&&Element[endpoint,Reals]&&endpoint>0];
+    If[degrees===None,Return[None,Module]];
+    {alpha,beta}=degrees+1;coefficient=term/.{coordinate->1,endpoint->1};
+    AppendTo[records,<|"Alpha"->Together[alpha],"Beta"->Together[beta],
+      "Coefficient"->coefficient|>],{term,terms}];
+  sourceEndpointEulerSum[records,conditions]
 ];
 
 sourceEulerPositivePowers[expression_,variables_List,scope_] := FixedPoint[
@@ -100,7 +83,14 @@ sourceEulerPositivePowers[expression_,variables_List,scope_] := FixedPoint[
 (* The fibre classifier uses every actual theta involving the coordinate.
    Other supports provide parameter signs. It does not replace the domain
    by a necessary projection or assume a preferred momentum component. *)
-sourceEulerFibres[expression_,variables_List,domains_List,conditions_] := Module[
+sourceEulerFibreCandidateQ[body_,variable_] :=
+  FreeQ[body,Power[E,arg_]/;!FreeQ[arg,variable]]&&
+    FreeQ[body,head_[args___]/;
+      MemberQ[{EFTrix`SrivastavaDaoust,EFTrix`GammaNormalizedMeijerG,
+        AppellF1,Hypergeometric2F1,Hypergeometric2F1Regularized,HypergeometricPFQ,
+        MeijerG},head]&&!FreeQ[{args},variable]];
+
+sourceEulerFibres[expression_,variables_List,domains_List,conditions_,candidates_List] := Module[
   {factors,arguments,dependent,independent,variable,scope,intervals,body,domain,ordered,kernel},
   If[!FreeQ[expression,_DiracDelta|_Derivative|_IRDelta|_IROnShellDelta|
       _IRPlusDistribution|_Inactive],Return[None]];
@@ -111,15 +101,13 @@ sourceEulerFibres[expression_,variables_List,domains_List,conditions_] := Module
   arguments=sourceEulerSupportArguments[arguments,variables,conditions];
   Do[
     variable=variables[[position]];
+    (* An iterated outer bound can depend on an earlier coordinate. Such a
+       coordinate cannot be deleted without first changing the joint cell. *)
+    If[!FreeQ[Delete[domains,position],variable],Continue[]];
     dependent=Together/@Select[arguments,!FreeQ[#,variable]&];
-    If[!AllTrue[dependent,
-        PolynomialQ[#,variable]&&Exponent[#,variable]<=1&],Continue[]];
+    If[!AllTrue[dependent,PolynomialQ[#,variable]&],Continue[]];
     body=Times@@Select[factors,Head[#]=!=HeavisideTheta&];
-    If[!FreeQ[body,Power[E,arg_]/;!FreeQ[arg,variable]]||
-        !FreeQ[body,head_[args___]/;
-          MemberQ[{EFTrix`SrivastavaDaoust,EFTrix`GammaNormalizedMeijerG,
-            Hypergeometric2F1,Hypergeometric2F1Regularized,HypergeometricPFQ,
-            MeijerG},head]&&!FreeQ[{args},variable]],Continue[]];
+    If[!sourceEulerFibreCandidateQ[body,variable],Continue[]];
     independent=Select[arguments,FreeQ[#,variable]&];
     scope=conditions&&Element[variables,Reals]&&And@@Thread[independent>0];
     domain=domains[[position]];
@@ -130,11 +118,12 @@ sourceEulerFibres[expression_,variables_List,domains_List,conditions_] := Module
     If[!ordered||dependent==={}&&domain==={-Infinity,Infinity},Continue[]];
     intervals=If[dependent==={},
       {<|"Domain"->domain,"Condition"->True|>},
-      integralAffineIntervals[dependent,variable,domain,scope]];
+      integralFactoredAffineIntervals[dependent,variable,domain,scope]];
     If[!ListQ[intervals],Continue[]];
     Return[<|"Coordinate"->variable,"Position"->position,"Intervals"->intervals,
       "Body"->body,"OuterSupport"->Times@@(HeavisideTheta/@independent),
-      "Scope"->scope|>,Module],{position,Length[variables]}];
+      "Scope"->scope|>,Module],
+    {position,Select[Range[Length[variables]],MemberQ[candidates,variables[[#]]]&]}];
   None
 ];
 
@@ -158,37 +147,46 @@ sourceEulerGuardSupport[guard_,variables_List,conditions_] := Module[
 
 sourceEulerInterval[body_,variable_,domain_List,conditions_] := Module[
   {coordinate=Unique["sourceEulerCoordinate$",{Temporary}],lower=First[domain],
-   upper=Last[domain],rule,jacobian,scope,kernel,value,pair},
+   upper=Last[domain],rule,jacobian,scope,kernel,value,pair,valid=True,
+   factors,coefficient,density},
   Which[
     FreeQ[domain,_DirectedInfinity]&&TrueQ[Refine[upper>lower,conditions]],
       rule=variable->lower+(upper-lower) coordinate;jacobian=upper-lower,
-    upper===Infinity&&lower=!=-Infinity&&TrueQ[Refine[lower>0,conditions]],
-      rule=variable->lower/(1-coordinate);jacobian=lower/(1-coordinate)^2,
+    upper===Infinity&&lower=!=-Infinity&&lower=!=0&&TrueQ[Refine[lower>=0,conditions]],
+      valid=lower!=0;rule=variable->lower/(1-coordinate);jacobian=lower/(1-coordinate)^2,
     upper===Infinity&&lower=!=-Infinity,
       rule=variable->lower+coordinate/(1-coordinate);jacobian=(1-coordinate)^-2,
     lower===-Infinity&&upper=!=Infinity,
       rule=variable->upper-coordinate/(1-coordinate);jacobian=(1-coordinate)^-2,
     True,Return[None]];
-  scope=conditions&&0<coordinate<1&&Element[coordinate,Reals];
+  scope=conditions&&valid&&0<coordinate<1&&Element[coordinate,Reals];
+  (* Outer-variable coefficients do not participate in this one-dimensional
+     Euler identity. Keep their existing analytic branches intact instead
+     of repeatedly simplifying them with the transformed fibre. *)
+  factors=If[Head[body]===Times,List@@body,{body}];
+  coefficient=Times@@Select[factors,FreeQ[#,variable]&];
+  density=Times@@Select[factors,!FreeQ[#,variable]&];
   kernel=sourceEulerPositivePowers[
-    Factor[sourceEulerPositivePowers[(body/.rule) jacobian,{coordinate},scope]],{coordinate},scope];
-  value=sourceEulerBetaCube[kernel,coordinate,scope,!FreeQ[domain,_DirectedInfinity]];
-  If[AssociationQ[value],Return[{value["Expression"],value["ConvergenceDomain"],value["MellinOrbitUsed"]}]];
+    Factor[sourceEulerPositivePowers[(density/.rule) jacobian,{coordinate},scope]],{coordinate},scope];
+  value=sourceEulerBetaCube[kernel,coordinate,scope];
+  If[AssociationQ[value],Return[{coefficient value["Expression"],valid&&value["ConvergenceDomain"]}]];
+  value=sourceEulerAffinePowerForm[kernel,coordinate,scope];
+  If[AssociationQ[value],Return[{coefficient value["Expression"],valid&&value["ConvergenceDomain"]}]];
   value=mellinBarnesIntegrate[kernel,{coordinate},{{0,1}},scope];
   If[value===None||FailureQ[value],Return[value]];
   pair=analyticConditionalData[value];
-  {pair[[1]],pair[[2]],False}
+  {coefficient pair[[1]],valid&&pair[[2]]}
 ];
 
 (* Eliminate algebraic fibres in the ORIGINAL density before applying an
    Abel Fourier identity. In particular, a Mellin orbit must not be found
    by discarding contact terms of an already transformed Fourier kernel. *)
-sourceEulerPeel[expression_,variables_List,domains_List,conditions_] := Module[
+sourceEulerPeel[expression_,variables_List,domains_List,conditions_,candidates_List] := Module[
   {pair=analyticConditionalData[expression],fibres,outer,outerDomains,values={},
-   convergence={},value,guard,kernel,domain,valid,orbit=False,result},
-  fibres=sourceEulerFibres[Factor[pair[[1]]],variables,domains,conditions&&pair[[2]]];
+   convergence={},value,guard,kernel,domain,valid,result},
+  fibres=sourceEulerFibres[Factor[pair[[1]]],variables,domains,conditions&&pair[[2]],candidates];
   If[!AssociationQ[fibres],Return[<|"Expression"->pair[[1]],"Coordinates"->variables,
-    "Domains"->domains,"ConvergenceDomain"->pair[[2]],"MellinOrbitUsed"->False|>]];
+    "Domains"->domains,"ConvergenceDomain"->pair[[2]]|>]];
   outer=Delete[variables,fibres["Position"]];outerDomains=Delete[domains,fibres["Position"]];
   Do[
     guard=sourceEulerGuardSupport[interval["Condition"],outer,conditions&&pair[[2]]];
@@ -197,7 +195,6 @@ sourceEulerPeel[expression_,variables_List,domains_List,conditions_] := Module[
     value=sourceEulerInterval[fibres["Body"],fibres["Coordinate"],interval["Domain"],
       fibres["Scope"]&&interval["Condition"]];
     If[value===None||FailureQ[value],Return[value,Module]];
-    orbit=orbit||value[[3]];
     kernel=fibres["OuterSupport"]guard[[1]]value[[1]];
     domain=analyticIntegralKernel[ConditionalExpression[kernel,value[[2]]],outer,outerDomains,
       conditions&&pair[[2]]&&guard[[2]]];
@@ -207,21 +204,81 @@ sourceEulerPeel[expression_,variables_List,domains_List,conditions_] := Module[
     AppendTo[convergence,Implies[guard[[2]],valid]],{interval,fibres["Intervals"]}];
   kernel=Total[values];valid=pair[[2]]&&And@@convergence;
   If[kernel===0,Return[<|"Expression"->0,"Coordinates"->{},"Domains"->{},
-    "ConvergenceDomain"->valid,"MellinOrbitUsed"->orbit|>]];
-  result=sourceEulerPeel[kernel,outer,outerDomains,conditions&&valid];
+    "ConvergenceDomain"->valid|>]];
+  result=sourceEulerPeel[kernel,outer,outerDomains,conditions&&valid,Intersection[candidates,outer]];
   If[!AssociationQ[result],Return[result]];
-  Join[result,<|"ConvergenceDomain"->valid&&result["ConvergenceDomain"],
-    "MellinOrbitUsed"->orbit||result["MellinOrbitUsed"]|>]
+  Join[result,<|"ConvergenceDomain"->valid&&result["ConvergenceDomain"]|>]
 ];
 
 sourceEulerForm[expression_,variables_List,domains_List,conditions_] := Module[
-  {peeled=sourceEulerPeel[expression,variables,domains,conditions],value,pair},
+  {peeled=sourceEulerPeel[expression,variables,domains,conditions,variables],value,pair},
   If[!AssociationQ[peeled],Return[peeled]];
   If[peeled["Coordinates"]==={},Return[KeyDrop[peeled,{"Coordinates","Domains"}]]];
   value=mellinBarnesIntegrate[peeled["Expression"],peeled["Coordinates"],peeled["Domains"],
     conditions&&peeled["ConvergenceDomain"]];
   If[value===None||FailureQ[value],Return[value]];
   pair=analyticConditionalData[value];
-  <|"Expression"->pair[[1]],"ConvergenceDomain"->peeled["ConvergenceDomain"]&&pair[[2]],
-    "MellinOrbitUsed"->peeled["MellinOrbitUsed"]|>
+  <|"Expression"->pair[[1]],"ConvergenceDomain"->peeled["ConvergenceDomain"]&&pair[[2]]|>
+];
+
+(* A finite Dirichlet simplex with powers of its three complementary sums.
+   The normalized Gamma array follows directly from the Dirichlet moments;
+   the origin germ continues radially to the positive endpoint (1,1,1). *)
+sourceEulerSimplexRecords[expression_,coordinates:{_,_},length_,conditions_] := Module[
+  {x=coordinates[[1]],y=coordinates[[2]],bases,kernel,terms,records={},
+   coefficient,powers,factors,base,power,position,ratio,interior},
+  bases={x,y,length-x-y,length-x,length-y,x+y};
+  interior=conditions&&Element[coordinates,Reals]&&x>0&&y>0&&x+y<length;
+  kernel=sourceEulerPositivePowers[Factor[expression],coordinates,interior];
+  kernel=kernel/.Power[base_,power_]/;
+    !FreeQ[base,Alternatives@@coordinates]&&FreeQ[power,Alternatives@@coordinates]&&
+      PolynomialQ[base,coordinates]:>Module[{parts,signs},
+        parts=Factor[base];parts=If[Head[parts]===Times,List@@parts,{parts}];
+        signs=sourceEulerRealSign[#,interior]&/@parts;
+        If[Length[parts]>1&&!MemberQ[signs,0]&&Times@@signs===1,
+          Times@@MapThread[(#1 #2)^power&,{parts,signs}],base^power]];
+  kernel=kernel/.Power[base_,power_Integer?Positive]/;
+    !FreeQ[base,Alternatives@@coordinates]&&PolynomialQ[base,coordinates]:>Expand[base^power];
+  terms=If[Head[Expand[kernel]]===Plus,List@@Expand[kernel],{Expand[kernel]}];
+  Do[
+    coefficient=1;powers=ConstantArray[0,6];
+    factors=If[Head[term]===Times,List@@term,{term}];
+    Do[
+      {base,power}=If[Head[factor]===Power,List@@factor,{factor,1}];
+      If[FreeQ[factor,Alternatives@@coordinates],coefficient*=factor;Continue[]];
+      If[!FreeQ[power,Alternatives@@coordinates],Return[None,Module]];
+      position=SelectFirst[Range[6],Function[i,
+        ratio=Together[base/bases[[i]]];
+        FreeQ[ratio,Alternatives@@coordinates]&&
+          (IntegerQ[power]||TrueQ[Refine[ratio>0,conditions]])],None];
+      If[position===None,Return[None,Module]];
+      coefficient*=Together[base/bases[[position]]]^power;
+      powers[[position]]+=power,{factor,factors}];
+    AppendTo[records,<|"Coefficient"->coefficient,"Powers"->(Together/@powers)|>],
+    {term,DeleteCases[terms,0]}];
+  records
+];
+
+sourceEulerSimplexDomain[record_Association] := With[
+  {p=record["Powers"]},
+  And@@Thread[Re[Take[p,3]]>-1]&&
+    Re[p[[2]]+p[[3]]+p[[4]]]>-2&&
+    Re[p[[1]]+p[[3]]+p[[5]]]>-2&&
+    Re[p[[1]]+p[[2]]+p[[6]]]>-2
+];
+
+sourceEulerSimplexValue[record_Association,length_] := Module[
+  {p=record["Powers"],alpha,rows,upper,lower,arguments,boundary,form},
+  alpha=Take[p,3]+1;rows=IdentityMatrix[3];
+  upper=Join[MapThread[List,{alpha,rows}],
+    MapThread[List,{-Drop[p,3],rows}]];
+  lower={{Total[alpha],{1,1,1}}};arguments=If[#===0,0,1]&/@Drop[p,3];
+  boundary={{0,0,0},rows};
+  form=mellinBarnesAnalyticForm[<|"Variables"->{},"Scales"->{},
+    "Numerator"->{},"Denominator"->{},"Conditions"->True,"ValueConditions"->True,
+    "Prefactor"->record["Coefficient"]length^(Total[p]+2)*
+      Times@@Gamma[alpha]/Gamma[Total[alpha]],
+    "NormalizedUpper"->upper,"NormalizedLower"->lower,
+    "Arguments"->arguments,"Boundary"->boundary|>,True];
+  First[analyticConditionalData[mellinBarnesFormValue[form]]]
 ];

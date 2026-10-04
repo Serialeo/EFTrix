@@ -3,7 +3,8 @@
    this coordinate remain exactly as declared. No boundary limit or exchange
    of integrations is used. *)
 ClearAll[sourceScalarShellPolynomialQ,sourceScalarShellFactors,sourceScalarShellFactor,
-  sourceScalarShellRegularCoefficient,sourceScalarShellIntegral];
+  sourceScalarShellRegularCoefficient,sourceScalarShellIntegral,
+  sourceScalarDeltaPowerOrders,sourceScalarDeltaTermDomain,sourceScalarDeltaZeroIntegral];
 
 sourceScalarShellPolynomialQ[expression_,variable_] := If[FreeQ[expression,variable],True,
   Switch[Head[expression],
@@ -70,6 +71,7 @@ sourceScalarShellIntegral[integral_IRDeclaredIntegral,conditions_] := Block[{$As
    supportRules,updatedProperties,updatedVariables,updatedDomains,value,definitions},
   If[Lookup[properties,"Measure",None]=!="Lebesgue" ||
       !MatchQ[variables,{__Symbol}],Return[None]];
+  If[FreeQ[integral[[3]],_IROnShellDelta],Return[None]];
   body=canonicalizeIR[integral[[3]]];
   shells=sourceScalarShellFactors[body];
   If[shells==={},Return[None]];
@@ -119,3 +121,97 @@ sourceScalarShellIntegral[integral_IRDeclaredIntegral,conditions_] := Block[{$As
       {shell,shells}],{position,Length[variables]}];
   None
 ]];
+
+(* A transverse zero trace pairs to zero with affine Dirac measures. Keep
+   every original causal width finite while taking this trace. Tangential
+   analytic distributions remain one family; no pointwise product with
+   their contact terms is formed. Principal complex powers are not merged. *)
+sourceScalarDeltaPowerOrders[base_,coordinates_List,scope_] := Module[
+  {parts={Numerator[Together[base]],Denominator[Together[base]]},degrees,unit,orders={}},
+  If[!AllTrue[parts,PolynomialQ[#,coordinates]&],Return[None]];
+  Do[
+    degrees=Exponent[Expand[part],#,Min]&/@coordinates;
+    If[!AllTrue[degrees,IntegerQ],Return[None,Module]];
+    unit=Cancel[part/Times@@MapThread[#1^#2&,{coordinates,degrees}]];
+    If[!TrueQ[Refine[(unit/.Thread[coordinates->0])!=0,scope]],Return[None,Module]];
+    AppendTo[orders,degrees],{part,parts}];
+  First[orders]-Last[orders]
+];
+
+sourceScalarDeltaTermDomain[term_,coordinates_List,tangent_List,scope_] := Module[
+  {factors=If[Head[term]===Times,List@@term,{term}],exponents=ConstantArray[0,Length[coordinates]],
+   base,power,orders,zero=False,nonzero,bounds={},phase},
+  Do[
+    If[FreeQ[factor,Alternatives@@coordinates],Continue[]];
+    If[tangent=!={}&&!FreeQ[factor,Alternatives@@tangent],Return[None,Module]];
+    {base,power}=If[Head[factor]===Power,List@@factor,{factor,1}];
+    Which[
+      base===E,
+        phase=Together[-I power];
+        If[PolynomialQ[power,coordinates]||
+            (PolynomialQ[Numerator[phase],coordinates]&&PolynomialQ[Denominator[phase],coordinates]&&
+              TrueQ[Refine[Element[phase,Reals],scope&&Element[coordinates,Reals]&&
+                Denominator[phase]!=0]]),Continue[],Return[None,Module]],
+      Head[factor]===HeavisideTheta&&AllTrue[List@@factor,PolynomialQ[#,coordinates]&&
+        TrueQ[Refine[Element[#,Reals],scope&&Element[coordinates,Reals]]]&],Continue[],
+      FreeQ[power,Alternatives@@coordinates],
+        orders=sourceScalarDeltaPowerOrders[base,coordinates,scope];
+        If[ListQ[orders],exponents+=power*orders,
+          If[PolynomialQ[base,coordinates],
+            If[!IntegerQ[power]||power<0,AppendTo[bounds,Re[power]>0]];
+            zero=zero||(power=!=0&&TrueQ[Refine[(base/.Thread[coordinates->0])==0,scope]]),
+            Return[None,Module]]],
+      True,Return[None,Module]],{factor,factors}];
+  nonzero=DeleteCases[Together/@exponents,0];
+  If[!zero&&nonzero==={},Return[None]];
+  And@@Join[bounds,Re[#]>0&/@nonzero]
+];
+
+sourceScalarDeltaZeroIntegral[integral_IRDeclaredIntegral,conditions_] :=
+ Block[{$Assumptions=True},Module[
+  {variables=integral[[1]],body,deltaFactors,poles,native,arguments,matrix,scope,
+   positions=None,determinant,normal,tangent,roots,coordinates,density,pair,terms,domains,convergence},
+  If[Lookup[integral[[4]],"Measure",None]=!="Lebesgue"||!MatchQ[variables,{__Symbol}]||
+      integral[[2]]=!=ConstantArray[{-Infinity,Infinity},Length[variables]],Return[None]];
+  If[FreeQ[integral[[3]],_IRDelta|_DiracDelta],Return[None]];
+  body=canonicalizeIR[integral[[3]]];
+  If[FreeQ[body,_IRDelta|_DiracDelta]||
+      !FreeQ[body,_IROnShellDelta|_IRDeclaredIntegral|_IRPlusDistribution|_Derivative],Return[None]];
+  poles=DeleteDuplicates@Cases[body,
+    pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|_IRTensor)/;
+      !FreeQ[pole,IRPolePrescription[s_]/;s=!=0]:>pole,{0,Infinity}];
+  native=If[poles==={},wolframScalarIntegralData[body,variables,conditions,integral[[2]]],
+    sourceCausalConeNative[body,variables,poles,conditions,integral[[2]]]];
+  If[!AssociationQ[native],Return[native]];
+  pair=analyticConditionalData[native["Expression"]];density=Factor[First[pair]];
+  deltaFactors=Cases[If[Head[density]===Times,List@@density,{density}],_DiracDelta];
+  If[deltaFactors==={}||Length[deltaFactors]>Length[variables],Return[None]];
+  density=density/.Thread[deltaFactors->1];
+  If[!FreeQ[density,_DiracDelta],Return[None]];
+  arguments=First/@deltaFactors;
+  If[!AllTrue[arguments,PolynomialQ[#,variables]&&
+      AllTrue[First/@CoefficientRules[#,variables],Total[#]<=1&]&],Return[None]];
+  scope=native["Conditions"]&&Element[variables,Reals];
+  matrix=Table[Coefficient[argument,variable],{argument,arguments},{variable,variables}];
+  If[!TrueQ[Refine[Element[Join[Flatten[matrix],arguments],Reals],scope]],Return[None]];
+  Do[
+    determinant=Together[Det[matrix[[All,candidate]]]];
+    If[TrueQ[Refine[determinant!=0,scope]],positions=candidate;Break[]],
+    {candidate,Subsets[Range[Length[variables]],{Length[arguments]}]}];
+  If[positions===None,Return[None]];
+  normal=variables[[positions]];tangent=DeleteCases[variables,Alternatives@@normal];
+  roots=Together/@LinearSolve[matrix[[All,positions]],-(arguments/.Thread[normal->0])];
+  If[tangent=!={}&&!FreeQ[roots,Alternatives@@tangent],Return[None]];
+  If[poles=!={}&&!TrueQ[Refine[Element[native["Bases"],Reals],scope]],Return[None]];
+  coordinates=Table[Unique["sourceDeltaNormal$",{Temporary}],Length[normal]];
+  density=Expand[density/.Thread[normal->roots+coordinates]];
+  scope=Refine[scope&&Last[pair],Element[variables,Reals]];
+  terms=If[Head[density]===Plus,List@@density,{density}];
+  domains=sourceScalarDeltaTermDomain[#,coordinates,tangent,scope]&/@DeleteCases[terms,0];
+  If[MemberQ[domains,None],Return[None]];
+  convergence=And@@domains;
+  If[!sourceFourierInitialDomainQ[convergence,scope],Return[None]];
+  <|"Expression"->IRScalar[Refine[0/Abs[determinant],scope]],"SupportRules"->{},
+    "ConvergenceDomain"->convergence,
+    "AnalyticContinuation"->{"JointMeromorphicContinuationOfTheAffineDeltaZeroTraceWithIndependentOriginalWidths"}|>
+ ]];

@@ -206,11 +206,12 @@ kiraIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] := Module[
       #[[1]] === 0 || #[[2]] === 1 &] ||
       !AllTrue[data["Targets"],And@@MapThread[
         If[#1===1,#2>0,True]&,{data["Cut"],#[[2]]}]&], Return[False]];
-  (* Kira symmetries preserve a common declared i0; cut shells and ISPs carry zero. *)
+  (* Cut shells and ISPs carry zero i0. IBP relations do not depend on the
+     prescriptions of the uncut lines; mixed prescriptions only disable the
+     symmetry maps that could exchange them (kiraRenderJobs). *)
   uncutTop=MapThread[#1===1 && #2=!=1&,{data["TopSector"],data["Cut"]}];
   If[!AllTrue[Pick[data["Prescription"],uncutTop,False],#===0&] ||
-      !MatchQ[DeleteDuplicates@DeleteCases[Pick[data["Prescription"],uncutTop],0],
-        {}|{1}|{-1}], Return[False]];
+      !SubsetQ[{-1,0,1},Pick[data["Prescription"],uncutTop]], Return[False]];
   dimensionParameters=kiraIBPDimensionParameters[problem];
   kinematicParameters=kiraIBPKinematicParameters[problem];
   Sort[Keys[data["KinematicInvariantDimensions"]]] === Sort[kinematicParameters] &&

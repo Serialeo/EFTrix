@@ -1,5 +1,5 @@
 
-SCETIILorentzSpace = IRAlgebraSpace[
+SCETIILorentzSpace = DeclareAlgebraSpace[
   "SCETII.LorentzD",
   <|
     "AlgebraKind" -> "Bilinear",
@@ -31,7 +31,7 @@ SCETIILorentzSpace = IRAlgebraSpace[
   |>
 ];
 
-SCETIITransverseSpace = IRAlgebraSpace[
+SCETIITransverseSpace = DeclareAlgebraSpace[
   "SCETII.Transverse",
   <|
     "AlgebraKind" -> "Bilinear",
@@ -55,7 +55,7 @@ SCETIITransverseSpace = IRAlgebraSpace[
   |>
 ];
 
-SCETIIColorFundamentalSpace = IRAlgebraSpace[
+SCETIIColorFundamentalSpace = DeclareAlgebraSpace[
   "SCETII.ColorFundamental",
   <|
     "AlgebraKind" -> "LieColor",
@@ -80,7 +80,7 @@ SCETIIColorFundamentalSpace = IRAlgebraSpace[
   |>
 ];
 
-SCETIIColorAdjointSpace = IRAlgebraSpace[
+SCETIIColorAdjointSpace = DeclareAlgebraSpace[
   "SCETII.ColorAdjoint",
   <|
     "AlgebraKind" -> "LieColor",
@@ -99,7 +99,7 @@ SCETIIColorAdjointSpace = IRAlgebraSpace[
   |>
 ];
 
-SCETIIDiracSpace = IRAlgebraSpace[
+SCETIIDiracSpace = DeclareAlgebraSpace[
   "SCETII.Dirac",
   <|
     "AlgebraKind" -> "Clifford",

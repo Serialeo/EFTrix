@@ -397,8 +397,8 @@ compileValidatePresentation[modelData_Association,contractData_Association] := M
   If[!ListQ[spaces],
     Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"AlgebraSpaces"|>]]];
   invalidSpace=SelectFirst[spaces,
-    !MatchQ[#,IRAlgebraSpace[_,_Association]] ||
-      !irPresentationQ[Lookup[#[[2]],"Presentation",<||>]]&,Missing["NotFound"]];
+    !MatchQ[#,IRAlgebraSpace[_String]] ||
+      !irPresentationQ[Lookup[algebraSpaceData[#],"Presentation",<||>]]&,Missing["NotFound"]];
   If[!MissingQ[invalidSpace],
     Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"AlgebraSpace",
       "Object"->HoldForm[invalidSpace]|>]]];

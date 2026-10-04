@@ -92,9 +92,10 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
     "<h2>Integral assembly</h2>"<>
     navigation<>
     graphReportTable[{"Calculation","Value"},{{"Perturbative loop order",data["Request"]["LoopOrder"]},
-      {"Contributing forward diagrams",Length[data["Diagrams"]]},{"Cut contributions",Length[data["Contributions"]]},
-      {"Integrals",Length[tasks]}}]<>graphReportBorn[data["Classification"]]<>conventions<>fields<>
-    "<details><summary>Diagram coverage</summary>"<>graphReportTable[{"Diagram","Cuts"},cutRows]<>"</details>"<>sections]
+      {"Contributing forward diagrams",Length[data["Diagrams"]]},{"Nonzero cut contributions",Length[data["Contributions"]]},
+      {"Nonzero integrals",Length[tasks]}}]<>graphReportBorn[data["Classification"]]<>conventions<>fields<>
+    "<details><summary>Diagram coverage</summary>"<>graphReportTable[{"Diagram","Cuts"},cutRows]<>"</details>"<>sections,
+    "ProgressiveMath"->True]
 ]],reportTag];
 Options[WriteBareIntegralAssemblyReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareIntegralAssemblyReport[path_String,result_BareIntegralAssemblyResult,OptionsPattern[]] := Module[{html},

@@ -28,8 +28,18 @@ algebraCheck[expression_] := Module[{failure},
     algebraFail["FailedAlgebraInput", <|"Expression" -> expression|>]];
   expression
 ];
-algebraSpaceData[IRAlgebraSpace[_, data_Association]] := data;
-algebraSpaceData[space_] := algebraFail["InvalidAlgebraSpace", <|"Space" -> space|>];
+(* An algebra space is referenced by its name. The declaring model registers
+   its declaration once; expressions never carry a copy of it. *)
+$algebraSpaceDeclarations = <||>;
+DeclareAlgebraSpace[name_String, data_Association] := Which[
+  ! KeyExistsQ[$algebraSpaceDeclarations, name],
+    AssociateTo[$algebraSpaceDeclarations, name -> data]; IRAlgebraSpace[name],
+  $algebraSpaceDeclarations[name] === data, IRAlgebraSpace[name],
+  True, Failure["ConflictingAlgebraSpaceDeclaration", <|"Space" -> name|>]];
+DeclareAlgebraSpace[___] := Failure["AlgebraSpaceNameAndDeclarationRequired", <||>];
+algebraSpaceData[IRAlgebraSpace[name_String]] /; KeyExistsQ[$algebraSpaceDeclarations, name] :=
+  $algebraSpaceDeclarations[name];
+algebraSpaceData[space_] := algebraFail["UndeclaredAlgebraSpace", <|"Space" -> space|>];
 algebraSpaceKind[space_IRAlgebraSpace] := Lookup[algebraSpaceData[space], "AlgebraKind", None];
 algebraSpaceKind[_] := None;
 algebraTensorRole[IRTensor[_, _List, _List, data_Association]] :=
@@ -229,6 +239,9 @@ canonicalizeIR[IRPower[base_, exponent_]] :=
 canonicalizeIR[IRExp[argument_]] := With[{value = canonicalizeIR[argument]},
   If[MatchQ[value, _IRScalar], IRScalar[Exp[value[[1]]]], IRExp[value]]];
 canonicalizeIR[IRScalar[value_]] := IRScalar[value];
+canonicalizeIR[integral_IRDeclaredIntegral] := With[
+  {value = algebraMapChildren[canonicalizeIR, integral]},
+  If[value[[3]] === IRScalar[0], IRScalar[0], value]];
 (* IRScalar[0] also stands for the zero vector (an empty momentum sum or a
    transverse component fixed to zero); a bilinear form vanishes on it. *)
 canonicalizeIR[IRScalarProduct[space_, left_, right_]] := With[

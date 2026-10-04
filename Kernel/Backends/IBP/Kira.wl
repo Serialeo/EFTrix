@@ -262,7 +262,9 @@ kiraRenderTargets[
   ] <> "\n"
 ];
 
-kiraRenderJobs[aliasData_Association] := StringRiffle[
+(* Symmetry maps may exchange lines; with both i0 prescriptions present they
+   could identify integrals with different boundary values. *)
+kiraRenderJobs[input_Association,aliasData_Association] := StringRiffle[
   {
     "jobs:",
     "  - reduce_sectors:",
@@ -270,7 +272,8 @@ kiraRenderJobs[aliasData_Association] := StringRiffle[
     "        select_mandatory_list:",
     "          - [" <> aliasData["FamilyName"] <> ", integrals]",
     "      reduce_automatic: true",
-    "      run_symmetries: true",
+    "      run_symmetries: " <> If[SubsetQ[input["Problem"][[2,"Prescription"]],{-1,1}],
+      "false","true"],
     "      run_initiate: true",
     "      run_triangular: false",
     "      run_back_substitution: false",
@@ -294,7 +297,7 @@ kiraBuildFiles[
     "Kinematics" -> kinematics,
     "IntegralFamilies" -> families,
     "Targets" -> targets,
-    "Jobs" -> kiraRenderJobs[aliasData]
+    "Jobs" -> kiraRenderJobs[input, aliasData]
   |>
 ];
 

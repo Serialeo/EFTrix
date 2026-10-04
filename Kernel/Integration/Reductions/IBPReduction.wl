@@ -14,7 +14,8 @@ ClearAll[
   ibpReductionResultForProblem,
   ibpReductionAssemblyData,
   ibpReductionAssembleSource,
-  ibpReductionEvaluate
+  ibpReductionEvaluate,
+  ibpReductionItemMembers
 ];
 
 DefineIntegralReduction["IBPReduction", <|
@@ -26,9 +27,15 @@ DefineIntegralReduction["IBPReduction", <|
     "Prepare" -> ibpReductionPrepareCollection,
     "Evaluate" -> ibpReductionEvaluateFamily,
     "AssemblyData" -> ibpReductionAssemblyData,
-    "Assemble" -> ibpReductionAssembleSource
+    "Assemble" -> ibpReductionAssembleSource,
+    "ItemMembers" -> ibpReductionItemMembers
   |>
 |>];
+
+(* Each item reduces one family class; it is needed by exactly the sources
+   with a member in that class, so a failed family leaves only those waiting. *)
+ibpReductionItemMembers[context_Association] :=
+  Map[DeleteDuplicates[#["InputIndex"]&/@#["Members"]]&,context["Classes"]];
 
 (* Keep symbolic propagator powers in the family when that representation is
    supported. If it is not, introduce their scalar projections before asking
@@ -113,18 +120,20 @@ ibpReductionEvaluateFamily[input_Association] := Module[{problem=input["Problem"
   If[FailureQ[result],result,<|"Reduction"->result|>]
 ];
 
-(* Complete the exact source/cut coefficient contraction after ALL independent
+(* Complete the exact source/cut coefficient contraction as soon as its
    families have returned. Each source needs only the families that contain it:
    its member records, their representative cores and reductions. Sources are
    then contracted independently. Master evaluation is the next existing
    mathematical remainder operation, not an eager side effect of one family. *)
-ibpReductionAssemblyData[context_Association,results_List,count_Integer] := Module[
-  {entries=ConstantArray[{},count],classes=context["Classes"]},
-  Do[Do[AppendTo[entries[[member["InputIndex"]]],<|"Member"->member,
-      "RepresentativeCore"->classes[[i,"RepresentativeCore"]],"Reduction"->results[[i,"Reduction"]]|>],
-    {member,classes[[i,"Members"]]}],{i,Length[classes]}];
-  Table[<|"Members"->{k},"Data"-><|"Entries"->entries[[k]],
-    "InverseInvariantRules"->context["InverseInvariantRules"][[k]]|>|>,{k,count}]
+ibpReductionAssemblyData[context_Association,results_Association,members_List] := Module[
+  {entries=AssociationThread[members,ConstantArray[{},Length[members]]],classes=context["Classes"],index},
+  Do[Do[index=member["InputIndex"];If[KeyExistsQ[entries,index],
+    AssociateTo[entries,index->Append[entries[index],<|"Member"->member,
+      "RepresentativeCore"->classes[[i,"RepresentativeCore"]],
+      "Reduction"->results[i]["Reduction"]|>]]],
+    {member,classes[[i,"Members"]]}],{i,Sort[Keys[results]]}];
+  Table[<|"Members"->{k},"Data"-><|"Entries"->entries[k],
+    "InverseInvariantRules"->context["InverseInvariantRules"][[k]]|>|>,{k,members}]
 ];
 
 ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
@@ -140,7 +149,7 @@ ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
     {entry,data["Entries"]}];
   {projection,pairs}=ibpSourceNetProjection[prepared["Projection"],reductions];
   If[projection[[2,"Components"]]==={},Return[IntegralReductionValue[IRScalar[0]],Module]];
-  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},{},prepared["SourceIntegrationData"]],Module]];
+  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},prepared["SourceIntegrationData"]],Module]];
   conditions=prepared["Conditions"][[First@FirstPosition[
     First/@prepared["Projection"][[2,"Problems"]],#[[1]]]]]&/@projection[[2,"Problems"]];
   combination=IBPMasterCombinationIR[{projection[[1,1]],"IBPMasterCombination"},<|
@@ -154,5 +163,6 @@ ibpReductionEvaluate[prepared_Association] := integralWithEvaluationScope[Module
   collection = ibpReductionPrepareCollection[{prepared}];
   results=Table[With[{value=ibpReductionEvaluateFamily[input]},
     If[FailureQ[value],Return[value,Module]];value],{input,collection["Inputs"]}];
-  ibpReductionAssembleSource[First[ibpReductionAssemblyData[collection["Context"], results, 1]]["Data"], {prepared}]
+  ibpReductionAssembleSource[First[ibpReductionAssemblyData[collection["Context"],
+    AssociationThread[Range[Length[results]],results],{1}]]["Data"], {prepared}]
 ]];
