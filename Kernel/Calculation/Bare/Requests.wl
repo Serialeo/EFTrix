@@ -80,7 +80,7 @@ bareExecuteRequestQueue[cuts_List,shared_Association,workers_Integer,integration
             groupBindings[[Key[c]]]=Append[groupBindings[c],key->bindings],
             g=bindings[localIndex]];
           groups[[Key[c],Key[g]]]=calculationPhaseSpaceAccumulateMember[groups[c][g],i,member],
-          {packet,value}];
+          {packet,value["Members"]}];
         finished[[Key[c]]]++;
         If[nextRealization[c]<=counts[c],
           add[{<|"Stage"->"Realization","CutIndex"->c,
@@ -145,7 +145,7 @@ bareExecuteAssemblyQueue[cuts_List,shared_Association,workers_Integer,completed_
     event=executionLogEvent[If[FailureQ[value],"ItemFailed","ItemFinished"],
       Join[<|"Round"->"02-assembly","Kind"->"CutAssembly","Item"->c,
         "ElapsedSeconds"->Round[AbsoluteTime[]-started[index],0.01]|>,
-        If[FailureQ[value],<|"Failure"->integralExecutionFailureTags[value]|>,<|"IntegralTasks"->Length[value]|>]]];
+        If[FailureQ[value],<|"Failure"->integralExecutionFailureTags[value]|>,<|"IntegralTasks"->Length[value["Tasks"]]|>]]];
     KeyDropFrom[started,index];event]];
   worker=With[{context=sourceShared,limit=seconds},Function[packet,Module[{value},
     value=CheckAbort[TimeConstrained[
@@ -177,7 +177,7 @@ bareExecuteRequest[graphs_GraphGenerationResult,requestedWorkers_,cliffordBacken
   If[result["Failures"]=!={},
     partial=GraphGenerationResult[Append[graphs[[1]],"AssemblyProgress"-><|"Completed"->result["Completed"]|>]];
     Return[Failure["BareAssemblyItemsFailed",<|"Input"->partial,"Failures"->result["Failures"]|>]]];
-  bareIntegralAssemblyResult[graphs,source["Cuts"],Flatten[Values[KeySort[result["Completed"]]],1],assemblyContext]
+  bareIntegralAssemblyResult[graphs,source["Cuts"],result["Completed"],assemblyContext]
 ];
 
 Options[BuildBareIntegralSources]={"CliffordBackend"->None,"ParallelWorkers"->1,"ItemTimeSeconds"->Infinity,

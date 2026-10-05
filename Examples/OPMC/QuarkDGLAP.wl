@@ -223,8 +223,9 @@ OPMCQuarkDGLAPRequest[order_] := Failure[
   <|"LoopOrder" -> HoldForm[order]|>
 ];
 
-(* The soft sector and the zero-bin subtractions are integrated over the full
-   homogeneous region. Energy conservation bounds soft plus momenta only at
+(* The soft sector and the zero-bin subtractions declared by the model's
+   power counting are integrated over the full homogeneous region.
+   Energy conservation bounds soft plus momenta only at
    k^+ ~ Q, which is n-bar-collinear scaling; it is not a leading-power
    constraint and is not declared. *)
 OPMCQuarkDGLAPProblem[
@@ -344,14 +345,13 @@ Module[
     Print["Stage directory: ",stageDirectory];
     formDirectory=CreateDirectory[];
     result=WithCleanup[
-      WithExecutionSession[<|"ParallelWorkers"->workers|>,
-        BuildBareIntegralSources[input,
-          <|"LightConeFrame"->SCETIILightConeBasis,
-            "SquaredDistance"->OPMCSquaredImpactParameter|>,
-          "CliffordBackend"->FORMBackend["5.0.2",<|
-            "Executable"->executables["FORM"],"Flavor"->"FORM",
-            "JobDirectory"->formDirectory|>],"ParallelWorkers"->workers,
-          "StageDirectory"->stageDirectory]],
+      BuildBareIntegralSources[input,
+        <|"LightConeFrame"->SCETIILightConeBasis,
+          "SquaredDistance"->OPMCSquaredImpactParameter|>,
+        "CliffordBackend"->FORMBackend["5.0.2",<|
+          "Executable"->executables["FORM"],"Flavor"->"FORM",
+          "JobDirectory"->formDirectory|>],"ParallelWorkers"->workers,
+        "StageDirectory"->stageDirectory],
       DeleteDirectory[formDirectory,DeleteContents->True]];
     If[FailureQ[result],Print["Assembly failed: ",result[[1]]];Exit[1]];
     Print["Integral tasks: ",Length[result[[1,"IntegralTasks"]]],
@@ -404,17 +404,17 @@ Module[
             "HPL", "HypExp", "PolyLogTools"}]|>]|>;
   (* An item still running after this time keeps its input and is reported. *)
   itemSeconds = 3600;
+  (* The staged runner persists its input before the first queue starts workers. *)
   result = WithCleanup[
-    WithExecutionSession[<|"ParallelWorkers" -> workers|>,
-      CalculateBareMatrixElement[input,
-        If[Head[input] === GraphGenerationResult,
-          Join[<|"LightConeFrame" -> SCETIILightConeBasis,
-              "SquaredDistance" -> OPMCSquaredImpactParameter|>,
-            KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
+    CalculateBareMatrixElement[input,
+      If[Head[input] === GraphGenerationResult,
+        Join[<|"LightConeFrame" -> SCETIILightConeBasis,
+            "SquaredDistance" -> OPMCSquaredImpactParameter|>,
           KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
-        "CliffordBackend" -> execution["CliffordBackend"],
-        "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers,
-        "ItemTimeSeconds" -> itemSeconds]],
+        KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
+      "CliffordBackend" -> execution["CliffordBackend"],
+      "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers,
+      "ItemTimeSeconds" -> itemSeconds],
     DeleteDirectory[formDirectory, DeleteContents -> True];
     DeleteDirectory[kiraDirectory, DeleteContents -> True];
     DeleteDirectory[analyticDirectory, DeleteContents -> True]];

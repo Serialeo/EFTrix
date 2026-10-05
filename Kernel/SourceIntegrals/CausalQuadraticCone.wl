@@ -225,7 +225,7 @@ sourceCausalQuadraticConeForm[input_Association,coordinates_List] :=
      moment identity. Decide that before normalizing their large density;
      functions of the remaining Euler coordinates still stay coefficients. *)
   If[!FreeQ[kernel[[1]],function:(_Hypergeometric2F1|_Hypergeometric2F1Regularized|
-      _HypergeometricPFQ|_AppellF1|_SrivastavaDaoust|_GammaNormalizedMeijerG|_MeijerG)/;
+      _HypergeometricPFQ|_AppellF1|_KampeDeFeriet|_SrivastavaDaoust|_GammaNormalizedMeijerG|_MeijerG)/;
       !FreeQ[function,phi|y]],Return[None]];
   (* The entire actual kernel must vanish in the other open phi sector. *)
   If[!TrueQ[Refine[kernel[[1]]==0,scope&&Element[variables,Reals]&&phi<0]],Return[None]];

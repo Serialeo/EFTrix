@@ -342,6 +342,18 @@ regionExpansionFormalScale[
       IRProduct[{IRScalar[lambda^power], custom[[2]]}]
     ]]
   ];
+  If[Head[Unevaluated[expr]] === IRScalar,
+    expanded = regionExpansionFormalScale[
+      expr[[1]], pairs, leadingRules, lambda, denominator, affine
+    ];
+    (* A scaled ordinary coefficient must remain ordinary inside IRScalar.
+       Otherwise the formal cancellation valuation freezes an IR product
+       hidden in that wrapper and incorrectly counts it as power zero. *)
+    Return[IRScalar[expanded //. {
+      IRScalar[value_] :> value, IRProduct[terms_List] :> Times@@terms,
+      IRSum[terms_List] :> Total[terms], IRPower[base_,exponent_] :> base^exponent
+    }]]
+  ];
   If[Head[Unevaluated[expr]] === IRScalarProduct,
     left = regionExpansionFormalScale[
       expr[[2]], pairs, leadingRules, lambda, denominator, affine
@@ -365,7 +377,7 @@ regionExpansionFormalScale[
 ];
 
 regionExpansionFormalSeriesConvert[expression_, lambda_Symbol] := Module[
-  {frozen = {}, freeze, toOrdinary, fromOrdinary, ordinary, failure = None},
+  {frozen = {}, freeze, scalarToOrdinary, toOrdinary, fromOrdinary, ordinary, failure = None},
   freeze[value_] := Module[{position, symbol},
     position = SelectFirst[
       Range[Length[frozen]],
@@ -377,8 +389,23 @@ regionExpansionFormalSeriesConvert[expression_, lambda_Symbol] := Module[
     AppendTo[frozen, {symbol, value}];
     symbol
   ];
+  scalarToOrdinary[value_] := Which[
+    AtomQ[value],value,
+    Head[value]===Plus,Total[scalarToOrdinary/@(List@@value)],
+    Head[value]===Times,Times@@(scalarToOrdinary/@(List@@value)),
+    Head[value]===Power,scalarToOrdinary[value[[1]]]^scalarToOrdinary[value[[2]]],
+    FreeQ[value,lambda],freeze[IRScalar[value]],
+    True,failure=Failure["UnsupportedRegionFormalSeriesNode",
+      <|"Expression"->HoldForm[value]|>];0
+  ];
   toOrdinary[value_] := Which[
-    MatchQ[value, IRScalar[_]], value[[1]],
+    MatchQ[value, IRScalar[_]], scalarToOrdinary[value[[1]]],
+    Head[Unevaluated[value]] === Plus,
+      Total[toOrdinary /@ (List@@value)],
+    Head[Unevaluated[value]] === Times,
+      Times@@(toOrdinary /@ (List@@value)),
+    Head[Unevaluated[value]] === Power,
+      toOrdinary[value[[1]]]^toOrdinary[value[[2]]],
     Head[Unevaluated[value]] === IRSum,
       Total[toOrdinary /@ value[[1]]],
     Head[Unevaluated[value]] === IRProduct,
@@ -658,6 +685,14 @@ regionExpansionLeading[expr_, region_, pairs_, assumptions_, leadingRules_] := M
   ];
 
   Which[
+    Head[Unevaluated[expr]] === IRScalar,
+      expanded = regionExpansionLeading[expr[[1]], region, pairs, assumptions, leadingRules];
+      If[Lookup[expanded, "Status", "Rejected"] =!= "Accepted", expanded,
+        regionExpansionResult[expanded["Power"], IRScalar[expanded["Coefficient"] //. {
+          IRScalar[value_] :> value, IRProduct[terms_List] :> Times@@terms,
+          IRSum[terms_List] :> Total[terms], IRPower[base_,exponent_] :> base^exponent
+        }]]
+      ],
     Head[Unevaluated[expr]] === IRSum,
       regionExpansionLeadingSum[expr[[1]], IRSum[#] &, region, pairs, assumptions, leadingRules],
     Head[Unevaluated[expr]] === Plus,

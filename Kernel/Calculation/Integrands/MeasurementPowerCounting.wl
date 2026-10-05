@@ -2,17 +2,16 @@
    compiled measurement term is counted with the declared mode scaling of the
    cut particle whose momentum it contains, the declared scaling of each
    dimensionful measurement parameter, and the light-cone components named by
-   the model's momentum-component convention. In each term:
-     an exponential whose argument scales as a positive power is replaced by
-       its leading term 1;
-     an exponential whose argument scales as a negative power oscillates on
-       the region's own scale, and its distributional leading-power limit is
-       zero, so the term is not leading;
-     the power of the remaining factors decides the term: equal to the
-       declared leading power it is kept, a numeric positive difference is
-       suppressed, a numeric negative difference is a real error, and a
-       difference depending on other parameters is a different power of
-       lambda, outside the leading-power coefficient.
+   the model's momentum-component convention. In each term the power of the
+   factors other than exponentials decides first: equal to the declared
+   leading power the term is kept, a numeric positive difference is
+   suppressed, a numeric negative difference is a real error, and a
+   difference depending on other parameters is a different power of lambda,
+   outside the leading-power coefficient; no exponential factor can restore
+   that power. In a kept term an exponential whose argument scales as a
+   positive power is replaced by its leading term 1, and one of power zero is
+   kept. An argument growing as a negative power has no leading term in the
+   region; it is a real error, not a vanishing term.
    Scalings are never inferred from names; an unscaled object is an error. *)
 ClearAll[measurementPowerCountingContext,measurementScalarExponent,measurementVectorComponents,
   measurementScaling,measurementTermFactors,measurementLeadingTerm,MeasurementLeadingPower];
@@ -149,30 +148,31 @@ measurementLeadingTerm[term_,context_Association] := Module[
   {factors=measurementTermFactors[term],exponentials,kept={},others,power,difference,parts,s,regulators},
   exponentials=Cases[factors,_IRExp];
   others=DeleteCases[factors,_IRExp];
-  Do[
-    parts=If[MatchQ[First[exponential],IRSum[_List]],First[exponential][[1]],{First[exponential]}];
-    parts=Select[parts,Function[part,
-      s=measurementScaling[part,context];
-      If[FailureQ[s],Return[s,Module]];
-      If[!NumericQ[s],Return[Failure["UndecidedMeasurementPhaseScaling",<|"Phase"->part,"Power"->s|>],Module]];
-      If[s<0,Return[None,Module]];
-      s===0]];
-    If[parts=!={},AppendTo[kept,IRExp[If[Length[parts]===1,First[parts],IRSum[parts]]]]],
-    {exponential,exponentials}];
   power=measurementScaling[#,context]&/@others;
   If[AnyTrue[power,FailureQ],Return[SelectFirst[power,FailureQ]]];
   power=Total[power];
   difference=Together[power-context["LeadingPower"]];
   regulators=context["Regulators"];
   Which[
-    TrueQ[difference==0],IRProduct[Join[others,kept]],
-    NumericQ[difference]&&difference>0,None,
-    NumericQ[difference],Failure["PowerEnhancedMeasurementTerm",<|"Term"->term,"Power"->power|>],
+    TrueQ[difference==0],Null,
+    NumericQ[difference]&&difference>0,Return[None],
+    NumericQ[difference],Return[Failure["PowerEnhancedMeasurementTerm",<|"Term"->term,"Power"->power|>]],
     SubsetQ[regulators,Select[Variables[difference],!NumericQ[#]&]],
-      Failure["RegulatorDependentMeasurementPower",<|"Term"->term,"Power"->power|>],
+      Return[Failure["RegulatorDependentMeasurementPower",<|"Term"->term,"Power"->power|>]],
     TrueQ[Refine[difference<0,context["Assumptions"]]],
-      Failure["PowerEnhancedMeasurementTerm",<|"Term"->term,"Power"->power|>],
-    True,None]
+      Return[Failure["PowerEnhancedMeasurementTerm",<|"Term"->term,"Power"->power|>]],
+    True,Return[None]];
+  Do[
+    parts=If[MatchQ[First[exponential],IRSum[_List]],First[exponential][[1]],{First[exponential]}];
+    parts=Select[parts,Function[part,
+      s=measurementScaling[part,context];
+      If[FailureQ[s],Return[s,Module]];
+      If[!NumericQ[s],Return[Failure["UndecidedMeasurementPhaseScaling",<|"Phase"->part,"Power"->s|>],Module]];
+      If[s<0,Return[Failure["UnexpandedMeasurementPhase",<|"Term"->term,"Phase"->part,"Power"->s|>],Module]];
+      s===0]];
+    If[parts=!={},AppendTo[kept,IRExp[If[Length[parts]===1,First[parts],IRSum[parts]]]]],
+    {exponential,exponentials}];
+  IRProduct[Join[others,kept]]
 ];
 
 MeasurementLeadingPower[expression_,context_Association] := Module[{terms,values},

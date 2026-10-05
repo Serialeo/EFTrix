@@ -70,7 +70,7 @@ sourceEulerAffinePowerForm[expression_,coordinate_,conditions_] := Module[
     factors=If[Head[term]===Times,List@@term,{term}];
     polynomial=Times@@Select[factors,PolynomialQ[#,coordinate]&];
     factors=Select[factors,!PolynomialQ[#,coordinate]&];
-    monomials=CoefficientRules[polynomial,{coordinate}];
+    monomials=polynomialCoordinateCoefficients[polynomial,{coordinate}];
     Do[
       If[FreeQ[factor,coordinate],coefficient*=factor;Continue[]];
       {base,power}=If[Head[factor]===Power,List@@factor,{factor,1}];

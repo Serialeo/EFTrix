@@ -13,7 +13,7 @@ sourceCausalSeparatedIntegral[original_IRDeclaredIntegral,conditions_] :=
   If[Lookup[properties,"Measure",None]=!="Lebesgue"||Length[integral[[1]]]<4||
       integral[[2]]=!=ConstantArray[{-Infinity,Infinity},Length[integral[[1]]]]||
       !FreeQ[integral[[3]],_IRDeclaredIntegral|_IROnShellDelta|_IRDelta|_DiracDelta|
-        _Derivative|_IRPlusDistribution|_Hypergeometric2F1|_AppellF1|_SrivastavaDaoust],Return[None]];
+        _Derivative|_IRPlusDistribution|_Hypergeometric2F1|_AppellF1|_KampeDeFeriet|_SrivastavaDaoust],Return[None]];
   variables=Table[Unique["EFTrix`Private`separatedCoordinate$",{Temporary}],Length[integral[[1]]]];
   integral=integralRenameDeclared[integral,variables];
   poles=DeleteDuplicates@Cases[integral[[3]],

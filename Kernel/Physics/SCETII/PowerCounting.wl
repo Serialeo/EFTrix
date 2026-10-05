@@ -50,6 +50,13 @@ SCETIIPowerCounting = <|
       |>
     |>
   |>,
+  (* Zero-bins: a collinear momentum in the soft scaling overlaps the soft
+     mode and is subtracted from the collinear integrand. The soft integrand
+     carries no subtraction. *)
+  "ZeroBins" -> <|
+    "NCollinear" -> "Soft",
+    "NBarCollinear" -> "Soft"
+  |>,
   "FieldScalings" -> <|
     "SoftGhost" -> <|"Mode" -> "Soft", "Power" -> 1|>,
     "SoftAntiGhost" -> <|"Mode" -> "Soft", "Power" -> 1|>,

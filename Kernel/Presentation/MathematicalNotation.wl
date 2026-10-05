@@ -4,7 +4,7 @@
    names into a report. *)
 ClearAll[reportKey,reportPresentation,reportDeclarations,
   reportInitialize,reportRegister,reportName,reportLocalName,reportTeX,
-  reportFactors,reportProduct,reportSum,reportBoundary,reportFunction,reportHypergeometric,reportAffineScalar,
+  reportFactors,reportProduct,reportSum,reportBoundary,reportFunction,reportHypergeometric,reportAppell,reportAffineScalar,
   reportMath,reportDisplay,reportHTMLTable,reportDocument,reportNavigation,reportSource,
   reportConventions,reportFieldPresentation,reportField,reportFieldLegend,
   reportDomain,reportDifferential,reportVectorFactor,reportLinkQ];
@@ -170,7 +170,9 @@ reportHypergeometric[a_List,b_List,z_,regularized : (True|False) : False] :=
     "\\end{matrix};\\,"<>reportTeX[z]<>"\\right)";
 reportTeX[HypergeometricPFQ[a_List,b_List,z_]] := reportHypergeometric[a,b,z];
 reportTeX[Hypergeometric2F1[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z];
-reportTeX[AppellF1[a_,b1_,b2_,c_,x_,y_]] :=
+reportTeX[AppellF1[a_,b1_,b2_,c_,x_,y_]] := reportAppell[a,b1,b2,c,x,y];
+reportTeX[HoldPattern[KampeDeFeriet[{{a_},{b1_},{b2_}},{{c_},{},{}},x_,y_]]] := reportAppell[a,b1,b2,c,x,y];
+reportAppell[a_,b1_,b2_,c_,x_,y_] :=
   "F_1\\!\\left("<>reportTeX[reportAffineScalar[a]]<>";"<>
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@{b1,b2},","]<>";"<>
     reportTeX[reportAffineScalar[c]]<>";\\,"<>reportTeX[x]<>",\\,"<>reportTeX[y]<>"\\right)";

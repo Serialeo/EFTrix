@@ -135,6 +135,7 @@ $EFTrixImplementationFiles = Join[{
   {"Mathematics", "Kinematics", "PhaseSpace.wl"},
   {"Calculation", "Integrands", "CutPhaseSpace.wl"},
   {"Calculation", "Integrands", "CutPhaseSpaceRegulators.wl"},
+  {"Calculation", "Integrands", "RegionTerms.wl"},
   {"Integration", "Pipeline.wl"},
   {"Integration", "Admission.wl"},
   {"Integration", "ReductionModules.wl"},
@@ -214,6 +215,8 @@ $EFTrixImplementationFiles = Join[{
   {"Backends", "IBP", "Dispatch.wl"},
   {"Backends", "WolframAnalytic.wl"},
   {"Mathematics", "Asymptotics", "RegionExpansion.wl"},
+  {"Mathematics", "Asymptotics", "RegionSubtractions.wl"},
+  {"Mathematics", "Asymptotics", "LightConeComponents.wl"},
   {"Presentation", "Formatting.wl"}
 },
   ({"Integration","Evaluators",#}& /@

@@ -9,7 +9,7 @@ $bareSourceAggregationContexts=<||>;
 $bareSourceShared=<||>;
 
 bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
-  {routing,measurement,kinematics,context},
+  {routing,measurement,kinematics,context,regions},
   routing=RouteCutGraphMomenta[cut,shared["SourceContract"]];If[FailureQ[routing],Return[routing]];
   measurement=CompileMeasurement[shared["Measurement"],cut,routing,shared["Problem"]];
   If[FailureQ[measurement],Return[measurement]];
@@ -17,7 +17,9 @@ bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
   If[FailureQ[kinematics],Return[kinematics]];
   context=PrepareBareIntegrandAssembly[shared["Problem"],cut,routing,measurement,kinematics,
     "CliffordBackend"->shared["CliffordBackend"]];
-  If[FailureQ[context],context,KeyDrop[context,"Problem"]]
+  If[FailureQ[context],Return[context]];
+  regions=CutRegionContext[shared["Problem"],cut,routing];
+  If[FailureQ[regions],regions,Append[KeyDrop[context,"Problem"],"RegionContext"->regions]]
 ];
 
 (* A worker sends each exact fixed context once per cut. Local context numbers
@@ -54,7 +56,7 @@ bareSourceInstallCut[cutIndex_,cut_CutGraphIR] := Module[{context},
    once per choice. Mathematical work releases cut contexts only; the controller
    invalidates local references and resends the cut on demand. *)
 bareSourceWork[packet_Association] := Module[
-  {stage=packet["Stage"],cutIndex=packet["CutIndex"],value,bare,materialized,context,aggregated},
+  {stage=packet["Stage"],cutIndex=packet["CutIndex"],value,bare,materialized,regions,context,aggregated},
   If[KeyExistsQ[packet,"Shared"],$bareSourceShared=packet["Shared"]];
   KeyDropFrom[$bareSourceContexts,Lookup[packet,"ReleaseContexts",{}]];
   KeyDropFrom[$bareSourceAggregationContexts,Lookup[packet,"ReleaseContexts",{}]];
@@ -74,10 +76,14 @@ bareSourceWork[packet_Association] := Module[
       ];
       bare=.;
       If[FailureQ[materialized],Return[materialized]];
-      value=calculationSeparateCutPhaseSpace[materialized];
+      (* Scaleless integrands and the zero-bin subtractions are decided on the
+         complete materialized integrand, before any phase-space step. *)
+      regions=CutIntegrandRegionTerms[materialized,context["RegionContext"]];
       materialized=.;
-      If[FailureQ[value],Return[value]];
-      bareSourcePackRealization[cutIndex,#]&/@value,
+      If[FailureQ[regions],Return[regions]];
+      value=calculationSeparateCutPhaseSpace/@regions["Integrands"];
+      If[AnyTrue[value,FailureQ],Return[SelectFirst[value,FailureQ]]];
+      <|"Members"->(bareSourcePackRealization[cutIndex,#]&/@Flatten[value,1]),"Regions"->regions["Records"]|>,
     "Aggregate",
       aggregated=calculationPhaseSpaceCloseAggregate/@packet["Groups"];
       If[AnyTrue[aggregated,FailureQ],Return[SelectFirst[aggregated,FailureQ]]];
@@ -95,22 +101,26 @@ bareReleaseCutContexts[] := (
 bareReleaseSourceContexts[] := (bareReleaseCutContexts[];$bareSourceShared=<||>;Null);
 
 (* A cut is one independent source-assembly item. Its realizations share
-   their fixed contexts in this worker and accumulate in the original order. *)
+   their fixed contexts in this worker and accumulate in the original order.
+   The item is its integral tasks and the counted region decisions. *)
 bareSourceCutWork[cut_CutGraphIR,shared_Association] := Block[
   {$bareSourceContexts=<||>,$bareSourceAggregationContexts=<||>,$bareSourceShared=shared},
-  Module[{prepared,value,groups=<||>,index,packet,i},
+  Module[{prepared,value,groups=<||>,index,packet,i,regions={},tasks},
     prepared=bareSourceWork[<|"Stage"->"Prepare","CutIndex"->1,"Cut"->cut|>];
     If[!FreeQ[prepared,_Failure|$Failed|$Aborted],Return[
       Failure["BareAssemblyPrepareFailed",<|"Cause"->prepared|>]]];
     Do[value=bareSourceWork[<|"Stage"->"Realization","CutIndex"->1,"RealizationIndex"->i|>];
       If[!FreeQ[value,_Failure|$Failed|$Aborted],Return[
         Failure["BareAssemblyRealizationFailed",<|"RealizationIndex"->i,"Cause"->value|>],Module]];
+      regions=Join[regions,value["Regions"]];
       Do[index=packet["ContextIndex"];
         If[KeyExistsQ[packet,"Fixed"],AssociateTo[groups,index-><|"Fixed"->packet["Fixed"],"Members"-><||>|>]];
         groups[index]=calculationPhaseSpaceAccumulateMember[groups[index],i,packet["Member"]],
-        {packet,value}],{i,prepared["RealizationCount"]}];
-    bareSourceWork[<|"Stage"->"Aggregate","CutIndex"->1,
-      "Groups"->SortBy[Values[groups],Min[Keys[#["Members"]]]&]|>]
+        {packet,value["Members"]}],{i,prepared["RealizationCount"]}];
+    tasks=bareSourceWork[<|"Stage"->"Aggregate","CutIndex"->1,
+      "Groups"->SortBy[Values[groups],Min[Keys[#["Members"]]]&]|>];
+    If[FailureQ[tasks],tasks,
+      <|"Tasks"->tasks,"Regions"->KeyValueMap[Append[#1,"Count"->#2]&,Counts[regions]]|>]
   ]
 ];
 

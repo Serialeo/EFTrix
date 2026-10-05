@@ -40,8 +40,8 @@ bareStageItemRecorder[directory_String,failures_String,labels_Association,round_
 |>;
 
 bareStageAssemblyRecorder[directory_String,failures_String] := <|
-  "CutCompleted"->Function[{index,tasks},bareStageItemWrite[
-    FileNameJoin[{directory,"cut-"<>ToString[index]<>".wxf"}],<|"CutIndex"->index,"Tasks"->tasks|>]],
+  "CutCompleted"->Function[{index,item},bareStageItemWrite[
+    FileNameJoin[{directory,"cut-"<>ToString[index]<>".wxf"}],Prepend[item,"CutIndex"->index]]],
   "CutFailed"->Function[entry,If[!DirectoryQ[failures] &&
       !StringQ[Quiet@Check[CreateDirectory[failures],$Failed]],
     Failure["StageItemRecordFailed",<|"Path"->failures|>],
@@ -81,7 +81,7 @@ bareStageReadItems[directory_String] := Module[{items,results,cuts},
   If[AnyTrue[items,FailureQ],Return[SelectFirst[items,FailureQ]]];
   results=stageReadResult[#,"StageItem"]&/@FileNames["result-*.wxf",directory];
   If[AnyTrue[results,FailureQ],Return[SelectFirst[results,FailureQ]]];
-  <|"Cuts"->Association[(#["CutIndex"]->#["Tasks"])&/@cuts],
+  <|"Cuts"->Association[(#["CutIndex"]->KeyTake[#,{"Tasks","Regions"}])&/@cuts],
     "Items"->items,"ItemResults"->Association[(#["Key"]->#["Result"])&/@results]|>
 ];
 

@@ -47,38 +47,49 @@ sourceEulerSupportArguments[arguments_List,variables_List,conditions_] := Module
    A projective coordinate change cannot give an individual pure power a
    value: both endpoints retain the common auxiliary family. *)
 sourceEulerBetaCube[expression_,coordinate_,conditions_] := Module[
-  {endpoint=Unique["sourceEulerEndpoint$",{Temporary}],kernel,terms,
-   alpha,beta,coefficient,base,power,degrees,records={}},
+  {endpoint=Unique["sourceEulerEndpoint$",{Temporary}],kernel,terms,factors,
+   polynomial,monomials,density,coefficient,degrees,records={}},
   kernel=expression/.(1-coordinate)->endpoint;
-  kernel=kernel/.Power[base_,power_Integer?Positive]/;
-      !FreeQ[base,coordinate]&&PolynomialQ[base,coordinate]:>Expand[base^power,coordinate|endpoint];
-  kernel=Expand[kernel,coordinate|endpoint];terms=If[Head[kernel]===Plus,List@@kernel,{kernel}];
+  terms=sourceEulerAffineProducts[kernel,{coordinate,endpoint}];
   Do[
-    degrees=sourceFourierHomogeneousDegrees[term,{coordinate,endpoint},
+    factors=If[Head[term]===Times,List@@term,{term}];
+    polynomial=Times@@Select[factors,PolynomialQ[#,{coordinate,endpoint}]&];
+    monomials=polynomialCoordinateCoefficients[polynomial,{coordinate,endpoint}];
+    If[monomials==={},Continue[]];
+    density=Times@@Select[factors,!PolynomialQ[#,{coordinate,endpoint}]&];
+    degrees=sourceFourierHomogeneousDegrees[density,{coordinate,endpoint},
       conditions&&Element[endpoint,Reals]&&endpoint>0];
     If[degrees===None,Return[None,Module]];
-    {alpha,beta}=degrees+1;coefficient=term/.{coordinate->1,endpoint->1};
-    AppendTo[records,<|"Alpha"->Together[alpha],"Beta"->Together[beta],
-      "Coefficient"->coefficient|>],{term,terms}];
+    coefficient=density/.{coordinate->1,endpoint->1};
+    records=Join[records,Map[Function[monomial,With[{powers=degrees+First[monomial]+1},
+      <|"Alpha"->Together[powers[[1]]],"Beta"->Together[powers[[2]]],
+        "Coefficient"->coefficient Last[monomial]|>]],monomials]],{term,terms}];
   sourceEndpointEulerSum[records,conditions]
 ];
 
-sourceEulerPositivePowers[expression_,variables_List,scope_] := FixedPoint[
-  Function[value,Refine[value/.Power[base_,power_]/;
-      !FreeQ[base,Alternatives@@variables]&&FreeQ[power,Alternatives@@variables]:>
+(* A changed coordinate can repeat the same rational power in many numerator
+   monomials. Share its algebra and sign proof within this invocation only;
+   a different support or coordinate set starts a fresh computation. *)
+sourceEulerPositivePowers[expression_,variables_List,scope_] := Module[{factorPower,realSign},
+  realSign[value_] := realSign[value]=sourceEulerRealSign[value,scope];
+  factorPower[base_,power_] := factorPower[base,power]=
     Module[{rational=Together[base],factored,factors,positive,other,numerator,denominator},
       numerator=Numerator[rational];denominator=Denominator[rational];
       If[denominator=!=1&&PolynomialQ[numerator,variables]&&PolynomialQ[denominator,variables],
-        If[sourceEulerRealSign[denominator,scope]===1,Return[numerator^power denominator^-power,Module]];
-        If[sourceEulerRealSign[denominator,scope]===-1,Return[(-numerator)^power(-denominator)^-power,Module]]];
+        If[realSign[denominator]===1,Return[numerator^power denominator^-power,Module]];
+        If[realSign[denominator]===-1,Return[(-numerator)^power(-denominator)^-power,Module]]];
       factored=Factor[rational];
       factors=If[Head[factored]===Times,List@@factored,{factored}];
       positive={};other={};
-      Do[Switch[sourceEulerRealSign[factor,scope],1,AppendTo[positive,factor],
+      Do[Switch[realSign[factor],1,AppendTo[positive,factor],
         -1,AppendTo[positive,-factor];AppendTo[other,-1],
         _,AppendTo[other,factor]],{factor,factors}];
       If[positive==={},factored^power,
-        Times@@(#^power&/@positive) (Times@@other)^power]],scope]],expression];
+        Times@@(#^power&/@positive) (Times@@other)^power]];
+  WithCleanup[FixedPoint[Function[value,Refine[value/.Power[base_,power_]/;
+      !FreeQ[base,Alternatives@@variables]&&FreeQ[power,Alternatives@@variables]:>
+        factorPower[base,power],scope]],expression],Clear[factorPower,realSign]]
+];
 
 (* The fibre classifier uses every actual theta involving the coordinate.
    Other supports provide parameter signs. It does not replace the domain
@@ -86,7 +97,7 @@ sourceEulerPositivePowers[expression_,variables_List,scope_] := FixedPoint[
 sourceEulerFibreCandidateQ[body_,variable_] :=
   FreeQ[body,Power[E,arg_]/;!FreeQ[arg,variable]]&&
     FreeQ[body,head_[args___]/;
-      MemberQ[{EFTrix`SrivastavaDaoust,EFTrix`GammaNormalizedMeijerG,
+      MemberQ[{EFTrix`KampeDeFeriet,EFTrix`SrivastavaDaoust,EFTrix`GammaNormalizedMeijerG,
         AppellF1,Hypergeometric2F1,Hypergeometric2F1Regularized,HypergeometricPFQ,
         MeijerG},head]&&!FreeQ[{args},variable]];
 
@@ -167,7 +178,8 @@ sourceEulerInterval[body_,variable_,domain_List,conditions_] := Module[
   coefficient=Times@@Select[factors,FreeQ[#,variable]&];
   density=Times@@Select[factors,!FreeQ[#,variable]&];
   kernel=sourceEulerPositivePowers[
-    Factor[sourceEulerPositivePowers[(density/.rule) jacobian,{coordinate},scope]],{coordinate},scope];
+    sourceConeFactorDensity[sourceEulerPositivePowers[(density/.rule) jacobian,{coordinate},scope]],
+    {coordinate},scope];
   value=sourceEulerBetaCube[kernel,coordinate,scope];
   If[AssociationQ[value],Return[{coefficient value["Expression"],valid&&value["ConvergenceDomain"]}]];
   value=sourceEulerAffinePowerForm[kernel,coordinate,scope];
@@ -184,6 +196,8 @@ sourceEulerInterval[body_,variable_,domain_List,conditions_] := Module[
 sourceEulerPeel[expression_,variables_List,domains_List,conditions_,candidates_List] := Module[
   {pair=analyticConditionalData[expression],fibres,outer,outerDomains,values={},
    convergence={},value,guard,kernel,domain,valid,result},
+  If[DisjointQ[candidates,variables],Return[<|"Expression"->pair[[1]],"Coordinates"->variables,
+    "Domains"->domains,"ConvergenceDomain"->pair[[2]]|>]];
   fibres=sourceEulerFibres[Factor[pair[[1]]],variables,domains,conditions&&pair[[2]],candidates];
   If[!AssociationQ[fibres],Return[<|"Expression"->pair[[1]],"Coordinates"->variables,
     "Domains"->domains,"ConvergenceDomain"->pair[[2]]|>]];

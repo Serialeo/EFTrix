@@ -23,7 +23,14 @@
    domain for all summands. No source label or physical answer selects it.
    Beta: DLMF 5.12.3; Gamma-Laplace: DLMF 5.9.1. *)
 ClearAll[sourceCausalHomogeneousConeIntegral,sourceCausalHomogeneousConeForm,
-  sourceCausalMellinFourierForm];
+  sourceCausalMellinFourierForm,sourceHomogeneousFixedConditions];
+
+(* Continuing exponent parameters removes their convergence strip, not the
+   branch cell of fixed geometric spectators used to prove the support. *)
+sourceHomogeneousFixedConditions[conditions_,parameters_List] :=
+  And@@Select[analyticConditionList[conditions/.
+    Element[values:(_List|_Alternatives),set_]:>And@@(Element[#,set]&/@(List@@values))],
+    FreeQ[#,Alternatives@@parameters]&];
 
 sourceCausalHomogeneousConeIntegral[original_IRDeclaredIntegral,conditions_] :=
  Block[{$Assumptions=True},Module[{integral=original,properties,variables,poles,native},
@@ -65,11 +72,14 @@ sourceCausalHomogeneousConeForm[input_Association,coordinates_List] :=
   If[Length[phases]=!=1,Return[None]];phase=First[phases];
   y=SelectFirst[DeleteCases[variables,phi],Function[x,
     PolynomialQ[phase,x]&&Exponent[phase,x]===1&&
-      Together[phase-Coefficient[phase,x] x]===0&&
+      FreeQ[Together[phase-Coefficient[phase,x] x],Alternatives@@variables]&&
       FreeQ[Coefficient[phase,x],Alternatives@@variables]],None];
   If[y===None,Return[None]];
   t=First@Complement[variables,{phi,y}];frequency=Together[Coefficient[phase,y]/I];
   If[!TrueQ[Refine[Element[frequency,Reals]&&frequency!=0,scope]],Return[None]];
+  (* Only the variable phase is integrated. An affine constant remains in
+     the coefficient and its meromorphic-parameter admission below. *)
+  phase=I frequency y;
   candidates=Join[Cases[pair[[1]],Power[g_,p_]/;FreeQ[p,Alternatives@@variables]:>g,{0,Infinity}],
     Flatten[Cases[pair[[1]],theta_HeavisideTheta:>List@@theta,{0,Infinity}],1]];
   candidates=DeleteDuplicates@Flatten[With[{g=Numerator[Together[#]]},{g,-g}]&/@candidates,1];
@@ -126,7 +136,8 @@ sourceCausalHomogeneousConeForm[input_Association,coordinates_List] :=
         native["BoundaryWeights"]},parameters,native["RestoreRules"]]||
       !sourceConeMeromorphicParametersQ[First[analyticConditionalData[native["Expression"]]],parameters,interior],Return[None]];
   <|"Expression"->Total[eulerMellinBarnesHomogeneousOrbit/@orbits],
-    "Conditions"->pair[[2]],"RestoreRules"->native["RestoreRules"],
+    "Conditions"->pair[[2]]&&sourceHomogeneousFixedConditions[native["Conditions"],parameters],
+    "RestoreRules"->native["RestoreRules"],
     "ConvergenceDomain"->And@@finite,"ContinuedDomain"->And@@continued,
     "OrbitPowers"->DeleteDuplicates[orbits],
     "AnalyticContinuation"->{"TwoEndpointMellinContinuationOfTheHomogeneousBilinearCone",
@@ -152,9 +163,11 @@ sourceCausalMellinFourierForm[native_Association,variables_List] :=
   If[phi===None,Return[None]];y=First@DeleteCases[variables,phi];
   phases=DeleteDuplicates@Cases[pair[[1]],Power[E,arg_]/;!FreeQ[arg,Alternatives@@variables]:>arg,{0,Infinity}];
   If[Length[phases]=!=1,Return[None]];phase=First[phases];
-  If[!PolynomialQ[phase,y]||Exponent[phase,y]=!=1||Together[phase-Coefficient[phase,y] y]=!=0,Return[None]];
+  If[!PolynomialQ[phase,y]||Exponent[phase,y]=!=1||
+      !FreeQ[Together[phase-Coefficient[phase,y] y],Alternatives@@variables],Return[None]];
   frequency=Together[Coefficient[phase,y]/I];
   If[!FreeQ[frequency,Alternatives@@variables]||!TrueQ[Refine[Element[frequency,Reals]&&frequency!=0,scope]],Return[None]];
+  phase=I frequency y;
   support=integralRationalRegion[analyticKernelSupport[pair[[1]],variables,scope],variables,scope];
   proof=With[{v=variables,s=support,x=phi,w=y},Resolve[ForAll[v,Implies[w!=0,Equivalent[s,x>0]]],Reals]];
   If[!TrueQ[FullSimplify[proof,Assumptions->scope]],Return[None]];
@@ -186,7 +199,8 @@ sourceCausalMellinFourierForm[native_Association,variables_List] :=
       !sourceConeNativeAliasesIndependentQ[{native["Expression"],frequency,bases,
         native["BoundaryWeights"]},parameters,native["RestoreRules"]]||
       !sourceConeMeromorphicParametersQ[First[analyticConditionalData[native["Expression"]]],parameters,interior],Return[None]];
-  <|"Expression"->Total[eulerMellinBarnesHomogeneousOrbit/@orbits],"Conditions"->pair[[2]],
+  <|"Expression"->Total[eulerMellinBarnesHomogeneousOrbit/@orbits],
+    "Conditions"->pair[[2]]&&sourceHomogeneousFixedConditions[native["Conditions"],parameters],
     "RestoreRules"->native["RestoreRules"],"ConvergenceDomain"->And@@finite,"ContinuedDomain"->And@@continued,
     "AnalyticContinuation"->{"PositiveMellinOrbitWithAnAbelFourierSpectator",
       "ParameterContinuationBeforeIndependentOriginalCausalWidthLimits"}|>

@@ -5,6 +5,43 @@
    conditions belong to the surrounding analytic result, as for System
    hypergeometric functions. *)
 
+(* The {{a},{b1},{b2}} / {{c},{},{}} specialization is exactly Appell F1,
+   with the same principal continuation and inherited boundary prescription.
+   Keep the existing terminating and elementary degeneracies available when
+   parameters or arguments specialize; do not truncate a singular family. *)
+EFTrix`KampeDeFeriet[{{a_},{b1_},{b2_}},{{c_},{},{}},x_,y_] /;
+    AnyTrue[{a,b1,b2,c},IntegerQ[#]&&#<=0&] || SameQ[a,c] || SameQ[c,b1+b2] ||
+      SameQ[x,y] || SameQ[x,0] || SameQ[x,1] || SameQ[y,0] || SameQ[y,1] ||
+      AllTrue[{a,b1,b2,c,x,y},NumericQ] := AppellF1[a,b1,b2,c,x,y];
+
+(* Closed functions remain mathematical values during structural source
+   transformations. Convert under HoldComplete, before extracting a large
+   density can invoke System Appell simplification. No parameter, argument,
+   convergence condition or continuation record is changed. *)
+ClearAll[EFTrix`Private`analyticFunctionForm,EFTrix`Private`analyticFunctionKey];
+EFTrix`Private`analyticFunctionForm[held_HoldComplete] := Module[
+  {head=Unique["closedAppell$",{Temporary}],value},
+  value=held/.AppellF1->head;
+  With[{tag=head},value=FixedPoint[Function[expression,
+    expression/.HoldPattern[tag[a_,b1_,b2_,c_,x_,y_]]:>
+      EFTrix`KampeDeFeriet[{{a},{b1},{b2}},{{c},{},{}},x,y]],value]];
+  ReleaseHold[value/.head->AppellF1]
+];
+
+(* Collection identities use one held representation of this same function.
+   This never releases the native Appell head for evaluation and never changes
+   the saved result; structural optimization cannot make a completed item new. *)
+EFTrix`Private`analyticFunctionKey[held_HoldComplete] := Module[
+  {head=Unique["closedAppellKey$",{Temporary}],value},
+  With[{tag=head},SetAttributes[tag,HoldAllComplete]];
+  WithCleanup[
+    With[{tag=head},value=FixedPoint[Function[expression,
+      expression/.HoldPattern[EFTrix`KampeDeFeriet[{{a_},{b1_},{b2_}},{{c_},{},{}},x_,y_]]:>
+        tag[a,b1,b2,c,x,y]],held]];
+    value/.head->AppellF1,
+    With[{tag=head},ClearAttributes[tag,HoldAllComplete]]]
+];
+
 EFTrix`KampeDeFeriet[
     {upperBoth_List,upperX_List,upperY_List},
     {lowerBoth_List,lowerX_List,lowerY_List},0,0] := 1;

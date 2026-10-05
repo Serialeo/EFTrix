@@ -487,7 +487,9 @@ resolveCalculationPowerCounting[
       ! resolveCalculationFieldModesAcceptedQ[fieldScalings, modeScalings] ||
       Head[powerCounting["ExpansionParameter"]] =!= Symbol ||
       ! StringQ[convention] || StringTrim[convention] === "" ||
-      ! MatchQ[leadingPower, _Integer | _Rational],
+      ! MatchQ[leadingPower, _Integer | _Rational] ||
+      ! MatchQ[Lookup[powerCounting, "ZeroBins", <||>], _Association?(SubsetQ[Keys[modeScalings],
+        Join[Keys[#], Values[#]]] &)],
     Return[Failure[
       "InvalidPowerCountingDefinition",
       <|

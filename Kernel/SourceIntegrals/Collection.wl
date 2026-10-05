@@ -36,7 +36,8 @@ sourceIntegrationKeyCoordinates[n_Integer] :=
    members have reached this collection. *)
 sourceIntegrationPrepare[input_Association,_Association] := Module[{expression,integrals,mathematical,prepared},
   If[integralUnresolvedWorkQ[sourceIntegrationKey[input]],Return[None]];
-  expression=sourceIntegrationCombine[input["Expression"],Lookup[input,"Assumptions",True]];
+  expression=analyticFunctionForm[Extract[input,Key["Expression"],HoldComplete]];
+  expression=sourceIntegrationCombine[expression,Lookup[input,"Assumptions",True]];
   If[FailureQ[expression],Return[expression]];
   integrals=DeleteDuplicates@Cases[expression,
     integral_IRDeclaredIntegral/;FreeQ[integral[[3]],_IRDeclaredIntegral]&&

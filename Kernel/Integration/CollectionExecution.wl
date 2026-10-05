@@ -105,7 +105,8 @@ integralItemSymbolsOf[held_HoldComplete] := DeleteDuplicates@Cases[held,
   {0,Infinity},Heads->True];
 integralItemNumbering[symbols_List] := MapIndexed[
   Replace[#1,HoldComplete[s_]:>(HoldPattern[s]->integralItemSymbol[First[#2]])]&,symbols];
-integralItemKey[method_String,input_,rules_List] := With[{held=integralItemForm[{method,input},rules]},
+integralItemKey[method_String,input_,rules_List] := With[
+  {held=analyticFunctionKey[integralItemForm[{method,input},rules]]},
   IntegerString[Hash[held/.integralItemNumbering[integralItemSymbolsOf[held]],"SHA256"],16,64]];
 integralItemCanonicalResult[input_,result_,rules_List] := Module[{inSymbols,held},
   inSymbols=integralItemSymbolsOf[integralItemForm[input,rules]];

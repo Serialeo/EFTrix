@@ -292,7 +292,10 @@ sourceIntegrationCompute[source_Association] := Module[
     If[!FreeQ[integral[[3]],IRPolePrescription[sign_]/;sign=!=0],
       chart=None;
       If[MemberQ[scalarRoots,integral],
-        chart=sourceCausalHomogeneousConeIntegral[integral,initialDomain];
+        chart=sourceCausalConvolutionIntegral[integral,initialDomain];
+        If[chart===None,chart=sourceCausalCompactSphereIntegral[integral,initialDomain]];
+        If[chart===None,chart=sourceCausalDirichletOrbitIntegral[integral,initialDomain]];
+        If[chart===None,chart=sourceCausalHomogeneousConeIntegral[integral,initialDomain]];
         If[chart===None,chart=sourceCausalQuadraticConeIntegral[integral,initialDomain]];
         If[chart===None,chart=sourceCausalSeparatedIntegral[integral,initialDomain]]];
       If[chart===None,chart=sourceEndpointBoundaryIntegral[integral,initialDomain]];

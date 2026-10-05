@@ -10,7 +10,26 @@ ClearAll[
   polynomialAffineData,
   polynomialAffineDependencyData,
   polynomialAffineCoordinateMap,
+  polynomialCoordinateCoefficients,
   polynomialLaurentDecomposition
+];
+
+(* Extract an ordinary polynomial over its coordinate-independent coefficient
+   field. A positive-coefficient skeleton supplies a superset of its monomial
+   support without expanding the spectator parameters. Coefficient then reads
+   the actual coefficients from the original expression, including cancellations.
+   Callers have already classified the expression as a coordinate polynomial. *)
+polynomialCoordinateCoefficients[expression_,variables_List] := Module[{support,exponents,rules},
+  support[value_] := Which[
+    FreeQ[value,Alternatives@@variables],1,
+    Head[value]===Power,support[First[value]]^Last[value],
+    AtomQ[value],value,True,Map[support,value]];
+  WithCleanup[
+    exponents=First/@CoefficientRules[support[expression],variables];
+    rules=Map[Function[powers,powers->Fold[Coefficient[#1,First[#2],Last[#2]]&,
+      expression,Transpose[{variables,powers}]]],exponents];
+    Select[rules,Last[#]=!=0&],
+    Clear[support]]
 ];
 
 polynomialCoordinateFailure[tag_, data_Association : <||>] := Failure[tag, data];
