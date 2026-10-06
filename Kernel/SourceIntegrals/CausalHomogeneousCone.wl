@@ -32,18 +32,16 @@ sourceHomogeneousFixedConditions[conditions_,parameters_List] :=
     Element[values:(_List|_Alternatives),set_]:>And@@(Element[#,set]&/@(List@@values))],
     FreeQ[#,Alternatives@@parameters]&];
 
-sourceCausalHomogeneousConeIntegral[original_IRDeclaredIntegral,conditions_] :=
+sourceCausalHomogeneousConeIntegral[original_ScalarIntegral,conditions_] :=
  Block[{$Assumptions=True},Module[{integral=original,properties,variables,poles,native},
   properties=integral[[4]];
-  If[Lookup[properties,"Measure",None]=!="Lebesgue"||!MemberQ[{2,3},Length[integral[[1]]]]||
+  If[!MemberQ[{2,3},Length[integral[[1]]]]||
       integral[[2]]=!=ConstantArray[{-Infinity,Infinity},Length[integral[[1]]]]||
-      !FreeQ[integral[[3]],_IRDeclaredIntegral|_IROnShellDelta|_IRDelta|_DiracDelta|
-        _Derivative|_IRPlusDistribution],Return[None]];
-  variables=Table[Unique["EFTrix`Private`homogeneousCoordinate$",{Temporary}],Length[integral[[1]]]];
+      !FreeQ[integral[[3]],_ScalarIntegral|_DiracDelta|_Derivative],Return[None]];
+  variables=Table[executionSymbol["homogeneousCoordinate"],Length[integral[[1]]]];
   integral=integralRenameDeclared[integral,variables];
   poles=DeleteDuplicates@Cases[integral[[3]],
-    pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|_IRTensor)/;
-      !FreeQ[pole,IRPolePrescription[sign_]/;sign=!=0]:>pole,{0,Infinity}];
+    pole:_BoundaryValuePower/;pole[[3]]=!=0:>pole,{0,Infinity}];
   If[poles==={},Return[None]];
   native=sourceCausalConeNative[integral[[3]],variables,poles,conditions,integral[[2]]];
   If[!AssociationQ[native],Return[native]];
@@ -54,7 +52,7 @@ sourceCausalHomogeneousConeForm[input_Association,coordinates_List] :=
  Block[{$Assumptions=True},Module[
   {variables=coordinates,native=input,pair,scope,bases,markers,
    phi,y,t,phases,phase,frequency,candidates,gram,A,B,support,region,proof,
-   interior,thetas,body,gramMarker=Unique["EFTrix`Private`homogeneousGram$",{Temporary}],
+   interior,thetas,body,gramMarker=executionSymbol["homogeneousGram"],
    terms,coefficient,r,s,n,b,polePowers,factors,base,power,index,q,z,common,
    finite={},continued={},orbits={},dependent,parameters},
   If[Length[variables]===2,Return[sourceCausalMellinFourierForm[input,coordinates]]];

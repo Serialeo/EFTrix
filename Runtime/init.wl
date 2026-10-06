@@ -22,23 +22,18 @@ configuredPaths[declarations_Association] := Select[
 packageRoots=configuredPaths[<|
   "FiniteFlow"->"EFTRIX_FINITEFLOW_WOLFRAM_ROOT","Blade"->"EFTRIX_BLADE_ROOT",
   "NeatIBP"->"EFTRIX_NEATIBP_ROOT","FeynCalc"->"EFTRIX_FEYNCALC_ROOT",
-  "Libra"->"EFTRIX_LIBRA_ROOT","MBTools"->"EFTRIX_MBTOOLS_ROOT",
+  "MBTools"->"EFTRIX_MBTOOLS_ROOT",
   "HYPERDIRE"->"EFTRIX_HYPERDIRE_ROOT",
   "FeynGKZ"->"EFTRIX_FEYNGKZ_ROOT","MBConicHulls"->"EFTRIX_MBCONICHULLS_ROOT",
-  "SpecialFunctions"->"EFTRIX_SPECIAL_FUNCTIONS_ROOT",
-  "HPL"->"EFTRIX_HPL_ROOT","HypExp"->"EFTRIX_HYPEXP_ROOT","PolyLogTools"->"EFTRIX_POLYLOGTOOLS_ROOT"|>];
+  "SpecialFunctions"->"EFTRIX_SPECIAL_FUNCTIONS_ROOT"|>];
 packagePaths=Association@KeyValueMap[Function[{name,root},name->Switch[name,
   "FiniteFlow",FileNameJoin[{root,"mathlink","FiniteFlow.m"}],
   "Blade",FileNameJoin[{root,"Blade.wl"}],
   "FeynCalc",FileNameJoin[{root,"FeynCalc.m"}],
-  "Libra",FileNameJoin[{root,"Libra.m"}],
   "HYPERDIRE",FileNameJoin[{root,"pfq.m"}],
   "SpecialFunctions",FileNameJoin[{root,"Kernel","SpecialFunctionsAndCalculus.wl"}],
   "FeynGKZ",FileNameJoin[{root,"FeynGKZ.wl"}],
   "MBConicHulls",FileNameJoin[{root,"MBConicHulls.wl"}],
-  "HPL",FileNameJoin[{root,"HPL.m"}],
-  "HypExp",FileNameJoin[{root,"HypExp.m"}],
-  "PolyLogTools",FileNameJoin[{root,"PolyLogTools.m"}],
   "MBTools",root,
   "NeatIBP",root]],packageRoots];
 $Configuration = <|

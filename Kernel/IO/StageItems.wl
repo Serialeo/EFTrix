@@ -5,7 +5,7 @@
    continuation: its latest stage file and the items of later rounds form the
    current stage result, the collection item results offered by identity. *)
 ClearAll[bareStageItemLabel,bareStageItemWrite,bareStageItemRecorder,bareStageAssemblyRecorder,
-  bareStageRank,bareStageItemsRank,bareStageRead,bareStageSourceIDs,bareStageReadItems,bareStageFold,
+  bareStageRank,bareStageItemsRank,bareStageRead,bareStageReadItems,bareStageFold,
   bareStageOfferResults,bareStageCompleteCollection,
   ReadBareCalculationStages];
 
@@ -72,7 +72,6 @@ bareStageRead[path_String] := Switch[First[bareStageRank[FileBaseName[path]]],
   3,ReadBareIntegralFamilyInventoryResult[path],7,ReadBareMatrixElementResult[path],
   _,ReadBareIntegralReductionResult[path]];
 
-bareStageSourceIDs[sources_List] := integralSourceIDs[sources];
 
 bareStageReadItems[directory_String] := Module[{items,results,cuts},
   cuts=stageReadResult[#,"StageItem"]&/@FileNames["cut-*.wxf",directory];
@@ -102,8 +101,8 @@ bareStageFold[result_GraphGenerationResult,read_Association] := Module[{data=res
 bareStageFold[result_BareIntegralAssemblyResult,read_Association] := Module[
   {data=result[[1]],completed},
   completed=Join[Select[Lookup[Lookup[data,"FamilyProgress",<||>],"Completed",{}],
-    With[{ids=bareStageSourceIDs[#["Replaces"]]},
-      NoneTrue[read["Items"],IntersectingQ[bareStageSourceIDs[#["Replaces"]],ids]&]]&],read["Items"]];
+    With[{ids=integralSourceIDs[#["Replaces"]]},
+      NoneTrue[read["Items"],IntersectingQ[integralSourceIDs[#["Replaces"]],ids]&]]&],read["Items"]];
   data=bareStageOfferResults[data,read];
   BareIntegralAssemblyResult[If[completed==={},KeyDrop[data,"FamilyProgress"],
     Append[data,"FamilyProgress"-><|"Completed"->completed|>]]]
@@ -118,13 +117,17 @@ bareStageCompleteCollection[record_Association,members_List,ids_List] := Module[
 ];
 
 bareStageFold[result_BareIntegralReductionResult,read_Association] := Module[
-  {data=result[[1]],outcomes,collections,ids},
+  {data=result[[1]],outcomes,collections,ids,progress},
   outcomes=data["Outcomes"];collections=Lookup[data,"Collections",{}];
-  Do[ids=bareStageSourceIDs[item["Replaces"]];
+  Do[ids=integralSourceIDs[item["Replaces"]];
     outcomes=Append[Select[outcomes,!SubsetQ[ids,Lookup[#[[2,"Sources"]],"ID"]]&],item["Value"]];
     collections=bareStageCompleteCollection[#,#["MemberSources"],ids]&/@collections,{item,read["Items"]}];
   data=bareStageOfferResults[data,read];
-  bareReductionResult[KeyDrop[data,{"SourceBindings","RegulatorExpansion","Outcomes","Collections"}],
+  (* Recorded outcomes have finished this round, not the next one. Carry
+     their scheduling position until the unfinished round is completed. *)
+  progress=Lookup[read,"ReductionProgress",None];
+  If[AssociationQ[progress],data=Append[data,"ReductionProgress"->progress]];
+  bareReductionResult[KeyDrop[data,{"SourceBindings","Outcomes","Collections"}],
     bareReductionSourceData[data],outcomes,collections]
 ];
 
@@ -134,7 +137,7 @@ bareStageFold[result_BareIntegralFamilyInventoryResult,read_Association] := Modu
   {data=result[[1]],index,evaluations,collections,ids},
   index=Association@Flatten[KeyValueMap[Function[{i,sources},(#->i)&/@integralSourceIDs[sources]],data["Bindings"]]];
   evaluations=data["Outcomes"];collections=data["Collections"];
-  Do[ids=bareStageSourceIDs[item["Replaces"]];
+  Do[ids=integralSourceIDs[item["Replaces"]];
     AssociateTo[evaluations,Sort[DeleteDuplicates[Lookup[index,ids]]]->item["Value"]];
     collections=Map[Function[record,bareStageCompleteCollection[record,
       Lookup[data["Bindings"],#]&/@record["SourceGroups"],ids]],collections],{item,read["Items"]}];
@@ -154,6 +157,15 @@ ReadBareCalculationStages[directory_String] := Module[{stages,latest,result,rank
       With[{r=bareStageItemsRank[FileNameTake[#]]},r=!=None && Order[rank,r]===1]&],
     bareStageItemsRank[FileNameTake[#]]&];
   Do[read=bareStageReadItems[round];If[FailureQ[read],Return[read,Module]];
+    If[Head[result]===BareIntegralReductionResult,
+      With[{roundRank=bareStageItemsRank[FileNameTake[round]],
+          previous=Lookup[result[[1]],"ReductionProgress",<||>]},
+        read=Append[read,"ReductionProgress"-><|
+          "Stage"->Switch[First[roundRank],4,"Reduction",5,"Masters",6,"Outer"],
+          "CompletedSources"->Union[If[round===First[rounds] &&
+              Lookup[previous,"Stage",None]===Switch[First[roundRank],4,"Reduction",5,"Masters",6,"Outer"],
+            Lookup[previous,"CompletedSources",{}],{}],
+            integralSourceIDs[Lookup[read["Items"],"Replaces",{}]]]|>]]];
     result=bareStageFold[result,read],{round,rounds}];
   result
 ];

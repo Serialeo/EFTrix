@@ -28,7 +28,6 @@ ClearAll[
   calculationCutBuildCandidate,
   calculationCutCandidatesForPartition,
   calculationCanonicalCutParticle,
-  cutGraphRawVertexBranches,
   cutGraphRawCutEdgeMarks,
   calculationCutSetOrbitMultiplicity
 ];
@@ -449,7 +448,6 @@ CanonicalizeCutGraph[
 CutGraphCanonicalContent[CutGraphIR[_, data_Association]] :=
   data["CanonicalContent"];
 
-cutGraphRawVertexBranches[CutGraphIR[id_,_Association]] := id[[3]];
 
 cutGraphRawCutEdgeMarks[CutGraphIR[_,data_Association]] := Module[
   {labels=data["ForwardEdgeLabels"]},

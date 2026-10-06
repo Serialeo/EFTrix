@@ -15,7 +15,7 @@
    semidefinite quadratic forms in kappa with a definite sign; the transverse
    Gaussian then gives a projective Schwinger (Euler) integrand.
 
-   Sectors: s = +-1 orients nb (s nb future, support IRPositiveEnergyTheta),
+   Sectors: s = +-1 orients nb (s nb future, support HeavisideTheta),
    sigma = +-1 is the sign of alpha. Each sector carries its parameter
    conditions; outside them the sector vanishes. None means the family is
    not of this form; no approximation is made. *)
@@ -81,7 +81,7 @@ ibpLightConeFormSign[form_Association, gram_, assumptions_] := Module[
 ];
 
 (* Frame data common to all sectors, or None. *)
-ibpLightConeFrame[problem_IBPReductionProblemIR, integral_IBPIntegralIR, choice_Integer : 1] := Module[
+ibpLightConeFrame[problem_IBPProblem, integral_FamilyIntegral, choice_Integer : 1] := Module[
   {data = problem[[2]], powers, cut, active, loops, external, products, dot, energy, quadratic,
    linearIndices, linear, nullCuts, otherCuts, nb, n, alpha, transverseGram, basis, transverse,
    nComponents, vectors, cutMatrix, shifts, subsets, chosen, dependent, inverse, aSymbols,
@@ -128,7 +128,7 @@ ibpLightConeFrame[problem_IBPReductionProblemIR, integral_IBPIntegralIR, choice_
   transverse = If[basis==={},ConstantArray[<||>,externalCount],Table[If[MemberQ[basis, m], <|ibpLightConeE[m] -> 1|>,
       AssociationThread[ibpLightConeE /@ basis,
         Together /@ (Inverse[transverseGram[[basis, basis]]].transverseGram[[basis, m]])]], {m, externalCount}]];
-  nComponents = Table[Unique["EFTrix`Private`lightConeNE$", {Temporary}], externalCount];
+  nComponents = Table[executionSymbol["lightConeNE"], externalCount];
   vectors = Table[Join[<|ibpLightConeN -> dot[external[[m]], nb]/alpha,
       ibpLightConeNb -> nComponents[[m]]/alpha|>, transverse[[m]]], {m, externalCount}];
   (* Parton basis: L independent cut energy momenta. *)
@@ -142,8 +142,8 @@ ibpLightConeFrame[problem_IBPReductionProblemIR, integral_IBPIntegralIR, choice_
   dependent = Complement[Range[Length[quadratic]], chosen];
   If[Length[dependent] > 1, Return[None]];
   inverse = Inverse[cutMatrix[[chosen]]];
-  aSymbols = Table[Unique["EFTrix`Private`lightConeA$", {Temporary}], loopCount];
-  bSymbols = Table[Unique["EFTrix`Private`lightConeB$", {Temporary}], loopCount];
+  aSymbols = Table[executionSymbol["lightConeA"], loopCount];
+  bSymbols = Table[executionSymbol["lightConeB"], loopCount];
   partons = Table[<|ibpLightConeN -> aSymbols[[j]]/alpha, ibpLightConeNb -> bSymbols[[j]]/alpha,
     ibpLightConeK[j] -> 1|>, {j, loopCount}];
   vectorOf[v_] := Module[{c = Expand[v], sum = <||>, add},
@@ -269,7 +269,7 @@ ibpLightConeCutSector[frame_Association, parameterConditions_List, assumptions_,
   density=(sign^frame["Loops"] determinant)^(-d/2) *
     (sign^m linearDeterminant)^(-1/2) threshold^(nu-1);
   {<|"Conditions"->analyticConditionList[And@@parameterConditions&&threshold>0],
-    "Support"->IRPositiveEnergyTheta[Expand[orientation frame["NullDirection"]]],
+    "Support"->HeavisideTheta[Indexed[Expand[orientation frame["NullDirection"]],1]],
     "Prefactor"->Pi^nu/Gamma[nu],"Integrand"->scalar density,
     "Projective"->{},"Fraction"->fraction,"Mellin"->None,
     "ConvergenceConditions"->Re[d]>0&&Re[nu]>0,
@@ -329,7 +329,7 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
     If[Check[Simplify[And @@ parameterConditions], False, Simplify::cas] === False, Return[{}]]];
   (* No quadratic factor: a scaleless transverse integral. *)
   If[schwinger === {}, Return[None]];
-  xi = Table[Unique["EFTrix`Private`lightConeX$", {Temporary}], Length[schwinger]];
+  xi = Table[executionSymbol["lightConeX"], Length[schwinger]];
   A = Sum[xi[[i]] schwinger[[i, "Sign"]] schwinger[[i, "A"]], {i, Length[xi]}];
   B = Sum[xi[[i]] schwinger[[i, "Sign"]] schwinger[[i, "F"]]/2, {i, Length[xi]}];
   constant = Sum[xi[[i]] schwinger[[i, "Sign"]] schwinger[[i, "C"]], {i, Length[xi]}];
@@ -347,7 +347,7 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
     U^(-d/2 + m/2 + omega) V^(-1/2 + omega) F^(-omega);
   prefactor = Pi^(loops d/2 - m/2) Gamma[omega]/Times @@ (Gamma /@ Lookup[schwinger, "Power"]);
   {<|"Conditions" -> analyticConditionList[And @@ parameterConditions],
-    "Support" -> IRPositiveEnergyTheta[Expand[orientation frame["NullDirection"]]],
+    "Support" -> HeavisideTheta[Indexed[Expand[orientation frame["NullDirection"]],1]],
     "Prefactor" -> prefactor scalar, "Integrand" -> integrand, "Projective" -> xi,
     "ConvergenceConditions" -> Re[d]>0 && Re[omega]>0 &&
       And@@Thread[(Re /@ Lookup[schwinger,"Power"])>0],
@@ -362,7 +362,7 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
    the full joint boundary gives projection deltas and a normalized power cone. *)
 ClearAll[ibpLightConeNullProjectionCutChart,ibpLightConeNullProjectionCutInput];
 
-ibpLightConeNullProjectionCutChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+ibpLightConeNullProjectionCutChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],powers,cut,energy,physical,loops,external,matrix,shifts,q,replacement,
    propagators,scalar,dot,scales,linear={},mixed={},p,coefficients,constant,position,direction,
    null,transverse,n,pivot,nullMatrix,b,cross,s,contacts,normalization,conditions,i},
@@ -376,7 +376,7 @@ ibpLightConeNullProjectionCutChart[problem_IBPReductionProblemIR,integral_IBPInt
   matrix=Table[Coefficient[energy[[i]],l],{i,physical},{l,loops}];
   If[Det[matrix]===0,Return[None]];
   shifts=Expand[energy[[physical]]/.Thread[loops->0]];
-  q=Table[Unique["EFTrix`Private`nullProjectionMomentum$",{Temporary}],2];
+  q=Table[executionSymbol["nullProjectionMomentum"],2];
   replacement=Thread[loops->(Expand/@(Inverse[matrix].(q-shifts)))];
   scalar[value_]:=Together[Expand[value]/.data["ScalarProducts"]];dot[a_,b_]:=scalar[a b];
   propagators=scalar/@(Expand/@(data["Propagators"]/.replacement));
@@ -415,7 +415,7 @@ ibpLightConeNullProjectionCutChart[problem_IBPReductionProblemIR,integral_IBPInt
     Element[Join[Flatten[matrix],Flatten[Lookup[linear,"Matrix"]],scales,{cross,s,dot[b,b]},contacts],Reals];
   <|"Dimension"->data["Dimension"],"Invariant"->s,"Contacts"->contacts,
     "Normalization"->normalization,"Conditions"->conditions,
-    "Support"->IRProduct[Join[IRDelta[IRScalar[#]]&/@contacts,{IRTheta[IRScalar[s]]}]]|>,
+    "Support"->Apply[Times,Join[DiracDelta[#]&/@contacts,{HeavisideTheta[s]}]]|>,
   Clear[scalar,dot]]
  ];
 

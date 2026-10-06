@@ -16,8 +16,9 @@
 
    Scaling. A region scaling is k -> M^-1 Lambda M k, with Lambda diagonal
    per component (+, -, transverse) in the basis q = M k. The leading term of
-   a record is computed by exact Laurent-polynomial arithmetic in lambda, so
-   cancelling leading terms are resolved. Measures are replaced by the
+   an algebraic record is computed by exact Laurent-polynomial arithmetic in
+   lambda, so cancelling leading terms are resolved. Fourier kernels are kept
+   exact for the subsequent integral. Measures are replaced by the
    Jacobian of the whole map, sum_l (w+ + w- + d_T wT)_l.
 
    A leading term whose positive-energy conditions theta(n.K) cannot hold
@@ -242,10 +243,9 @@ lcLeadingRational[{num_, den_}, rules_] := Module[{n, d},
   {n[[1]] - d[[1]], {n[[2]], d[[2]]}}
 ];
 
-(* The leading term of one record. "Empty" marks a delta whose leading
-   argument is a nonzero constant; "Essential" an exponential whose argument
-   grows as a negative power. A theta whose leading argument is a constant
-   cannot be decided and is returned as a failure. *)
+(* Algebraic region coefficients. Fourier kernels remain exact: a pointwise
+   Taylor expansion of a phase does not establish an expansion of its integral.
+   Delta support is carried into the subsequent complete-integrand calculation. *)
 lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Module[
   {lead, coefficients, e, kind = record["Kind"], fixed},
   Switch[kind,
@@ -261,13 +261,7 @@ lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Modu
       lead = lcLeadingRational[record["Rational"], rules];
       If[lead === None, Failure["SingularRegionPowerBase", <|"Factor" -> record["Source"]|>],
         {record["Exponent"] lead[[1]], Append[record, "Rational" -> lead[[2]]]}],
-    "Exp",
-      lead = lcLeadingRational[record["Rational"], rules];
-      Which[
-        lead === None, {0, <|"Kind" -> "Constant", "Source" -> IRScalar[1]|>},
-        lead[[1]] > 0, {0, <|"Kind" -> "Constant", "Source" -> IRScalar[1]|>},
-        lead[[1]] == 0, {0, Append[record, "Rational" -> lead[[2]]]},
-        True, "Essential"],
+    "Exp", {0, record},
     "Delta",
       lead = lcLeadingRational[record["Rational"], rules];
       Which[
@@ -305,33 +299,27 @@ lcThetaSupportQ[forms_List] := Module[{linear, variables, coefficients, y},
   FindInstance[And @@ Thread[y >= 0] && Total[y] == 1 && And @@ Thread[y . coefficients == 0], y] === {}
 ];
 
-(* The leading term of a whole term under one region scaling, evaluated in
-   two passes. The first pass evaluates every record whose power can depend on
-   symbols (powers and the Jacobian), the deltas and the exponentials; the
-   rational records only shift the power by integers and are expanded in the
-   second pass, when the caller asks for them. *)
-lcRegionLeading[records_List, matrix_?MatrixQ, weights_List, transverseDimension_, complete_:True] := Module[
-  {maps, rules, m = Length[matrix], cheap, costly, results, jacobian, essential, power, leading},
-  maps = lcScalingMaps[matrix, weights];
-  rules = lcScalingRules[m, maps];
-  jacobian = Total[weights[[All, 1]] + weights[[All, 2]] + transverseDimension weights[[All, 3]]];
-  cheap = Select[Range[Length[records]], ! MemberQ[{"Value", "Denominator"}, records[[#, "Kind"]]] &];
-  costly = Complement[Range[Length[records]], cheap];
-  results = Association[# -> lcLeadingRecord[records[[#]], rules, maps, transverseDimension] & /@ cheap];
-  If[AnyTrue[results, FailureQ], Return[SelectFirst[Values[results], FailureQ]]];
-  If[MemberQ[results, "Empty" | "Vanishing"], Return[<|"Outcome" -> "EmptySupport"|>]];
-  If[! lcThetaSupportQ[Cases[Values[results], {_, r_Association /; r["Kind"] === "Theta"} :>
-      r["Rational"][[1]]/r["Rational"][[2]]]], Return[<|"Outcome" -> "EmptySupport"|>]];
-  essential = Keys[Select[results, # === "Essential" &]];
-  power = jacobian + Total[First /@ Values[KeyDrop[results, essential]]];
-  If[essential =!= {} || ! TrueQ[complete],
-    Return[<|"Outcome" -> "Partial", "SymbolicPower" -> power,
-      "Essential" -> (records[[#, "Source"]] & /@ essential)|>]];
-  Do[results[i] = lcLeadingRecord[records[[i]], rules, maps, transverseDimension], {i, costly}];
-  If[AnyTrue[results, FailureQ], Return[SelectFirst[Values[results], FailureQ]]];
-  If[MemberQ[results, "Vanishing"], Return[<|"Outcome" -> "EmptySupport"|>]];
-  leading = Values[KeySort[results]];
-  <|"Outcome" -> "Leading", "Power" -> jacobian + Total[First /@ leading], "Records" -> (Last /@ leading)|>
+(* Expand the algebraic density of a whole region term, retaining its exact
+   Fourier kernel. Test the inexpensive support records before denominators.
+   Power is the algebraic degree, including the measure Jacobian; it is not a
+   selection rule or the asymptotic degree of the oscillatory integral. *)
+lcRegionLeading[records_List,matrix_?MatrixQ,weights_List,transverseDimension_] := Module[
+  {maps,rules,m=Length[matrix],cheap,costly,results,jacobian,leading},
+  maps=lcScalingMaps[matrix,weights];
+  rules=lcScalingRules[m,maps];
+  jacobian=Total[weights[[All,1]]+weights[[All,2]]+transverseDimension weights[[All,3]]];
+  cheap=Select[Range[Length[records]],!MemberQ[{"Value","Denominator"},records[[#,"Kind"]]]&];
+  costly=Complement[Range[Length[records]],cheap];
+  results=Association[#->lcLeadingRecord[records[[#]],rules,maps,transverseDimension]&/@cheap];
+  If[AnyTrue[results,FailureQ],Return[SelectFirst[Values[results],FailureQ]]];
+  If[MemberQ[results,"Empty"|"Vanishing"],Return[<|"Outcome"->"EmptySupport"|>]];
+  If[!lcThetaSupportQ[Cases[Values[results],{_,r_Association/;r["Kind"]==="Theta"}:>
+      r["Rational"][[1]]/r["Rational"][[2]]]],Return[<|"Outcome"->"EmptySupport"|>]];
+  Do[results[i]=lcLeadingRecord[records[[i]],rules,maps,transverseDimension],{i,costly}];
+  If[AnyTrue[results,FailureQ],Return[SelectFirst[Values[results],FailureQ]]];
+  If[MemberQ[results,"Vanishing"],Return[<|"Outcome"->"EmptySupport"|>]];
+  leading=Values[KeySort[results]];
+  <|"Outcome"->"Leading","Power"->jacobian+Total[First/@leading],"Records"->(Last/@leading)|>
 ];
 
 (* Records in the basis q = M k. The component symbols keep their heads and

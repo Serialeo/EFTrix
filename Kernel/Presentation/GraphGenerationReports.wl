@@ -27,7 +27,7 @@ graphReportEndpoint[diagram_Integer,vertex_Integer,leg_Integer] :=
 graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,cuts_List,classification_] := Module[
   {data=graph[[2]],topology,vertices,edges,indices,vertexRows,edgeRows,kind,cutRows,row,
    vertex,attached},
-  topology=bareContributionGraphTopology[graph];
+  topology=forwardGraphTopology[graph];
   vertices=topology["Vertices"];edges=topology["Edges"];
   indices=AssociationThread[Lookup[vertices,"VertexNumber"],Range[Length[vertices]]];
   edgeRows=MapIndexed[Function[{edge,i},

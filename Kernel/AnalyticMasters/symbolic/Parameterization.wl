@@ -21,7 +21,7 @@ feynmanParameterData[] := Catch[Module[
   active = Select[Range[Length[denominators]], request["Powers"][[#]] =!= 0 &];
   kernel = Times @@ Map[Function[i, FeynCalc`GFAD[
     {{denominators[[i]], request["Prescription"][[i]]}, request["Powers"][[i]]}]], active];
-  parameters = Unique["feynmanParameter$",{Temporary}];
+  parameters = executionSymbol["feynmanParameter"];
   (* FeynCalc 10.2.1 re-derives F by contracting Q.M^-1.Q; when a quadratic
      propagator's linear term and an eikonal direction both enter Q, Contract
      reaches its one-argument prepareProductContractions call and aborts.
@@ -36,7 +36,7 @@ feynmanParameterData[] := Catch[Module[
      Successive fractions map that simplex to a cube, with its full
      Jacobian. In particular, sum x_i=1 eliminates a unit-mass U polynomial
      before asking the engine to evaluate the parameter integral. *)
-  coordinates = Table[Unique["feynmanCoordinate$",{Temporary}], Max[0, Length[fp[[3]]] - 1]];
+  coordinates = Table[executionSymbol["feynmanCoordinate"], Max[0, Length[fp[[3]]] - 1]];
   simplex = Table[coordinates[[i]] Times @@ (1 - Take[coordinates, i - 1]),
     {i, Length[coordinates]}];
   AppendTo[simplex, Times @@ (1 - coordinates)];
@@ -74,7 +74,6 @@ prepareSymbolic[input_Association] := Block[{request=Join[input,KeyTake[request,
         Join[KeyTake[request,{"Expression","Coordinates","Domains","Conditions"}],
           <|"Prefactor"->request["Prefactor"],"Specializations"->request["Specializations"],
             "ContinuationConditions"->request["ContinuationConditions"]|>],
-      "Integrate",Append[KeyTake[request,{"Expression","Coordinates","Domains","Conditions"}],"Prefactor"->1],
       _,Return[None]];
     If[data===None || FailureQ[data],Return[data]];
     If[!completeQ[data["Prefactor"]],Return[None]];

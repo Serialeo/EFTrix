@@ -9,7 +9,7 @@
      s^(D-3) Pi^(D-3/2)/(2^(D-1) Gamma[D/2-1] Gamma[(D-1)/2])
        Product x_i^(D/2-2) dx1 dx2.
    Sequential two-body cuts derive the normalization. The Stiefel moments
-   then give the Dirichlet/Mellin-Barnes/Srivastava-Daoust closed form.
+   then give the Dirichlet/Mellin-Barnes closed form when the array terminates.
    No dimensional or regulator expansion, cut removal, or solver trial. *)
 ClearAll[ibpThreeBodyShape,ibpThreeBodyChart,ibpThreeBodyInput];
 
@@ -21,7 +21,7 @@ ibpThreeBodyShape[data_Association] := Module[{cut,energy,loops},
     MatrixRank[Table[Coefficient[energy[[i]],l],{i,cut},{l,loops}]]===2
 ];
 
-ibpThreeBodyChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+ibpThreeBodyChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],loops,external,cut,powers,energy,matrix,chosen,inverse,shift,
    k,xi,replacements,propagators,total,s,scalar,dot,restGram,cutScales,loop,
    constant,directions,cross,diagonal,center,remainder,factors={},weights,
@@ -37,8 +37,8 @@ ibpThreeBodyChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Modul
   chosen=SelectFirst[Subsets[Range[3],{2}],Det[matrix[[#]]]=!=0&,None];
   matrix=matrix[[chosen]];inverse=Inverse[matrix];
   shift=Expand[energy[[cut[[chosen]]]]/.Thread[loops->0]];
-  k=Table[Unique["EFTrix`Private`threeBodyMomentum$",{Temporary}],2];
-  xi=Table[Unique["EFTrix`Private`dalitzCoordinate$",{Temporary}],3];
+  k=Table[executionSymbol["threeBodyMomentum"],2];
+  xi=Table[executionSymbol["dalitzCoordinate"],3];
   replacements=Thread[loops->Expand[inverse.(k-shift)]];
   propagators=Expand[Expand[data["Propagators"]/.replacements]/.data["ScalarProducts"]];
   energy=Expand[energy/.replacements];
@@ -102,7 +102,7 @@ ibpThreeBodyChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Modul
     "ScalarProducts"->data["ScalarProducts"],"Conditions"->conditions,
     "Prefactor"->prefactor s^(data["Dimension"]-3) Pi^(data["Dimension"]-3/2)/
       (2^(data["Dimension"]-1) Gamma[data["Dimension"]/2-1] Gamma[(data["Dimension"]-1)/2]),
-    "Support"->IRProduct[{IRPositiveEnergyTheta[total],IRTheta[IRScalar[s]]}]|>,
+    "Support"->Apply[Times,{HeavisideTheta[Indexed[total,1]],HeavisideTheta[s]}]|>,
   Clear[scalar,dot]]
 ];
 
@@ -118,12 +118,12 @@ ibpThreeBodyInput[chart_Association,requirements_Association,backend_] := Module
   If[mb===None,Return[None]];
   mb=Append[mb,"Prefactor"->chart["Prefactor"] mb["Prefactor"]];
   form=mellinBarnesAnalyticForm[mb,And@@requirements["KinematicConditions"]];
+  If[form===None,Return[None]];
   <|"Input"-><|"Operation"->"MellinBarnes","Form"->form,"SectorConditions"->{},
       "Conditions"->And@@requirements["KinematicConditions"]|>,
     "Prefactor"->1,"Support"->chart["Support"],"Backend"->backend,
     "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
     "AnalyticContinuation"-><|"Definition"->"MasslessDalitzDirichletAndFullStiefelHypergeometricGerm",
-      "GermDomain"->mb["GermDomain"],"GermParameters"->mb["GermParameters"],
       "Boundary"->"OriginalUncutPowerPrescriptions"|>|>,
   Clear[scalar,dot,gram]]
 ];

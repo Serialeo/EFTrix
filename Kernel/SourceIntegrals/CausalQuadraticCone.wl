@@ -29,7 +29,7 @@ sourceConeFactorDensity[expression_Plus] := Module[{terms,factors,common},
   factors=If[Head[#]===Times,List@@#,{#}]&/@terms;
   common=Fold[Intersection,factors];
   If[common==={},Return[Total[terms]]];
-  (Times@@common) Total[Times@@Fold[loopScalarRemoveFactorOnce,#,common]&/@factors]
+  (Times@@common) Total[Times@@Fold[scalarRemoveFactorOnce,#,common]&/@factors]
 ];
 sourceConeFactorDensity[expression_] := expression;
 
@@ -114,8 +114,8 @@ sourceConeEndpointValue[record_Association] := Module[
  ];
 
 sourceConeEndpointTerms[expression_,variable_,lower_,upper_,conditions_] := Module[
-  {x=Unique["EFTrix`Private`coneEuler$",{Temporary}],
-   endpoint=Unique["EFTrix`Private`coneEndpoint$",{Temporary}],
+  {x=executionSymbol["coneEuler"],
+   endpoint=executionSymbol["coneEndpoint"],
    kernel,terms,factors,coefficient,left,right,base,power,gauss,side,records={}},
   kernel=sourceEulerPositivePowers[
     Factor[expression/.variable->lower+(upper-lower)x],{x},
@@ -145,13 +145,7 @@ sourceConeEndpointTerms[expression_,variable_,lower_,upper_,conditions_] := Modu
   records
 ];
 
-sourceCausalConePole[pole:IRPropagatorDenominator[_,_,order_Integer,
-    IRPolePrescription[sign:1|-1]]] := Module[{base},
-  base=ReduceLorentzAlgebraIR[loopScalarDenominatorIRPolynomial[ReplacePart[pole,3->1]]];
-  If[FailureQ[base],Return[base]];
-  <|"Base"->base,"Order"->order,"Prescription"->sign,"BoundaryWeight"->1|>
-];
-sourceCausalConePole[pole_] := sourceEndpointBoundaryFactor[pole];
+sourceCausalConePole[pole_BoundaryValuePower] := sourceEndpointBoundaryFactor[pole];
 
 sourceCausalConeNative[expression_,variables_List,poles_List,conditions_,domains_List] := Module[
   {data,markers,tags,encoded,native,pair},
@@ -159,34 +153,33 @@ sourceCausalConeNative[expression_,variables_List,poles_List,conditions_,domains
   If[AnyTrue[data,FailureQ],Return[SelectFirst[data,FailureQ]]];
   If[!AllTrue[data,AssociationQ] || !AllTrue[Lookup[data,"BoundaryWeight"],
       FreeQ[#,Alternatives@@variables]&&
-        TrueQ[Refine[wolframScalarNative[#]>0,conditions]]&],Return[None]];
-  markers=Table[Unique["EFTrix`Private`conePole$",{Temporary}],Length[poles]];
-  tags=Table[Unique["EFTrix`Private`coneBase$",{Temporary}],Length[poles]];
-  encoded=canonicalizeIRSum[Prepend[
-    MapThread[canonicalizeIRProduct[{IRScalar[#1],#2}]&,{tags,Lookup[data,"Base"]}],
-    expression/.Thread[poles->MapThread[IRPower[IRScalar[#1],-#2]&,
+        TrueQ[Refine[Identity[#]>0,conditions]]&],Return[None]];
+  markers=Table[executionSymbol["conePole"],Length[poles]];
+  tags=Table[executionSymbol["coneBase"],Length[poles]];
+  encoded=Total[Prepend[
+    MapThread[Apply[Times,{#1,#2}]&,{tags,Lookup[data,"Base"]}],
+    expression/.Thread[poles->MapThread[Power[#1,-#2]&,
       {markers,Lookup[data,"Order"]}]]]];
-  native=wolframScalarIntegralData[encoded,variables,conditions,domains];
+  native=scalarIntegralData[encoded,variables,conditions,domains];
   If[!AssociationQ[native],Return[native]];
   pair=analyticConditionalData[native["Expression"]];
   Join[native,<|"Expression"->ConditionalExpression[
       First[pair]/.Thread[tags->0],Last[pair]],
     "Bases"->(Coefficient[First[pair],#]&/@tags),"Markers"->markers,
-    "BoundaryWeights"->(wolframScalarNative/@Lookup[data,"BoundaryWeight"])|>]
+    "BoundaryWeights"->(Identity/@Lookup[data,"BoundaryWeight"])|>]
 ];
 
-sourceCausalQuadraticConeIntegral[original_IRDeclaredIntegral,conditions_] :=
+sourceCausalQuadraticConeIntegral[original_ScalarIntegral,conditions_] :=
  Block[{$Assumptions=True},Module[{properties,variables,integral,poles,native},
   properties=original[[4]];
-  If[Lookup[properties,"Measure",None]=!="Lebesgue" || !MemberQ[{3,4},Length[original[[1]]]] ||
+  If[!MemberQ[{3,4},Length[original[[1]]]] ||
       original[[2]]=!=ConstantArray[{-Infinity,Infinity},Length[original[[1]]]] ||
-      !FreeQ[original[[3]],_IRDeclaredIntegral|_IROnShellDelta|_IRDelta|_DiracDelta|
-        _Derivative|_IRPlusDistribution],Return[None]];
-  variables=Table[Unique["EFTrix`Private`coneCoordinate$",{Temporary}],Length[original[[1]]]];
+      !FreeQ[original[[3]],_ScalarIntegral|_DiracDelta|
+        _Derivative],Return[None]];
+  variables=Table[executionSymbol["coneCoordinate"],Length[original[[1]]]];
   integral=integralRenameDeclared[original,variables];
   poles=DeleteDuplicates@Cases[integral[[3]],
-    pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|_IRTensor)/;
-      !FreeQ[pole,IRPolePrescription[s_]/;s=!=0]:>pole,{0,Infinity}];
+    pole_BoundaryValuePower/;pole[[3]]=!=0:>pole,{0,Infinity}];
   If[poles==={},Return[None]];
   native=sourceCausalConeNative[integral[[3]],variables,poles,conditions,integral[[2]]];
   If[!AssociationQ[native],Return[native]];
@@ -198,10 +191,10 @@ sourceCausalQuadraticConeForm[input_Association,coordinates_List] :=
    {variables=coordinates,native=input,kernel,scope,bases,markers,
    phi,other,y,t,euler,extra,phases,phase,frequency,positive,gramCandidates,gram,
    quadratic,B,curvature,center,height,lower,upper,interior,factors,thetas,commonThetas,
-   ratios,gramMarker=Unique["EFTrix`Private`coneGram$",{Temporary}],body,
+   ratios,gramMarker=executionSymbol["coneGram"],body,
    terms,coefficient,d,n,b,polePowers,base,power,index,a,alpha,theta,
    endpointRecords,closedRecords,boundRecords,closedEuler,convergence={},values={},valid,
-   frequencyScope,relevant,margin=Unique["EFTrix`Private`coneMargin$",{Temporary}],
+   frequencyScope,relevant,margin=executionSymbol["coneMargin"],
    separated,sign,value,ratio,record,domain,differenceDomain,limitDomain,parameters,continued={}},
   If[!MemberQ[{3,4},Length[variables]],Return[None]];
   kernel=analyticIntegralKernel[native["Expression"],variables,native["Domains"],native["Conditions"]];
@@ -225,7 +218,7 @@ sourceCausalQuadraticConeForm[input_Association,coordinates_List] :=
      moment identity. Decide that before normalizing their large density;
      functions of the remaining Euler coordinates still stay coefficients. *)
   If[!FreeQ[kernel[[1]],function:(_Hypergeometric2F1|_Hypergeometric2F1Regularized|
-      _HypergeometricPFQ|_AppellF1|_KampeDeFeriet|_SrivastavaDaoust|_GammaNormalizedMeijerG|_MeijerG)/;
+      _HypergeometricPFQ|_AppellF1|_KampeDeFeriet|_GammaNormalizedMeijerG|_MeijerG)/;
       !FreeQ[function,phi|y]],Return[None]];
   (* The entire actual kernel must vanish in the other open phi sector. *)
   If[!TrueQ[Refine[kernel[[1]]==0,scope&&Element[variables,Reals]&&phi<0]],Return[None]];
@@ -359,7 +352,9 @@ sourceCausalQuadraticConeForm[input_Association,coordinates_List] :=
         {t,First[extra]},upper,scope];
       If[!ListQ[closedRecords],Return[None,Module]];
       domain=domain&&And@@(sourceEulerSimplexDomain/@closedRecords);
-      closedEuler=Total[sourceEulerSimplexValue[#,upper]&/@closedRecords]];
+      closedEuler=sourceEulerSimplexValue[#,upper]&/@closedRecords;
+      If[MemberQ[closedEuler,None],Return[None,Module]];
+      closedEuler=Total[closedEuler]];
     AppendTo[convergence,domain];
     (* On the old common germ, F_epsilon = F_Gamma + D_epsilon. The
        absolute difference is bounded by the y moment times

@@ -2,46 +2,39 @@
    declared physical notation and common geometry are printed once. *)
 ClearAll[assemblyReportTask,assemblyReportEdge,assemblyReportRegionChain,assemblyReportRegionOutcome,assemblyReportRegions,
   assemblyReportHTML,WriteBareIntegralAssemblyReport];
-assemblyReportTask[task_IntegralTaskIR,number_Integer] := Block[
+assemblyReportTask[task_MathematicalIntegral,number_Integer] := Block[
   {$reportLocalNames=<||>,$reportLocalCounts=<||>},Module[
-  {data=task[[2]],integration,variables,rows,formula,expression,measures,domains,name,n,role,extras,definitions={},rhs,exponentials},
+  {data=task[[2]],integration,variables,rows,formula,expression,measures,domains,name,n,extras,definitions={},rhs,exponentials},
   integration=data["Integration"];variables=integration["Variables"];
-  Do[
-    role=v["Role"];n=Lookup[$reportLocalCounts,role,0]+1;AssociateTo[$reportLocalCounts,role->n];
-    name=Switch[role,"Integration","\\ell_{"<>ToString[n]<>"}",
-      "Plus","k_{"<>ToString[n]<>"}^{+}","Transverse","k_{"<>ToString[n]<>"\\perp}",
-      "Radial","r_{"<>ToString[n]<>"}",_,"x_{"<>ToString[n]<>"}"];
-    AssociateTo[$reportLocalNames,reportKey[v["Variable"]]->name],{v,variables}];
+  n=1;Do[
+    name="q_{"<>ToString[n]<>"}";
+    AssociateTo[$reportLocalNames,reportKey[v["Variable"]]->name];n++,
+    {v,variables}];
   (* Move existing differential measures to the displayed integral sign.
      Their density/normalization stays in the expression. Phase-space
      coordinates contribute their declared Lebesgue differentials once. *)
-  expression=data["Expression"]/.t:IRTensor[_,{},args_List,p_Association]/;
-    Lookup[p,"AlgebraRole",None]==="MomentumMeasure" && Length[args]===1 &&
-      MemberQ[Lookup[variables,"Variable",{}],First[args]]:>IRScalar[1];
+  expression=data["Expression"];
   measures=StringJoin[reportDifferential[#["Variable"],#["Dimension"]]&/@variables];
-  domains=StringJoin[Switch[#["Domain"],"Positive","\\int_0^\\infty",
-    "OpenUnitInterval","\\int_0^1",_,"\\int"]&/@variables];
+  domains=StringJoin[("\\int_"<>reportDomain[#["Domain"],#["Variable"]])&/@variables];
   formula="I_{"<>ToString[number]<>"}="<>domains<>measures<>
-    If[variables==={},"","\\;"]<>If[MatchQ[expression,_IRSum|_Plus],
-      "\\left[\\begin{aligned}&"<>StringRiffle[reportTeX/@If[Head[expression]===IRSum,expression[[1]],List@@expression],
+    If[variables==={},"","\\;"]<>If[MatchQ[expression,_Plus],
+      "\\left[\\begin{aligned}&"<>StringRiffle[reportTeX/@List@@expression,
         "\\\\&{}+"]<>"\\end{aligned}\\right]",reportTeX[expression]];
-  exponentials=DeleteDuplicates@Cases[expression,_IRExp,Infinity];
+  exponentials=DeleteDuplicates@Cases[expression,Power[E,_],Infinity];
   Do[rhs=reportTeX[exponentials[[j]]];
     If[StringLength[rhs]>180 && StringContainsQ[formula,rhs],
       name="w_{"<>ToString[number]<>","<>ToString[j]<>"}";
       formula=StringReplace[formula,rhs->name];AppendTo[definitions,name<>"="<>rhs]],
     {j,Length[exponentials]}];
-  rows=Map[{reportMath[reportTeX[#["Variable"]]],Switch[#["Role"],
-      "Integration","Loop momentum","Plus","Light-cone plus component", "Transverse","Transverse momentum",
-      "Radial","Radial coordinate",_,"Integration coordinate"],
+  rows=Map[{reportMath[reportTeX[#["Variable"]]],
     reportMath[reportTeX[#["Dimension"]]],reportMath[reportDomain[#["Domain"],#["Variable"]]]}&,variables];
-  extras=Select[{{"Support",integration["SupportFactors"]},
-    {"Measurement",data["Transforms"]["MeasurementFactors"]},
-    {"Rapidity regulator",data["Regulators"]["Factors"]}},
-    !MemberQ[{{},1,IRScalar[1]},Last[#]]&];
+  extras=Join[
+    ({"Constraint",#["Distribution"]}&/@Lookup[data,"Constraints",{}]),
+    If[MemberQ[{None,{}},Lookup[data,"Assumptions",None]],{},{{"Assumptions",data["Assumptions"]}}]
+  ];
   "<article id='integral-"<>ToString[number]<>"'><h3>Integral "<>ToString[number]<>"</h3>"<>
     reportDisplay[formula]<>StringJoin[reportDisplay/@definitions]<>
-    If[rows==={},"",reportHTMLTable[{"Variable","Meaning","Dimension","Domain"},rows]]<>
+    If[rows==={},"",reportHTMLTable[{"Variable","Dimension","Domain"},rows]]<>
     If[extras==={},"","<details><summary>Factors in the integrand</summary>"<>
       reportHTMLTable[{"Factor","Expression"}, {First[#],reportMath[reportTeX[Last[#]]]}&/@extras]<>"</details>"]<>
     "</article>"
@@ -62,31 +55,26 @@ assemblyReportRegionOutcome[record_Association,edgeIndex_Association] := Switch[
     "Scaleless subintegral over "<>StringRiffle[reportMath[assemblyReportEdge[#,edgeIndex]]&/@record["Subintegral"],", "]<>
       " (Lee-Pomeransky polynomial quasi-homogeneous)",
     "Scaleless"<>If[KeyExistsQ[record,"Degree"],", degree "<>reportMath[reportTeX[record["Degree"]]],""]<>Switch[Lookup[record,"Scaling"],
-    "Region"," under its region scaling",
     "Subintegral",", through a scaleless loop subintegral (Lee-Pomeransky)",
     "Other"," under a homogeneous scaling of its leading term",
     _Association," under the weights of "<>reportMath["(n\\!\\cdot\\!k,\\;\\bar n\\!\\cdot\\!k,\\;k_\\perp)"]<>" "<>StringRiffle[KeyValueMap[
       reportMath[assemblyReportEdge[#1,edgeIndex]<>":"<>reportTeX[#2]]&,record["Scaling"]],", "],
     _,""]],
-  "OutsideLeadingPower","Outside the leading power, "<>reportMath["\\lambda^{"<>reportTeX[record["Power"]]<>"}"],
-  "PowerSuppressed","Power suppressed, "<>reportMath["\\lambda^{"<>reportTeX[record["Power"]]<>"}"],
   "EmptySupport","Empty support",
   _,record["Outcome"]];
 assemblyReportRegions[regions_List,declarations_Association,edgeIndex_Association] := If[regions==={},"",
   "<details><summary>Scaleless test and zero-bin subtraction</summary>"<>
   reportHTMLTable[{"Term","Decision","Count"},
     {assemblyReportRegionChain[#["Chain"],declarations,edgeIndex],assemblyReportRegionOutcome[#,edgeIndex],
-      ToString[#["Count"]]}&/@SortBy[regions,{Length[#["Chain"]],#["Chain"]&,#["Outcome"]&}]]<>"</details>"];
+      ToString[#["Count"]]}&/@SortBy[regions,{Length[#["Chain"]]&,#["Chain"]&,#["Outcome"]&}]]<>"</details>"];
 
 assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
   {data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,cutEdges,classification,
-   cutRows,context,geometryParameter,navigation,fields,vertexNumbers,regions},
+   cutRows,context,navigation,fields,vertexNumbers,regions},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Generated diagrams"->inputReport|>];
   data=result[[1]];tasks=data["IntegralTasks"];declarations=data["Presentation"];context=data["IntegrationContext"];
   reportInitialize[declarations,context];source=reportSource[declarations];
-  geometryParameter=Lookup[context,"SquaredDistance",None];
-  If[MatchQ[geometryParameter,_IRScalarParameter],reportTeX[geometryParameter[[2,"Expression"]]]];
   diagrams=AssociationThread[Lookup[data["Diagrams"],"DiagramNumber",{}],Lookup[data["Diagrams"],"Topology",{}]];
   sections=StringJoin[Map[Function[c,
     topology=diagrams[c["DiagramNumber"]];edges=topology["Edges"];

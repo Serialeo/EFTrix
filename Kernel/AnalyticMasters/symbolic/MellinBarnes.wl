@@ -70,7 +70,7 @@ mellinBarnesTaylorForm[block_Association,conditions_] := Module[
 
 mellinBarnesUnitSlopes[block_Association,conditions_] := Module[
   {num=block["Numerator"],den=block["Denominator"],variable=First[block["Variables"]],
-   scale=First[block["Scales"]],slopes,l,u=Unique["meijerVariable$",{Temporary}],x,
+   scale=First[block["Scales"]],slopes,l,u=executionSymbol["meijerVariable"],x,
    factor=1,expand,a1={},a2={},b1={},b2={},g,j},
   slopes=Coefficient[Join[num,den],variable];
   If[MemberQ[slopes,0] || !AllTrue[slopes,IntegerQ[#]||Head[#]===Rational&] ||
@@ -92,19 +92,21 @@ mellinBarnesUnitSlopes[block_Association,conditions_] := Module[
 mellinBarnesAnalyticForm[data_Association,conditions_] := Module[
   {normalized,vars=data["Variables"],constant,forms,form,
    scope=conditions&&data["Conditions"],valueConditions=Lookup[data,"ValueConditions",data["Conditions"]],scales,base},
-  (* A proved Dirichlet-sphere germ supplies normalized Gamma arrays.
-     Specialize terminating upper parameters as Pochhammers, before any
-     standalone Gamma at a nonpositive integer can be evaluated. *)
-  If[KeyExistsQ[data,"NormalizedTerms"],Return[<|"Kind"->"FiniteSum",
-    "Factor"->data["Prefactor"],"Conditions"->valueConditions,
-    "Forms"->(mellinBarnesAnalyticForm[#,conditions]&/@data["NormalizedTerms"])|>]];
-  If[KeyExistsQ[data,"NormalizedUpper"],Return[<|"Kind"->"SrivastavaDaoust",
-    "Upper"->data["NormalizedUpper"],"Lower"->data["NormalizedLower"],
-    "Arguments"->data["Arguments"],"Boundary"->data["Boundary"],
-    "Factor"->data["Prefactor"],"Conditions"->valueConditions|>]];
+  (* A proved Dirichlet-orientation germ supplies normalized Pochhammer
+     arrays. Terminating upper parameters are specialized as Pochhammers
+     before any standalone Gamma at a nonpositive integer can be evaluated.
+     An array whose arguments all vanish is its constant term; any other
+     array is a multiple series with no standard closed form and gives None. *)
+  If[KeyExistsQ[data,"NormalizedTerms"],
+    forms=mellinBarnesAnalyticForm[#,conditions]&/@data["NormalizedTerms"];
+    If[MemberQ[forms,None],Return[None]];
+    Return[<|"Kind"->"FiniteSum","Factor"->data["Prefactor"],"Conditions"->valueConditions,"Forms"->forms|>]];
+  If[KeyExistsQ[data,"NormalizedUpper"],
+    Return[If[AllTrue[data["Arguments"],#===0&],
+      <|"Kind"->"Closed","Value"->1,"Factor"->data["Prefactor"],"Conditions"->valueConditions|>,None]]];
   normalized=mellinBarnesGammaPolynomial[data];
   If[normalized["Polynomial"]=!=1,
-    scales=Table[Unique["barnesScale$",{Temporary}],Length[vars]];
+    scales=Table[executionSymbol["barnesScale"],Length[vars]];
     base=mellinBarnesAnalyticForm[Append[KeyDrop[normalized,"Polynomial"],"Scales"->scales],
       scope&&And@@MapThread[Equal,{scales,data["Scales"]}]];
     If[base===None,Return[None]];
@@ -142,18 +144,17 @@ mellinBarnesPolynomialValue[form_Association] := Module[
 
 mellinBarnesMeijerValue[form_Association] := Module[
   {normalizations=Lookup[form,"GammaNormalizations",{}]},
-  EFTrix`GammaNormalizedMeijerG[form["Upper"],form["Lower"],form["Argument"],
+  GammaNormalizedMeijerG[form["Upper"],form["Lower"],form["Argument"],
     normalizations,Lookup[form,"BoundarySide",1]]
 ];
 
 mellinBarnesFormValue[form_Association] := Switch[Lookup[form,"Kind",None],
   "FiniteSum",With[{pairs=analyticConditionalData/@(mellinBarnesFormValue/@form["Forms"])},
     ConditionalExpression[form["Factor"] Total[First/@pairs],form["Conditions"]&&And@@(Last/@pairs)]],
-  "SrivastavaDaoust",ConditionalExpression[form["Factor"] *
-    EFTrix`SrivastavaDaoust[form["Upper"],form["Lower"],form["Arguments"],form["Boundary"]],form["Conditions"]],
+  "Closed",ConditionalExpression[form["Factor"] form["Value"],Lookup[form,"Conditions",True]],
   "GammaPolynomial",mellinBarnesPolynomialValue[form],
   "Hypergeometric",form["Factor"] HypergeometricPFQ[form["Upper"],form["Lower"],First[form["Arguments"]]],
-  "KampeDeFeriet",form["Factor"] EFTrix`KampeDeFeriet[form["Upper"],form["Lower"],Sequence@@form["Arguments"]],
+  "KampeDeFeriet",form["Factor"] KampeDeFeriet[form["Upper"],form["Lower"],Sequence@@form["Arguments"]],
   "MeijerG",form["Factor"] mellinBarnesMeijerValue[form],
   _,ConditionalExpression[form["Factor"] Times@@(mellinBarnesFormValue/@form["Forms"]),form["Conditions"]]
 ];
@@ -191,7 +192,7 @@ mellinBarnesCube[expression_,variables_List,conditions_] := Module[
     (* Polynomial numerators require finite expansion, not a singular MB
        representation with 1/Gamma[-integer]. *)
     If[IntegerQ[power] && power>=0,Return[None,Module]];
-    z=Table[Unique["barnesCoordinate$",{Temporary}],Length[terms]];
+    z=Table[executionSymbol["barnesCoordinate"],Length[terms]];
     weights=Last/@terms/constant;
     mbVariables=Join[mbVariables,z];scales=Join[scales,weights];
     numerator=Join[numerator,-z,{-power+Total[z]}];AppendTo[denominator,-power];
@@ -224,7 +225,7 @@ mellinBarnesPrepare[expression_,variables_List,domains_List,conditions_] := Modu
     <|"Operation"->"Symbolic","Forms"->{},"Prefactor"->expression|>,None]]];
   If[!FreeQ[expression,_HeavisideTheta|_UnitStep|_DiracDelta|_Derivative|_Piecewise|_Inactive],Return[None]];
   If[!FreeQ[domains,Alternatives@@variables],Return[None]];
-  coordinates=Table[Unique["eulerCoordinate$",{Temporary}],Length[variables]];
+  coordinates=Table[executionSymbol["eulerCoordinate"],Length[variables]];
   If[AllTrue[domains,FreeQ[#,Infinity|-Infinity]&&TrueQ[Refine[#[[2]]>#[[1]],conditions]]&],
     rules=MapThread[#1->#2[[1]]+(#2[[2]]-#2[[1]])#3&,{variables,domains,coordinates}];
     jacobian=Times@@(Subtract@@Reverse[#]&/@domains),
@@ -241,7 +242,7 @@ mellinBarnesPrepare[expression_,variables_List,domains_List,conditions_] := Modu
           True,base^power],base^power]]];
   (* Finite linearity is a structural decomposition, performed before the
      closed-form grammar is selected. Endpoint principal powers stay intact. *)
-  endpoints=1-coordinates;markers=Table[Unique["endpointFactor$",{Temporary}],Length[coordinates]];
+  endpoints=1-coordinates;markers=Table[executionSymbol["endpointFactor"],Length[coordinates]];
   kernel=kernel/.Thread[endpoints->markers];
   kernel=kernel/.Power[base_,power_Integer?Positive]/;
     !FreeQ[base,Alternatives@@coordinates]&&PolynomialQ[base,coordinates]:>Expand[base^power];

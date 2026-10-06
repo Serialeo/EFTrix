@@ -12,7 +12,7 @@ integralRenameBound[expression_,rules_List] := Module[
      substitution. Keep the scope-aware walk for subtrees with binders. *)
   If[AllTrue[rules,MatchQ[First[#],_Symbol]&] &&
       DisjointQ[First/@rules,{Association,Rule,RuleDelayed}] &&
-      FreeQ[expression,_EFTrix`IRDeclaredIntegral|_Function|_Integrate|_Sum|_Product|
+      FreeQ[expression,_ScalarIntegral|_Function|_Integrate|_Sum|_Product|
         _Limit|_ImplicitRegion|_ForAll|_Exists|_Inactive],Return[expression/.rules]];
   replacement=SelectFirst[rules,First[#]===expression&,None];
   If[replacement=!=None,Return[Last[replacement]]];
@@ -20,11 +20,11 @@ integralRenameBound[expression_,rules_List] := Module[
     Return[Map[integralRenameBound[#,rules]&,expression]]];
   If[AtomQ[expression],Return[expression]];
   parts=List@@expression;
-  If[head===EFTrix`IRDeclaredIntegral,
+  If[head===ScalarIntegral,
     variables=parts[[1]];
     Do[AppendTo[domains,integralRenameBound[parts[[2,i]],local]];
       local=Select[local,First[#]=!=variables[[i]]&],{i,Length[variables]}];
-    Return[EFTrix`IRDeclaredIntegral[variables,domains,integralRenameBound[parts[[3]],local],
+    Return[ScalarIntegral[variables,domains,integralRenameBound[parts[[3]],local],
       Map[integralRenameBound[#,local]&,parts[[4]]]]]];
   specifications=If[parts==={},{},TakeWhile[Rest[parts],!MatchQ[#,_Rule|_RuleDelayed]&]];
   options=If[parts==={},{},Drop[parts,1+Length[specifications]]];
@@ -64,11 +64,11 @@ integralRenameBound[expression_,rules_List] := Module[
     Return[head@@Prepend[integralRenameBound[#,local]&/@Rest[parts],First[parts]]]];
   integralRenameBound[head,rules]@@(integralRenameBound[#,rules]&/@parts)
 ];
-integralRenameDeclared[integral_EFTrix`IRDeclaredIntegral,variables_List] := Module[
+integralRenameDeclared[integral_ScalarIntegral,variables_List] := Module[
   {rules={},domains={}},
   Do[AppendTo[domains,integralRenameBound[integral[[2,i]],rules]];
     AppendTo[rules,integral[[1,i]]->variables[[i]]],{i,Length[variables]}];
-  EFTrix`IRDeclaredIntegral[variables,domains,integralRenameBound[integral[[3]],rules],
+  ScalarIntegral[variables,domains,integralRenameBound[integral[[3]],rules],
     Map[integralRenameBound[#,rules]&,integral[[4]]]]
 ];
 
@@ -77,10 +77,10 @@ integralRenameDeclared[integral_EFTrix`IRDeclaredIntegral,variables_List] := Mod
 integralSameBoundQ[left_,right_] := Module[{pool=<||>,normalize},
   normalize[expression_,depth_] := Module[{key,variables,renamed},
     If[AtomQ[expression],Return[expression]];
-    If[Head[expression]===EFTrix`IRDeclaredIntegral,
+    If[Head[expression]===ScalarIntegral,
       key={depth,Length[expression[[1]]]};
       If[!KeyExistsQ[pool,key],AssociateTo[pool,key->
-        Table[Unique["integralCoordinate$",{Temporary}],Length[expression[[1]]]]]];
+        Table[executionSymbol["integralCoordinate"],Length[expression[[1]]]]]];
       variables=pool[key];renamed=integralRenameDeclared[expression,variables];
       Return[Map[normalize[#,depth+1]&,renamed]]];
     Map[normalize[#,depth]&,expression]

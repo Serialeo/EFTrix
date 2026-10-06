@@ -2,7 +2,7 @@
 
 ClearAll[ibpPositiveCutCoordinates,ibpPositiveCutIntegralData,ibpPositiveCutEuclideanData];
 
-ibpPositiveCutCoordinates[problem_IBPReductionProblemIR, integral_IBPIntegralIR,
+ibpPositiveCutCoordinates[problem_IBPProblem, integral_FamilyIntegral,
     replacements_List:{}] := ibpWithPositiveCutGeometry[problem,
   Function[coordinates,coordinates[integral,replacements]]];
 
@@ -47,8 +47,8 @@ ibpPositiveCutEuclideanData[data_Association, angular_Association] := Module[
         Together[gram[[i, #]] - longitudinal[[i]] longitudinal[[#]]] === 0 &]]],
     Return[None]];
   indices = Complement[Range[Length[powers]], constantIndices];
-  loop = Unique["EFTrix`Private`stereographicLoop$",{Temporary}];
-  external = Table[Unique["EFTrix`Private`stereographicDirection$",{Temporary}], Length[indices]];
+  loop = executionSymbol["stereographicLoop"];
+  external = Table[executionSymbol["stereographicDirection"], Length[indices]];
   scalarProducts = Flatten[Table[external[[i]] external[[j]] ->
     Together[(gram[[indices[[i]], indices[[j]]]] -
       longitudinal[[indices[[i]]]] longitudinal[[indices[[j]]]])/
@@ -88,16 +88,15 @@ ibpPositiveCutEuclideanData[data_Association, angular_Association] := Module[
 ClearAll[ibpFamilyVariables,ibpFamilyWeights,ibpFamilyScaling,ibpFamilyScalarGeometry,
   ibpFamilyCutInput,ibpFamilyBoundaryProblem,ibpTimelikeReference];
 
-ibpFamilyWeights[problem_IBPReductionProblemIR,parameters_List] := Module[
+ibpFamilyWeights[problem_IBPProblem,parameters_List] := Module[
   {data=problem[[2]],momenta,declared,unknown,weights,degrees,all,eqs={},euler,coefficientEquations,
    solution,values,rule,p,i},
   momenta=Join[data["LoopMomenta"],data["ExternalMomenta"]];
-  declared=Association[Normal[Lookup[data,"KinematicInvariantDimensions",<||>]]/.
-    Rule[left_,IRScalar[right_]]:>(left->right)];
+  declared=Association[Normal[Lookup[data,"KinematicInvariantDimensions",<||>]]];
   declared=Join[AssociationThread[data["LoopMomenta"],ConstantArray[1,Length[data["LoopMomenta"]]]],declared];
   unknown=Complement[Join[parameters,data["ExternalMomenta"]],Keys[declared]];
-  weights=Table[Unique["EFTrix`Private`invariantDimension$",{Temporary}],Length[unknown]];
-  degrees=Table[Unique["EFTrix`Private`propagatorDimension$",{Temporary}],Length[data["Propagators"]]];
+  weights=Table[executionSymbol["invariantDimension"],Length[unknown]];
+  degrees=Table[executionSymbol["propagatorDimension"],Length[data["Propagators"]]];
   all=Join[KeyTake[declared,Join[momenta,parameters]],AssociationThread[unknown,weights]];
   WithCleanup[
   euler[value_] := Total[KeyValueMap[#2 #1 D[value,#1]&,all]];
@@ -116,7 +115,7 @@ ibpFamilyWeights[problem_IBPReductionProblemIR,parameters_List] := Module[
   Clear[euler,coefficientEquations]]
 ];
 
-ibpFamilyVariables[problem_IBPReductionProblemIR] := Module[
+ibpFamilyVariables[problem_IBPProblem] := Module[
   {data=problem[[2]],momenta,observables,parameters,jacobian,independent={},invariants={},rank=0,rows,
    dimensions,selected,i},
   momenta=Join[data["LoopMomenta"],data["ExternalMomenta"]];
@@ -141,7 +140,7 @@ ibpFamilyVariables[problem_IBPReductionProblemIR] := Module[
    measure, causal boundary values and positive-energy distributions. It
    separates a dimensionful scale from dimensionless ratios without splitting
    signed powers. The boundary remains the original integral at unit scale. *)
-ibpFamilyScaling[problem_IBPReductionProblemIR,masters_List,conditions_] := Module[
+ibpFamilyScaling[problem_IBPProblem,masters_List,conditions_] := Module[
   {data=problem[[2]],kinematics,parameters,dimensions,candidates,scale,sign,w,momenta,
    scalarRules,weights,degrees={},degree,polynomial,ratios,ratioSymbols,restore,boundaryRules,powers,p},
   kinematics=ibpFamilyVariables[problem];parameters=kinematics["Parameters"];
@@ -172,7 +171,7 @@ ibpFamilyScaling[problem_IBPReductionProblemIR,masters_List,conditions_] := Modu
   (* Dimensionless coordinates retain their identity. Only dimensionful
      parameters need new ratio coordinates. *)
   ratios=Select[ratios,dimensions[#]=!=0&];
-  ratioSymbols=Table[Unique["EFTrix`Private`dimensionless$",{Temporary}],Length[ratios]];
+  ratioSymbols=Table[executionSymbol["dimensionless"],Length[ratios]];
   boundaryRules=Join[{scale->sign},Thread[ratios->ratioSymbols]];
   restore=Thread[ratioSymbols->Map[#/(sign scale)^(dimensions[#]/w)&,ratios]];
   powers=ibpIntegralEffectivePowers[#,data]&/@masters;
@@ -186,13 +185,13 @@ ibpFamilyScaling[problem_IBPReductionProblemIR,masters_List,conditions_] := Modu
 
 (* Rebuild boundary mathematics from the family definition, never by
    substituting a singular point into a connection matrix. *)
-ibpFamilyBoundaryProblem[problem_IBPReductionProblemIR,replacements_List] := Module[
+ibpFamilyBoundaryProblem[problem_IBPProblem,replacements_List] := Module[
   {data=problem[[2]],fixed=First/@replacements,changed,parameters,dimensions},
   changed=Map[#/.replacements&,KeyDrop[data,{"Parameters","KinematicInvariantDimensions","BranchConditions"}]];
   parameters=DeleteDuplicates@Flatten[analyticExpressionScalarSymbols[#/.replacements]&/@data["Parameters"]];
   dimensions=Association@Cases[Normal[Lookup[data,"KinematicInvariantDimensions",<||>]]/.
     replacements,Rule[left_Symbol,right_]:>(left->right)];
-  IBPReductionProblemIR[problem[[1]],Join[changed,<|
+  IBPProblem[problem[[1]],Join[changed,<|
     "Parameters"->parameters,"KinematicInvariantDimensions"->dimensions,
     "BranchConditions"->Select[Lookup[data,"BranchConditions",{}],FreeQ[#,Alternatives@@fixed]&]|>]]
 ];
@@ -214,7 +213,7 @@ ibpTimelikeReference[external_List,scalar_,conditions_] := Module[{reference,pai
    times det(T)^((n-L-1)/2) dT. Parallel coordinates u=l.p contribute
    Abs[det G]^(-L/2). Cut propagators are selected first as independent scalar
    coordinates, so ALL their delta derivatives act on the full density. *)
-ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_,active_List] := Module[
+ibpFamilyScalarGeometry[problem_IBPProblem,conditions_,active_List] := Module[
   {data=problem[[2]],loops,external,cut,cutRows,directions,reference,referenceIsSum=True,s,scalar,basis,gram,
    trial,norms,variables,pairs,u,loopGram,transverse,rawRules,polynomials,constant,
    matrix,rank=0,order,rows,offset,z,inverse,gramInverse,gramDeterminant,jacobian,t,minor,measure,energy,real,domain,
@@ -244,7 +243,7 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_,active_List] :
   norms=Table[(-1)^(i-1) Det[gram[[1;;i,1;;i]]]>0,{i,Length[basis]}];
   If[!FreeQ[gram,Alternatives@@Join[loops,external]],Return[None]];
   pairs=Flatten[Table[{i,j},{i,Length[loops]},{j,i,Length[loops]}],1];
-  variables=Table[Unique["EFTrix`Private`loopScalar$",{Temporary}],Length[pairs]+Length[loops] Length[basis]];
+  variables=Table[executionSymbol["scalarProduct"],Length[pairs]+Length[loops] Length[basis]];
   loopGram=ConstantArray[0,{Length[loops],Length[loops]}];
   Do[loopGram[[Sequence@@pairs[[i]]]]=variables[[i]];loopGram[[Sequence@@Reverse[pairs[[i]]]]]=variables[[i]],{i,Length[pairs]}];
   u=Partition[Drop[variables,Length[pairs]],Length[basis]];
@@ -263,7 +262,7 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_,active_List] :
   Do[If[rank===Length[variables],Break[]];
     If[MatrixRank[Append[rows,UnitVector[Length[variables],i]]]>rank,
       AppendTo[rows,UnitVector[Length[variables],i]];AppendTo[offset,0];rank++],{i,Length[variables]}];
-  z=Table[Unique["EFTrix`Private`familyCoordinate$",{Temporary}],Length[variables]];
+  z=Table[executionSymbol["familyCoordinate"],Length[variables]];
   inverse=Thread[variables->LinearSolve[rows,z-offset]];jacobian=1/Abs[Det[rows]];
   transverse=Map[Together,(u.gramInverse.Transpose[u]-loopGram)/.inverse,{2}];
   minor=Table[Together[Det[transverse[[1;;i,1;;i]]]],{i,Length[loops]}];
@@ -293,7 +292,7 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_,active_List] :
       data["ScalarProducts"]];
     FreeQ[massSquared,Alternatives@@Join[loops,external]] &&
       TrueQ[Simplify[massSquared>=0,Assumptions->conditions]]]];
-  support=If[causal,IRTheta[IRScalar[s]],IRScalar[1]];
+  support=If[causal,HeavisideTheta[s],1];
   <|"Coordinates"->z,"CutPositions"->Range[Length[cut]],"CutIndices"->cut,
     "Propagators"->AssociationThread[active,Together[polynomials/.inverse]],"EnergyProjections"->energy,
     "Measure"->measure,"GramSupport"->(Times@@(HeavisideTheta/@minor)),
@@ -302,7 +301,7 @@ ibpFamilyScalarGeometry[problem_IBPReductionProblemIR,conditions_,active_List] :
   Clear[scalar]]
 ];
 
-ibpFamilyCutInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
+ibpFamilyCutInput[problem_IBPProblem,integral_FamilyIntegral,
     conditions_,geometry_:Automatic] := Module[
   {data=problem[[2]],g,cut,powers,active,epsilon,polynomials,kernel,inputs,auxiliary,i,sign},
   powers=ibpIntegralEffectivePowers[integral,data];
@@ -312,7 +311,7 @@ ibpFamilyCutInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
   cut=g["CutIndices"];
   If[!AllTrue[powers[[cut]],IntegerQ[#]&&#>0&],Return[None]];
   active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
-  epsilon=Unique["EFTrix`Private`causalBoundary$",{Temporary}];
+  epsilon=executionSymbol["causalBoundary"];
   auxiliary=AnyTrue[data["Prescription"][[active]],#=!=0&];
   polynomials=g["Propagators"];
   kernel=g["Measure"] g["GramSupport"] Times@@Table[
@@ -325,7 +324,7 @@ ibpFamilyCutInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     "CutOrders"->(powers[[cut]]-1),"CutNormalization"->1,
     "Conditions"->g["Conditions"]&&If[auxiliary,epsilon>0,True],
     "AuxiliaryLimits"->If[auxiliary,{epsilon->0},{}],
-    "Support"->IRProduct[{IRPositiveEnergyTheta[sign g["ReferenceMomentum"]],g["Support"]}]|>,
+    "Support"->Apply[Times,{HeavisideTheta[Indexed[sign g["ReferenceMomentum"],1]],g["Support"]}]|>,
     {sign,If[g["FutureReference"],{1},{1,-1}]}];
   inputs
 ];
@@ -334,9 +333,9 @@ ibpFamilyCutInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
    integral-defined boundaries. Geometry is owned by one mathematical family;
    no candidate reaches into another candidate's private implementation. *)
 ClearAll[ibpWithFamilyIntegration,ibpFamilyIntegralInput,ibpFamilyIntegralInputData,ibpFamilyIntegralValue];
-ibpWithFamilyIntegration[problem_IBPReductionProblemIR,conditions_,body_Function] :=
+ibpWithFamilyIntegration[problem_IBPProblem,conditions_,body_Function] :=
   ibpWithPositiveCutGeometry[problem,Function[coordinate,Module[{geometry=<||>,gram},
-    gram[integral_IBPIntegralIR] := Module[{powers,active,key},
+    gram[integral_FamilyIntegral] := Module[{powers,active,key},
       powers=ibpIntegralEffectivePowers[integral,problem[[2]]];
       active=Union[Flatten@Position[problem[[2,"Cut"]],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];
       key=With[{indices=active},HoldComplete[indices]];
@@ -345,7 +344,7 @@ ibpWithFamilyIntegration[problem_IBPReductionProblemIR,conditions_,body_Function
     WithCleanup[body[coordinate,gram],Clear[geometry,gram]]
   ]]];
 
-ibpFamilyIntegralInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
+ibpFamilyIntegralInput[problem_IBPProblem,integral_FamilyIntegral,
     requirements_Association,execution_Association,coordinate_,gram_] :=
   Block[{$executionLogContext=Append[$executionLogContext,"Master"->ToString[integral,InputForm]]},
     executionLogSpan["MasterInput",<||>,Module[{result},
@@ -355,7 +354,7 @@ ibpFamilyIntegralInput[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
           "LogContext"-><|"Master"->ToString[integral,InputForm]|>]]];
       result]]];
 
-ibpFamilyIntegralInputData[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
+ibpFamilyIntegralInputData[problem_IBPProblem,integral_FamilyIntegral,
     requirements_Association,execution_Association,coordinate_,gram_] := Module[
   {data=problem[[2]],backend,powers,coordinates,input,domain,prefactor,g,sectors},
   backend=Lookup[execution,"AnalyticBackend",None];If[backend===None,Return[None]];
@@ -398,7 +397,7 @@ ibpFamilyIntegralInputData[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
 ];
 (* Assemble an already computed scalar. This operation never starts a
    backend; batch members retain their own support and continuation domain. *)
-ibpFamilyIntegralValue[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
+ibpFamilyIntegralValue[problem_IBPProblem,integral_FamilyIntegral,
     requirements_Association,data_Association,value_] := Module[
   {normalization,expression,scalar=value,condition=True,baseConditions},
   If[scalar===None || FailureQ[scalar],Return[scalar]];
@@ -412,11 +411,11 @@ ibpFamilyIntegralValue[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     (I Pi^(problem[[2,"Dimension"]]/2))^-Length[problem[[2,"LoopMomenta"]]]];
   If[ListQ[data["Support"]],
     If[!ListQ[scalar] || Length[scalar]=!=Length[data["Support"]] || MemberQ[scalar,None],Return[None]];
-    expression=IRSum[MapThread[Function[{v,s},With[{pair=analyticConditionalData[v]},
-      ConditionalExpression[IRProduct[{IRScalar[normalization data["Prefactor"] pair[[1]]],s}],pair[[2]]]]],{scalar,data["Support"]}]],
+    expression=Total[MapThread[Function[{v,s},With[{pair=analyticConditionalData[v]},
+      ConditionalExpression[Apply[Times,{normalization data["Prefactor"] pair[[1]],s}],pair[[2]]]]],{scalar,data["Support"]}]],
     expression=normalization data["Prefactor"] scalar;
-    If[data["Support"]=!=None,expression=IRProduct[{IRScalar[expression],data["Support"]}]]];
-  FamilyIntegralEvaluationIR[{problem[[1]],integral},<|
+    If[data["Support"]=!=None,expression=Apply[Times,{expression,data["Support"]}]]];
+  FamilyIntegralEvaluation[{problem[[1]],integral},<|
     "ProblemID"->problem[[1]],"Integral"->integral,
     "Expression"->expression,"Normalization"->requirements["Normalization"],
     "KinematicConditions"->DeleteDuplicates@Join[baseConditions,analyticConditionList[condition]],

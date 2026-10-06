@@ -25,7 +25,6 @@ ClearAll[
   kiraParseMasters,
   kiraCompleteMasterTargets,
   kiraExecuteReduction,
-  CompileKiraReductionJob,
   RunKiraReduction
 ];
 
@@ -62,7 +61,7 @@ kiraBackendValidation[backend_] := kiraBackendFailure[
   <|"Backend" -> HoldForm[backend]|>
 ];
 
-kiraReductionInput[problem_IBPReductionProblemIR] := Module[
+kiraReductionInput[problem_IBPProblem] := Module[
   {data=problem[[2]],propagators,scalarPairs,kinematicParameters},
   If[!kiraIBPInputQ[problem],Return[None]];
   kinematicParameters=kiraIBPKinematicParameters[problem];
@@ -77,7 +76,7 @@ kiraReductionInput[problem_IBPReductionProblemIR] := Module[
     "ScalarProductPairs"->MapThread[List,{scalarPairs,Last/@data["ScalarProducts"]}]|>
 ];
 
-kiraReductionContext[problem_IBPReductionProblemIR,backend_] := Module[{input,aliases},
+kiraReductionContext[problem_IBPProblem,backend_] := Module[{input,aliases},
   input=kiraReductionInput[problem];
   If[input===None,Return[None]];
   aliases=kiraAliasData[input];
@@ -102,11 +101,11 @@ kiraAliasData[
   parameters = data["Parameters"];
   loops = data["LoopMomenta"];
   external = data["ExternalMomenta"];
-  parameterNames = "efkp" <> ToString[#] & /@ Range[Length[parameters]];
-  loopNames = "efkl" <> ToString[#] & /@ Range[Length[loops]];
-  externalNames = "efke" <> ToString[#] & /@ Range[Length[external]];
+  parameterNames = "p" <> ToString[#] & /@ Range[Length[parameters]];
+  loopNames = "k" <> ToString[#] & /@ Range[Length[loops]];
+  externalNames = "q" <> ToString[#] & /@ Range[Length[external]];
   <|
-    "FamilyName" -> "efkfam",
+    "FamilyName" -> "F",
     "Parameters" -> parameters,
     "ParameterNames" -> parameterNames,
     "LoopNames" -> loopNames,
@@ -318,7 +317,7 @@ kiraOutputPayload[path_String] := Quiet@Check[Import[path, "Text"], $Failed];
 kiraParseOutputExpression[
   text_String,
   aliasData_Association,
-  IBPReductionProblemIR[_, problemData_Association]
+  IBPProblem[_, problemData_Association]
 ] := Module[
   {
     identifiers,
@@ -380,7 +379,7 @@ kiraParseOutputExpression[
   family = problemData["Family"];
   parsed = With[{head = familySymbol, familyName = family},
     parsed /. HoldPattern[head[indices__Integer]] :>
-      IBPIntegralIR[familyName, {indices}]
+      FamilyIntegral[familyName, {indices}]
   ];
   rules = Join[
     Thread[parameterSymbols -> aliasData["Parameters"]],
@@ -393,7 +392,7 @@ kiraParseOutputExpression[
 kiraParseMasters[
   text_String,
   aliasData_Association,
-  problem_IBPReductionProblemIR
+  problem_IBPProblem
 ] := Module[{lines, expressions},
   lines = DeleteCases[
     StringTrim[First[StringSplit[#, "#"]]] & /@ StringSplit[text, {"\r\n", "\n"}],
@@ -423,7 +422,7 @@ kiraRestorePropagatorNormalization[rules_List, input_Association] := Module[
      rational coefficients byte-for-byte instead of traversing every RHS. *)
   If[AllTrue[factors, SameQ[#, 1] &], Return[rules, Module]];
   problemData = input["Problem"][[2]];
-  weight[integral_IBPIntegralIR] := Times @@ MapThread[
+  weight[integral_FamilyIntegral] := Times @@ MapThread[
     Power,
     {factors, -ibpIntegralEffectivePowers[integral, problemData]}
   ];
@@ -431,21 +430,7 @@ kiraRestorePropagatorNormalization[rules_List, input_Association] := Module[
      every large common denominator in Kira's coefficients. Keep that weight
      factored. *)
   Map[Function[rule, rule[[1]] -> weight[rule[[1]]] *
-    (rule[[2]] /. integral_IBPIntegralIR :> integral/weight[integral])], rules]
-];
-
-CompileKiraReductionJob[
-  workID_, problem_IBPReductionProblemIR, backend_KiraBackend
-] := Module[{context, validatedBackend},
-  validatedBackend = kiraBackendValidation[backend];
-  If[FailureQ[validatedBackend], Return[validatedBackend]];
-  context = kiraReductionContext[problem, validatedBackend];
-  If[context===None,Return[None]];
-  KiraReductionJob[workID, context]
-];
-
-CompileKiraReductionJob[arguments___] := kiraBackendFailure[
-  "InvalidKiraReductionCompileInput", <|"Arguments" -> HoldForm[{arguments}]|>
+    (rule[[2]] /. integral_FamilyIntegral :> integral/weight[integral])], rules]
 ];
 
 kiraExecuteReduction[
@@ -474,7 +459,7 @@ kiraExecuteReduction[
     If[FailureQ[masters],Return[masters,Module]];
     parsedRules=kiraCompleteMasterTargets[parsedRules,masters,problem[[2,"Targets"]]];
     parsedRules=kiraRestorePropagatorNormalization[parsedRules,context];
-    IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
+    IBPReductionResult[workID,<|"ProblemID"->problem[[1]],
       "Results"->parsedRules,"Masters"->masters,
       "Backend"-><|"Name"->"Kira","Version"->backend[[1]],
         "Parallel"->backendData["Parallel"],"FireFlyRevision"->backendData["FireFlyRevision"]|>|>]

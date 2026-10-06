@@ -228,8 +228,8 @@ ibpFamilyMapIntegrals[
   sourceFamily_String,
   targetFamily_String,
   indexMap_List
-] := integrals /. IBPIntegralIR[sourceFamily, powers_List] :>
-  IBPIntegralIR[targetFamily, ibpFamilyMapPowers[powers, indexMap]];
+] := integrals /. FamilyIntegral[sourceFamily, powers_List] :>
+  FamilyIntegral[targetFamily, ibpFamilyMapPowers[powers, indexMap]];
 
 ibpFamilyDirectionMap[
   sourceCore_Association,
@@ -314,7 +314,7 @@ ibpIntegralCanonicalCandidate[records_List,dimension_,rules_List,scalars_List,co
   <|"Key"->key,"Symbols"->symbols|>
 ];
 
-ibpIntegralCanonicalForm[problem_IBPReductionProblemIR,integral_IBPIntegralIR,conditions_List] := Module[
+ibpIntegralCanonicalForm[problem_IBPProblem,integral_FamilyIntegral,conditions_List] := Module[
   {data=problem[[2]],powers,active,loops,energy,records,momenta,subsets,candidates,canonical,bases},
   powers=ibpIntegralEffectivePowers[integral,data];
   active=Union[Flatten@Position[data["Cut"],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];

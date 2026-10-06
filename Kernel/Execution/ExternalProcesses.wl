@@ -116,7 +116,7 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
   ];
   outcome=CheckAbort[Catch[Catch[
     AbortProtect[directory=Quiet@Check[CreateDirectory[
-      FileNameJoin[{root,"eftrix-"<>prefix<>"-"<>CreateUUID[]}]],$Failed]];
+      FileNameJoin[{root,prefix<>"-"<>CreateUUID[]}]],$Failed]];
     If[!StringQ[directory],fail["BackendDirectoryCreationFailed",<|"Root"->root|>]];
     operation[directory,Function[{path,text},write[path,text]],
       Function[{args,limit,out,err},run[args,limit,out,err]]],

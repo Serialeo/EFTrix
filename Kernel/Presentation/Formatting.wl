@@ -84,37 +84,37 @@ eftrixPresentationOutputString[head_Symbol, fields_List] := StringJoin[
 ];
 
 eftrixPresentationLoopOrder[
-  EFTrix`ResolvedCalculationSpecification[_, data_Association]
+  ResolvedCalculationSpecification[_, data_Association]
 ] := Lookup[data, "LoopOrder", Missing["NotAvailable"]];
 
 eftrixPresentationLoopOrder[
-  EFTrix`CompiledMatrixElementProblem[_, data_Association]
+  CompiledMatrixElementProblem[_, data_Association]
 ] := Replace[
   Lookup[data, "CalculationSpecification", Missing["NotAvailable"]],
-  specification_EFTrix`ResolvedCalculationSpecification :>
+  specification_ResolvedCalculationSpecification :>
     eftrixPresentationLoopOrder[specification]
 ];
 
 eftrixPresentationLoopOrder[_] := Missing["NotAvailable"];
 
 eftrixPresentationLeadingPower[
-  EFTrix`ResolvedCalculationSpecification[_, data_Association]
+  ResolvedCalculationSpecification[_, data_Association]
 ] := Replace[
   Lookup[data, "PowerCounting", Missing["NotAvailable"]],
-  EFTrix`ResolvedPowerCounting[_, powerData_Association] :>
+  ResolvedPowerCounting[_, powerData_Association] :>
     Lookup[powerData, "LeadingPower", Missing["NotAvailable"]]
 ];
 
 eftrixPresentationLeadingPower[
-  EFTrix`CompiledMatrixElementProblem[_, data_Association]
+  CompiledMatrixElementProblem[_, data_Association]
 ] := Replace[
   Lookup[data, "CalculationSpecification", Missing["NotAvailable"]],
-  specification_EFTrix`ResolvedCalculationSpecification :>
+  specification_ResolvedCalculationSpecification :>
     eftrixPresentationLeadingPower[specification]
 ];
 
 eftrixPresentationLeadingPower[
-  EFTrix`BareIntegrandIR[_, data_Association]
+  BareIntegrandIR[_, data_Association]
 ] := Lookup[data, "EFTPower", Missing["NotAvailable"]];
 
 eftrixPresentationLeadingPower[_] := Missing["NotAvailable"];
@@ -133,7 +133,7 @@ eftrixPresentationPrescriptionID[data_Association] := Replace[
 eftrixPresentationExpressionState[_Missing] := "incomplete: expression unavailable";
 eftrixPresentationExpressionState[_Failure | $Failed | $Aborted] :=
   "failed: expression evaluation did not complete";
-eftrixPresentationExpressionState[EFTrix`IRScalar[0]] := "zero";
+eftrixPresentationExpressionState[IRScalar[0]] := "zero";
 eftrixPresentationExpressionState[_] := "symbolic expression available";
 
 eftrixPresentationOnShellState[data_Association] := Module[
@@ -154,11 +154,11 @@ eftrixPresentationOnShellState[data_Association] := Module[
   ]
 ];
 
-EFTrix`CalculationRequest /: MakeBoxes[
-  object : EFTrix`CalculationRequest[id_, data_Association],
+CalculationRequest /: MakeBoxes[
+  object : CalculationRequest[id_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`CalculationRequest,
+  CalculationRequest,
   object,
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
@@ -169,11 +169,11 @@ EFTrix`CalculationRequest /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`CalculationRequest /: Format[
-  object : EFTrix`CalculationRequest[id_, data_Association],
+CalculationRequest /: Format[
+  object : CalculationRequest[id_, data_Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`CalculationRequest,
+  CalculationRequest,
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
     eftrixPresentationField["LoopOrder", Lookup[data, "LoopOrder", Missing["NotAvailable"]]],
@@ -181,11 +181,11 @@ EFTrix`CalculationRequest /: Format[
   }
 ];
 
-EFTrix`ResolvedCalculationSpecification /: MakeBoxes[
-  object : EFTrix`ResolvedCalculationSpecification[_, data_Association],
+ResolvedCalculationSpecification /: MakeBoxes[
+  object : ResolvedCalculationSpecification[_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`ResolvedCalculationSpecification,
+  ResolvedCalculationSpecification,
   object,
   {
     eftrixPresentationField["Name", eftrixPresentationRequestName[data]],
@@ -200,11 +200,11 @@ EFTrix`ResolvedCalculationSpecification /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`ResolvedCalculationSpecification /: Format[
-  object : EFTrix`ResolvedCalculationSpecification[_, data_Association],
+ResolvedCalculationSpecification /: Format[
+  object : ResolvedCalculationSpecification[_, data_Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`ResolvedCalculationSpecification,
+  ResolvedCalculationSpecification,
   {
     eftrixPresentationField["Name", eftrixPresentationRequestName[data]],
     eftrixPresentationField["LoopOrder", eftrixPresentationLoopOrder[object]],
@@ -213,11 +213,11 @@ EFTrix`ResolvedCalculationSpecification /: Format[
   }
 ];
 
-EFTrix`RuleDatabase /: MakeBoxes[
-  object : EFTrix`RuleDatabase[modelID_, _Association],
+RuleDatabase /: MakeBoxes[
+  object : RuleDatabase[modelID_, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`RuleDatabase,
+  RuleDatabase,
   object,
   {
     eftrixPresentationField["Model", If[StringQ[modelID], modelID, Missing["NotAvailable"]]],
@@ -227,41 +227,41 @@ EFTrix`RuleDatabase /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`RuleDatabase /: Format[
-  object : EFTrix`RuleDatabase[modelID_, _Association],
+RuleDatabase /: Format[
+  object : RuleDatabase[modelID_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`RuleDatabase,
+  RuleDatabase,
   {
     eftrixPresentationField["Model", If[StringQ[modelID], modelID, Missing["NotAvailable"]]],
     {"Stage", "compiled-rules"}
   }
 ];
 
-EFTrix`SourceVertexCatalog /: MakeBoxes[
-  object : EFTrix`SourceVertexCatalog[_, _Association],
+SourceVertexCatalog /: MakeBoxes[
+  object : SourceVertexCatalog[_, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`SourceVertexCatalog,
+  SourceVertexCatalog,
   object,
   {{"Stage", "compiled source-vertex catalog"}},
   {{"Details", "Use InputForm for the complete source-vertex definitions."}},
   StandardForm
 ];
 
-EFTrix`SourceVertexCatalog /: Format[
-  object : EFTrix`SourceVertexCatalog[_, _Association],
+SourceVertexCatalog /: Format[
+  object : SourceVertexCatalog[_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`SourceVertexCatalog,
+  SourceVertexCatalog,
   {{"Stage", "source-vertex-catalog"}}
 ];
 
-EFTrix`CompiledMatrixElementProblem /: MakeBoxes[
-  object : EFTrix`CompiledMatrixElementProblem[_, data_Association],
+CompiledMatrixElementProblem /: MakeBoxes[
+  object : CompiledMatrixElementProblem[_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`CompiledMatrixElementProblem,
+  CompiledMatrixElementProblem,
   object,
   {
     eftrixPresentationField["Loop order", eftrixPresentationLoopOrder[object]],
@@ -276,11 +276,11 @@ EFTrix`CompiledMatrixElementProblem /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`CompiledMatrixElementProblem /: Format[
-  object : EFTrix`CompiledMatrixElementProblem[_, _Association],
+CompiledMatrixElementProblem /: Format[
+  object : CompiledMatrixElementProblem[_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`CompiledMatrixElementProblem,
+  CompiledMatrixElementProblem,
   {
     eftrixPresentationField["LoopOrder", eftrixPresentationLoopOrder[object]],
     eftrixPresentationField["LeadingPower", eftrixPresentationLeadingPower[object]],
@@ -289,11 +289,11 @@ EFTrix`CompiledMatrixElementProblem /: Format[
   }
 ];
 
-EFTrix`MeasurementOperator /: MakeBoxes[
-  object : EFTrix`MeasurementOperator[id_, data_Association],
+MeasurementOperator /: MakeBoxes[
+  object : MeasurementOperator[id_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`MeasurementOperator,
+  MeasurementOperator,
   object,
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
@@ -309,22 +309,22 @@ EFTrix`MeasurementOperator /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`MeasurementOperator /: Format[
-  object : EFTrix`MeasurementOperator[id_, _Association],
+MeasurementOperator /: Format[
+  object : MeasurementOperator[id_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`MeasurementOperator,
+  MeasurementOperator,
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
     {"Stage", "measurement-definition"}
   }
 ];
 
-EFTrix`CompiledMeasurementIR /: MakeBoxes[
-  object : EFTrix`CompiledMeasurementIR[id_, _Association],
+CompiledMeasurementIR /: MakeBoxes[
+  object : CompiledMeasurementIR[id_, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`CompiledMeasurementIR,
+  CompiledMeasurementIR,
   object,
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
@@ -334,22 +334,22 @@ EFTrix`CompiledMeasurementIR /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`CompiledMeasurementIR /: Format[
-  object : EFTrix`CompiledMeasurementIR[id_, _Association],
+CompiledMeasurementIR /: Format[
+  object : CompiledMeasurementIR[id_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`CompiledMeasurementIR,
+  CompiledMeasurementIR,
   {
     eftrixPresentationField["Name", If[StringQ[id], id, Missing["NotAvailable"]]],
     {"Stage", "compiled-measurement"}
   }
 ];
 
-EFTrix`QGRAF4Job /: MakeBoxes[
-  object : EFTrix`QGRAF4Job[_, _Association],
+QGRAF4Job /: MakeBoxes[
+  object : QGRAF4Job[_, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`QGRAF4Job,
+  QGRAF4Job,
   object,
   {
     {"Stage", "QGRAF job prepared"},
@@ -359,19 +359,19 @@ EFTrix`QGRAF4Job /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`QGRAF4Job /: Format[
-  object : EFTrix`QGRAF4Job[_, _Association],
+QGRAF4Job /: Format[
+  object : QGRAF4Job[_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`QGRAF4Job,
+  QGRAF4Job,
   {{"Stage", "qgraf-job-prepared"}}
 ];
 
-EFTrix`QGRAFDiagramRecord /: MakeBoxes[
-  object : EFTrix`QGRAFDiagramRecord[{_, number_}, _Association],
+QGRAFDiagramRecord /: MakeBoxes[
+  object : QGRAFDiagramRecord[{_, number_}, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`QGRAFDiagramRecord,
+  QGRAFDiagramRecord,
   object,
   {
     eftrixPresentationField["Diagram", number],
@@ -381,22 +381,22 @@ EFTrix`QGRAFDiagramRecord /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`QGRAFDiagramRecord /: Format[
-  object : EFTrix`QGRAFDiagramRecord[{_, number_}, _Association],
+QGRAFDiagramRecord /: Format[
+  object : QGRAFDiagramRecord[{_, number_}, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`QGRAFDiagramRecord,
+  QGRAFDiagramRecord,
   {
     eftrixPresentationField["Diagram", number],
     {"Stage", "qgraf-diagram"}
   }
 ];
 
-EFTrix`ForwardGraphIR /: MakeBoxes[
-  object : EFTrix`ForwardGraphIR[_, data_Association],
+ForwardGraphIR /: MakeBoxes[
+  object : ForwardGraphIR[_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`ForwardGraphIR,
+  ForwardGraphIR,
   object,
   {
     eftrixPresentationField["Loop order", Lookup[data, "LoopOrder", Missing["NotAvailable"]]],
@@ -406,79 +406,79 @@ EFTrix`ForwardGraphIR /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`ForwardGraphIR /: Format[
-  object : EFTrix`ForwardGraphIR[_, data_Association],
+ForwardGraphIR /: Format[
+  object : ForwardGraphIR[_, data_Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`ForwardGraphIR,
+  ForwardGraphIR,
   {
     eftrixPresentationField["LoopOrder", Lookup[data, "LoopOrder", Missing["NotAvailable"]]],
     {"Stage", "forward-graph"}
   }
 ];
 
-EFTrix`CutGraphIR /: MakeBoxes[
-  object : EFTrix`CutGraphIR[_, _Association],
+CutGraphIR /: MakeBoxes[
+  object : CutGraphIR[_, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`CutGraphIR,
+  CutGraphIR,
   object,
   {{"Stage", "physical cut graph"}},
   {{"Details", "Use InputForm for cut assignments, particles, and canonical data."}},
   StandardForm
 ];
 
-EFTrix`CutGraphIR /: Format[
-  object : EFTrix`CutGraphIR[_, _Association],
+CutGraphIR /: Format[
+  object : CutGraphIR[_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`CutGraphIR,
+  CutGraphIR,
   {{"Stage", "physical-cut-graph"}}
 ];
 
-EFTrix`MomentumRoutingIR /: MakeBoxes[
-  object : EFTrix`MomentumRoutingIR[_, _Association],
+MomentumRoutingIR /: MakeBoxes[
+  object : MomentumRoutingIR[_, _Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`MomentumRoutingIR,
+  MomentumRoutingIR,
   object,
   {{"Stage", "momentum routing"}},
   {{"Details", "Use InputForm for momentum bases and routing maps."}},
   StandardForm
 ];
 
-EFTrix`MomentumRoutingIR /: Format[
-  object : EFTrix`MomentumRoutingIR[_, _Association],
+MomentumRoutingIR /: Format[
+  object : MomentumRoutingIR[_, _Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`MomentumRoutingIR,
+  MomentumRoutingIR,
   {{"Stage", "momentum-routing"}}
 ];
 
-EFTrix`CompiledCutStateKinematicsIR /: MakeBoxes[
-  object : EFTrix`CompiledCutStateKinematicsIR[_Association],
+CompiledCutStateKinematicsIR /: MakeBoxes[
+  object : CompiledCutStateKinematicsIR[_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`CompiledCutStateKinematicsIR,
+  CompiledCutStateKinematicsIR,
   object,
   {{"Stage", "compiled cut-state kinematics"}},
   {{"Details", "Use InputForm for constraints and their materialized factors."}},
   StandardForm
 ];
 
-EFTrix`CompiledCutStateKinematicsIR /: Format[
-  object : EFTrix`CompiledCutStateKinematicsIR[_Association],
+CompiledCutStateKinematicsIR /: Format[
+  object : CompiledCutStateKinematicsIR[_Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`CompiledCutStateKinematicsIR,
+  CompiledCutStateKinematicsIR,
   {{"Stage", "compiled-cut-kinematics"}}
 ];
 
-EFTrix`BareIntegrandIR /: MakeBoxes[
-  object : EFTrix`BareIntegrandIR[_, data_Association],
+BareIntegrandIR /: MakeBoxes[
+  object : BareIntegrandIR[_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`BareIntegrandIR,
+  BareIntegrandIR,
   object,
   {
     {"Stage", "bare momentum-space integrand"},
@@ -498,11 +498,11 @@ EFTrix`BareIntegrandIR /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`BareIntegrandIR /: Format[
-  object : EFTrix`BareIntegrandIR[_, data_Association],
+BareIntegrandIR /: Format[
+  object : BareIntegrandIR[_, data_Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`BareIntegrandIR,
+  BareIntegrandIR,
   {
     {"Stage", "bare-integrand"},
     eftrixPresentationField["LeadingPower", eftrixPresentationLeadingPower[object]],
@@ -516,11 +516,11 @@ EFTrix`BareIntegrandIR /: Format[
   }
 ];
 
-EFTrix`CutPhaseSpaceIntegrandIR /: MakeBoxes[
-  object : EFTrix`CutPhaseSpaceIntegrandIR[_, data_Association],
+CutPhaseSpaceIntegrandIR /: MakeBoxes[
+  object : CutPhaseSpaceIntegrandIR[_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`CutPhaseSpaceIntegrandIR,
+  CutPhaseSpaceIntegrandIR,
   object,
   {
     {"Stage", "materialized cut phase-space integrand"},
@@ -539,7 +539,7 @@ EFTrix`CutPhaseSpaceIntegrandIR /: MakeBoxes[
         Lookup[data, "RapidityRegulatorPrescription", Missing["NotAvailable"]],
         {
           None -> "none",
-          EFTrix`RapidityRegulatorPrescription[prescriptionID_, _Association] :>
+          RapidityRegulatorPrescription[prescriptionID_, _Association] :>
             prescriptionID
         }
       ]
@@ -549,11 +549,11 @@ EFTrix`CutPhaseSpaceIntegrandIR /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`CutPhaseSpaceIntegrandIR /: Format[
-  object : EFTrix`CutPhaseSpaceIntegrandIR[_, data_Association],
+CutPhaseSpaceIntegrandIR /: Format[
+  object : CutPhaseSpaceIntegrandIR[_, data_Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`CutPhaseSpaceIntegrandIR,
+  CutPhaseSpaceIntegrandIR,
   {
     {"Stage", "materialized-cut-phase-space"},
     eftrixPresentationField[
@@ -566,11 +566,11 @@ EFTrix`CutPhaseSpaceIntegrandIR /: Format[
   }
 ];
 
-EFTrix`OnShellPhaseSpaceIR /: MakeBoxes[
-  object : EFTrix`OnShellPhaseSpaceIR[_, data_Association],
+OnShellPhaseSpaceIR /: MakeBoxes[
+  object : OnShellPhaseSpaceIR[_, data_Association],
   StandardForm
 ] := eftrixPresentationSummaryBoxes[
-  EFTrix`OnShellPhaseSpaceIR,
+  OnShellPhaseSpaceIR,
   object,
   {
     {"Stage", "on-shell phase space"},
@@ -591,11 +591,11 @@ EFTrix`OnShellPhaseSpaceIR /: MakeBoxes[
   StandardForm
 ];
 
-EFTrix`OnShellPhaseSpaceIR /: Format[
-  object : EFTrix`OnShellPhaseSpaceIR[_, data_Association],
+OnShellPhaseSpaceIR /: Format[
+  object : OnShellPhaseSpaceIR[_, data_Association],
   OutputForm
 ] := eftrixPresentationOutputString[
-  EFTrix`OnShellPhaseSpaceIR,
+  OnShellPhaseSpaceIR,
   {
     {"Stage", "on-shell phase space"},
     {"State", eftrixPresentationOnShellState[data]},
@@ -605,31 +605,31 @@ EFTrix`OnShellPhaseSpaceIR /: Format[
 
 (* The graph-stage result is a data object, but its ordinary display is for
    the person inspecting the stage. FullForm remains an explicit data view. *)
-EFTrix`GraphGenerationResult /: MakeBoxes[
-  object:EFTrix`GraphGenerationResult[data_Association],StandardForm
+GraphGenerationResult /: MakeBoxes[
+  object:GraphGenerationResult[data_Association],StandardForm
 ] := With[{count=Length[Lookup[data,"ForwardGraphs",{}]]},
   InterpretationBox[ToBoxes[Panel[Column[{
     Style["Diagram generation",Bold],Row[{"Contributing forward diagrams: ",count}],
     Row[{"Cut contributions: ",Length[Lookup[data,"CutGraphs",{}]]}]
   }]],StandardForm],object,Editable->False]
 ];
-EFTrix`GraphGenerationResult /: Format[
-  EFTrix`GraphGenerationResult[data_Association],OutputForm
+GraphGenerationResult /: Format[
+  GraphGenerationResult[data_Association],OutputForm
 ] := "Diagram generation: "<>ToString[Length[Lookup[data,"ForwardGraphs",{}]]]<>" contributing forward diagrams, "<>ToString[Length[Lookup[data,"CutGraphs",{}]]]<>" cut contributions.";
 
-EFTrix`BareIntegralAssemblyResult /: MakeBoxes[
-  object:EFTrix`BareIntegralAssemblyResult[data_Association],StandardForm
+BareIntegralAssemblyResult /: MakeBoxes[
+  object:BareIntegralAssemblyResult[data_Association],StandardForm
 ] := With[{count=Length[Lookup[data,"IntegralTasks",{}]],cuts=Length[Lookup[data,"Contributions",{}]]},
   InterpretationBox[ToBoxes[Panel[Column[{
     Style["Integral assembly",Bold],Row[{"Contributions: ",cuts,"; integrals: ",count}]
   }]],StandardForm],object,Editable->False]
 ];
-EFTrix`BareIntegralAssemblyResult /: Format[
-  EFTrix`BareIntegralAssemblyResult[data_Association],OutputForm
+BareIntegralAssemblyResult /: Format[
+  BareIntegralAssemblyResult[data_Association],OutputForm
 ] := "Integral assembly: "<>ToString[Length[Lookup[data,"IntegralTasks",{}]]]<>" integrals.";
 
-EFTrix`BareIntegralReductionResult /: MakeBoxes[
-  object:EFTrix`BareIntegralReductionResult[data_Association],StandardForm
+BareIntegralReductionResult /: MakeBoxes[
+  object:BareIntegralReductionResult[data_Association],StandardForm
 ] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
   InterpretationBox[ToBoxes[Panel[Column[{
     Style["Integral reduction",Bold],
@@ -637,20 +637,20 @@ EFTrix`BareIntegralReductionResult /: MakeBoxes[
       "; analytic values: ",Count[kinds,"Value"],"; remaining integrals: ",Count[kinds,"Remainder"]}]
   }]],StandardForm],object,Editable->False]
 ];
-EFTrix`BareIntegralReductionResult /: Format[
-  EFTrix`BareIntegralReductionResult[data_Association],OutputForm
+BareIntegralReductionResult /: Format[
+  BareIntegralReductionResult[data_Association],OutputForm
 ] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
   "Integral reduction: "<>ToString[Count[kinds,"MasterCombination"]]<>" IBP master combinations, "<>
     ToString[Count[kinds,"Value"]]<>" analytic values, "<>
     ToString[Count[kinds,"Remainder"]]<>" remaining integrals."];
 
-EFTrix`BareMatrixElementResult /: MakeBoxes[
-  object:EFTrix`BareMatrixElementResult[data_Association],StandardForm
+BareMatrixElementResult /: MakeBoxes[
+  object:BareMatrixElementResult[data_Association],StandardForm
 ] := With[{context=Lookup[data,"ReportContext",<||>]},
   InterpretationBox[ToBoxes[Panel[Column[{
     Style["Bare matrix element",Bold],Row[{"Loop order: ",Lookup[context,"LoopOrder","—"]}]
   }]],StandardForm],object,Editable->False]
 ];
-EFTrix`BareMatrixElementResult /: Format[
-  EFTrix`BareMatrixElementResult[data_Association],OutputForm
+BareMatrixElementResult /: Format[
+  BareMatrixElementResult[data_Association],OutputForm
 ] := "Bare matrix element, loop order "<>ToString[Lookup[Lookup[data,"ReportContext",<||>],"LoopOrder","—"]]<>".";

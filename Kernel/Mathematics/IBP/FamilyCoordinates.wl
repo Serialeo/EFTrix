@@ -25,7 +25,7 @@ ClearAll[
    common denominator across unrelated integrals. Other expressions are
    brought to canonical rational form as a whole. *)
 ibpFamilyExactZeroQ[expression_] := TrueQ@Quiet@Check[
-  Module[{integrals = DeleteDuplicates@Cases[expression, _IBPIntegralIR, {0, Infinity}]},
+  Module[{integrals = DeleteDuplicates@Cases[expression, _FamilyIntegral, {0, Infinity}]},
     If[integrals =!= {} && PolynomialQ[expression, integrals],
       AllTrue[Last /@ CoefficientRules[expression, integrals], identicallyZeroQ],
       identicallyZeroQ[expression]]],
@@ -288,16 +288,12 @@ ibpFamilyParameterizeDependentTerms[
       pairCache, SameQ[#1["Pair"], pair] &, Missing["NotFound"]
     ];
     If[MissingQ[cacheEntry],
-      parameter = Unique["EFTrix`Private`ibpy$", {Temporary}];
+      parameter = executionSymbol["ibpy"];
       problemPolynomial = Expand[
         parameter records[[s, "ProblemPolynomial"]] +
           (1 - parameter) records[[j, "ProblemPolynomial"]]
       ];
       newRecord = <|
-        "SourceBase" -> Missing["FeynmanParameterized"],
-        "SourceBases" -> {},
-        "NormalizationFactor" -> 1,
-        "NormalizationFactors" -> {},
         "UPolynomial" -> Expand[
           parameter records[[s, "UPolynomial"]] +
             (1 - parameter) records[[j, "UPolynomial"]]
@@ -332,15 +328,10 @@ ibpFamilyParameterizeDependentTerms[
       Missing["NotFound"]
     ];
     If[MissingQ[markerEntry],
-      marker = Unique["EFTrix`Private`ibpParameterMarker$", {Temporary}];
+      marker = executionSymbol["ibpParameterMarker"];
       binding = <|
         "Variables" -> {parameter}, "Domains" -> {{0, 1}},
-        "Properties" -> <|
-          "VariableDimensions" -> {0}, "Measure" -> "Lebesgue",
-          "ConvergenceConditions" -> {Re[qs] > 0, Re[qj] > 0},
-          "AnalyticContinuation" ->
-            "MeromorphicContinuationFromConvergenceDomain"
-        |>
+        "Properties" -> <|"ConvergenceConditions" -> {Re[qs] > 0, Re[qj] > 0}|>
       |>;
       markerEntry = <|
         "Marker" -> marker, "Parameter" -> parameter,
@@ -630,57 +621,18 @@ ibpFamilyMonomialBasis[
 ];
 
 ibpFamilyDecomposeDenominators[
-  loopIntegrand_, loopSpec_, loopSymbolSpec_, externalRecords_List,
-  uVariables_List, denominatorRecords_List, scalarRules_List,
-  componentMarkers_List
+  scalarInputs_List,uVariables_List,denominatorRecords_List,coordinates_Association
 ] := Module[
-  {formalDenominators, formalScalars, integrands, laurents,
-   parsedTerms, failure,
-   termDecompositions, finalTerms, groups,
-   subfamilies,
-   branchConditions, uCount, records, symbolicMarkers,
-   markerVariables, denominatorCount, symbolicVector,
-   parameterization},
-  uCount = Length[uVariables];
-  denominatorCount = Length[denominatorRecords];
-  formalDenominators = Array[
-    Unique["EFTrix`Private`ibpDependentDenominator$", {Temporary}] &,
-    denominatorCount
-  ];
-  symbolicMarkers = Flatten@MapIndexed[
-    Function[{record, index},
-      Join[#, <|
-        "RecordIndex" -> First[index]
-      |>] & /@ Lookup[record, "SymbolicSources", {}]
-    ],
-    denominatorRecords
-  ];
-  markerVariables = Array[
-    Unique["EFTrix`Private`ibpSymbolicPower$", {Temporary}] &,
-    Length[symbolicMarkers]
-  ];
-  symbolicMarkers = MapThread[
-    Join[#1, <|"Marker" -> #2|>] &,
-    {symbolicMarkers, markerVariables}
-  ];
-  integrands = If[ListQ[loopIntegrand], loopIntegrand, {loopIntegrand}];
-  formalScalars = Map[
-    loopScalarToCoordinates[
-      #, loopSpec, externalRecords, uVariables,
-      denominatorRecords, formalDenominators, symbolicMarkers
-    ] &,
-    integrands
-  ];
-  failure = SelectFirst[formalScalars, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure, Module]];
-  formalScalars = Map[
-    loopScalarCancelUnprescribedFactors[
-      #, uVariables, denominatorRecords, formalDenominators
-    ] &,
-    formalScalars
-  ];
-  failure = SelectFirst[formalScalars, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure, Module]];
+  {formalDenominators=coordinates["DenominatorVariables"],formalScalars=scalarInputs,
+   symbolicMarkers=coordinates["SymbolicMarkers"],componentMarkers=coordinates["ComponentMarkers"],
+   loopSymbolSpec=coordinates["LoopSymbols"],
+   externalRecords=(<|"BackendMomentum"->#|>&/@coordinates["ExternalMomenta"]),
+   scalarRules=coordinates["ScalarRules"],laurents,parsedTerms,failure,termDecompositions,
+   finalTerms,groups,subfamilies,branchConditions,uCount=Length[uVariables],records,
+   markerVariables,denominatorCount=Length[denominatorRecords],symbolicVector,parameterization},
+  markerVariables=Lookup[symbolicMarkers,"Marker",{}];
+  formalScalars=ibpFamilyCancelUnprescribedFactors[#,uVariables,denominatorRecords,formalDenominators]&/@formalScalars;
+  failure=SelectFirst[formalScalars,FailureQ,None];If[FailureQ[failure],Return[failure]];
   laurents = Map[
     polynomialLaurentDecomposition[
       #, Join[uVariables, formalDenominators, markerVariables]
@@ -709,10 +661,7 @@ ibpFamilyDecomposeDenominators[
         ];
         If[
           AnyTrue[uPowers, # < 0 &],
-          loopScalarInapplicable[
-            "IBPProjectionUntrackedScalarProductDenominator",
-            <|"Powers" -> uPowers|>
-          ],
+          Return[None,Module],
           <|
             "Coefficient" -> item[[2]],
             "UPowers" -> uPowers,
@@ -806,7 +755,7 @@ ibpFamilyCompleteCoordinates[
   {loopSymbols, loopCount, externalCount, count, denominatorCount, rows, rank,
    candidates, selected = {}, selectedRows, targetRank, row, newRank,
    polynomials, uPolynomials, prescriptions, cuts, affine, loopPairs},
-  loopSymbols = loopScalarLoopList[loopSymbolSpec];
+  loopSymbols = ibpLoopList[loopSymbolSpec];
   loopCount = Length[loopSymbols];
   externalCount = Length[externalRecords];
   count = Length[uVariables];
@@ -819,14 +768,14 @@ ibpFamilyCompleteCoordinates[
   rows = affine["Rows"];
   rank = If[rows === {}, 0, MatrixRank[rows]];
   If[rank < Length[rows], Return[None, Module]];
-  loopPairs = loopScalarLoopLoopPairs[loopCount];
+  loopPairs = ibpLoopPairs[loopCount];
   candidates = Join[
     Map[
       Function[pair,
         Module[{i, j, ii, jj, ij},
           i = pair[[1]];
           j = pair[[2]];
-          ii = loopScalarLoopLoopCoordinateIndex[i, i, loopCount];
+          ii = ibpLoopCoordinateIndex[i, i, loopCount];
           If[
             i === j,
             <|
@@ -834,8 +783,8 @@ ibpFamilyCompleteCoordinates[
               "UPolynomial" -> uVariables[[ii]],
               "Prescription" -> 0
             |>,
-            jj = loopScalarLoopLoopCoordinateIndex[j, j, loopCount];
-            ij = loopScalarLoopLoopCoordinateIndex[i, j, loopCount];
+            jj = ibpLoopCoordinateIndex[j, j, loopCount];
+            ij = ibpLoopCoordinateIndex[i, j, loopCount];
             <|
               "ProblemPolynomial" -> Expand[(loopSymbols[[i]] - loopSymbols[[j]])^2],
               "UPolynomial" -> Expand[
@@ -851,8 +800,8 @@ ibpFamilyCompleteCoordinates[
     Flatten@Table[
       With[
         {
-          ii = loopScalarLoopLoopCoordinateIndex[i, i, loopCount],
-          ie = loopScalarLoopExternalCoordinateIndex[
+          ii = ibpLoopCoordinateIndex[i, i, loopCount],
+          ie = ibpExternalCoordinateIndex[
             i, externalIndex, loopCount, externalCount
           ],
           externalMomentum = externalRecords[[externalIndex, "BackendMomentum"]],
@@ -927,7 +876,7 @@ ibpFamilyIntegralCombinations[
    normalizeCoefficient, integralCombination, rows, rowIndex, integralRows,
    coefficients, normalizedCoefficients, combinations, components, failure},
   zVariables = Array[
-    Unique["EFTrix`Private`ibpz$", {Temporary}] &,
+    executionSymbol["ibpz"] &,
     Length[familyData["UPolynomials"]]
   ];
   coordinateMap = polynomialAffineCoordinateMap[
@@ -964,7 +913,7 @@ ibpFamilyIntegralCombinations[
   ];
   integralCombination[row_List] := Module[{pairs},
     pairs = Function[{powers, coefficient},
-      {IBPIntegralIR[family, -powers], normalizedCoefficients[coefficient]}
+      {FamilyIntegral[family, -powers], normalizedCoefficients[coefficient]}
     ] @@@ row;
     pairs = Select[pairs, Last[#] =!= 0 &];
     (* A cut line with non-positive index carries (k^2)^n delta(k^2) with

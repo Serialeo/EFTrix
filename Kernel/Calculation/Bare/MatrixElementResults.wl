@@ -5,7 +5,7 @@ AssembleBareMatrixElementResult[reduction_BareIntegralReductionResult] := Module
   {data=reduction[[1]],bare,context},
   If[!AllTrue[data["Outcomes"],#[[2,"Kind"]]==="Value"&],
     Return[Failure["CompletedIntegralValuesRequired",<||>]]];
-  bare=bareMatrixElementFromValidatedData[bareReductionSourceData[data],
+  bare=bareMatrixElementFromEvaluations[
     integralReductionOutcomeEvaluation/@data["Outcomes"]];If[FailureQ[bare],Return[bare]];
   context=Join[KeyTake[data["Request"],{"LoopOrder"}],<|
     "Presentation"->KeyTake[data["Presentation"],{"Model","Source","Parameters","Symbols"}]|>];

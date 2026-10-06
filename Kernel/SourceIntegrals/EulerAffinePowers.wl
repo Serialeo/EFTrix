@@ -4,8 +4,9 @@
    original principal phase stays in the SINGLE factor C^power. No signed
    or complex factor is separately raised to that power.
    The finite numerator is combined at common endpoints before integration.
-   The Gauss/Appell identities (DLMF 15.6.1, 16.15.1), or their normalized
-   multivariate Euler form, continue the origin germ along real z_j<1. *)
+   The Gauss/Appell identities (DLMF 15.6.1, 16.15.1) continue the origin
+   germ along real z_j<1. More than two affine factors have no standard
+   closed form; such an integral is not evaluated here. *)
 ClearAll[sourceEulerAffinePowerData,sourceEulerAffinePowerForm,sourceEulerAffineGermQ,
   sourceEulerAffineProducts];
 
@@ -104,8 +105,7 @@ sourceEulerAffinePowerForm[expression_,coordinate_,conditions_] := Module[
     value*=Switch[n,0,1/Gamma[alpha+beta],
       1,Hypergeometric2F1Regularized[First[powers],alpha,alpha+beta,First[arguments]],
       2,AppellF1[alpha,Sequence@@powers,alpha+beta,Sequence@@arguments]/Gamma[alpha+beta],
-      _,SrivastavaDaoust[Prepend[MapThread[List,{powers,IdentityMatrix[n]}],{alpha,ConstantArray[1,n]}],
-        {{alpha+beta,ConstantArray[1,n]}},arguments,{ConstantArray[0,n],IdentityMatrix[n]}]/Gamma[alpha+beta]];
+      _,Return[None,Module]];
     AppendTo[values,value],{record,normalized}];
   <|"Expression"->Total[values],"ConvergenceDomain"->domain|>
 ];

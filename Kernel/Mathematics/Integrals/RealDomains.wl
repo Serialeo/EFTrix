@@ -54,7 +54,7 @@ integralConeCoordinates[expression_,variables:{_,_},domains_List,conditions_] :=
         Max[Total/@(First/@CoefficientRules[linear,variables])]=!=1,Continue[]];
     {a,b}=Coefficient[linear,#]&/@variables;
     If[!TrueQ[Refine[Element[{a,b},Reals]&&a!=0&&b!=0,conditions]],Continue[]];
-    total=Unique["totalCoordinate$",{Temporary}];fraction=Unique["fractionCoordinate$",{Temporary}];
+    total=executionSymbol["totalCoordinate"];fraction=executionSymbol["fractionCoordinate"];
     rules=Thread[variables->{total fraction/a,total(1-fraction)/b}];
     scope=conditions&&total>0&&Element[fraction,Reals];
     kernel=(expression/.rules)/.{HeavisideTheta[v_]:>HeavisideTheta[Factor[v]],
@@ -131,7 +131,7 @@ integralAffineParameters[expression_,arguments_List,variable_Symbol,domain_List,
     If[NumberQ[v],Return[v]];
     Do[ratio=Cancel[v/values[[i]]];
       If[MatchQ[ratio,_Integer|_Rational],Return[ratio symbols[[i]],Module]],{i,Length[values]}];
-    AppendTo[values,v];AppendTo[symbols,Unique["affineCoefficient$",{Temporary}]];Last[symbols]
+    AppendTo[values,v];AppendTo[symbols,executionSymbol["affineCoefficient"]];Last[symbols]
   ];
   polynomial[value_] := If[PolynomialQ[value,variable]&&Exponent[value,variable]<=1,
     coefficient[Coefficient[value,variable,0]]+variable coefficient[Coefficient[value,variable,1]],value];
@@ -272,7 +272,7 @@ integralCellCoordinates[cell_,variables_List,conditions_] := Module[
   {domains=integralCellIntervals[cell,variables,conditions],rules={},coordinates,
    jacobian=1,cube=True,a,b,width},
   If[domains===None || !FreeQ[domains,_DirectedInfinity],Return[None]];
-  coordinates=Table[Unique["cellCoordinate$",{Temporary}],Length[variables]];
+  coordinates=Table[executionSymbol["cellCoordinate"],Length[variables]];
   Do[
     {a,b}=domains[[i]]/.rules;width=Together[b-a];
     AppendTo[rules,variables[[i]]->a+width coordinates[[i]]];
@@ -280,44 +280,6 @@ integralCellCoordinates[cell_,variables_List,conditions_] := Module[
     {i,Length[variables]}];
   <|"Coordinates"->coordinates,"Rules"->rules,
     "Jacobian"->Factor[jacobian],"Interior"->cube|>
-];
-
-(* A rational special-function argument with a pole at a finite endpoint
-   becomes polynomial after the corresponding projective coordinate change.
-   Only this one coordinate changes; outer variables remain parameters.
-   Both orientations use the positive Jacobian on the positive real axis. *)
-ClearAll[integralProjectiveCoordinate];
-integralProjectiveCoordinate[expression_,variable_Symbol,{lower_,upper_},conditions_] := Module[
-  {arguments,argument,numerator,denominator,endpoint=None,coordinate,rule,jacobian,kernel},
-  If[!FreeQ[{lower,upper},variable|_DirectedInfinity] ||
-      !FreeQ[expression,_DiracDelta|_Derivative] ||
-      !TrueQ[Refine[Element[{lower,upper},Reals]&&lower<upper,conditions]],Return[None]];
-  arguments=DeleteDuplicates@Flatten[Cases[expression,
-    head_Symbol[args___] /; !MemberQ[{Plus,Times,Power},head] &&
-      MemberQ[Attributes[head],NumericFunction] :> {args},{0,Infinity}],1];
-  arguments=Join[arguments,Cases[expression,HoldPattern[Power[E,argument_]]:>argument,{0,Infinity}]];
-  (* A rational endpoint pole can be inside an algebraic power, e.g. a
-     Bessel or Fourier argument Sqrt[x/(1-x)]. The same exact projective
-     coordinate removes that pole without expanding the special function. *)
-  arguments=DeleteDuplicates@Join[arguments,Cases[arguments,
-    HoldPattern[Power[base_,power_]] /; FreeQ[power,variable] && !FreeQ[base,variable] :> base,
-    {0,Infinity}]];
-  Do[
-    If[FreeQ[argument,variable],Continue[]];
-    {numerator,denominator}=Through[{Numerator,Denominator}[Together[argument]]];
-    If[!PolynomialQ[numerator,variable] || !PolynomialQ[denominator,variable] ||
-        Exponent[numerator,variable]>1 || Exponent[denominator,variable]=!=1,Continue[]];
-    endpoint=SelectFirst[{lower,upper},
-      TrueQ[Refine[(denominator/.variable->#)==0 &&
-        (numerator/.variable->#)!=0,conditions]]&,None];
-    If[endpoint=!=None,Break[]],{argument,arguments}];
-  If[endpoint===None,Return[None]];
-  coordinate=Unique["projectiveCoordinate$",{Temporary}];
-  rule=variable->If[endpoint===lower,
-    (lower coordinate+upper)/(1+coordinate),(upper coordinate+lower)/(1+coordinate)];
-  jacobian=(upper-lower)/(1+coordinate)^2;
-  kernel=FullSimplify[jacobian (expression/.rule),Assumptions->conditions&&coordinate>0];
-  {kernel,coordinate,{0,Infinity}}
 ];
 
 (* Conditions of values cannot be made true by adding them as assumptions.
@@ -356,9 +318,8 @@ analyticConditionalData[expression_] := Module[{parts,used=False,guard,pieces,re
     rest=analyticConditionalData[If[Length[expression]===2,expression[[2]],0]];
     Return[{Piecewise[Take[#,2]&/@pieces,rest[[1]]],
       And@@Append[pieces[[All,3]],Implies[Not[used],rest[[2]]]]}]];
-  If[MemberQ[{EFTrix`IRDeclaredIntegral,Function,Inactive,Integrate,Sum,Product,Limit,
-      Inactive[Integrate],Inactive[Sum],Inactive[Product],Inactive[Limit],EFTrix`IRAlgebraSpace,EFTrix`IRTensor,EFTrix`IRMomentum,
-      EFTrix`IRExternalVector,EFTrix`IRScalarParameter},head],Return[{expression,True}]];
+  If[MemberQ[{EFTrix`ScalarIntegral,Function,Inactive,Integrate,Sum,Product,Limit,
+      Inactive[Integrate],Inactive[Sum],Inactive[Product],Inactive[Limit]},head],Return[{expression,True}]];
   If[AtomQ[expression],Return[{expression,True}]];
   parts=analyticConditionalData/@(List@@expression);
   {head@@(First/@parts),And@@(Last/@parts)}

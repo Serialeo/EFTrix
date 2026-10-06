@@ -130,11 +130,6 @@ scalarSupportIntegral[input_,variables_List,domains_List,conditions_,evaluate_] 
   coefficient value
 ];
 
-scalarIntegrate[expression_, variables_List, domains_List, conditions_, evaluate_] := Module[{scaled},
-  scaled = integralScalarDilation[Factor[expression], variables, domains, conditions];
-  scalarSupportIntegral[scaled[[1]], variables, scaled[[2]], conditions, evaluate]
-];
-
 (* Bound integrals and sums share one explicit evaluator per owned
    analytic request. A mathematical operation may return a smaller expression still
    containing integrals or sums; consume that actual expression, not the
@@ -191,7 +186,7 @@ analyticIteratorScope[kind_,iterators_List,assumptions_,expression_] := Module[
 analyticWithExactOperations[body_Function] := Module[
   {cache=<||>,coordinates=<||>,active=<||>,integralCache=<||>,integralActive=<||>,
    resolve,walk,evaluate,integrate,fail,tag},
-  tag=Unique["exactOperationFailure$",{Temporary}];
+  tag=executionSymbol["exactOperationFailure"];
   fail[value_] := Module[{failure},
     If[FailureQ[value],Throw[value,tag]];
     failure=FirstCase[value,item_Failure:>item,None,{0,Infinity}];
@@ -224,7 +219,7 @@ analyticWithExactOperations[body_Function] := Module[
     If[n===0 || AnyTrue[iterators,MatchQ[#,_Element]&],Return[operation]];
     pool={depth,n};
     If[!KeyExistsQ[coordinates,pool],AssociateTo[coordinates,
-      pool->Table[Unique["exactCoordinate$",{Temporary}],n]]];
+      pool->Table[executionSymbol["exactCoordinate"],n]]];
     variables=coordinates[pool];originalIterators=iterators;data=analyticOperationData[operation,variables];
     If[data===None,Return[operation]];
     {kernel,iterators,options}=data;

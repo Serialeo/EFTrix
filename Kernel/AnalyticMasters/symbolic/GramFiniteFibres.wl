@@ -175,7 +175,7 @@ ibpGramQuadraticFibre[gram_List,coordinates_List,power_,numerator_,
         !PolynomialQ[determinant,fibre] || Exponent[determinant,fibre]=!=2,Continue[]];
     q=Factor[-Coefficient[determinant,fibre,2]];b=Factor[Coefficient[determinant,fibre]/2];
     If[q===0 || !PolynomialQ[q,variable] || Exponent[q,variable]>1,Continue[]];
-    k=Factor[(q (determinant/.fibre->0)+b^2)/diagonal];
+    k=Factor[(q*(determinant/.fibre->0)+b^2)/diagonal];
     If[!PolynomialQ[k,variable] || Exponent[k,variable]>2,Continue[]];
     curvature=Factor[-Coefficient[k,variable,2]];
     If[!TrueQ[Refine[curvature>=0,conditions]],Continue[]];

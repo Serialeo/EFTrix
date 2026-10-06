@@ -16,7 +16,7 @@
    domain requires positive real parts of the numerator arguments.
    None: not of this form. *)
 
-ClearAll[eulerFactorStructure, eulerMellinBarnes, eulerMellinBarnesDimension,
+ClearAll[eulerFactorStructure, eulerMellinBarnes,
   eulerMellinBarnesAddFactor, eulerMellinBarnesIntegrate, eulerMellinBarnesCancel, eulerMellinBarnesLemmas,
   eulerMellinBarnesChengWu, eulerMellinBarnesContourDomain, eulerMellinBarnesGauss,
   eulerMellinBarnesDirichlet];
@@ -154,11 +154,11 @@ eulerMellinBarnes[data_Association] := Module[{candidates,r},
    Resolve does not silently restrict those parameters to the real axis. *)
 eulerMellinBarnesContourDomain[arguments_List,variables_List,conditions_] := Module[
   {contour,domain,parts,parameters,rules},
-  contour=Table[Unique["EFTrix`Private`contour$",{Temporary}],Length[variables]];
+  contour=Table[executionSymbol["contour"],Length[variables]];
   domain=Refine[(conditions && And@@Thread[(Re /@ arguments)>0])/.
     Thread[variables->contour],Element[contour,Reals]];
   parts=DeleteDuplicates@Cases[domain,_Re|_Im,Infinity];
-  parameters=Table[Unique["EFTrix`Private`realParameter$",{Temporary}],Length[parts]];
+  parameters=Table[executionSymbol["realParameter"],Length[parts]];
   rules=Thread[parts->parameters];
   domain=domain/.rules;
   domain=If[contour==={},Reduce[domain,{},Reals],
@@ -176,7 +176,7 @@ eulerMellinBarnesChengWu[data_Association] := Module[
   If[xi=!={},integrand=integrand/.Last[xi]->1];
   variables = If[xi==={},{},Most[xi]];
   If[fraction =!= None,
-    t = Unique["EFTrix`Private`eulerFraction$", {Temporary}];
+    t = executionSymbol["eulerFraction"];
     integrand = (integrand /. First[fraction] -> fraction[[2]] + (fraction[[3]] - fraction[[2]]) t/(1 + t)) *
       (fraction[[3]] - fraction[[2]])/(1 + t)^2;
     AppendTo[variables, t];
@@ -291,7 +291,7 @@ eulerMellinBarnesIntegrate[order_List, initial_Association, assumptions_] := Mod
         If[Length[t] === 1,
           w += t[[1, 1]] e;
           state = eulerMellinBarnesAddFactor[state, t[[1, 2]], e, rest, assumptions],
-          split = Table[Unique["EFTrix`Private`barnes$", {Temporary}], Length[t] - 1];
+          split = Table[executionSymbol["barnes"], Length[t] - 1];
           state["Variables"] = Join[state["Variables"], split];
           state["Numerator"] = Join[state["Numerator"], -split, {-e + Total[split]}];
           state["Denominator"] = Append[state["Denominator"], -e];
@@ -373,5 +373,3 @@ eulerMellinBarnesLemmas[initial_Association,assumptions_:True] := Module[{state 
       {z, unit}]];
   state
 ];
-
-eulerMellinBarnesDimension[data_Association] := Length[data["Variables"]];

@@ -12,17 +12,7 @@ analyticConditionList[conditions_] := DeleteCases[DeleteDuplicates@FixedPoint[
 analyticDomainCondition[conditions_] := Block[{$Assumptions=True},
   Simplify[analyticDomainScalar[LogicalExpand[And@@analyticConditionList[conditions]]]]];
 
-(* Scalar notation changes must not rewrite the declarations inside an
-   invariant: a space's metadata is part of that invariant's identity. *)
-analyticDomainScalar[value : (_IRScalarProduct | _IRAlgebraSpace | _IRMomentum |
-    _IRExternalVector | _IRScalarParameter | _IRTensor)] := value;
-analyticDomainScalar[IRScalar[value_]] := value;
-analyticDomainScalar[IRSum[values_List]] := Total[analyticDomainScalar /@ values];
-analyticDomainScalar[IRProduct[values_List]] := Times @@ (analyticDomainScalar /@ values);
-analyticDomainScalar[IRPower[base_,power_]] := analyticDomainScalar[base]^analyticDomainScalar[power];
-analyticDomainScalar[IRAbs[value_]] := Abs[analyticDomainScalar[value]];
-analyticDomainScalar[value_?AtomQ] := value;
-analyticDomainScalar[value_] := Map[analyticDomainScalar,value];
+analyticDomainScalar[value_] := value;
 
 analyticDomainConsistentQ[conditions_] := analyticDomainCondition[conditions]=!=False;
 
@@ -101,7 +91,7 @@ analyticIntegralKernel[expression_,variables_List,domains_List,assumptions_] := 
     Return[{data[[1]],Refine[data[[2]],assumptions]}]];
   If[Length[variables]=!=Length[domains] || !MatchQ[domains,{{_,_}...}],
     Return[Failure["AnalyticIntegralDomainRequired",<||>]]];
-  closed=!FreeQ[data[[1]],_DiracDelta|_IRDelta|_IROnShellDelta|_IRPlusDistribution|_Derivative];
+  closed=!FreeQ[data[[1]],_DiracDelta|_Derivative];
   validity=data[[2]];
   free=And@@Select[analyticConditionList[validity],FreeQ[#,Alternatives@@variables]&];
   If[!closed,support=analyticKernelSupport[data[[1]],variables,assumptions&&free]];
@@ -115,7 +105,7 @@ analyticIntegralKernel[expression_,variables_List,domains_List,assumptions_] := 
     offset=Max[Prepend[Cases[{expression,domains,assumptions},
       integralDomainCoordinate[i_Integer]:>i,Infinity],0]];
     bound=Array[integralDomainCoordinate,Length[variables],offset+1];
-    renamed=integralRenameDeclared[IRDeclaredIntegral[variables,domains,validity,<||>],bound];
+    renamed=integralRenameDeclared[ScalarIntegral[variables,domains,validity,<||>],bound];
     intervals=renamed[[2]];validity=renamed[[3]];
     support=integralRenameBound[support,Thread[variables->bound]]];
   scope=And@@MapThread[integralIntervalScope[#1,#2,closed]&,{bound,intervals}];

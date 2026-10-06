@@ -28,7 +28,6 @@ ClearAll[
   momentumBranchSourceID,
   momentumBranchRouting,
   momentumInsertionPosition,
-  momentumCutSum,
   momentumNegativeCutSum,
   momentumSourceRouting
 ];
@@ -461,7 +460,6 @@ momentumInsertionPosition[
   OperatorInsertion[_, data_Association]
 ] := data["Position"];
 
-momentumCutSum[cutMomenta_List] := IRSum[cutMomenta];
 
 momentumNegativeCutSum[cutMomenta_List] := Map[
   IRProduct[{IRScalar[-1], #}] &,
@@ -478,7 +476,7 @@ momentumSourceRouting[
   antiTPosition = momentumInsertionPosition[
     contractData["AntiTInsertion"]
   ];
-  transfer = momentumCutSum[cutMomenta];
+  transfer = IRSum[cutMomenta];
   displacement = IRPositionDifference[antiTPosition, tPosition];
   SourceMomentumRouting[
     "PositionSpace",
@@ -507,7 +505,7 @@ momentumSourceRouting[
   cutMomenta_List
 ] := Module[
   {transfer, difference},
-  transfer = momentumCutSum[cutMomenta];
+  transfer = IRSum[cutMomenta];
   difference = IRSum@Join[
     {modeData["Momentum"]},
     momentumNegativeCutSum[cutMomenta]

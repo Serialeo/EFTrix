@@ -33,9 +33,9 @@ sourceEndpointEulerRationalRecords[expression_,coordinate_] := Module[
 ];
 
 sourceEndpointEulerNormalize[records_List,conditions_] := Module[
-  {coordinate=Unique["sourceEndpointCoordinate$",{Temporary}],endpoint,groups,shifts,
+  {coordinate=executionSymbol["sourceEndpointCoordinate"],endpoint,groups,shifts,
    offsets,alpha,beta,polynomial,left,right,result={}},
-  endpoint=Unique["sourceEndpointDistance$",{Temporary}];
+  endpoint=executionSymbol["sourceEndpointDistance"];
   groups=Gather[records,AllTrue[Together/@(Lookup[#1,{"Alpha","Beta"}]-
     Lookup[#2,{"Alpha","Beta"}]),IntegerQ]&];
   Do[

@@ -6,7 +6,6 @@ ClearAll[
   phaseSpaceDomainExpression,
   phaseSpaceVariablesForMomenta,
   phaseSpaceAlgebraSpaceDimension,
-  phaseSpaceDimensionEquivalentQ,
   phaseSpaceUnparameterizedData,
   phaseSpaceLinearScalarQ,
   phaseSpacePropagatorPowerQ,
@@ -21,10 +20,7 @@ ClearAll[
   phaseSpaceScalarProductTerm,
   phaseSpaceCombineMomenta,
   phaseSpaceInsertOuterMomenta,
-  phaseSpaceOuterMomentumData,
-  phaseSpaceProduct,
-  phaseSpaceLinearCoefficient,
-  PhaseSpaceLinearCoefficient
+  phaseSpaceOuterMomentumData
 ];
 
 phaseSpaceLightConeBasisData[basis_Association] := Module[
@@ -155,16 +151,6 @@ phaseSpaceAlgebraSpaceDimension[space_IRAlgebraSpace] :=
 
 phaseSpaceAlgebraSpaceDimension[_] := Missing["NotSpecified"];
 
-phaseSpaceDimensionEquivalentQ[space_, dimension_] := Module[
-  {spaceDimension, left, right},
-  spaceDimension = phaseSpaceAlgebraSpaceDimension[space];
-  If[MissingQ[spaceDimension], Return[False]];
-  left = coefficientDomainToOrdinary[spaceDimension];
-  right = coefficientDomainToOrdinary[dimension];
-  ! MissingQ[left] && ! MissingQ[right] &&
-    TrueQ[Together[left - right] === 0]
-];
-
 phaseSpaceUnparameterizedData[data_Association] := Module[
   {domain, constraints, support, status, basis, positiveDirections},
   domain = phaseSpaceDomainExpression[data["Expression"], data];
@@ -198,9 +184,6 @@ phaseSpaceUnparameterizedData[data_Association] := Module[
    exactly as 1 = Integral d^D P_S delta^D(P_S - sum S) and integrated against
    one unobserved member of S.  The remaining cut momenta stay covariant family
    lines.  Nothing is parameterized here. *)
-(* A non-integer power of one propagator-like scalar (a single linear
-   scalar product or denominator, up to a cut-free factor) is a family line
-   with a symbolic base power; it does not by itself make a momentum outer. *)
 (* v.x with one fixed vector v, or a sum of such terms with the same v,
    plus cut-free constants: an affine linear propagator. *)
 phaseSpaceLinearScalarQ[expression_, cuts_List] := Module[{terms, vectors},
@@ -242,7 +225,7 @@ phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
 (* The cut momenta of one momentum-valued argument; a combination with unequal
    coefficients is not a total momentum and is reported. *)
 phaseSpaceOuterCombination[argument_, cuts_List] := Module[{terms, cutTerms},
-  terms = loopScalarVectorTerms[argument, cuts];
+  terms = physicalVectorTerms[argument, cuts];
   If[FailureQ[terms], Return[terms]];
   cutTerms = Select[terms, MemberQ[cuts, #[[1]]] &];
   Which[
@@ -389,8 +372,6 @@ phaseSpaceInsertOuterMomenta[data_Association, expression_, combinations_List] :
       "OuterMomenta" -> Join[Lookup[transfers, "Momentum", {}], singles]|>]
 ];
 
-(* Collect like momenta in every sum that is a linear combination of momenta,
-   so that eliminated momenta cancel literally as well as mathematically. *)
 (* Linear momentum terms {momentum, coefficient} of a momentum combination. *)
 phaseSpaceMomentumTerms[momentum_IRMomentum] := {{momentum, 1}};
 phaseSpaceMomentumTerms[IRProduct[{IRScalar[c_], x_}]] :=
@@ -463,58 +444,3 @@ phaseSpaceOuterMomentumData[data_Association] := Module[
     If[FailureQ[inserted], inserted, phaseSpaceUnparameterizedData[inserted]]]],
     groups]
 ];
-
-(* Extract coefficients of linear momentum expressions. *)
-
-phaseSpaceProduct[factors_List] := canonicalizeIR[
-  IRProduct[DeleteCases[
-    Flatten[Replace[factors, IRProduct[x_List] :> x, {1}], 1],
-    IRScalar[1]
-  ]]
-];
-
-phaseSpaceLinearCoefficient[expression_, variable_] := Which[
-  SameQ[expression, variable],
-    IRScalar[1],
-  SameQ[expression, IRScalar[0]],
-    IRScalar[0],
-  FreeQ[expression, variable],
-    IRScalar[0],
-  Head[expression] === IRSum,
-    Module[{coefficients},
-      coefficients = phaseSpaceLinearCoefficient[#, variable] & /@
-        expression[[1]];
-      If[
-        MemberQ[coefficients, $Failed],
-        $Failed,
-        canonicalizeIR[IRSum[coefficients]]
-      ]
-    ],
-  Head[expression] === IRProduct,
-    Module[{factors, positions, coefficient},
-      factors = expression[[1]];
-      positions = Flatten@Position[
-        factors,
-        factor_ /; ! FreeQ[factor, variable],
-        {1}
-      ];
-      If[Length[positions] =!= 1, Return[$Failed]];
-      coefficient = phaseSpaceLinearCoefficient[
-        factors[[First[positions]]],
-        variable
-      ];
-      If[
-        coefficient === $Failed,
-        $Failed,
-        phaseSpaceProduct[{
-          IRProduct[Delete[factors, First[positions]]],
-          coefficient
-        }]
-      ]
-    ],
-  True,
-    $Failed
-];
-
-PhaseSpaceLinearCoefficient[expression_, variable_] :=
-  phaseSpaceLinearCoefficient[expression, variable];

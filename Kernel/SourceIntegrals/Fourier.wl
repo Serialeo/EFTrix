@@ -71,9 +71,9 @@ sourceFourierSupportReduce[expression_,variables_List,assumptions_] := Module[
 sourceFourierChart[expression_,variables_List,domains_List,assumptions_] := Module[
   {pair=analyticConditionalData[expression],body,conditions,phases,phase,phi,c,
    weights,equations={},degree,conditionDegree,h,solution,free,a,position,
-   scope,rest,branches,sign,margin=Unique["fourierFrequencyMargin$",{Temporary}],
+   scope,rest,branches,sign,margin=executionSymbol["fourierFrequencyMargin"],
    separation,value,supportScope,relevant,proofConditions,
-   tag=Unique["fourierForm$",{Temporary}]},
+   tag=executionSymbol["fourierForm"]},
   WithCleanup[
   If[Length[variables]=!=Length[domains] || variables==={} ||
       !FreeQ[domains,Alternatives@@variables],Return[None]];
@@ -105,7 +105,7 @@ sourceFourierChart[expression_,variables_List,domains_List,assumptions_] := Modu
     Block[{$Assumptions=True},Resolve[Exists[t,t>0&&ForAll[v,Implies[s,f>=t]]],Reals]]];
   If[!TrueQ[FullSimplify[separation,Assumptions->assumptions]],Return[None]];
   body=body/Power[E,phase];
-  weights=Table[Unique["fourierWeight$",{Temporary}],Length[variables]];
+  weights=Table[executionSymbol["fourierWeight"],Length[variables]];
   conditionDegree[condition_] := Switch[Head[condition],
     And|Or,Scan[conditionDegree,List@@condition],
     Element,Null,
@@ -134,11 +134,7 @@ sourceFourierChart[expression_,variables_List,domains_List,assumptions_] := Modu
       Piecewise,Scan[conditionDegree,Last/@First[e]];
         ds=degree/@DeleteCases[Join[First/@First[e],If[Length[e]===2,{Last[e]},{}]],0];
         If[ds==={},0,equations=Join[equations,Thread[Rest[ds]==First[ds]]];First[ds]],
-      EFTrix`SrivastavaDaoust,
-        If[!FreeQ[Take[e,2],Alternatives@@variables],Throw[None,tag]];
-        equations=Join[equations,Thread[(degree/@e[[3]])==0]];
-        Scan[degree,Cases[e[[4]],Sign[arg_]:>arg,Infinity]];0,
-      EFTrix`GammaNormalizedMeijerG,
+      GammaNormalizedMeijerG,
         If[!FreeQ[e[[{1,2,4}]],Alternatives@@variables],Throw[None,tag]];
         AppendTo[equations,degree[e[[3]]]==0];degree[e[[5]]];0,
       Hypergeometric2F1|Hypergeometric2F1Regularized|HypergeometricPFQ|MeijerG,

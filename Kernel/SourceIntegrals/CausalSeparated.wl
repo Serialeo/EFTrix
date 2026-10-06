@@ -5,20 +5,19 @@
    before their values are multiplied, including when one value is zero. *)
 ClearAll[sourceCausalSeparatedIntegral];
 
-sourceCausalSeparatedIntegral[original_IRDeclaredIntegral,conditions_] :=
+sourceCausalSeparatedIntegral[original_ScalarIntegral,conditions_] :=
  Block[{$Assumptions=True},Module[
   {integral=original,variables,properties,poles,native,pair,body,factors,dependencies,
    markers,bases,edges,groups,constant,parts={},positions,selected,used,part,chart,convergence,limitDomain,parameters},
   properties=integral[[4]];
-  If[Lookup[properties,"Measure",None]=!="Lebesgue"||Length[integral[[1]]]<4||
+  If[Length[integral[[1]]]<4||
       integral[[2]]=!=ConstantArray[{-Infinity,Infinity},Length[integral[[1]]]]||
-      !FreeQ[integral[[3]],_IRDeclaredIntegral|_IROnShellDelta|_IRDelta|_DiracDelta|
-        _Derivative|_IRPlusDistribution|_Hypergeometric2F1|_AppellF1|_KampeDeFeriet|_SrivastavaDaoust],Return[None]];
-  variables=Table[Unique["EFTrix`Private`separatedCoordinate$",{Temporary}],Length[integral[[1]]]];
+      !FreeQ[integral[[3]],_ScalarIntegral|_DiracDelta|_Derivative|
+        _Hypergeometric2F1|_AppellF1|_KampeDeFeriet],Return[None]];
+  variables=Table[executionSymbol["separatedCoordinate"],Length[integral[[1]]]];
   integral=integralRenameDeclared[integral,variables];
   poles=DeleteDuplicates@Cases[integral[[3]],
-    pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|_IRTensor)/;
-      !FreeQ[pole,IRPolePrescription[sign_]/;sign=!=0]:>pole,{0,Infinity}];
+    pole:_BoundaryValuePower/;pole[[3]]=!=0:>pole,{0,Infinity}];
   If[poles==={},Return[None]];
   native=sourceCausalConeNative[integral[[3]],variables,poles,conditions,integral[[2]]];
   If[!AssociationQ[native],Return[native]];

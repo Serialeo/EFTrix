@@ -2,83 +2,57 @@
    before any remaining momentum integration. Causal factors independent of
    this coordinate remain exactly as declared. No boundary limit or exchange
    of integrations is used. *)
-ClearAll[sourceScalarShellPolynomialQ,sourceScalarShellFactors,sourceScalarShellFactor,
+ClearAll[sourceScalarShellFactors,sourceScalarShellFactor,
   sourceScalarShellRegularCoefficient,sourceScalarShellIntegral,
   sourceScalarDeltaPowerOrders,sourceScalarDeltaTermDomain,sourceScalarDeltaZeroIntegral];
 
-sourceScalarShellPolynomialQ[expression_,variable_] := If[FreeQ[expression,variable],True,
-  Switch[Head[expression],
-    IRScalar,PolynomialQ[expression[[1]],variable],
-    IRSum|IRProduct,AllTrue[expression[[1]],sourceScalarShellPolynomialQ[#,variable]&],
-    IRPower,With[{power=coefficientDomainToOrdinary[expression[[2]]]},
-      IntegerQ[power]&&power>=0&&sourceScalarShellPolynomialQ[expression[[1]],variable]],
-    _,False]];
-
-(* Factor only the finite sum/product syntax of the density. Distributions
-   stored in tensor declarations or other metadata are not factors. *)
-sourceScalarShellFactors[shell_IROnShellDelta] := {shell};
-sourceScalarShellFactors[IRProduct[factors_List]] :=
-  Union@@(sourceScalarShellFactors/@factors);
-sourceScalarShellFactors[IRSum[terms_List]] := If[terms==={}, {},
-  Fold[Intersection,sourceScalarShellFactors[First[terms]],sourceScalarShellFactors/@Rest[terms]]];
+sourceScalarShellFactors[shell:DiracDelta[_]] := {shell};
+sourceScalarShellFactors[expression_Times] := Union@@(sourceScalarShellFactors/@(List@@expression));
+sourceScalarShellFactors[expression_Plus] := Intersection@@(sourceScalarShellFactors/@(List@@expression));
 sourceScalarShellFactors[_] := {};
-
 sourceScalarShellFactor[expression_,shell_] := Module[{children,count},
-  If[expression===shell,Return[{1,IRScalar[1]}]];
+  If[expression===shell,Return[{1,1}]];
   Switch[Head[expression],
-    IRProduct,
-      children=sourceScalarShellFactor[#,shell]&/@expression[[1]];
-      count=Total[First/@children];
-      {count,canonicalizeIRProduct[Last/@children]},
-    IRSum,
-      children=sourceScalarShellFactor[#,shell]&/@expression[[1]];
-      If[children=!={}&&AllTrue[children,First[#]===1&],
-        {1,canonicalizeIRSum[Last/@children]},{0,expression}],
+    Times,children=sourceScalarShellFactor[#,shell]&/@(List@@expression);
+      {Total[First/@children],Times@@(Last/@children)},
+    Plus,children=sourceScalarShellFactor[#,shell]&/@(List@@expression);
+      If[AllTrue[children,First[#]===1&],{1,Total[Last/@children]},{0,expression}],
     _,{0,expression}]
 ];
-
 sourceScalarShellRegularCoefficient[expression_,variable_,rules_List,scope_] := Module[
   {children,value,argument,sign,power},
   If[FreeQ[expression,variable],Return[<|"Expression"->expression,"SupportRules"->{}|>]];
   Switch[Head[expression],
-    IRTheta,
-      argument=ReduceLorentzAlgebraIR[expression[[1]]];
-      If[!MatchQ[argument,IRScalar[_]],Return[None]];
-      sign=sourceEulerRealSign[argument[[1]]/.rules,scope];
-      If[sign===0,Return[None]];
-      value=IRScalar[If[sign===1,1,0]];
+    HeavisideTheta,
+      If[Length[expression]=!=1,Return[None]];
+      argument=First[expression];sign=sourceEulerRealSign[argument/.rules,scope];
+      If[sign===0,Return[None]];value=If[sign===1,1,0];
       <|"Expression"->value,"SupportRules"->{expression->value}|>,
-    IRSum|IRProduct,
-      children=sourceScalarShellRegularCoefficient[#,variable,rules,scope]&/@expression[[1]];
+    Plus|Times,
+      children=sourceScalarShellRegularCoefficient[#,variable,rules,scope]&/@(List@@expression);
       If[!AllTrue[children,AssociationQ],Return[None]];
-      value=If[Head[expression]===IRSum,canonicalizeIRSum[Lookup[children,"Expression"]],
-        canonicalizeIRProduct[Lookup[children,"Expression"]]];
+      value=Head[expression]@@Lookup[children,"Expression"];
       <|"Expression"->value,"SupportRules"->Flatten[Lookup[children,"SupportRules"],1]|>,
-    IRPower,
-      power=coefficientDomainToOrdinary[expression[[2]]];
-      If[!IntegerQ[power]||power<0,Return[None]];
+    Power,
+      power=expression[[2]];If[!IntegerQ[power]||power<0,Return[None]];
       value=sourceScalarShellRegularCoefficient[expression[[1]],variable,rules,scope];
-      If[!AssociationQ[value],Return[None]];
-      Append[value,"Expression"->canonicalizeIR[IRPower[value["Expression"],expression[[2]]]]],
-    _,If[sourceScalarShellPolynomialQ[expression,variable],
-      <|"Expression"->expression,"SupportRules"->{}|>,None]]
+      If[!AssociationQ[value],Return[None]];Append[value,"Expression"->value["Expression"]^power],
+    _,If[PolynomialQ[expression,variable],<|"Expression"->expression,"SupportRules"->{}|>,None]]
 ];
 
-sourceScalarShellIntegral[integral_IRDeclaredIntegral,conditions_] := Block[{$Assumptions=True},Module[
+sourceScalarShellIntegral[integral_ScalarIntegral,conditions_] := Block[{$Assumptions=True},Module[
   {variables=integral[[1]],domains=integral[[2]],properties=integral[[4]],body,
    shells,poles,scope,spaces,base,polynomial,coefficients,slope,root,
    variable,position,coefficient,regular,rules,
-   supportRules,updatedProperties,updatedVariables,updatedDomains,value,definitions},
-  If[Lookup[properties,"Measure",None]=!="Lebesgue" ||
-      !MatchQ[variables,{__Symbol}],Return[None]];
-  If[FreeQ[integral[[3]],_IROnShellDelta],Return[None]];
-  body=canonicalizeIR[integral[[3]]];
+   supportRules,updatedProperties,updatedVariables,updatedDomains,value},
+  If[!MatchQ[variables,{__Symbol}],Return[None]];
+  If[FreeQ[integral[[3]],_DiracDelta],Return[None]];
+  body=integral[[3]];
   shells=sourceScalarShellFactors[body];
   If[shells==={},Return[None]];
   poles=DeleteDuplicates@Cases[body,
-    pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|_IRTensor)/;
-      !FreeQ[pole,IRPolePrescription[s_]/;s=!=0]:>pole,{0,Infinity}];
-  scope=wolframScalarNative[conditions]&&Element[variables,Reals];
+    pole_BoundaryValuePower/;pole[[3]]=!=0:>pole,{0,Infinity}];
+  scope=conditions&&Element[variables,Reals];
   Do[
     variable=variables[[position]];
     If[domains[[position]]=!={-Infinity,Infinity} || !FreeQ[domains,variable] ||
@@ -87,14 +61,7 @@ sourceScalarShellIntegral[integral_IRDeclaredIntegral,conditions_] := Block[{$As
       If[FreeQ[shell,variable],Continue[]];
       coefficient=sourceScalarShellFactor[body,shell];
       If[First[coefficient]=!=1,Continue[]];
-      spaces=DeleteDuplicates@Cases[shell[[1]],
-        IRMomentum[_,space_]|IRExternalVector[_,space_,_Association]:>space,{0,Infinity}];
-      If[Length[spaces]=!=1,Continue[]];
-      base=ReduceLorentzAlgebraIR[canonicalizeIRSum[{
-        IRScalarProduct[First[spaces],shell[[1]],shell[[1]]],
-        canonicalizeIRProduct[{IRScalar[-1],IRPower[shell[[2]],IRScalar[2]]}]}]];
-      If[!MatchQ[base,IRScalar[_]],Continue[]];
-      polynomial=base[[1]];
+      polynomial=First[shell];
       If[!PolynomialQ[polynomial,variable] || Exponent[polynomial,variable]=!=1,Continue[]];
       coefficients=Last/@CoefficientRules[polynomial,{variable}];
       slope=Coefficient[polynomial,variable];
@@ -104,18 +71,11 @@ sourceScalarShellIntegral[integral_IRDeclaredIntegral,conditions_] := Block[{$As
       rules={variable->root};
       regular=sourceScalarShellRegularCoefficient[Last[coefficient],variable,rules,scope];
       If[!AssociationQ[regular],Continue[]];
-      supportRules=Prepend[regular["SupportRules"],shell->IRScalar[1]];
-      value=canonicalizeIRProduct[{IRScalar[Refine[1/Abs[slope],scope]],
-        integralRenameBound[regular["Expression"],rules]}];
+      supportRules=Prepend[regular["SupportRules"],shell->1];
+      value=Refine[1/Abs[slope],scope] integralRenameBound[regular["Expression"],rules];
       updatedVariables=Delete[variables,position];updatedDomains=Delete[domains,position];
-      updatedProperties=properties;
-      If[KeyExistsQ[properties,"CoordinateDefinitions"],
-        definitions=Select[properties["CoordinateDefinitions"],First[#]=!=variable&];
-        updatedProperties=Append[updatedProperties,"CoordinateDefinitions"->definitions]];
-      If[KeyExistsQ[properties,"VariableDimensions"],updatedProperties=Append[updatedProperties,
-        "VariableDimensions"->Delete[properties["VariableDimensions"],position]]];
-      updatedProperties=integralRenameBound[updatedProperties,rules];
-      If[updatedVariables=!={},value=IRDeclaredIntegral[updatedVariables,updatedDomains,value,updatedProperties]];
+      updatedProperties=integralRenameBound[properties,rules];
+      If[updatedVariables=!={},value=ScalarIntegral[updatedVariables,updatedDomains,value,updatedProperties]];
       Return[<|"Expression"->value,"SupportRules"->Join[DeleteDuplicates[supportRules],rules],
         "AnalyticContinuation"->{"ExactAffineMassShellDeltaInTheOriginalScalarBinder"}|>,Module],
       {shell,shells}],{position,Length[variables]}];
@@ -167,24 +127,23 @@ sourceScalarDeltaTermDomain[term_,coordinates_List,tangent_List,scope_] := Modul
   And@@Join[bounds,Re[#]>0&/@nonzero]
 ];
 
-sourceScalarDeltaZeroIntegral[integral_IRDeclaredIntegral,conditions_] :=
+sourceScalarDeltaZeroIntegral[integral_ScalarIntegral,conditions_] :=
  Block[{$Assumptions=True},Module[
   {variables=integral[[1]],body,deltaFactors,poles,native,arguments,matrix,scope,
    positions=None,determinant,normal,tangent,roots,coordinates,density,pair,terms,domains,convergence},
-  If[Lookup[integral[[4]],"Measure",None]=!="Lebesgue"||!MatchQ[variables,{__Symbol}]||
+  If[!MatchQ[variables,{__Symbol}]||
       integral[[2]]=!=ConstantArray[{-Infinity,Infinity},Length[variables]],Return[None]];
-  If[FreeQ[integral[[3]],_IRDelta|_DiracDelta],Return[None]];
-  body=canonicalizeIR[integral[[3]]];
-  If[FreeQ[body,_IRDelta|_DiracDelta]||
-      !FreeQ[body,_IROnShellDelta|_IRDeclaredIntegral|_IRPlusDistribution|_Derivative],Return[None]];
+  If[FreeQ[integral[[3]],_DiracDelta],Return[None]];
+  body=integral[[3]];
+  If[FreeQ[body,_DiracDelta]||
+      !FreeQ[body,_ScalarIntegral|_Derivative],Return[None]];
   poles=DeleteDuplicates@Cases[body,
-    pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|_IRTensor)/;
-      !FreeQ[pole,IRPolePrescription[s_]/;s=!=0]:>pole,{0,Infinity}];
-  native=If[poles==={},wolframScalarIntegralData[body,variables,conditions,integral[[2]]],
+    pole_BoundaryValuePower/;pole[[3]]=!=0:>pole,{0,Infinity}];
+  native=If[poles==={},scalarIntegralData[body,variables,conditions,integral[[2]]],
     sourceCausalConeNative[body,variables,poles,conditions,integral[[2]]]];
   If[!AssociationQ[native],Return[native]];
   pair=analyticConditionalData[native["Expression"]];density=Factor[First[pair]];
-  deltaFactors=Cases[If[Head[density]===Times,List@@density,{density}],_DiracDelta];
+  deltaFactors=Cases[If[Head[density]===Times,List@@density,{density}],d:DiracDelta[_]:>d];
   If[deltaFactors==={}||Length[deltaFactors]>Length[variables],Return[None]];
   density=density/.Thread[deltaFactors->1];
   If[!FreeQ[density,_DiracDelta],Return[None]];
@@ -203,7 +162,7 @@ sourceScalarDeltaZeroIntegral[integral_IRDeclaredIntegral,conditions_] :=
   roots=Together/@LinearSolve[matrix[[All,positions]],-(arguments/.Thread[normal->0])];
   If[tangent=!={}&&!FreeQ[roots,Alternatives@@tangent],Return[None]];
   If[poles=!={}&&!TrueQ[Refine[Element[native["Bases"],Reals],scope]],Return[None]];
-  coordinates=Table[Unique["sourceDeltaNormal$",{Temporary}],Length[normal]];
+  coordinates=Table[executionSymbol["sourceDeltaNormal"],Length[normal]];
   density=Expand[density/.Thread[normal->roots+coordinates]];
   scope=Refine[scope&&Last[pair],Element[variables,Reals]];
   terms=If[Head[density]===Plus,List@@density,{density}];
@@ -211,7 +170,7 @@ sourceScalarDeltaZeroIntegral[integral_IRDeclaredIntegral,conditions_] :=
   If[MemberQ[domains,None],Return[None]];
   convergence=And@@domains;
   If[!sourceFourierInitialDomainQ[convergence,scope],Return[None]];
-  <|"Expression"->IRScalar[Refine[0/Abs[determinant],scope]],"SupportRules"->{},
+  <|"Expression"->Refine[0/Abs[determinant],scope],"SupportRules"->{},
     "ConvergenceDomain"->convergence,
     "AnalyticContinuation"->{"JointMeromorphicContinuationOfTheAffineDeltaZeroTraceWithIndependentOriginalWidths"}|>
  ]];

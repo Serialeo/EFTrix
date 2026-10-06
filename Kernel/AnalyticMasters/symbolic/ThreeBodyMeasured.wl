@@ -21,7 +21,8 @@
    The remaining sphere has D-2 spatial dimensions, with angular Gram
      t z(1-z) ((R.v n.w+n.v R.w)/A-t n.v n.w/A^2-v.w).
    The measured density and propagators therefore share ONE Dirichlet-
-   sphere/Euler/MB/Srivastava-Daoust construction. *)
+   Dirichlet-sphere construction: the sphere average is exact and the
+   Dirichlet coordinate stays an explicit integral unless it closes. *)
 ClearAll[ibpThreeBodyMeasuredCoordinates,ibpThreeBodyMeasuredShape,
   ibpThreeBodyMeasuredChart,ibpThreeBodyMeasuredInput];
 
@@ -80,7 +81,7 @@ ibpThreeBodyMeasuredCoordinates[data_Association] := Module[
 
 ibpThreeBodyMeasuredShape[data_Association] := AssociationQ[ibpThreeBodyMeasuredCoordinates[data]];
 
-ibpThreeBodyMeasuredChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+ibpThreeBodyMeasuredChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],coordinates,cut,physical,measurement,loops,external,energy,powers,
    matrix,measured,chosen,pair,outerDirections,shift,k,replacements,propagators,total,scalar,dot,
    cutScales,loop,constant,directions,linear,n,a,w,b,s,B,wProjection,W,rhoSquared,threshold,
@@ -103,8 +104,8 @@ ibpThreeBodyMeasuredChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] 
   If[chosen===None,Return[None]];
   chosen={measured,chosen};matrix=matrix[[chosen]];
   shift=Expand[energy[[physical[[chosen]]]]/.Thread[loops->0]];
-  k=Table[Unique["EFTrix`Private`measuredThreeBodyMomentum$",{Temporary}],2];
-  xi=Table[Unique["EFTrix`Private`measuredRadialCoordinate$",{Temporary}],2];
+  k=Table[executionSymbol["measuredThreeBodyMomentum"],2];
+  xi=Table[executionSymbol["measuredRadialCoordinate"],2];
   replacements=Thread[loops->Expand[Inverse[matrix].(k-shift)]];
   propagators=Expand[Expand[data["Propagators"]/.replacements]/.data["ScalarProducts"]];
   energy=Expand[energy/.replacements];total=Expand[Total[energy[[physical]]]];
@@ -145,8 +146,8 @@ ibpThreeBodyMeasuredChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] 
   mean=rest/2;sphereDimension=data["Dimension"]-1;
   innerDensity=2 Pi^((data["Dimension"]-1)/2)/Gamma[(data["Dimension"]-1)/2]/
     2^(data["Dimension"]-1) threshold^(data["Dimension"]/2-2);
-  support={IRPositiveEnergyTheta[total],IRTheta[IRScalar[s]],
-    IRTheta[IRScalar[a/B]],IRTheta[IRScalar[threshold]]};
+  support={HeavisideTheta[Indexed[total,1]],HeavisideTheta[s],
+    HeavisideTheta[a/B],HeavisideTheta[threshold]};
   remaining=Complement[Range[Length[measurement]],pair];
   If[remaining=!={},
     {constant,directions}=linear[[First[remaining]]];
@@ -161,7 +162,7 @@ ibpThreeBodyMeasuredChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] 
       prefactor*=radialStar^(weights[[2]]-1)*(1-radialStar)^(weights[[1]]-1)/Abs[radialSlope];
       weights={};t=t/.radialRules;
       replacements=replacements/.radialRules;
-      support=Join[support,{IRTheta[IRScalar[radialStar]],IRTheta[IRScalar[1-radialStar]]}],
+      support=Join[support,{HeavisideTheta[radialStar],HeavisideTheta[1-radialStar]}],
     pivot=SelectFirst[external,Coefficient[n,#]=!=0&,None];
     nu=Together[Coefficient[directions[[2]],pivot]/Coefficient[n,pivot]];
     If[nu===0 || Together[Expand[directions[[2]]-nu n]]=!=0,Return[None]];
@@ -172,7 +173,7 @@ ibpThreeBodyMeasuredChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] 
     mean=z rest+t(1-2z)n/(2A);sphereDimension=data["Dimension"]-2;
     innerDensity=Pi^(data["Dimension"]/2-1)/(2 Gamma[data["Dimension"]/2-1] Abs[nu A]) *
       threshold^(data["Dimension"]/2-2) (z*(1-z))^(data["Dimension"]/2-2);
-    support=Join[support,{IRTheta[IRScalar[z]],IRTheta[IRScalar[1-z]]}]]];
+    support=Join[support,{HeavisideTheta[z],HeavisideTheta[1-z]}]]];
   chartParameters=If[radialRules==={},xi,{}];
   active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
   Do[
@@ -205,12 +206,12 @@ ibpThreeBodyMeasuredChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] 
     "RestInvariant"->t,"ScalarRules"->Join[data["ScalarProducts"],{k[[1]]^2->0},replacements],
     "Dimension"->data["Dimension"],"SphereDimension"->sphereDimension,
     "NullMeasurement"->nullMeasurement,"Conditions"->conditions,"Prefactor"->prefactor,
-    "Support"->IRProduct[support]|>,
+    "Support"->Apply[Times,support]|>,
   Clear[scalar,dot]]
 ];
 
 ibpThreeBodyMeasuredInput[chart_Association,requirements_Association,backend_] := Module[
-  {scalar,gram,rest=chart["RestMomentum"],t=chart["RestInvariant"],mb,form,
+  {scalar,gram,rest=chart["RestMomentum"],t=chart["RestInvariant"],value,form,
    projection=chart["NullMeasurement"],n,A,z},
   WithCleanup[
   scalar[value_] := Together[Expand[value]/.chart["ScalarRules"]];
@@ -219,17 +220,15 @@ ibpThreeBodyMeasuredInput[chart_Association,requirements_Association,backend_] :
     n=projection["Direction"];A=projection["RestProjection"];z=projection["Fraction"];
     gram[v_,w_] := Together[t z(1-z) ((scalar[rest v] scalar[n w]+
       scalar[n v] scalar[rest w])/A-t scalar[n v] scalar[n w]/A^2-scalar[v w])]];
-  mb=eulerMellinBarnesDirichletSphere[chart["Weights"],chart["Factors"],chart["Parameters"],
-    chart["SphereDimension"],Function[{v,w},gram[v,w]],chart["Conditions"]];
-  If[mb===None,Return[None]];
-  mb=Append[mb,"Prefactor"->chart["Prefactor"] mb["Prefactor"]];
-  form=mellinBarnesAnalyticForm[mb,And@@requirements["KinematicConditions"]];
+  value=dirichletSphereValue[chart["Weights"],chart["Factors"],chart["Parameters"],
+    chart["SphereDimension"],Function[{v,w},gram[v,w]]];
+  If[value===None,Return[None]];
+  form=<|"Kind"->"Closed","Factor"->chart["Prefactor"],"Value"->value|>;
   <|"Input"-><|"Operation"->"MellinBarnes","Form"->form,"SectorConditions"->{},
       "Conditions"->And@@requirements["KinematicConditions"]|>,
     "Prefactor"->1,"Support"->chart["Support"],"Backend"->backend,
     "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
-    "AnalyticContinuation"-><|"Definition"->"MeasuredThreeBodyRadialDirichletAndTwoBodySphereHypergeometricGerm",
-      "GermDomain"->mb["GermDomain"],"GermParameters"->mb["GermParameters"],
+    "AnalyticContinuation"-><|"Definition"->"MeasuredThreeBodyRadialDirichletAndTwoBodySphereAverage",
       "Boundary"->"OriginalUncutPowerPrescriptions"|>|>,
   Clear[scalar,gram]]
 ];

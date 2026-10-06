@@ -1,6 +1,6 @@
 (* Mathematical input checks for explicitly declared polynomial loop families and current
    IBP backends.  Each backend narrows the family to its own mathematical scope;
-   this layer never manufactures a family from IntegralTaskIR. *)
+   this layer never manufactures a family from MathematicalIntegral. *)
 
 ClearAll[
   ibpInputUserSymbols,
@@ -99,7 +99,7 @@ ibpInputNumericRulesQ[rules_List, parameters_List] := Module[{lhs},
 ];
 
 (* Routing predicates describe the representations consumed by each backend. *)
-ibpInputPolynomialFamilyQ[IBPReductionProblemIR[_, data_Association]] := With[
+ibpInputPolynomialFamilyQ[IBPProblem[_, data_Association]] := With[
   {external=data["ExternalMomenta"], parameters=data["Parameters"],
    declarations=Join[data["LoopMomenta"],data["ExternalMomenta"],data["Parameters"]]},
   AllTrue[data["Propagators"],ibpInputPolynomialQ[#,declarations]&] &&
@@ -108,16 +108,16 @@ ibpInputPolynomialFamilyQ[IBPReductionProblemIR[_, data_Association]] := With[
     ibpInputNumericRulesQ[data["NumericRules"],parameters]
 ];
 
-ibpInputStructureQ[problem:IBPReductionProblemIR[_,data_Association]] :=
+ibpInputStructureQ[problem:IBPProblem[_,data_Association]] :=
   ibpInputPolynomialFamilyQ[problem] &&
     ibpInputRationalScalarQ[data["Dimension"],data["Parameters"]];
 
-bladeIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] :=
+bladeIBPInputQ[problem:IBPProblem[_,data_Association]] :=
   data["SymbolicIBP"] === <||> && ibpInputStructureQ[problem];
 
 (* NeatIBP introduces its formal dimension d and substitutes the declared
    dimension after parsing. It acts on a complete uncut scalar-product basis. *)
-neatIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] := With[
+neatIBPInputQ[problem:IBPProblem[_,data_Association]] := With[
   {loops=Length[data["LoopMomenta"]], external=Length[data["ExternalMomenta"]]},
   data["SymbolicIBP"] === <||> && FreeQ[data["Cut"],1] &&
     data["MomentumConservation"] === {} &&
@@ -126,11 +126,11 @@ neatIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] := With[
 ];
 
 kiraIBPDimensionParameters[
-  IBPReductionProblemIR[_, data_Association]
+  IBPProblem[_, data_Association]
 ] := Select[data["Parameters"], ! FreeQ[data["Dimension"], #] &];
 
 kiraIBPKinematicParameters[
-  problem : IBPReductionProblemIR[_, data_Association]
+  problem : IBPProblem[_, data_Association]
 ] := Module[{dimensionParameters},
   dimensionParameters = kiraIBPDimensionParameters[problem];
   Select[data["Parameters"], ! MemberQ[dimensionParameters, #] &]
@@ -197,7 +197,7 @@ ibpKiraPropagatorData[
   <|"Kind" -> "General", "Expression" -> denominator, "Factor" -> 1|>
 ];
 
-kiraIBPInputQ[problem:IBPReductionProblemIR[_,data_Association]] := Module[
+kiraIBPInputQ[problem:IBPProblem[_,data_Association]] := Module[
   {uncutTop, dimensionParameters, kinematicParameters},
   If[data["MomentumConservation"] =!= {} || data["PreferredIntegrals"] =!= {} ||
       !ibpInputStructureQ[problem], Return[False]];

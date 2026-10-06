@@ -47,7 +47,7 @@ sourceEulerSupportArguments[arguments_List,variables_List,conditions_] := Module
    A projective coordinate change cannot give an individual pure power a
    value: both endpoints retain the common auxiliary family. *)
 sourceEulerBetaCube[expression_,coordinate_,conditions_] := Module[
-  {endpoint=Unique["sourceEulerEndpoint$",{Temporary}],kernel,terms,factors,
+  {endpoint=executionSymbol["sourceEulerEndpoint"],kernel,terms,factors,
    polynomial,monomials,density,coefficient,degrees,records={}},
   kernel=expression/.(1-coordinate)->endpoint;
   terms=sourceEulerAffineProducts[kernel,{coordinate,endpoint}];
@@ -97,14 +97,14 @@ sourceEulerPositivePowers[expression_,variables_List,scope_] := Module[{factorPo
 sourceEulerFibreCandidateQ[body_,variable_] :=
   FreeQ[body,Power[E,arg_]/;!FreeQ[arg,variable]]&&
     FreeQ[body,head_[args___]/;
-      MemberQ[{EFTrix`KampeDeFeriet,EFTrix`SrivastavaDaoust,EFTrix`GammaNormalizedMeijerG,
+      MemberQ[{EFTrix`KampeDeFeriet,EFTrix`GammaNormalizedMeijerG,
         AppellF1,Hypergeometric2F1,Hypergeometric2F1Regularized,HypergeometricPFQ,
         MeijerG},head]&&!FreeQ[{args},variable]];
 
 sourceEulerFibres[expression_,variables_List,domains_List,conditions_,candidates_List] := Module[
   {factors,arguments,dependent,independent,variable,scope,intervals,body,domain,ordered,kernel},
-  If[!FreeQ[expression,_DiracDelta|_Derivative|_IRDelta|_IROnShellDelta|
-      _IRPlusDistribution|_Inactive],Return[None]];
+  If[!FreeQ[expression,_DiracDelta|_Derivative|
+      _Inactive],Return[None]];
   kernel=Refine[expression,conditions&&Element[variables,Reals]];
   If[!FreeQ[kernel,_Piecewise],Return[None]];
   factors=If[Head[kernel]===Times,List@@kernel,{kernel}];
@@ -157,7 +157,7 @@ sourceEulerGuardSupport[guard_,variables_List,conditions_] := Module[
 ];
 
 sourceEulerInterval[body_,variable_,domain_List,conditions_] := Module[
-  {coordinate=Unique["sourceEulerCoordinate$",{Temporary}],lower=First[domain],
+  {coordinate=executionSymbol["sourceEulerCoordinate"],lower=First[domain],
    upper=Last[domain],rule,jacobian,scope,kernel,value,pair,valid=True,
    factors,coefficient,density},
   Which[
@@ -282,17 +282,16 @@ sourceEulerSimplexDomain[record_Association] := With[
 ];
 
 sourceEulerSimplexValue[record_Association,length_] := Module[
-  {p=record["Powers"],alpha,rows,upper,lower,arguments,boundary,form},
+  {p=record["Powers"],alpha,rows,upper,lower,arguments,form},
   alpha=Take[p,3]+1;rows=IdentityMatrix[3];
   upper=Join[MapThread[List,{alpha,rows}],
     MapThread[List,{-Drop[p,3],rows}]];
   lower={{Total[alpha],{1,1,1}}};arguments=If[#===0,0,1]&/@Drop[p,3];
-  boundary={{0,0,0},rows};
   form=mellinBarnesAnalyticForm[<|"Variables"->{},"Scales"->{},
     "Numerator"->{},"Denominator"->{},"Conditions"->True,"ValueConditions"->True,
     "Prefactor"->record["Coefficient"]length^(Total[p]+2)*
       Times@@Gamma[alpha]/Gamma[Total[alpha]],
     "NormalizedUpper"->upper,"NormalizedLower"->lower,
-    "Arguments"->arguments,"Boundary"->boundary|>,True];
-  First[analyticConditionalData[mellinBarnesFormValue[form]]]
+    "Arguments"->arguments|>,True];
+  If[form===None,None,First[analyticConditionalData[mellinBarnesFormValue[form]]]]
 ];

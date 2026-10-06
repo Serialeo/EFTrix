@@ -1,13 +1,98 @@
+(* The one-loop quadratic data a((l+q)^2-m^2) of a family denominator,
+   reconstructed from its coefficients and the declared scalar products. *)
+ClearAll[oneLoopEulerProjectedQuadraticData,oneLoopEulerQuadraticData];
+
+(* A projected general-polynomial family has already substituted the declared
+   external scalar products. Reconstruct a((l+q)^2-m^2) from the l^2 and l.e_i
+   coefficients plus those exact scalar-product rules. *)
+oneLoopEulerProjectedQuadraticData[
+  denominator_, loop_Symbol, externalMomenta_List, scalarRules_List,
+  parameters_List
+] := Module[
+  {expanded, factor, linear, shiftCoefficients, shift, residualLinear,
+   shiftSquared, constant, massSquared},
+  expanded = Expand[denominator];
+  If[Exponent[expanded, loop] =!= 2,
+    Return[Failure[
+      "ProjectedQuadraticLoopDegreeRequired",
+      <|"Denominator" -> denominator|>
+    ]]
+  ];
+  factor = Coefficient[expanded, loop, 2];
+  If[! (IntegerQ[factor] || MatchQ[factor, _Rational]) ||
+      ! TrueQ[factor > 0],
+    Return[Failure[
+      "PositiveProjectedQuadraticNormalizationRequired",
+      <|"Denominator" -> denominator, "Factor" -> factor|>
+    ]]
+  ];
+  linear = Expand[Coefficient[expanded, loop, 1]];
+  shiftCoefficients = Together[Coefficient[linear, #]/(2 factor)] & /@
+    externalMomenta;
+  If[! AllTrue[
+      shiftCoefficients,
+      ibpInputRationalScalarQ[#, parameters] &
+    ],
+    Return[Failure[
+      "ProjectedQuadraticShiftUnsupported",
+      <|"Denominator" -> denominator,
+        "ShiftCoefficients" -> shiftCoefficients|>
+    ]]
+  ];
+  shift = Expand[shiftCoefficients . externalMomenta];
+  residualLinear = Together[linear - 2 factor shift];
+  If[residualLinear =!= 0,
+    Return[Failure[
+      "ProjectedQuadraticLinearReconstructionFailed",
+      <|"Denominator" -> denominator, "Residual" -> residualLinear|>
+    ]]
+  ];
+  shiftSquared = Expand[shift^2] /. scalarRules // Expand;
+  constant = Expand[expanded /. loop -> 0];
+  massSquared = Together[shiftSquared - constant/factor];
+  If[! ibpInputRationalScalarQ[massSquared, parameters],
+    Return[Failure[
+      "ProjectedQuadraticMassUnsupported",
+      <|"Denominator" -> denominator, "MassSquared" -> massSquared|>
+    ]]
+  ];
+  <|
+    "Momentum" -> Expand[loop + shift],
+    "MassSquared" -> massSquared,
+    "Factor" -> factor,
+    "Representation" -> "ProjectedScalarProductCoordinates"
+  |>
+];
+
+oneLoopEulerQuadraticData[
+  denominator_, loop_Symbol, externalMomenta_List, scalarRules_List,
+  parameters_List
+] := Module[{direct},
+  direct = ibpQuadraticPropagatorData[
+    denominator,
+    Join[{loop}, externalMomenta],
+    scalarRules,
+    parameters
+  ];
+  If[
+    direct =!= None,
+    Join[direct, <|"Representation" -> "ExplicitQuadraticMomentumForm"|>],
+    oneLoopEulerProjectedQuadraticData[
+      denominator, loop, externalMomenta, scalarRules, parameters
+    ]
+  ]
+];
+
 (* The massless uncut bubble is an endpoint-monomial Euler integral.
    Its Schwinger scale and beta integrals give Gamma functions at full D.
    The common quadratic prescription fixes the two timelike boundary values;
    no expansion or sign inferred from the physical process is used. *)
 ClearAll[ibpUncutOneLoopChart,ibpUncutOneLoopInput];
 
-ibpUncutOneLoopChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+ibpUncutOneLoopChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],powers,active,loop,quadratic,coefficients,shifts,factors,
    invariant,dimension,total,exponent,sigma,prefactor,boundary,conditions,
-   continuationDimension=Unique["bubbleDimension$",{Temporary}]},
+   continuationDimension=executionSymbol["bubbleDimension"]},
   If[Length[data["LoopMomenta"]]=!=1 || AnyTrue[data["Cut"],#=!=0&],Return[None]];
   powers=ibpIntegralEffectivePowers[integral,data];
   active=Select[Range[Length[powers]],powers[[#]]=!=0&];
@@ -47,7 +132,7 @@ ibpUncutOneLoopInput[chart_Association,requirements_Association,backend_] :=
   <|"Input"-><|"Operation"->"MellinBarnes","Form"->
       <|"Factor"->chart["Expression"],"Forms"->{},"Conditions"->chart["Conditions"]|>,
     "SectorConditions"->{},"Conditions"->And@@requirements["KinematicConditions"]|>,
-    "Prefactor"->1,"Support"->IRScalar[1],"Backend"->backend,
+    "Prefactor"->1,"Support"->1,"Backend"->backend,
     "KinematicConditions"->requirements["KinematicConditions"],
     "ConvergenceDomain"->chart["ConvergenceDomain"],
     "AnalyticContinuation"->"MeromorphicContinuationOfTheEulerBubbleWithItsCommonQuadraticPrescription"|>;

@@ -156,8 +156,8 @@ calculationPhaseSpaceAggregationContext[data_Association] := <|
     "ContributionMetadata", "OuterMomenta"}]
 |>;
 
-(* Transport and accumulation retain one exact fixed context per compatible
-   class. Members carry only mathematics and their identities.
+(* Accumulation retains one exact fixed context per class of integrands
+   sharing it. Members carry only mathematics and their identities.
    An accumulator is not an OnShellPhaseSpaceIR and cannot enter integration. *)
 calculationPhaseSpaceAggregationMember[OnShellPhaseSpaceIR[id_, data_Association]] :=
   <|"ID"->id,"Expression"->data["Expression"],

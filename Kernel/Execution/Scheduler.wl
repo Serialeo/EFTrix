@@ -9,7 +9,7 @@ ClearAll[
   executionWorkerPacket, executionWorkerPacketValue,
   executionInitializeWorker, executionSendWork, executionCleanupWorkers,
   executionRunBoundedQueue, executionQueueInSession, executionQueueWork,
-  $executionQueueRunning, executionMapBounded
+  $executionQueueRunning
 ];
 $executionQueueRunning=False;
 
@@ -34,13 +34,13 @@ executionWorkerValue[function_Function, item_] := Block[
 
 (* Send/ReceiveIfReady target explicit KernelObjects and do not run the global
    ParallelSubmit queue. All captured context crosses the link only here. *)
-(* Expressions reference algebra spaces by name; a worker receives the
-   declarations of this request's model once, with its initialization. *)
+(* A worker defaults to the standalone mathematical package. The physical
+   compiler supplies its own initializer only for graph/assembly work. *)
+$executionWorkerInitialization=With[{file=FileNameJoin[{$EFTrixKernelDirectory,"Mathematics.wl"}]},HoldComplete[Get[file]]];
 executionInitializeWorker[kernel_, root_String, threads_] :=
-  With[{directory=root,threadCount=threads,spaces=EFTrix`Private`$algebraSpaceDeclarations},
+  With[{threadCount=threads,initialization=$executionWorkerInitialization},
     Parallel`Developer`Send[kernel,Block[{$HistoryLength=0,$Assumptions=True},Module[{loaded},
-      loaded=Check[Needs["EFTrix`",FileNameJoin[{directory,"EFTrix.wl"}]];True,False];
-      If[TrueQ[loaded],EFTrix`Private`$algebraSpaceDeclarations=spaces];
+      loaded=Check[ReleaseHold[initialization];True,False];
       If[!TrueQ[loaded] || !TrueQ[EFTrix`Private`$integralReductionCompilationStatus],
         Failure["ParallelKernelInitializationFailed",<|"KernelID"->$KernelID|>],
         If[threadCount=!=Automatic,
@@ -273,12 +273,3 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
       run,finish,progress,poll,stop,acceptWork,enqueue,bindPacket,workerCleanup];
     result]
 ];
-
-executionMapBounded[items_List, function_Function, requestedWorkers_Integer] := Module[{run},
-  run = executionRunBoundedQueue[items, function, requestedWorkers,
-    Function[{index, item}, item], Function[{index, value}, value],
-    <|"UseWorkers" -> (requestedWorkers > 1 && Length[items] > 1),"CollectResults"->True|>];
-  If[FailureQ[run], run, run["Results"]]
-];
-executionMapBounded[_, _, workers_] := executionFailure[
-  "InvalidBoundedParallelMapInput", <|"ParallelWorkers" -> workers|>];

@@ -1,6 +1,6 @@
 (* NeatIBP 1.1 -> Kira user-defined-system backend for explicitly declared
    polynomial IBP families.  This backend does not construct a family from an
-   IntegralTaskIR and does not reinterpret NeatIBP spanning cuts as physical
+   MathematicalIntegral and does not reinterpret NeatIBP spanning cuts as physical
    cuts.  All communication lives in an execution-owned child of the declared job directory. *)
 
 ClearAll[
@@ -17,7 +17,6 @@ ClearAll[
   neatIBPJobPaths,
   neatIBPPreloadedCommand,
   neatIBPParseExpression,
-  CompileNeatIBPReductionJob,
   RunNeatIBPReduction
 ];
 
@@ -70,16 +69,16 @@ neatIBPBackendValidation[backend_] := neatIBPBackendFailure[
 ];
 
 neatIBPAliasData[
-  IBPReductionProblemIR[_, data_Association]
+  IBPProblem[_, data_Association]
 ] := Module[
   {parameters, loops, external, parameterNames, loopNames, externalNames,
    parameterSymbols, loopSymbols, externalSymbols},
   parameters = data["Parameters"];
   loops = data["LoopMomenta"];
   external = data["ExternalMomenta"];
-  parameterNames = "efnp" <> ToString[#] & /@ Range[Length[parameters]];
-  loopNames = "efnl" <> ToString[#] & /@ Range[Length[loops]];
-  externalNames = "efne" <> ToString[#] & /@ Range[Length[external]];
+  parameterNames = "p" <> ToString[#] & /@ Range[Length[parameters]];
+  loopNames = "k" <> ToString[#] & /@ Range[Length[loops]];
+  externalNames = "q" <> ToString[#] & /@ Range[Length[external]];
   parameterSymbols = Symbol["EFTrix`Private`" <> #] & /@ parameterNames;
   loopSymbols = Symbol["EFTrix`Private`" <> #] & /@ loopNames;
   externalSymbols = Symbol["EFTrix`Private`" <> #] & /@ externalNames;
@@ -104,7 +103,7 @@ neatIBPRenderExpression[expression_, aliases_Association] := StringReplace[
 (* Pick actual sampling data from the current rational input. Only the
    denominators and nonzero coefficients evaluated here constrain this search;
    this is not a certificate for the external reduction. *)
-neatIBPGenericPointRules[IBPReductionProblemIR[_, data_Association], modulus_Integer] := Module[
+neatIBPGenericPointRules[IBPProblem[_, data_Association], modulus_Integer] := Module[
   {parameters, fixed, free, momenta, coefficients, constraints, point, values, count, digits},
   parameters = data["Parameters"]; fixed = data["NumericRules"];
   free = Complement[parameters, First /@ fixed];
@@ -134,7 +133,7 @@ neatIBPGenericPointRules[IBPReductionProblemIR[_, data_Association], modulus_Int
 ];
 
 neatIBPRenderKinematics[
-  IBPReductionProblemIR[_, data_Association],
+  IBPProblem[_, data_Association],
   aliases_Association, generic_List, dimensionPoint_Rational
 ] := Module[{lines},
   lines = {
@@ -149,10 +148,10 @@ neatIBPRenderKinematics[
 ];
 
 neatIBPRenderTargets[
-  IBPReductionProblemIR[_, data_Association]
+  IBPProblem[_, data_Association]
 ] := Module[{targets, rendered},
   targets = data["Targets"];
-  rendered = targets /. IBPIntegralIR[_, powers_List] :>
+  rendered = targets /. FamilyIntegral[_, powers_List] :>
     Symbol["EFTrix`Private`G"] @@ powers;
   StringReplace[ToString[rendered, InputForm], "EFTrix`Private`" -> ""] <> "\n"
 ];
@@ -165,7 +164,7 @@ neatIBPRenderConfig[
     {
       "SingularApp=" <> q[data["SingularExecutable"]] <> ";",
       "SparseRREF`SpaSMLibrary=" <> q[data["SpaSMLibrary"]] <> ";",
-      "OutputName=\"eftrix\";",
+      "OutputName=\"reduction\";",
       "outputPath=Automatic;",
       "FiniteFieldModulus=" <> ToString[data["FiniteFieldModulus"], InputForm] <> ";",
       "UseGNUParallel=False;",
@@ -188,7 +187,7 @@ neatIBPRenderConfig[
 ];
 
 neatIBPBuildFiles[
-  problem_IBPReductionProblemIR,
+  problem_IBPProblem,
   backend_NeatIBPBackend,
   aliases_Association, point_List
 ] := <|
@@ -197,7 +196,7 @@ neatIBPBuildFiles[
   "config.txt" -> neatIBPRenderConfig[backend]
 |>;
 
-neatIBPReductionContext[problem_IBPReductionProblemIR, backend_NeatIBPBackend] := Module[
+neatIBPReductionContext[problem_IBPProblem, backend_NeatIBPBackend] := Module[
   {aliases, point, files},
   If[!neatIBPInputQ[problem], Return[None]];
   aliases = neatIBPAliasData[problem];
@@ -208,7 +207,7 @@ neatIBPReductionContext[problem_IBPReductionProblemIR, backend_NeatIBPBackend] :
 ];
 
 neatIBPJobPaths[root_String] := Module[{output},
-  output = FileNameJoin[{root, "outputs", "eftrix"}];
+  output = FileNameJoin[{root, "outputs", "reduction"}];
   <|
     "Config" -> FileNameJoin[{root, "config.txt"}],
     "Reduction" -> FileNameJoin[
@@ -235,7 +234,7 @@ neatIBPPreloadedCommand[backendData_Association, command_List] := Join[
 neatIBPParseExpression[
   text_String,
   aliases_Association,
-  IBPReductionProblemIR[_, problemData_Association]
+  IBPProblem[_, problemData_Association]
 ] := Module[
   {identifiers, allowed, parsed, gSymbol, dSymbol, parameterSymbols, family, rules},
   If[
@@ -281,31 +280,13 @@ neatIBPParseExpression[
   family = problemData["Family"];
   parsed = With[{head = gSymbol, familyName = family},
     parsed /. HoldPattern[head[indices__Integer]] :>
-      IBPIntegralIR[familyName, {indices}]
+      FamilyIntegral[familyName, {indices}]
   ];
   rules = Join[
     Thread[parameterSymbols -> aliases["Parameters"]],
     {dSymbol -> problemData["Dimension"]}
   ];
   parsed /. rules
-];
-
-CompileNeatIBPReductionJob[
-  workID_,
-  problem_IBPReductionProblemIR,
-  backend_NeatIBPBackend
-] := Module[{context, validatedBackend},
-  validatedBackend = neatIBPBackendValidation[backend];
-  If[FailureQ[validatedBackend], Return[validatedBackend]];
-  context = neatIBPReductionContext[problem, validatedBackend];
-  If[FailureQ[context], Return[context]];
-  If[context===None,Return[None]];
-  NeatIBPReductionJob[workID, context]
-];
-
-CompileNeatIBPReductionJob[arguments___] := neatIBPBackendFailure[
-  "InvalidNeatIBPReductionCompileInput",
-  <|"Arguments" -> HoldForm[{arguments}]|>
 ];
 
 RunNeatIBPReduction[
@@ -376,7 +357,7 @@ RunNeatIBPReduction[
       masters=neatIBPParseExpression[mastersText,aliases,problem];
       mastersText=.;
       If[FailureQ[masters],Return[masters,Module]];
-      IBPReductionResultIR[workID,<|
+      IBPReductionResult[workID,<|
         "ProblemID"->problem[[1]],"Results"->reduction,"Masters"->masters,
         "Backend"-><|"Name"->"NeatIBPToKira","NeatIBPRevision"->backend[[1]],
           "KiraVersion"->backendData["KiraVersion"],"FireFlyRevision"->backendData["FireFlyRevision"],

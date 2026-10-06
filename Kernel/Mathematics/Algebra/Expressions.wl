@@ -6,11 +6,11 @@ ClearAll[
   algebraFail, algebraCheck, algebraSpaceData, algebraSpaceKind,
   algebraTensorRole, algebraTensorSpace, algebraMapChildren, algebraIndices,
   algebraIndexKey, algebraSameIndexQ, algebraIndexPairQ, algebraIndexCount,
-  algebraReplaceIndex, algebraContractTwoIndexTensor,
+  algebraContractTwoIndexTensor,
   algebraIdentityTensor, algebraMetricTensor,
   algebraVectorTensor, algebraTermData, algebraPowerData,
-  algebraMergeableScalarQ, algebraProductTerms, algebraProductTermsSelective,
-  algebraExpandProducts, algebraProductIndexComponents,
+  algebraMergeableScalarQ, algebraProductTermsSelective,
+   algebraProductIndexComponents,
   algebraFreeIndexSignature, algebraIndexSignature, algebraIndexProductSignature,
   flattenIRSumTerms, flattenIRProductFactors, flattenIRNCFactors,
   canonicalizeIR, canonicalizeIRSum, canonicalizeIRProduct, canonicalizeIRProductValue,
@@ -83,9 +83,6 @@ algebraIndexPairQ[a_IRIndex, b_IRIndex] := algebraSameIndexQ[a, b] &&
 algebraIndexPairQ[_, _] := False;
 algebraIndexCount[expression_, index_IRIndex] :=
   Count[algebraIndices[expression], other_IRIndex /; algebraSameIndexQ[other, index]];
-algebraReplaceIndex[expression_, from_IRIndex, to_IRIndex] :=
-  expression /. index_IRIndex /; algebraSameIndexQ[index, from] :>
-    IRIndex[to[[1]], to[[2]], index[[3]], to[[4]]];
 
 algebraIdentityTensor[space_, left_, right_] := IRTensor[
   "IdentityTensor", {left, right}, {},
@@ -176,12 +173,19 @@ algebraPowerData[IRPower[base_, exponent_]] := With[
 ];
 algebraPowerData[base_] := If[algebraMergeableScalarQ[base], {base, 1}, None];
 
+(* ReduceAlgebraIR temporarily memoizes canonicalizeIRProduct over this value. *)
 canonicalizeIRProduct[factors_List] := canonicalizeIRProductValue[factors];
 
 canonicalizeIRProductValue[factors_List] := Module[
-  {flat, coefficient, others, powers, remaining, combined},
+  {flat, exponentials, coefficient, others, powers, remaining, combined},
   algebraCheck[factors];
   flat = flattenIRProductFactors[factors];
+  (* Scalar exponentials commute. Combine the complete phase before any
+     asymptotic operation, including phases from different physical factors. *)
+  exponentials = Cases[flat, _IRExp];
+  If[Length[exponentials] > 1,
+    flat = Append[DeleteCases[flat, _IRExp],
+      canonicalizeIR[IRExp[canonicalizeIRSum[First /@ exponentials]]]]];
   Scan[If[MatchQ[#, IRPower[IRScalar[0], _]],
     canonicalizeIRPower[#[[1]], #[[2]]]] &, flat];
   coefficient = Times @@ Cases[flat, IRScalar[value_] :> value];
@@ -239,25 +243,12 @@ canonicalizeIR[IRPower[base_, exponent_]] :=
 canonicalizeIR[IRExp[argument_]] := With[{value = canonicalizeIR[argument]},
   If[MatchQ[value, _IRScalar], IRScalar[Exp[value[[1]]]], IRExp[value]]];
 canonicalizeIR[IRScalar[value_]] := IRScalar[value];
-canonicalizeIR[integral_IRDeclaredIntegral] := With[
-  {value = algebraMapChildren[canonicalizeIR, integral]},
-  If[value[[3]] === IRScalar[0], IRScalar[0], value]];
 (* IRScalar[0] also stands for the zero vector (an empty momentum sum or a
    transverse component fixed to zero); a bilinear form vanishes on it. *)
 canonicalizeIR[IRScalarProduct[space_, left_, right_]] := With[
   {l = canonicalizeIR[left], r = canonicalizeIR[right]},
   If[l === IRScalar[0] || r === IRScalar[0], IRScalar[0], IRScalarProduct[space, l, r]]];
 canonicalizeIR[e_] := algebraMapChildren[canonicalizeIR, e];
-
-(* Distributivity within one mathematical expression. This is never used to
-   identify or combine distinct assembly realizations. *)
-algebraProductTerms[factors_List] := Fold[
-  Function[{prefixes, factor},
-    If[MatchQ[factor, IRSum[_List]],
-      Flatten[Map[Function[prefix, Append[prefix, #] & /@ factor[[1]]], prefixes], 1],
-      Append[#, factor] & /@ prefixes]],
-  {{}}, factors
-];
 
 (* Distribute only sums that can participate in the current algebraic
    subsystem.  Sums certified irrelevant by expandQ remain factored, so an
@@ -280,11 +271,6 @@ algebraProductTermsSelective[factors_List, expandQ_] := Fold[
   {{}},
   factors
 ];
-algebraExpandProducts[IRProduct[factors_List]] := canonicalizeIRSum[
-  canonicalizeIRProduct /@ algebraProductTerms[algebraExpandProducts /@ factors]];
-algebraExpandProducts[IRSum[terms_List]] := canonicalizeIRSum[algebraExpandProducts /@ terms];
-algebraExpandProducts[e_] := algebraMapChildren[algebraExpandProducts, e];
-
 (* Connected components of the actual index-incidence graph. A factor is a
    vertex, and occurrences of the same (label, space, owner) wire link factors.
    Star edges suffice; no clique or distributive term product is built.

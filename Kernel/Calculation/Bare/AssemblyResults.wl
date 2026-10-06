@@ -8,9 +8,9 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,completed_Asso
     presentation,classification,tasks,c=0},
   problem=graphs[[1,"Problem"]];spec=problem[[2,"CalculationSpecification",2]];
   tasks=Flatten[Lookup[Values[KeySort[completed]],"Tasks"],1];
-  presentation=reportDeclarations[problem];
-  positions=GroupBy[Range[Length[tasks]],tasks[[#,2,"ContributionIdentity","CutGraphSignature"]]&];
-  diagrams=Map[Function[graph,Module[{geometry=bareContributionGraphGeometry[graph]},
+  presentation=physicalMathematicalPresentation[reportDeclarations[problem]];
+  positions=GroupBy[Range[Length[tasks]],tasks[[#,2,"Origin","CutGraphSignature"]]&];
+  diagrams=Map[Function[graph,Module[{geometry=forwardGraphGeometry[graph]},
     <|"DiagramNumber"->graph[[1,2]],"Topology"-><|
       "Vertices"->(KeyTake[#,{"VertexNumber"}]&/@geometry["Vertices"]),
       "Edges"->(KeyTake[#,{"EdgeNumber","SourceVertex","SourceLeg",
@@ -25,7 +25,7 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,completed_Asso
     <|"DiagramNumber"->number,"CutNumber"->cutCounts[number],
       "CutGraphSignature"->Hash[cut[[1]],"SHA256"],"TaskNumbers"->indices,
       "Topology"->topology,"Particles"->(KeyTake[#,{"Field"}]&/@
-        bareContributionSortedParticleDescriptors[cut]),
+        cutParticleDescriptors[cut]),
       "WeightFactors"->cut[[2,"WeightFactors"]],
       "BranchLoopOrders"->cut[[2,"ContributionMetadata"]]["BranchLoopOrders"],
       "Regions"->completed[c]["Regions"]|>],cuts];

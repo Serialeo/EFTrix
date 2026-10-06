@@ -23,7 +23,7 @@ integralNormalizeReductionStructure[_Symbol,structure_Association] := Module[{re
 integralReductionKeys[head_Symbol,facts_Association] := Module[{templates,normalized},
   normalized=integralNormalizeReductionStructure[head,facts];
   templates=Lookup[$integralReductionStructures,head,{}];
-  integralReductionStructureKey[KeyTake[normalized,#]]&/@
+  KeyTake[normalized,#]&/@
     Select[templates,ContainsAll[Keys[normalized],#]&]
 ];
 integralMethodKeys[input_] := Module[{facts=integralReductionStructure[input]},
@@ -38,8 +38,7 @@ integralLoadReductionModule[file_String] := With[
     Failure["IntegralReductionSourceLoadFailed",<|"File"->file,"Result"->loaded|>],True]];
 
 DefineIntegralReduction[name_String,spec_Association] := (
-  AssociateTo[$integralReductionDeclarations,name->Join[<|"Input"->Association,
-    "Target"->BareIntegralEvaluationIR|>,spec]];
+  AssociateTo[$integralReductionDeclarations,name->Join[<|"Input"->Association|>,spec]];
   IntegralReductionDefinition[name]);
 
 integralCompileReductionModules[] := (
@@ -60,7 +59,7 @@ integralCompileReduction[name_String,spec_Association] := Module[
   templates=DeleteDuplicates@Join[Lookup[$integralReductionStructures,spec["Input"],{}],Keys/@scopes];
   AssociateTo[$integralReductionStructures,spec["Input"]->templates];
   KeyValueMap[If[!KeyExistsQ[$integralContextFields,#1],AssociateTo[$integralContextFields,#1->#2]]&,contexts];
-  Scan[integralIndexReduction[name,spec["Input"],spec["Target"],integralReductionStructureKey[#],priority]&,scopes];
+  Scan[integralIndexReduction[name,spec["Input"],#,priority]&,scopes];
   IntegralReductionDefinition[name]
 ];
 
@@ -89,9 +88,9 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
   If[prepared===None,Return[None]];
   If[MatchQ[prepared,_IntegralReductionRemainder],
     If[SameQ[input,prepared[[1]]],Return[Failure["IntegralReductionMadeNoProgress",<|"Method"->name|>]]];
-    Return[If[target===IntegralReductionOutcome && !TrueQ[$integralReductionContinueOutcomes],
-      integralReductionOutcomePlan[prepared,origin,name],
-      integralReductionSelectRemainder[prepared,target,context,origin]]]];
+    Return[If[TrueQ[$integralReductionContinueOutcomes],
+      integralReductionSelectRemainder[prepared,target,context,origin],
+      integralReductionOutcomePlan[prepared,origin,name]]]];
   work=IntegralReductionWork[name,prepared,origin];
   <|"Input"->work,"Steps"->{IntegralPipelineStep[integralExecuteReduction,{target}]}|>
 ];

@@ -8,11 +8,11 @@ ibpFamilyInventoryMergedProblem[class_Association] := Module[
   maps=Lookup[class["Members"],"MappingToRepresentative"];
   targets=SortBy[DeleteDuplicates@Flatten[Lookup[maps,"MappedTargets"],1],ibpFamilyCanonicalString];
   preferred=SortBy[DeleteDuplicates@Flatten[Lookup[maps,"MappedPreferredIntegrals"],1],ibpFamilyCanonicalString];
-  IBPReductionProblemIR[{representative[[1]],"InventoryRepresentative"},
+  IBPProblem[{representative[[1]],"InventoryRepresentative"},
     Join[representative[[2]],<|"Targets"->targets,"PreferredIntegrals"->preferred|>]]
 ];
 
-BuildIBPFamilyInventory[projections:{___IBPFamilyProjectionIR}] := Module[
+BuildIBPFamilyInventory[projections:{___IntegralFamilyProjection}] := Module[
   {classes={}, keyToClass=<||>, canonicalCache=<||>, projection, externalKinematics,
    problems, problem, core, externalIdentities, coreKey, canonical, key,
    classIndex, mapping, member, merged},
@@ -46,7 +46,7 @@ BuildIBPFamilyInventory[projections:{___IBPFamilyProjectionIR}] := Module[
     Join[KeyTake[class,{"RepresentativeCore","Members"}],
       <|"MergedProblem"->merged,"MemberCount"->Length[class["Members"]],
         "MergedTargetCount"->Length[merged[[2,"Targets"]]]|>]],classes];
-  IBPFamilyInventoryIR[{"IBPFamilyInventory",Length[projections]},<|"Classes"->classes|>]
+  IntegralFamilyInventory[{"IBPFamilyInventory",Length[projections]},<|"Classes"->classes|>]
 ];
 
 BuildIBPFamilyInventory[___] := Failure["IBPFamilyProjectionListRequired",<||>];

@@ -87,9 +87,7 @@ OPMCQuarkDGLAPDetector[lorentzSpinParameter_] :=
           IRPower[IRScalarProduct[SCETIILorentzSpace, SCETIINVector,
             ParticleMomentum[CandidateParticle]], IRScalar[-1]]}]]}]],
     "Parameters" -> <|"HardScale" -> OPMCHardScale,
-      "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>,
-    (* Q is the hard scale; b is conjugate to the lambda Q transverse momenta. *)
-    "Scalings" -> <|"HardScale" -> 0, "Position" -> -1|>
+      "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>
   |>];
 
 (* DIS geometry in the model's W=P exp[-i g0 Integral v.A] convention.
@@ -213,8 +211,7 @@ OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := CalculationRequest[
     "LoopOrder" -> order,
     "Goal" -> "AnalyticValue",
     "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
-    "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator},
-    "RegulatorExpansion" -> {}
+    "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator}
   |>
 ];
 
@@ -346,8 +343,7 @@ Module[
     formDirectory=CreateDirectory[];
     result=WithCleanup[
       BuildBareIntegralSources[input,
-        <|"LightConeFrame"->SCETIILightConeBasis,
-          "SquaredDistance"->OPMCSquaredImpactParameter|>,
+        <||>,
         "CliffordBackend"->FORMBackend["5.0.2",<|
           "Executable"->executables["FORM"],"Flavor"->"FORM",
           "JobDirectory"->formDirectory|>],"ParallelWorkers"->workers,
@@ -400,18 +396,13 @@ Module[
         "WolframKernel" -> executables["WolframKernel"],
         "JobDirectory" -> analyticDirectory,
         "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"],
-          {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls",
-            "HPL", "HypExp", "PolyLogTools"}]|>]|>;
+          {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls"}]|>]|>;
   (* An item still running after this time keeps its input and is reported. *)
   itemSeconds = 3600;
   (* The staged runner persists its input before the first queue starts workers. *)
   result = WithCleanup[
     CalculateBareMatrixElement[input,
-      If[Head[input] === GraphGenerationResult,
-        Join[<|"LightConeFrame" -> SCETIILightConeBasis,
-            "SquaredDistance" -> OPMCSquaredImpactParameter|>,
-          KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
-        KeyTake[execution, {"IBPBackend", "AnalyticBackend"}]],
+      KeyTake[execution, {"IBPBackend", "AnalyticBackend"}],
       "CliffordBackend" -> execution["CliffordBackend"],
       "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers,
       "ItemTimeSeconds" -> itemSeconds],

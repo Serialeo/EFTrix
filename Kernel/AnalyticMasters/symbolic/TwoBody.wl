@@ -20,7 +20,7 @@ ibpTwoBodyShape[data_Association] := Module[{cut,energy,loop,scales},
     {energy[[cut]],data["Propagators"][[cut]],scales}]
 ];
 
-ibpTwoBodyChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+ibpTwoBodyChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],loop,external,cut,energy,powers,k,coefficient,offset,
    replacement,propagators,total,s,scalar,dot,cutScales,prefactor,active,
    constant,direction,diagonal,remainder,center,factors={},gramMatrix,
@@ -33,7 +33,7 @@ ibpTwoBodyChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
   If[AnyTrue[powers[[cut]],#=!=1&],Return[None]];
   coefficient=Coefficient[energy[[First[cut]]],loop];
   offset=Expand[energy[[First[cut]]]/.loop->0];
-  k=Unique["EFTrix`Private`twoBodyMomentum$",{Temporary}];
+  k=executionSymbol["twoBodyMomentum"];
   replacement=loop->Expand[(k-offset)/coefficient];
   propagators=Expand[Expand[data["Propagators"]/.replacement]/.data["ScalarProducts"]];
   energy=Expand[energy/.replacement];total=Expand[Total[energy[[cut]]]];
@@ -70,27 +70,24 @@ ibpTwoBodyChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
     "Dimension"->data["Dimension"],"ScalarProducts"->data["ScalarProducts"],
     "Conditions"->conditions,"Prefactor"->prefactor 2^(2-data["Dimension"]) *
       Pi^((data["Dimension"]-1)/2) s^(data["Dimension"]/2-2)/Gamma[(data["Dimension"]-1)/2],
-    "Support"->IRProduct[{IRPositiveEnergyTheta[total],IRTheta[IRScalar[s]]}]|>,
+    "Support"->Apply[Times,{HeavisideTheta[Indexed[total,1]],HeavisideTheta[s]}]|>,
   Clear[scalar,dot]]
 ];
 
 ibpTwoBodyInput[chart_Association,requirements_Association,backend_] := Module[
-  {total=chart["TotalMomentum"],s=chart["Invariant"],scalar,dot,gram,mb,form},
+  {total=chart["TotalMomentum"],s=chart["Invariant"],scalar,dot,gram,value,form},
   WithCleanup[
   scalar[value_] := Together[Expand[value]/.chart["ScalarProducts"]];
   dot[a_,b_] := scalar[a b];
   gram[a_,b_] := Together[(dot[total,a] dot[total,b]-s dot[a,b])/4];
-  mb=eulerMellinBarnesDirichletSphere[{},chart["Factors"],{},chart["Dimension"]-1,
-    Function[{a,b},gram[a,b]],chart["Conditions"]];
-  If[mb===None,Return[None]];
-  mb=Append[mb,"Prefactor"->chart["Prefactor"] mb["Prefactor"]];
-  form=mellinBarnesAnalyticForm[mb,And@@requirements["KinematicConditions"]];
+  value=dirichletSphereValue[{},chart["Factors"],{},chart["Dimension"]-1,Function[{a,b},gram[a,b]]];
+  If[value===None,Return[None]];
+  form=<|"Kind"->"Closed","Factor"->chart["Prefactor"],"Value"->value|>;
   <|"Input"-><|"Operation"->"MellinBarnes","Form"->form,"SectorConditions"->{},
       "Conditions"->And@@requirements["KinematicConditions"]|>,
     "Prefactor"->1,"Support"->chart["Support"],"Backend"->backend,
     "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
-    "AnalyticContinuation"-><|"Definition"->"MasslessTwoBodySphereHypergeometricGerm",
-      "GermDomain"->mb["GermDomain"],"GermParameters"->mb["GermParameters"],
+    "AnalyticContinuation"-><|"Definition"->"MasslessTwoBodySphereAverage",
       "Boundary"->"OriginalUncutPowerPrescriptions"|>|>,
   Clear[scalar,dot,gram]]
 ];

@@ -9,25 +9,15 @@
    while every other momentum keeps its own scaling. The subtracted integrand
    is the sum over strict region chains r1 < ... < rk of
        (-1)^k T_rk ... T_r1 I,
-   with T_r the leading-power term of the region expansion of the whole
-   integrand (measurement, constraints, regulators and denominators alike).
-   A chain term is zero when
-     - a leading delta has an empty support;
-     - its power depends on a parameter that is not a regulator: it is
-       outside the leading-power coefficient, the convention under which the
-       measurement is compiled;
-     - its power is a positive number: it is power suppressed;
-     - its power depends on regulators: the term is homogeneous with that
-       nonzero degree under its own region scaling, so it is scaleless, and the
-       same scaling annihilates every longer chain through it;
-     - it is homogeneous with a nonzero degree under another scaling, or a
-       loop subintegral at fixed remaining momenta is scaleless
-       (Lee-Pomeransky).
-   A negative numeric power is a power-enhanced overlap, and an exponential
-   that grows inside a leading-power term cannot be expanded; both are real
-   errors. Every distributed term of the integrand itself is kept unless it is
-   homogeneous with a nonzero degree under some scaling of its momenta or has
-   a scaleless loop subintegral.
+   with T_r the algebraic region expansion of the whole density (constraints,
+   measurement weights, regulators and denominators) against its Fourier kernel.
+   Fourier phases are exact test kernels of the region distributions. They
+   are combined on the complete integrand and are not Taylor-expanded in
+   isolation. The algebraic region expansion is followed by the support and
+   homogeneity calculation of that complete object. A symbolic degree, its
+   sign, or whether a parameter is a regulator does not decide that integral.
+   A chain term vanishes only through empty support or the implemented
+   homogeneity/scaleless-subintegral calculation.
    The decisions are returned as records for the stage report. *)
 
 ClearAll[regionModeWeights, CutRegionContext, regionLines, regionSpanQ, regionContainedQ, regionList, regionLess,
@@ -67,7 +57,6 @@ CutRegionContext[problem_, CutGraphIR[_, cutData_Association], MomentumRoutingIR
       <|"Label" -> label, "Edge" -> edges[compileIndexKey[label]], "Field" -> field,
         "Mode" -> definition["FieldScalings"][field]["Mode"], "Momentum" -> assignment["Momentum"]|>]];
   <|"Lines" -> Select[lines, KeyExistsQ[relative, #["Mode"]] &], "Relative" -> relative, "Edges" -> edges,
-    "Regulators" -> Cases[Lookup[specification, "Regulators", {}], IRScalarParameter[_, d_Association] :> d["Expression"][[1]]],
     "TransverseDimension" -> algebraSpaceData[basis["TransverseSpace"]]["Dimension"],
     "RoutingBases" -> KeyTake[routingData, {"CutMomentumBasis", "TLoopMomentumBasis", "AntiTLoopMomentumBasis"}]|>
 ];
@@ -117,33 +106,18 @@ regionFlagBasis[chain_List, m_Integer] := Module[{rows = {}, modes = {}, dims = 
 (* The decision on one leading-power region term; Records are returned when
    the term is kept for a longer chain. *)
 regionDecision[records_List, matrix_?MatrixQ, weights_List, context_Association] := Module[
-  {dT = context["TransverseDimension"], regulators = context["Regulators"], partial, power, other, full, scaling},
-  partial = lcRegionLeading[records, matrix, weights, dT, False];
-  If[FailureQ[partial] || partial["Outcome"] === "EmptySupport", Return[partial]];
-  power = Together[partial["SymbolicPower"]];
-  other = Complement[Variables[power], regulators];
+  {dT=context["TransverseDimension"],full,scaling},
+  full=lcRegionLeading[records,matrix,weights,dT];
+  If[FailureQ[full] || full["Outcome"]==="EmptySupport",Return[full]];
+  scaling=lcHomogeneousScaling[lcChangeBasis[full["Records"],matrix],Length[matrix],dT];
+  If[scaling===None,
+    scaling=lcScalelessSubintegral[full["Records"],context["Loops"],context["Normalization"]]];
   Which[
-    other =!= {}, Return[<|"Outcome" -> "OutsideLeadingPower", "Power" -> power|>],
-    partial["Essential"] =!= {},
-      Return[Failure["UnexpandedRegionExponential", <|"Factors" -> partial["Essential"]|>]],
-    Variables[power] =!= {},
-      Return[<|"Outcome" -> "Scaleless", "Scaling" -> "Region", "Degree" -> power|>]];
-  full = lcRegionLeading[records, matrix, weights, dT, True];
-  If[FailureQ[full] || full["Outcome"] === "EmptySupport", Return[full]];
-  power = full["Power"];
-  Which[
-    power > 0, <|"Outcome" -> "PowerSuppressed", "Power" -> power|>,
-    power < 0, Failure["PowerEnhancedRegionTerm", <|"Power" -> power|>],
-    True,
-      scaling = lcHomogeneousScaling[lcChangeBasis[full["Records"], matrix], Length[matrix], dT];
-      If[scaling === None,
-        scaling = lcScalelessSubintegral[full["Records"], context["Loops"], context["Normalization"]]];
-      Which[
-        scaling === None, <|"Outcome" -> "Retained", "Records" -> full["Records"]|>,
-        KeyExistsQ[scaling, "Momenta"], <|"Outcome" -> "Scaleless", "Scaling" -> "Subintegral",
-          "Records" -> full["Records"]|>,
-        True, <|"Outcome" -> "Scaleless", "Scaling" -> scaling["Weights"], "Degree" -> scaling["Degree"],
-          "Records" -> full["Records"]|>]]
+    scaling===None,<|"Outcome"->"Retained","Records"->full["Records"]|>,
+    KeyExistsQ[scaling,"Momenta"],<|"Outcome"->"Scaleless","Scaling"->"Subintegral",
+      "Records"->full["Records"]|>,
+    True,<|"Outcome"->"Scaleless","Scaling"->scaling["Weights"],"Degree"->scaling["Degree"],
+      "Records"->full["Records"]|>]
 ];
 
 (* The term of one chain, applied step by step in the chain's flag basis.
@@ -196,12 +170,12 @@ CutIntegrandRegionTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Associati
       decision = regionChainTerm[originals[[term]], extended, context];
       If[FailureQ[decision], failure = decision; Return[Null, Module]];
       AppendTo[records, Join[<|"Chain" -> Lookup[extended, "Label"], "Outcome" -> decision["Outcome"]|>,
-        KeyTake[decision, {"Power", "Degree"}],
-        If[KeyExistsQ[decision, "Scaling"], <|"Scaling" -> Replace[decision["Scaling"], Except["Region" | "Subintegral"] -> "Other"]|>, <||>]]];
+        KeyTake[decision, {"Degree"}],
+        If[KeyExistsQ[decision, "Scaling"], <|"Scaling" -> Replace[decision["Scaling"], Except["Subintegral"] -> "Other"]|>, <||>]]];
       If[decision["Outcome"] === "Retained",
         survivors[Lookup[extended, "Label"]] = Append[Lookup[survivors, Key[Lookup[extended, "Label"]], {}],
           lcTermIR[sys, originals[[term]], decision["Records"], (-1)^Length[extended]]]];
-      If[MemberQ[{"Retained", "Scaleless"}, decision["Outcome"]] && decision["Scaling"] =!= "Region",
+      If[MemberQ[{"Retained", "Scaleless"}, decision["Outcome"]],
         visit[term, extended]];
       If[failure =!= None, Return[Null, Module]],
       {region, next}]];

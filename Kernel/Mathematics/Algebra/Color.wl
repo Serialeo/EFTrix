@@ -65,7 +65,7 @@ colorExpandGeneratorChain[t_IRTensor] := Module[
     algebraFail["LieGeneratorChainIndexSpaceMismatch", <|"Tensor" -> t|>]];
   count = Length[generators];
   If[count === 0, Return[algebraIdentityTensor[space, ends[[1]], ends[[2]]]]];
-  owner = IRLocalIndexOwner[Unique["LieChain"]];
+  owner = IRLocalIndexOwner[executionSymbol["LieChain",{}]];
   innerUp = Table[IRIndex[position, space, "Up", owner], {position, count - 1}];
   innerDown = innerUp /. IRIndex[id_, s_, _, o_] :> IRIndex[id, s, "Down", o];
   IRProduct@Table[colorGeneratorTensor[space, adjointSpace, generators[[position]],

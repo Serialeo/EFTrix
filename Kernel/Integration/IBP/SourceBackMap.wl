@@ -13,7 +13,7 @@ ibpFamilySourceBackMap[expression_, member_Association, class_Association] := Mo
   sourceCore = member["Core"];
   representativeCore = class["RepresentativeCore"];
   mapping = member["MappingToRepresentative"];
-  integrals = DeleteDuplicates@Cases[expression, _IBPIntegralIR, {0, Infinity}];
+  integrals = DeleteDuplicates@Cases[expression, _FamilyIntegral, {0, Infinity}];
   mapped = ibpFamilyMapIntegrals[
     integrals, representativeCore["Family"], sourceCore["Family"],
     Ordering[mapping["PropagatorIndexMap"]]

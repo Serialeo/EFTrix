@@ -24,6 +24,7 @@ SCETIILorentzSpace = DeclareAlgebraSpace[
        IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"], 2}
     },
     "Dimension" -> SCETIIDimension,
+    "Signature" -> {1, SCETIIDimension - 1},
     "FeynCalcIndexMap" -> FeynCalcIndexMap[
       FeynCalcHead["LorentzIndex"],
       "IdentityAndDimension"
@@ -48,6 +49,7 @@ SCETIITransverseSpace = DeclareAlgebraSpace[
        geometry rather than infer it from a sector name or momentum label. *)
     "EuclideanNormFactor" -> IRScalar[-1],
     "Dimension" -> SCETIIDimension - 2,
+    "Signature" -> {SCETIIDimension - 2, 0},
     "FeynCalcIndexMap" -> FeynCalcIndexMap[
       FeynCalcHead["LorentzIndex"],
       "IdentityAndDimension"

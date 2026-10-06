@@ -1,7 +1,7 @@
 (* Generic calculation-request resolution. Physics declares EFT Power counting
    and the model's perturbative Order/loop bookkeeping. The request declares
    the mathematical target, the scalar parameters/regulators needed to define
-   it, and the ordered regulator expansion that truncates every value.
+   it. Regulator dependence remains exact throughout the calculation.
    Internal PerturbativeOrder is derived from LoopOrder. Power refers to the EFT
    expansion (for SCET, lambda); Order refers to perturbative/loop expansion. *)
 
@@ -14,7 +14,6 @@ ClearAll[
   resolveCalculationParameterValidation,
   resolveCalculationParameterList,
   resolveCalculationRegulatorList,
-  resolveCalculationRegulatorExpansion,
   resolveCalculationParameterDeclarationConsistency,
   resolveCalculationRequestContract,
   resolveCalculationPerturbativeDefinition,
@@ -30,8 +29,7 @@ ClearAll[
 resolveCalculationRequiredRequestKeys[] := {
   "LoopOrder",
   "Parameters",
-  "Regulators",
-  "RegulatorExpansion"
+  "Regulators"
 };
 
 resolveCalculationExplicitValueQ[value_] := FreeQ[
@@ -178,66 +176,6 @@ resolveCalculationRegulatorList[requestID_, regulators_] := Module[
 ];
 
 
-(* The expansion list is ordered: the first entry is expanded first at fixed
-   later variables. Each entry names a declared regulator and either expands
-   in the regulator itself about zero or in a new variable v through an
-   invertible affine relation regulator == a + b v, expanded about v = 0.
-   The list may be empty; its length is the model's own business. *)
-resolveCalculationRegulatorExpansion[requestID_, expansion_, regulators_List] := Module[
-  {byID, entries, failure, variables},
-  If[! ListQ[expansion],
-    Return[Failure["CalculationRegulatorExpansionListRequired",
-      <|"RequestID" -> requestID, "RegulatorExpansion" -> HoldForm[expansion]|>]]];
-  byID = AssociationThread[First /@ regulators, regulators];
-  entries = Map[Function[entry, Module[
-    {regulator, id, symbol, variable, relation, rhs, order},
-    If[! AssociationQ[entry] ||
-        ! SubsetQ[{"Regulator", "Variable", "Relation", "Order"}, Keys[entry]] ||
-        ! SubsetQ[Keys[entry], {"Regulator", "Order"}] ||
-        KeyExistsQ[entry, "Variable"] =!= KeyExistsQ[entry, "Relation"],
-      Return[Failure["InvalidRegulatorExpansionEntry",
-        <|"RequestID" -> requestID, "Entry" -> HoldForm[entry]|>], Module]];
-    regulator = entry["Regulator"];
-    id = Replace[regulator, {IRScalarParameter[parameterID_, _Association] :> parameterID,
-      _ :> Missing["NotDeclared"]}];
-    If[! KeyExistsQ[byID, id] || byID[id] =!= regulator,
-      Return[Failure["UndeclaredExpansionRegulator",
-        <|"RequestID" -> requestID, "RegulatorID" -> id|>], Module]];
-    symbol = IRScalarParameterExpression[regulator][[1]];
-    order = entry["Order"];
-    If[! IntegerQ[order],
-      Return[Failure["IntegerRegulatorExpansionOrderRequired",
-        <|"RequestID" -> requestID, "RegulatorID" -> id, "Order" -> order|>], Module]];
-    If[! KeyExistsQ[entry, "Variable"],
-      Return[<|"RegulatorID" -> id, "Regulator" -> symbol, "Variable" -> symbol,
-        "Substitution" -> (symbol -> symbol), "Order" -> order|>, Module]];
-    variable = entry["Variable"];
-    relation = entry["Relation"];
-    If[! MatchQ[variable, IRScalar[_Symbol]] || variable[[1]] === symbol ||
-        ! MatchQ[relation, Equal[symbol, _]],
-      Return[Failure["InvalidRegulatorExpansionRelation",
-        <|"RequestID" -> requestID, "RegulatorID" -> id,
-          "Variable" -> HoldForm[variable], "Relation" -> HoldForm[relation]|>], Module]];
-    variable = variable[[1]];
-    rhs = relation[[2]];
-    If[! PolynomialQ[rhs, variable] || Exponent[rhs, variable] =!= 1 ||
-        ! NumericQ[Coefficient[rhs, variable, 0]] ||
-        ! NumericQ[Coefficient[rhs, variable, 1]] || Coefficient[rhs, variable, 1] == 0,
-      Return[Failure["AffineRegulatorExpansionRelationRequired",
-        <|"RequestID" -> requestID, "RegulatorID" -> id, "Relation" -> HoldForm[relation]|>], Module]];
-    <|"RegulatorID" -> id, "Regulator" -> symbol, "Variable" -> variable,
-      "Substitution" -> (symbol -> rhs), "Order" -> order|>]], expansion];
-  failure = SelectFirst[entries, FailureQ, None];
-  If[FailureQ[failure], Return[failure]];
-  variables = Lookup[entries, "Variable", {}];
-  If[! DuplicateFreeQ[Lookup[entries, "RegulatorID", {}]] || ! DuplicateFreeQ[variables] ||
-      IntersectingQ[Complement[variables, Lookup[entries, "Regulator", {}]],
-        IRScalarParameterExpression[#][[1]] & /@ regulators],
-    Return[Failure["IndependentRegulatorExpansionEntriesRequired",
-      <|"RequestID" -> requestID, "Variables" -> variables|>]]];
-  entries
-];
-
 resolveCalculationParameterDeclarationConsistency[
   requestID_,
   parameters_List,
@@ -273,7 +211,6 @@ resolveCalculationRequestContract[
     loopOrder,
     parameters,
     regulators,
-    expansion,
     consistency,
     goal
   },
@@ -338,12 +275,6 @@ resolveCalculationRequestContract[
     requestData["Regulators"]
   ];
   If[FailureQ[regulators], Return[regulators]];
-  expansion = resolveCalculationRegulatorExpansion[
-    requestID,
-    requestData["RegulatorExpansion"],
-    regulators
-  ];
-  If[FailureQ[expansion], Return[expansion]];
   consistency = resolveCalculationParameterDeclarationConsistency[
     requestID,
     parameters,
@@ -354,8 +285,7 @@ resolveCalculationRequestContract[
     "LoopOrder" -> loopOrder,
     "Goal" -> goal,
     "Parameters" -> parameters,
-    "Regulators" -> regulators,
-    "RegulatorExpansion" -> expansion
+    "Regulators" -> regulators
   |>
 ];
 

@@ -29,8 +29,8 @@ ClearAll[eulerMellinBarnesHomogeneousOrbit,ibpIndependentCutShape,
    as T^z/z and -T^z/z. Add at GENERAL z before specializing z=0, or any
    other physical exponent. This is the same rule for every such orbit. *)
 eulerMellinBarnesHomogeneousOrbit[exponent_] := Module[
-  {z=Unique["EFTrix`Private`orbitExponent$",{Temporary}],
-   t=Unique["EFTrix`Private`orbitSplit$",{Temporary}],value},
+  {z=executionSymbol["orbitExponent"],
+   t=executionSymbol["orbitSplit"],value},
   value=Together[t^z/z-t^z/z];value/.z->exponent
 ];
 
@@ -42,7 +42,7 @@ ibpIndependentCutShape[data_Association] := Module[{cut,energy,physical,loops=da
     {i,physical},{j,Length[loops]}]]===2
 ];
 
-ibpIndependentCutChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+ibpIndependentCutChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],loops,external,energy,cut,physical,measurement,powers,matrix,
    k,replacements,propagators,linear,scalar,dot,vectorScale,constant,directions,
    active,factors,tilted,detector,conjugate,n,nbar,w,zeta,W,M,originalM,lambda,
@@ -54,7 +54,7 @@ ibpIndependentCutChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := 
   measurement=First[Complement[cut,physical]];powers=ibpIntegralEffectivePowers[integral,data];
   If[AnyTrue[powers[[cut]],#=!=1&],Return[None]];
   matrix=Table[Coefficient[energy[[i]],loops[[j]]],{i,physical},{j,Length[loops]}];
-  k=Table[Unique["EFTrix`Private`independentCutMomentum$",{Temporary}],2];
+  k=Table[executionSymbol["independentCutMomentum"],2];
   replacements=Thread[loops->Expand[Inverse[matrix].(k-Expand[energy[[physical]]/.Thread[loops->0]])]];
   propagators=Expand[Expand[data["Propagators"]/.replacements]/.data["ScalarProducts"]];
   scalar[value_] := Together[Expand[value]/.data["ScalarProducts"]];
@@ -157,8 +157,7 @@ ibpIndependentCutInput[chart_Association,requirements_Association,backend_] := M
       "Prefactor"->1,"Support"->None,"Backend"->backend,
       "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
       "AnalyticContinuation"-><|"Definition"->"TwoEndpointMellinContinuationOfHomogeneousFutureCutBoostOrbit",
-        "OrbitPower"->chart["OrbitPower"],
-        "EndpointContinuation"->Function[{exponent,split},{split^exponent/exponent,-split^exponent/exponent}]|>|>,Module]];
+        "OrbitPower"->chart["OrbitPower"]|>|>,Module]];
   groups=chart["Groups"];m=chart["Dimension"]-3;
   {s,h,e,b}=Lookup[Lookup[groups,{"Tilted","Detector","Null","Conjugate"}],"Power"];
   kappa=b-h-e;rho=s-kappa;B=b-m;
@@ -189,17 +188,15 @@ ibpIndependentCutInput[chart_Association,requirements_Association,backend_] := M
     AppendTo[inputs,<|"Operation"->"MellinBarnes","Form"->form,
       "SectorConditions"->{sl f chart["Lambda"]>0,sz chart["Measurement"]>0},
       "Conditions"->And@@requirements["KinematicConditions"]|>];
-    AppendTo[supports,IRPositiveEnergyTheta[f chart["NullDirection"]]],
+    AppendTo[supports,HeavisideTheta[Indexed[f chart["NullDirection"],1]]],
     {f,{1,-1}},{sl,{1,-1}},{sz,{1,-1}}];
   <|"Input"-><|"Operation"->"Batch","CommonInput"-><||>,"Inputs"->inputs|>,
     "Prefactor"->1,"Support"->supports,"Backend"->backend,
     "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
     "AnalyticContinuation"-><|"Definition"->"IndependentFutureCutEulerConvolutionAndOneFoldBarnesContinuation",
-      "GermDomain"->Function[{dimension,tiltedPower,detectorPower,nullPower,conjugatePower},
-        With[{transverse=dimension-3,k=conjugatePower-detectorPower-nullPower,
-            r=tiltedPower-conjugatePower+detectorPower+nullPower},
-          Re[transverse]>0&&Re[conjugatePower-transverse]>1/2&&Re[k]>0&&0<Re[r]<1&&
-            Re[(dimension-2)/2-conjugatePower+nullPower-r/2]>0&&Re[(dimension-2-r)/2]>0]],
-      "GermParameters"->{chart["Dimension"],s,h,e,b},
+      (* Germ in the dimension and the tilted, detector, null and conjugate powers. *)
+      "ContinuationDomain"->With[{transverse=chart["Dimension"]-3,k=b-h-e,r=s-b+h+e},
+        Re[transverse]>0&&Re[b-transverse]>1/2&&Re[k]>0&&0<Re[r]<1&&
+          Re[(chart["Dimension"]-2)/2-b+e-r/2]>0&&Re[(chart["Dimension"]-2-r)/2]>0],
       "Boundary"->"OriginalUncutPowerPrescriptions"|>|>
 ];

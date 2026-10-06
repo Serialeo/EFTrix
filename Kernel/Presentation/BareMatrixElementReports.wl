@@ -9,7 +9,7 @@ reportBareSymbol[context_Association] := Module[{tex=Lookup[context["Presentatio
     Throw[Failure["DeclaredMatrixElementNotationRequired",<||>],reportTag]];
   "{"<>tex<>"}^{("<>ToString[context["LoopOrder"]]<>")}"
 ];
-reportBareExpression[bare_BareMatrixElementIR,context_Association] :=
+reportBareExpression[bare_BareMatrixElement,context_Association] :=
   reportDisplay[reportBareSymbol[context]<>"="<>reportTeX[bare[[2,"Expression"]]]];
 
 bareMatrixElementReportHTML[result_BareMatrixElementResult,inputReport_:None,overviewReport_:None] := Catch[Block[

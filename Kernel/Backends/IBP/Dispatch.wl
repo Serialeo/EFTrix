@@ -14,15 +14,15 @@ ibpBackendContext[backends_List] := Module[{values},
 ];
 ibpBackendContext[backend_] := Failure["IBPBackendRequired",<|"Backend"->HoldForm[backend]|>];
 
-ibpBackendAcceptsQ[problem_IBPReductionProblemIR,_KiraBackend] := kiraReductionInput[problem] =!= None;
-ibpBackendAcceptsQ[problem_IBPReductionProblemIR,_BladeBackend] := bladeIBPInputQ[problem];
-ibpBackendAcceptsQ[problem_IBPReductionProblemIR,_NeatIBPBackend] := neatIBPInputQ[problem];
+ibpBackendAcceptsQ[problem_IBPProblem,_KiraBackend] := kiraReductionInput[problem] =!= None;
+ibpBackendAcceptsQ[problem_IBPProblem,_BladeBackend] := bladeIBPInputQ[problem];
+ibpBackendAcceptsQ[problem_IBPProblem,_NeatIBPBackend] := neatIBPInputQ[problem];
 
-ibpBackendPrepare[problem_IBPReductionProblemIR,backend_KiraBackend] := kiraReductionContext[problem,backend];
-ibpBackendPrepare[problem_IBPReductionProblemIR,backend_BladeBackend] := bladeReductionContext[problem,backend];
-ibpBackendPrepare[problem_IBPReductionProblemIR,backend_NeatIBPBackend] := neatIBPReductionContext[problem,backend];
+ibpBackendPrepare[problem_IBPProblem,backend_KiraBackend] := kiraReductionContext[problem,backend];
+ibpBackendPrepare[problem_IBPProblem,backend_BladeBackend] := bladeReductionContext[problem,backend];
+ibpBackendPrepare[problem_IBPProblem,backend_NeatIBPBackend] := neatIBPReductionContext[problem,backend];
 
-ibpCompileReductionJob[workID_,problem_IBPReductionProblemIR,capabilities_] := Module[
+ibpCompileReductionJob[workID_,problem_IBPProblem,capabilities_] := Module[
   {backends,context,head},
   backends=If[ListQ[capabilities],capabilities,{capabilities}];
   Do[

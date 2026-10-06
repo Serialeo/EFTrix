@@ -1,18 +1,17 @@
 (* Symbolic evaluation of the already reduced, net source coefficients.
    Source/cut membership is preserved by the collection's existing bindings;
    only equivalent mathematical family data share a job. *)
-ClearAll[ibpSourceMasterEvaluationPrepare,ibpSourceMasterEvaluationEvaluate,
+ClearAll[ibpSourceMasterEvaluationPrepare,
   ibpSourceMasterCollectionPrepare,ibpSourceMasterCollectionEvaluate,ibpSourceMasterAssemblyData,
   ibpSourceMasterCollectionAdvance,ibpSourceMasterItemMembers,ibpSourceMasterAssembleSource,
   ibpSourceMasterExhaustedKey,ibpSourceMasterExhaustedWork];
-
 
 (* One unchanged unresolved source is not re-executed in this request. *)
 ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=
   ibpSourceMasterExhaustedWork[ibpMasterWorkKey["Symbolic",problem,reduction,
     SortBy[known,ibpMasterEvaluationIntegral],requirements,execution]];
 
-ibpSourceMasterEvaluationPrepare[input_IBPMasterCombinationIR,context_Association] := Module[
+ibpSourceMasterEvaluationPrepare[input_MasterIntegralCombination,context_Association] := Module[
   {data=input[[2]],execution=KeyTake[context,{"IBPBackend","AnalyticBackend"}],net,requirements,known},
   If[!KeyExistsQ[execution,"AnalyticBackend"],Return[None]];
   If[data["MasterResults"]=!={} && AllTrue[data["MasterResults"],ListQ[#] || integralUnresolvedWorkQ[
@@ -53,10 +52,10 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
     groups=GatherBy[Range[Length[requirements]],requirements[[#]]&];indices=ConstantArray[0,Length[requirements]];
     Do[
       (* The job is named by its mathematics (representative family and
-         requirements), not by its position, so an unchanged job keeps its
-         name when other jobs complete. *)
-      problem=IBPReductionProblemIR[{classes[[c,"MergedProblem",1]],"MasterConditions",
-          Hash[requirements[[First[group]]],"SHA256"]},
+         requirements, up to renaming of generated symbols), not by its
+         position, so an unchanged job keeps its name when other jobs complete. *)
+      problem=IBPProblem[{classes[[c,"MergedProblem",1]],"MasterConditions",
+          Hash[With[{r=requirements[[First[group]]]},executionCanonicalForm[HoldComplete[r]]],"SHA256"]},
         Append[classes[[c,"MergedProblem",2]],"Targets"->DeleteDuplicates@Flatten[
           classes[[c,"Members",#,"MappingToRepresentative","MappedTargets"]]&/@group,1]]];
       records={};known={};
@@ -64,7 +63,7 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
         forward=Function[e,ibpFamilyForwardMap[e/.invariants["ForwardRules"][[source]],member,classes[[c]]]];
         ruleData=prepared[[source,"Reductions",pidx,2]];
         AppendTo[records,<|"Results"->forward[ruleData["Results"]],"Masters"->forward[ruleData["Masters"]],"Backend"->ruleData["Backend"]|>];
-        values=Map[Function[v,FamilyIntegralEvaluationIR[v[[1]],Map[forward,v[[2]]]]],prepared[[source,"Known",pidx]]];
+        values=Map[Function[v,FamilyIntegralEvaluation[v[[1]],Map[forward,v[[2]]]]],prepared[[source,"Known",pidx]]];
         known=Join[known,values],{j,group}];
       reduction=ibpMergeFamilyReductions[problem,records];If[FailureQ[reduction],Return[reduction,Module]];
       known=ibpMapKnownEvaluations[problem,reduction,known,requirements[[First[group]]]];
@@ -184,10 +183,10 @@ ibpSourceMasterAssembleSource[data_Association,{prepared_Association}] := Module
     result=entry["Result"];If[FailureQ[result["Result"]],Return[result["Result"],Module]];
     red=result["Reduction"];
     mapped=Map[back[#,entry]&,KeyTake[red[[2]],{"Results","Masters","Backend"}]];
-    reductions[[pidx]]=IBPReductionResultIR[red[[1]],Join[mapped,<|
+    reductions[[pidx]]=IBPReductionResult[red[[1]],Join[mapped,<|
       "ProblemID"->problem[[1]]|>]];
     known=If[ListQ[result["Result"]],result["Result"],result["Result"][[2,"Evaluations"]]];
-    values[[pidx]]=Map[Function[v,FamilyIntegralEvaluationIR[v[[1]],Map[back[#,entry]&,v[[2]]]]],known],
+    values[[pidx]]=Map[Function[v,FamilyIntegralEvaluation[v[[1]],Map[back[#,entry]&,v[[2]]]]],known],
     {entry,data["Entries"]}];
   {projection,newData}=ibpSourceNetProjection[prepared["Projection"],reductions];
   masterResults=Table[pidx=First@FirstPosition[First/@prepared["Projection"][[2,"Problems"]],problem[[1]]];
@@ -195,30 +194,16 @@ ibpSourceMasterAssembleSource[data_Association,{prepared_Association}] := Module
     If[FailureQ[known],Return[known,Module]];
     remaining=Complement[ibpRequiredMasters[problem,newData[[j]]],ibpMasterEvaluationIntegral/@known];
     If[remaining==={},known,
-      ev=IBPMasterEvaluationRemainderIR[{problem[[1]],"IBPMasterEvaluationRemainder"},<|
+      ev=MasterEvaluationRemainder[{problem[[1]],"IBPMasterEvaluationRemainder"},<|
         "Problem"->problem,"Reduction"->newData[[j]],"Evaluations"->known,"RemainingMasters"->remaining,
         Sequence@@Normal@KeyTake[requirements[[pidx]],
           {"Normalization","KinematicConditions"}]|>];
       integralRecordUnresolvedWork[ibpSourceMasterExhaustedKey[problem,newData[[j]],known,
         requirements[[pidx]],prepared["Execution"]]];ev],
     {j,Length[newData]},{problem,{projection[[2,"Problems",j]]}}];masterResults=Flatten[masterResults,1];
-  If[FreeQ[masterResults,_IBPMasterEvaluationRemainderIR,{1}],
+  If[FreeQ[masterResults,_MasterEvaluationRemainder,{1}],
     ibpFinishSourceEvaluation[projection,masterResults,prepared["SourceIntegrationData"]],
-    IntegralReductionRemainder[IBPMasterCombinationIR[{projection[[1,1]],"IBPMasterCombination"},<|
+    IntegralReductionRemainder[MasterIntegralCombination[{projection[[1,1]],"IBPMasterCombination"},<|
       "Projection"->projection,"Reductions"->newData,"MasterResults"->masterResults,
       "SourceIntegrationData"->prepared["SourceIntegrationData"]|>]]]
 ];
-
-ibpSourceMasterEvaluationEvaluate[prepared_Association] := integralWithEvaluationScope[Module[
-  {collection,results=<||>,inputs,advanced,pending,value},
-  collection=ibpSourceMasterCollectionPrepare[{prepared}];If[FailureQ[collection],Return[collection]];
-  inputs=collection["Inputs"];
-  While[True,
-    advanced=ibpSourceMasterCollectionAdvance[collection["Context"],results];If[FailureQ[advanced],Return[advanced]];
-    collection=advanced;inputs=Join[inputs,advanced["Inputs"]];
-    pending=Complement[Range[Length[inputs]],Keys[results]];If[pending==={},Break[]];
-    Do[value=ibpSourceMasterCollectionEvaluate[inputs[[i]]];If[FailureQ[value],Return[value,Module]];
-      AssociateTo[results,i->value],{i,pending}]];
-  With[{data=ibpSourceMasterAssemblyData[collection["Context"],results,{1}]},
-    If[FailureQ[data],data,ibpSourceMasterAssembleSource[First[data]["Data"],{prepared}]]]
-]];

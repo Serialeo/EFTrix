@@ -45,8 +45,8 @@ sourceConvolutionFunctionForm[value_] := value/.{
    dimensionless branch expressions are normalized. No integral is run or
    previous result revalidated. Equality strata are matched as well. *)
 sourceConvolutionOverlap[piece:HoldPattern[Piecewise[branches_List,0]],variable_,coordinates_List] := Module[
-  {radii,functions,p,abstract,template,left=Unique["overlapLeft$",{Temporary}],
-   right=Unique["overlapRight$",{Temporary}],actual,expected,af,ef,scope,ratio,i},
+  {radii,functions,p,abstract,template,left=executionSymbol["overlapLeft"],
+   right=executionSymbol["overlapRight"],actual,expected,af,ef,scope,ratio,i},
   If[Length[branches]=!=9,Return[None]];
   radii=DeleteDuplicates@Cases[piece,Power[rad_,1/2]/;
     FreeQ[rad,variable]&&!FreeQ[rad,Alternatives@@coordinates]&&PolynomialQ[rad,coordinates]:>rad,{0,Infinity}];
@@ -117,7 +117,7 @@ sourceConvolutionChart[radii_List,bases_List,variables_List,support_,conditions_
     other=First@Complement[First/@factors,causal];{other,First[causal]}, {rad,radii}];
   forms=Flatten[Transpose[pairs]];matrix=Coefficient[#,variables]&/@forms;
   If[!TrueQ[Refine[Det[matrix]!=0,conditions]],Return[None]];
-  inverse=Inverse[matrix];coordinates=Table[Unique["convolutionCoordinate$",{Temporary}],4];
+  inverse=Inverse[matrix];coordinates=Table[executionSymbol["convolutionCoordinate"],4];
   positive=And@@Thread[coordinates>0];
   Do[
     rules=Thread[variables->Together/@(inverse.(signs coordinates))];
@@ -135,18 +135,16 @@ sourceConvolutionChart[radii_List,bases_List,variables_List,support_,conditions_
   None
 ];
 
-sourceCausalConvolutionIntegral[integral_IRDeclaredIntegral,conditions_] := Block[{$Assumptions=True},Module[
+sourceCausalConvolutionIntegral[integral_ScalarIntegral,conditions_] := Block[{$Assumptions=True},Module[
   {variables=integral[[1]],poles,native,pair,body,phases,phase,y,rest,frequency,pieces,
    overlap=None,description,scope,support,chart,coordinates,bases,markers,ratios,classes,
    stripped,terms,factors,base,power,exponents,orders,coefficient,eta,nu,
    initial={},continued={},constants={},parameters,validity,index},
   If[Length[variables]=!=5||integral[[2]]=!=ConstantArray[{-Infinity,Infinity},5]||
-      Lookup[integral[[4]],"Measure",None]=!="Lebesgue"||
       FreeQ[integral[[3]],_KampeDeFeriet]||
-      !FreeQ[integral[[3]],_IRDeclaredIntegral|_IROnShellDelta|_IRDelta|_DiracDelta|
-        _Derivative|_IRPlusDistribution],Return[None]];
-  poles=DeleteDuplicates@Cases[integral[[3]],pole:(_IRPropagatorDenominator|_IRScalarPropagatorDenominator|_IRTensor)/;
-    !FreeQ[pole,IRPolePrescription[sign_]/;sign=!=0]:>pole,{0,Infinity}];
+      !FreeQ[integral[[3]],_ScalarIntegral|_DiracDelta|_Derivative],Return[None]];
+  poles=DeleteDuplicates@Cases[integral[[3]],pole:_BoundaryValuePower/;
+    pole[[3]]=!=0:>pole,{0,Infinity}];
   If[poles==={},Return[None]];
   native=sourceCausalConeNative[integral[[3]],variables,poles,conditions,integral[[2]]];
   If[!AssociationQ[native],Return[native]];
@@ -165,7 +163,7 @@ sourceCausalConvolutionIntegral[integral_IRDeclaredIntegral,conditions_] := Bloc
   If[overlap===None,Return[None]];
   stripped=sourceConvolutionLinearFactor[body,overlap];
   If[stripped===None,Return[None]];
-  If[!FreeQ[stripped,_KampeDeFeriet|_AppellF1|_Hypergeometric2F1|_SrivastavaDaoust],Return[None]];
+  If[!FreeQ[stripped,_KampeDeFeriet|_AppellF1|_Hypergeometric2F1],Return[None]];
   support=analyticKernelSupport[stripped,rest,scope];
   chart=sourceConvolutionChart[description["RadiiSquared"],native["Bases"],rest,support,scope];
   If[!AssociationQ[chart],Return[chart]];

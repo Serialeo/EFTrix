@@ -178,18 +178,6 @@ $scetIICutRules = {
   ]
 };
 
-SCETIIReferenceCutRuleIDs = {
-  "SoftQuarkCut",
-  "SoftAntiQuarkCut",
-  "NCollinearQuarkCut",
-  "NCollinearAntiQuarkCut",
-  "NBarCollinearQuarkCut",
-  "NBarCollinearAntiQuarkCut",
-  "SoftGluonCut",
-  "NCollinearGluonCut",
-  "NBarCollinearGluonCut"
-};
-
 (* SCET-II cut particles are massless amputated external states. Their
    on-shell self-energies are scaleless in dimensional regularization, so the
    LSZ residue is one and external-leg insertions are not contributions.  A
@@ -203,11 +191,6 @@ SCETIICutScheme[id_, ruleIDs_List] := CutScheme[id, <|
   "AmputatedCutLegs" -> True,
   "VanishingSourceSubgraphs" -> True
 |>];
-
-SCETIIReferenceCutScheme = SCETIICutScheme[
-  "SCETIIReferencePhysicalCuts",
-  SCETIIReferenceCutRuleIDs
-];
 
 (* Rebuild the physical cut-state kernels from one global declared reference.
    This is a model choice and is independent of process, graph and loop order.
@@ -232,26 +215,3 @@ SCETIIWithCutPolarizationReference[EFTModel[id_, data_Association], reference_] 
   EFTModel[{id, "PhysicalCutReference", reference}, Join[data, <|"CutRules" -> rebuilt|>]]
 ];
 SCETIIWithCutPolarizationReference[___] := Failure["SCETIICutReferenceModelRequired", <||>];
-
-(* The source geometry will supply the exponential character. This explicit
-   model operation removes only the reference analytic prescription, never
-   arbitrary measurement/support factors or an unknown active prescription. *)
-ClearAll[SCETIIWithExponentialRapidity];
-SCETIIWithExponentialRapidity[EFTModel[id_,data_Association]] := Module[
-  {cuts,binding,prescription,remaining},
-  cuts=Lookup[data,"CutRules",None];
-  binding=Lookup[data,"DefaultRapidityRegulatorBinding",None];
-  prescription=SCETIIBecherBellAnalyticPrescription[[1]];
-  If[!MatchQ[cuts,{CutRule[_,_Association]...}] ||
-      (binding=!=None && !MatchQ[binding,
-        RapidityRegulatorBinding[_,KeyValuePattern["PrescriptionID"->prescription]]]),
-    Return[Failure["ExplicitReferenceRapidityModelRequired",<||>]]];
-  cuts=Map[Function[cut,CutRule[cut[[1]],Join[cut[[2]],
-    <|"PhaseSpaceFactors"->DeleteCases[Lookup[cut[[2]],"PhaseSpaceFactors",{}],
-      IRCutPhaseSpaceFactor[prescription,_]]|>]]],cuts];
-  remaining=Cases[cuts,_IRCutPhaseSpaceFactor,Infinity];
-  If[remaining=!={},Return[Failure["UnknownCutRapidityFactorsRemain",<|"Factors"->remaining|>]]];
-  EFTModel[{id,"ExponentialSourceGeometry"},Join[data,
-    <|"CutRules"->cuts,"DefaultRapidityRegulatorBinding"->None|>]]
-];
-SCETIIWithExponentialRapidity[___] := Failure["ExplicitReferenceRapidityModelRequired",<||>];

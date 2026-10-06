@@ -4,22 +4,29 @@
    the form of a remaining integral; pending shared operations; zero
    integrals; and the item failures of the invocation so far. It describes
    the stage result; it selects nothing. *)
-ClearAll[stageSummaryNumbers,stageSummaryOutcome,stageSummaryData,writeStageSummary,
+ClearAll[stageSummaryText,stageSummaryNumbers,stageSummaryOutcome,stageSummaryData,writeStageSummary,
   stageSummaryForm,$stageSummaryArithmeticHeads];
 
 (* Heads that only build sums, products, powers, conditions and names say
    nothing about the kind of integrand and are omitted from the form. *)
 $stageSummaryArithmeticHeads={List,Association,Rule,RuleDelayed,Times,Plus,Power,Rational,Complex,
-  IRSum,IRProduct,IRScalar,IRPower,IRDeclaredIntegral,And,Or,Not,Equal,Unequal,Greater,GreaterEqual,
-  Less,LessEqual,Inequality,Element,DirectedInfinity,IRAlgebraSpace,IRDummyMomentum};
+  Dot,Indexed,BoundaryValuePower,ScalarIntegral,And,Or,Not,Equal,Unequal,Greater,GreaterEqual,
+  Less,LessEqual,Inequality,Element,DirectedInfinity};
+
+(* Expressions are written with the short names of their generated symbols:
+   the generated contexts present are put on the context path while writing. *)
+stageSummaryText[expression_] := Block[{$ContextPath=Join[DeleteDuplicates@Cases[expression,
+    s_Symbol/;StringStartsQ[Context[s],"EFTrix`Generated`"]:>Context[s],{0,Infinity},Heads->True],
+    {"EFTrix`Mathematics`Vectors`","EFTrix`Mathematics`Metrics`"},$ContextPath]},
+  ToString[expression,InputForm]];
 
 (* A remaining integral by its declared binders, their domains and the
    functions, distributions and momentum objects in its integrand. *)
 stageSummaryForm[payload_Association] := Module[{expression=payload["Expression"],integrals},
-  integrals=DeleteDuplicates@Cases[expression,_IRDeclaredIntegral,{0,Infinity}];
+  integrals=DeleteDuplicates@Cases[expression,_ScalarIntegral,{0,Infinity}];
   <|"DeclaredIntegrals"->Length[integrals],
     "Binders"->Sort@DeleteDuplicates[Length[First[#]]&/@integrals],
-    "Domains"->Take[Sort@DeleteDuplicates[ToString[#[[2]],InputForm]&/@integrals],UpTo[5]],
+    "Domains"->Take[Sort@DeleteDuplicates[stageSummaryText[#[[2]]]&/@integrals],UpTo[5]],
     "MomentumIntegrations"->Length[payload["Integration"]["Variables"]],
     "Functions"->Sort@DeleteDuplicates@Cases[expression,
       (head_Symbol)[___]/;!MemberQ[$stageSummaryArithmeticHeads,head]:>SymbolName[head],{0,Infinity}]|>];
@@ -29,12 +36,14 @@ stageSummaryNumbers[index_Association,sources_List] :=
   Sort@DeleteDuplicates@Lookup[index,integralSourceIDs[sources],0];
 
 stageSummaryOutcome[outcome_IntegralReductionOutcome,index_Association] := Module[
-  {class=reductionReportOutcomeClass[outcome],masters=reductionReportUnevaluatedMasters[outcome]},
+  {class=reductionReportOutcomeClass[outcome],masters=reductionReportUnevaluatedMasters[outcome],payload,sizePayload},
+  payload=If[outcome[[2,"Kind"]]==="Value",outcome[[2,"Expression"]],reductionReportPayload[outcome]];
+  sizePayload=If[AssociationQ[payload]&&KeyExistsQ[payload,"Expression"],payload["Expression"],payload];
   Join[<|"Integrals"->stageSummaryNumbers[index,outcome[[2,"Sources"]]],"Class"->class,
       "Method"->If[StringQ[outcome[[1]]],outcome[[1]],"None"],
       "Blocked"->(outcome[[2,"Kind"]]==="Remainder" && outcome[[1]]===None),
       "Retained"->reductionReportDimensions[outcome],
-      "Size"->LeafCount[If[outcome[[2,"Kind"]]==="Value",outcome[[2,"Expression"]],reductionReportPayload[outcome]]]|>,
+      "Size"->LeafCount[sizePayload]|>,
     If[masters===None,<||>,<|"UnevaluatedMasters"->First[masters],"Masters"->Last[masters]|>],
     If[outcome[[2,"Kind"]]==="Remainder" && AssociationQ[reductionReportPayload[outcome]],
       <|"Form"->stageSummaryForm[reductionReportPayload[outcome]]|>,<||>]]];

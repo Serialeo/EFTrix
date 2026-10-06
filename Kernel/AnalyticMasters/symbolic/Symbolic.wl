@@ -36,7 +36,7 @@ ibpMellinBarnesBlockDimension[mb_Association] := Module[{vars=mb["Variables"],ar
   Max[Length/@ConnectedComponents[graph]]
 ];
 
-ibpMellinBarnesProjectiveInputs[problem_IBPReductionProblemIR,integrals_List,requirements_Association,
+ibpMellinBarnesProjectiveInputs[problem_IBPProblem,integrals_List,requirements_Association,
     execution_Association] := Module[{backend=Lookup[execution,"AnalyticBackend",None],results},
   If[backend===None,Return[ConstantArray[None,Length[integrals]]]];
   results=Map[Function[integral,Block[{$executionLogDirectory=wolframAnalyticLogDirectory[backend],
@@ -118,7 +118,7 @@ ibpMellinBarnesProjectiveInputs[problem_IBPReductionProblemIR,integrals_List,req
         "SectorConditions"->sector["Conditions"],"Conditions"->sector["Assumptions"]|>]]],{sectors,representations}];
     If[MemberQ[inputs,None],Return[None,Module]];
     If[inputs==={},inputs={<|"Operation"->"MellinBarnes","Form"-><|"Factor"->0,"Forms"->{},"Conditions"->True|>,
-      "SectorConditions"->{},"Conditions"->True|>};sectors={<|"Support"->IRScalar[1]|>}];
+      "SectorConditions"->{},"Conditions"->True|>};sectors={<|"Support"->1|>}];
     <|"Input"->If[Length[inputs]===1,First[inputs],
         <|"Operation"->"Batch","CommonInput"-><||>,"Inputs"->inputs|>],
       "ConvergenceDomain"->And@@Lookup[representations,"Conditions",True],
@@ -134,7 +134,7 @@ ibpMellinBarnesProjectiveInputs[problem_IBPReductionProblemIR,integrals_List,req
 ];
 
 ClearAll[ibpMellinBarnesMasterInputs];
-ibpMellinBarnesMasterInputs[problem_IBPReductionProblemIR,integrals_List,
+ibpMellinBarnesMasterInputs[problem_IBPProblem,integrals_List,
     requirements_Association,execution_Association] := Module[{inputs,pending,ordinary,i},
   inputs=ibpMellinBarnesProjectiveInputs[problem,integrals,requirements,execution];
   If[FailureQ[inputs],Return[inputs]];

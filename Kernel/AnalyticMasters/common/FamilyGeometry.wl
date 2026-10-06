@@ -3,15 +3,15 @@
    Virtualities and angular variables remain local native expressions. *)
 ClearAll[ibpWithPositiveCutGeometry,ibpPositiveCutGeometry,ibpPositiveCutCoordinateData,
   ibpPositiveCutExpression,ibpPositiveCutAngularInput,ibpPositiveCutAngularDomain,
-  ibpPositiveCutRieszParameters,ibpPositiveCutIntegralDomain,
+  ibpPositiveCutRieszParameters,
   ibpPositiveCutRieszData];
 
 (* Geometry depends on the active propagators and the actual anchor, not on
    their powers. The callback is local to one family operation and never
    escapes in prepared data, an IR, or a worker record. *)
-ibpWithPositiveCutGeometry[problem_IBPReductionProblemIR, body_Function] := Module[
+ibpWithPositiveCutGeometry[problem_IBPProblem, body_Function] := Module[
   {cache=<||>, coordinates, cut=Flatten@Position[problem[[2,"Cut"]],1]},
-  coordinates[integral_IBPIntegralIR, replacements_List:{}] := Module[
+  coordinates[integral_FamilyIntegral, replacements_List:{}] := Module[
     {powers=ibpIntegralEffectivePowers[integral,problem[[2]]], active, key, geometry},
     If[!AllTrue[powers[[cut]],IntegerQ[#] && #>0&],Return[None]];
     active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
@@ -30,7 +30,7 @@ ibpPositiveCutCoordinateData[geometry_Association,powers_List] := Join[
     "UncutFactors"->Transpose[{geometry["UncutPolynomials"],powers[[geometry["NoncutIndices"]]]}]|>
 ];
 
-ibpPositiveCutGeometry[problem_IBPReductionProblemIR, noncut_List,
+ibpPositiveCutGeometry[problem_IBPProblem, noncut_List,
     replacements_List] := Module[
   {data = problem[[2]], cut, loops, external, loop, q, total, scale,
    shift, s, scalar, gram, polynomials, coefficient, masses, cutScale, virtual,
@@ -83,8 +83,8 @@ ibpPositiveCutGeometry[problem_IBPReductionProblemIR, noncut_List,
      power in the integration kernel or change a propagator branch. *)
   roots = Function[n, With[{root = PowerExpand[Sqrt[n]]},
     If[Together[root^2 - n] === 0, root, Sqrt[n]]]] /@ norms;
-  virtual = {Unique["EFTrix`Private`cutVirtuality$",{Temporary}], Unique["EFTrix`Private`cutVirtuality$",{Temporary}]};
-  angles = Table[Unique["EFTrix`Private`cutAngle$",{Temporary}], Length[basis]];
+  virtual = {executionSymbol["cutVirtuality"], executionSymbol["cutVirtuality"]};
+  angles = Table[executionSymbol["cutAngle"], Length[basis]];
   energy = (s + virtual[[1]] - virtual[[2]])/(2 Sqrt[s]);
   radial = Together[energy^2 - virtual[[1]]];
   components = Table[angles[[j]] Times @@ (Sqrt[1 - #^2] & /@ Take[angles, j - 1]),
@@ -125,7 +125,7 @@ ibpPositiveCutGeometry[problem_IBPReductionProblemIR, noncut_List,
     "AngularGram" -> Table[Together[(scalar[total, a] scalar[total, b] -
       s scalar[a, b])/4], {a, uncutDirections}, {b, uncutDirections}],
     "Conditions" -> conditions,
-    "Support" -> IRProduct[{IRPositiveEnergyTheta[total], IRTheta[IRScalar[s]]}]|>;
+    "Support" -> Apply[Times,{HeavisideTheta[Indexed[total,1]], HeavisideTheta[s]}]|>;
   If[Length[directions] === 1 && scalar[First[directions], First[directions]] === 0,
     AssociateTo[result, "NullProjection" -> scalar[total, First[directions]]]];
   result, Clear[scalar, gram]]
@@ -192,17 +192,6 @@ ibpPositiveCutAngularDomain[data_Association] := Module[
     "ConvergenceDomain"->domain|>
 ];
 
-(* Choose a complete mathematical representation, not a formula for its
-   value. No backend outcome participates in this selection. *)
-ibpPositiveCutIntegralDomain[data_Association] := Module[{parameters},
-  parameters=ibpPositiveCutRieszParameters[data];
-  If[FailureQ[parameters],Return[parameters]];
-  If[AssociationQ[parameters] && KeyExistsQ[parameters,"ConvergenceDomain"] &&
-      !TrueQ[FullSimplify[Not[parameters["ConvergenceDomain"]],Assumptions->data["Conditions"]]],
-    Return[KeyTake[parameters,{"ConvergenceDomain"}]]];
-  ibpPositiveCutAngularDomain[data]
-];
-
 (* A massless cut is a special value of the normalized future-cone power
    theta(q^0) (q^2)_+^(lambda-1)/Gamma[lambda]. Construct that original
    distribution before specializing lambda; no threshold term is inferred
@@ -223,7 +212,7 @@ ibpPositiveCutRieszParameters[data_Association] := Module[
     Return[None]];
   s = data["Invariant"]; dimension = data["Dimension"];
   virtual = data["Virtualities"]; orders = data["CutOrders"];
-  t = Unique["EFTrix`Private`coneFraction$",{Temporary}];
+  t = executionSymbol["coneFraction"];
   energy = (s + virtual[[1]] - virtual[[2]])/(2 Sqrt[s]);
   radial = Together[energy^2 - virtual[[1]]];
   replacements = If[data["Coordinates"] === {}, {},
@@ -312,8 +301,8 @@ ibpPositiveCutRieszData[data_Association,parameters_Association] := Module[
   {s=data["Invariant"],dimension=data["Dimension"],orders=data["CutOrders"],
    t=parameters["Fraction"],factors=parameters["Factors"],constants=parameters["Constants"],
    powers=parameters["Powers"],z,lambda,kernel},
-  z=Table[Unique["EFTrix`Private`coneCoordinate$",{Temporary}],2];
-  lambda=Table[Unique["EFTrix`Private`conePower$",{Temporary}],2];
+  z=Table[executionSymbol["coneCoordinate"],2];
+  lambda=Table[executionSymbol["conePower"],2];
   kernel=data["Jacobian"] Pi^(dimension/2-1)/(2 Gamma[dimension/2-1]) *
     s^(dimension/2+Total[lambda]-2) *
     t^(dimension/2+lambda[[1]]-2) (1-t)^(dimension/2+lambda[[2]]-2) *
@@ -328,7 +317,3 @@ ibpPositiveCutRieszData[data_Association,parameters_Association] := Module[
     "ContinuationConditions"->parameters["ContinuationConditions"],"Support"->data["Support"]|>,
     KeyTake[parameters,{"ConvergenceDomain"}]]
 ];
-
-(* Find anchors by asking Solve where a loop-dependent coefficient vanishes.
-   Only explicit parameters independent of the Gram matrix and all powers are
-   varied. No detector variable, family label, or known anchor is named. *)

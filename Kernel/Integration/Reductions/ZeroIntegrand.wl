@@ -7,7 +7,7 @@ ClearAll[zeroIntegrandQ];
 DefineIntegralReduction["ZeroIntegrand", <|
   "Priority" -> 0,
   "When" -> zeroIntegrandQ,
-  "Rule" -> ({_, _} :> IntegralReductionValue[IRScalar[0]])
+  "Rule" -> ({_, _} :> IntegralReductionValue[0])
 |>];
 
-zeroIntegrandQ[input_Association, _Association] := SameQ[input["Expression"], IRScalar[0]];
+zeroIntegrandQ[input_Association, _Association] := SameQ[input["Expression"], 0];

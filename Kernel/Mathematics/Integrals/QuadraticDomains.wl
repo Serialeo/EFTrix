@@ -56,7 +56,7 @@ integralQuadraticCoordinates[expression_,variables_List,domains_List,conditions_
       linear=(D[base,#]&/@pair)/.Thread[pair->0];
       height=Factor[(base/.Thread[pair->0])+linear.Inverse[matrix].linear/4];
       heightSupport=If[TrueQ[Refine[Denominator[height]>0,scope]],Numerator[height],height];
-      radial=Unique["radialCoordinate$",{Temporary}];angle=Unique["angleCoordinate$",{Temporary}];
+      radial=executionSymbol["radialCoordinate"];angle=executionSymbol["angleCoordinate"];
       Return[<|"Expression"->height^(exponent+1)(1-radial)^exponent/(2 Sqrt[determinant]),
         "InnerCoordinates"->{radial,angle},"InnerDomains"->{{0,1},{0,2 Pi}},
         "Conditions"->scope&&height>0,
@@ -105,7 +105,7 @@ integralQuadraticLineCoordinates[expression_,variables_List,domains_List,conditi
       linear=Coefficient[base,variable,1];
       height=Factor[(base/.variable->0)+linear^2/(4 coefficient)];
       heightSupport=If[TrueQ[Refine[Denominator[height]>0,scope]],Numerator[height],height];
-      coordinate=Unique["quadraticCoordinate$",{Temporary}];
+      coordinate=executionSymbol["quadraticCoordinate"];
       replacement=variable->linear/(2 coefficient)+Sqrt[height/coefficient](2 coordinate-1);
       Return[<|"Expression"->2 Sqrt[height/coefficient](4 height)^exponent *
           coordinate^exponent (1-coordinate)^exponent (dependent/.replacement),

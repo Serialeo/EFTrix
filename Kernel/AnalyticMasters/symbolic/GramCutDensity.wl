@@ -15,7 +15,7 @@ ClearAll[ibpGramScalarPolynomial,ibpGramCutChart,ibpGramCutCoordinateChart,ibpGr
    loop coordinates. Use it as a loop coordinate before classifying its
    Gram fibre. Each real affine basis change carries its D-dimensional
    Jacobian; it changes no propagator, mass shell, or prescription. *)
-ibpGramCutChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
+ibpGramCutChart[problem_IBPProblem,integral_FamilyIntegral,
     assumptions_:True] := Module[
   {chart,data=problem[[2]],loops,energies,candidates,matrix,shift,rules,changed,mb},
   chart=ibpGramCutCoordinateChart[problem,integral,assumptions];
@@ -32,7 +32,7 @@ ibpGramCutChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     If[!FreeQ[shift,Alternatives@@loops],Continue[]];
     rules=Thread[loops->(Together/@LinearSolve[matrix,loops-shift])];
     If[AllTrue[rules,First[#]===Last[#]&],Continue[]];
-    changed=IBPReductionProblemIR[problem[[1]],Join[data,<|
+    changed=IBPProblem[problem[[1]],Join[data,<|
       "Propagators"->(Expand/@(data["Propagators"]/.rules)),
       "CutEnergyMomenta"->(Expand/@(data["CutEnergyMomenta"]/.rules))|>]];
     chart=ibpGramCutCoordinateChart[changed,integral,assumptions];
@@ -61,7 +61,7 @@ ibpGramScalarPolynomial[expression_,momenta_List,pairs_List,coordinates_List,
   Expand[Total[terms]]
 ];
 
-ibpGramCutCoordinateChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
+ibpGramCutCoordinateChart[problem_IBPProblem,integral_FamilyIntegral,
     assumptions_:True] := Module[
   {data=problem[[2]],loops,external,momenta,L,externalCount,m,pairs,u,polynomials,
    cut,physical,energy,powers,rows,constants,pivots,free,z,solution,rules,
@@ -98,7 +98,7 @@ ibpGramCutCoordinateChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
   energyCoefficients=Coefficient[#,momenta]&/@energy[[physical]];
   pairs=Join[Flatten[Table[{i,L+j},{i,L},{j,externalCount}],1],
     Flatten[Table[{i,j},{i,L},{j,i,L}],1]];
-  u=Table[Unique["EFTrix`Private`gramCoordinate$",{Temporary}],Length[pairs]];
+  u=Table[executionSymbol["gramCoordinate"],Length[pairs]];
   scalar[value_] := ibpGramScalarPolynomial[value,momenta,pairs,u,data["ScalarProducts"]];
   polynomials=MapIndexed[If[MemberQ[active,First[#2]],scalar[#1],0]&,
     data["Propagators"]];
@@ -108,14 +108,18 @@ ibpGramCutCoordinateChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
   inverse=Inverse[G];
   total=Expand[Total[energy[[physical]]]];
   future=FreeQ[total,Alternatives@@loops] && total=!=0;
+  (* Otherwise a null external n and any external w with n.w>0 give the
+     timelike anchor n+t, t=w-w^2/(2 n.w) n null, anchor^2=2 n.w>0. Its time
+     orientation is not assumed: both orientations are retained below. *)
   If[future,
     anchor=total,
-    candidates=Select[Subsets[Range[externalCount],{2}],G[[#[[1]],#[[1]]]]===0 &&
-      G[[#[[2]],#[[2]]]]===0 && G[[#[[1]],#[[2]]]]=!=0&];
+    candidates=Select[Tuples[Range[externalCount],2],#[[1]]=!=#[[2]] &&
+      G[[#[[1]],#[[1]]]]===0 && G[[#[[1]],#[[2]]]]=!=0&];
     selected=SelectFirst[candidates,
       TrueQ[Refine[G[[#[[1]],#[[2]]]]>0,assumptions]]&,None];
     If[selected===None,Return[None]];
-    anchor=external[[selected[[1]]]]+external[[selected[[2]]]]];
+    anchor=external[[selected[[2]]]]+
+      Together[1-G[[selected[[2]],selected[[2]]]]/(2G[[selected[[1]],selected[[2]]]])]external[[selected[[1]]]]];
   coefficients=Coefficient[anchor,#]&/@external;
   tSquared=Together[coefficients.G.coefficients];
   index=SelectFirst[Range[externalCount],coefficients[[#]]=!=0&,None];
@@ -187,7 +191,7 @@ ibpGramCutCoordinateChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
         "ValueConditions"->conditions&&finiteFibre["Conditions"]|>;
       Return[<|"MellinBarnes"->mb,"Conditions"->conditions,
         "ConvergenceDomain"->mb["Conditions"],"Anchor"->anchor,
-        "FutureAnchor"->future,"Energies"->energyValues,"Support"->IRScalar[1],
+        "FutureAnchor"->future,"Energies"->energyValues,"Support"->1,
         "TransverseDimension"->m,"GramPower"->lambda,
         "ContinuationDefinition"->"JointGramConeAndFiniteIntervalFibreContinuation"|>,Module]];
     blockMinors=Table[Det[H[[Take[block,i],Take[block,i]]]],{i,Length[block]}];
@@ -222,7 +226,7 @@ ibpGramCutCoordinateChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR,
     mb=Append[mb,"Conditions"->(mb["Conditions"]&&Re[m]>L-1&&Re[lambda]>-1)];
     conditions=conditions&&shapeConditions;
     positive=Append[blockMinors,height]];
-  support=IRProduct[IRTheta[IRScalar[#]]&/@positive];
+  support=Apply[Times,HeavisideTheta[#]&/@positive];
   <|"MellinBarnes"->mb,"Conditions"->conditions,"ConvergenceDomain"->mb["Conditions"],
     "Anchor"->anchor,"FutureAnchor"->future,"Energies"->energyValues,
     "Support"->support,"TransverseDimension"->m,"GramPower"->lambda|>,
@@ -237,7 +241,7 @@ ibpGramCutInput[chart_Association,requirements_Association,backend_] := Module[
   inputs=Table[<|"Operation"->"MellinBarnes","Form"->form,
     "SectorConditions"->Thread[sign chart["Energies"]>0],
     "Conditions"->And@@requirements["KinematicConditions"]|>,{sign,signs}];
-  supports=Table[IRProduct[{chart["Support"],IRPositiveEnergyTheta[sign chart["Anchor"]]}],{sign,signs}];
+  supports=Table[Apply[Times,{chart["Support"],HeavisideTheta[Indexed[sign chart["Anchor"],1]]}],{sign,signs}];
   <|"Input"->If[Length[inputs]===1,First[inputs],
       <|"Operation"->"Batch","CommonInput"-><||>,"Inputs"->inputs|>],
     "Prefactor"->1,"Support"->If[Length[supports]===1,First[supports],supports],

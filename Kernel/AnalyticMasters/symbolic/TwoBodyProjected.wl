@@ -11,7 +11,7 @@
    All coordinates, delta Jacobians and causal sides come from the input. *)
 ClearAll[ibpTwoBodyProjectedChart,ibpTwoBodyProjectedInput];
 
-ibpTwoBodyProjectedChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] := Module[
+ibpTwoBodyProjectedChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],loops,external,energy,cut,physical,measurement,powers,active,
    matrix,shift,k,rules,propagators,linear,totalRows,innerRows,inner,axes,n,nb,w,
    scalar,dot,vectorScale,nu,A,B,b,a,u,M,W,T,t,xi,mean,rows,products,
@@ -32,7 +32,7 @@ ibpTwoBodyProjectedChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] :
   If[Together[Det[matrix]]===0,Return[None]];
   shift=Expand[{Total[energy[[physical]]],energy[[First[physical]]]}-matrix.loops];
   If[!FreeQ[shift,Alternatives@@loops],Return[None]];
-  k=Table[Unique["EFTrix`Private`projectedPairMomentum$",{Temporary}],2];
+  k=Table[executionSymbol["projectedPairMomentum"],2];
   rules=Thread[loops->Expand[Inverse[matrix].(k-shift)]];
   propagators=Expand[Expand[data["Propagators"]/.rules]/.data["ScalarProducts"]];
   energy=Expand[energy/.rules];
@@ -73,7 +73,7 @@ ibpTwoBodyProjectedChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] :
   a=scalar[inner[[1]]+k[[1]]inner[[2,1]]]/nu;
   If[!FreeQ[a,Alternatives@@k],Return[None]];
   u=Together[a/A];T=Together[2 A B/M-b^2/W];
-  xi=Table[Unique["EFTrix`Private`projectedPairRadial$",{Temporary}],2];
+  xi=Table[executionSymbol["projectedPairRadial"],2];
   t=T xi[[2]];mean=u k[[1]]+t(1-2u)n/(2A);
   scalar[value_] := Together[Expand[value]/.data["ScalarProducts"] /.
     Join[{k[[1]]^2->t},products]];
@@ -106,30 +106,27 @@ ibpTwoBodyProjectedChart[problem_IBPReductionProblemIR,integral_IBPIntegralIR] :
     "Invariant"->t,"NullDirection"->n,"TotalProjection"->A,"Fraction"->u,
     "ScalarRules"->Join[data["ScalarProducts"],{k[[1]]^2->t},products],
     "Dimension"->data["Dimension"],"Conditions"->conditions,"Prefactor"->prefactor,
-    "Support"->IRProduct[IRTheta[IRScalar[#]]&/@{T,u,1-u}]|>,
+    "Support"->Apply[Times,HeavisideTheta[#]&/@{T,u,1-u}]|>,
   Clear[scalar,dot,vectorScale]]
 ];
 
 ibpTwoBodyProjectedInput[chart_Association,requirements_Association,backend_] := Module[
-  {scalar,gram,K=chart["TotalMomentum"],t=chart["Invariant"],n=chart["NullDirection"],
-   A=chart["TotalProjection"],u=chart["Fraction"],mb,form,inputs,supports},
+  {scalar,gram,totalMomentum=chart["TotalMomentum"],t=chart["Invariant"],n=chart["NullDirection"],
+   A=chart["TotalProjection"],u=chart["Fraction"],value,form,inputs,supports},
   WithCleanup[
   scalar[value_] := Together[Expand[value]/.chart["ScalarRules"]];
-  gram[v_,w_] := Together[t u(1-u) ((scalar[K v]scalar[n w]+scalar[n v]scalar[K w])/A-
+  gram[v_,w_] := Together[t u(1-u) ((scalar[totalMomentum v]scalar[n w]+scalar[n v]scalar[totalMomentum w])/A-
     t scalar[n v]scalar[n w]/A^2-scalar[v w])];
-  mb=eulerMellinBarnesDirichletSphere[chart["Weights"],chart["Factors"],chart["Parameters"],
-    chart["Dimension"]-2,Function[{v,w},gram[v,w]],chart["Conditions"]];
-  If[mb===None || FailureQ[mb],Return[mb]];
-  mb=Append[mb,"Prefactor"->chart["Prefactor"] mb["Prefactor"]];
-  form=mellinBarnesAnalyticForm[mb,And@@requirements["KinematicConditions"]];
-  If[form===None || FailureQ[form],Return[form]];
+  value=dirichletSphereValue[chart["Weights"],chart["Factors"],chart["Parameters"],
+    chart["Dimension"]-2,Function[{v,w},gram[v,w]]];
+  If[value===None,Return[None]];
+  form=<|"Kind"->"Closed","Factor"->chart["Prefactor"],"Value"->value|>;
   inputs=Table[<|"Operation"->"MellinBarnes","Form"->form,"SectorConditions"->{sign A>0},
     "Conditions"->And@@requirements["KinematicConditions"]|>,{sign,{1,-1}}];
-  supports=Table[IRProduct[{chart["Support"],IRPositiveEnergyTheta[sign n]}],{sign,{1,-1}}];
+  supports=Table[Apply[Times,{chart["Support"],HeavisideTheta[Indexed[sign n,1]]}],{sign,{1,-1}}];
   <|"Input"-><|"Operation"->"Batch","CommonInput"-><||>,"Inputs"->inputs|>,
     "Prefactor"->1,"Support"->supports,"Backend"->backend,
     "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
-    "AnalyticContinuation"-><|"Definition"->"ProjectedTwoBodyRadialDirichletAndNullConstrainedSphereGerm",
-      "GermDomain"->mb["GermDomain"],"GermParameters"->mb["GermParameters"],
+    "AnalyticContinuation"-><|"Definition"->"ProjectedTwoBodyRadialDirichletAndNullConstrainedSphereAverage",
       "Boundary"->"OriginalUncutPowerPrescriptions"|>|>,Clear[scalar,gram]]
 ];

@@ -1,0 +1,52 @@
+(* Standalone mathematics: importing a completed 02 integral requires no
+   model, FeynCalc, graph definitions or physical expression registry. *)
+BeginPackage["EFTrix`Mathematics`"];
+Scan[Symbol["EFTrix`"<>#]&,{
+  "WithExecutionSession",
+  "IntegralRuntimeCapability",
+  "MathematicalIntegral",
+  "ScalarIntegral",
+  "BoundaryValuePower",
+  "VectorDelta",
+  "FamilyIntegral",
+  "IBPProblem",
+  "IBPReductionResult",
+  "IntegralFamilyProjection",
+  "IntegralFamilyInventory",
+  "FamilyIntegralEvaluation",
+  "MasterEvaluationRemainder",
+  "MasterIntegralCombination",
+  "BareIntegralEvaluation",
+  "SourceIntegralEvaluation",
+  "WolframAnalyticBackend",
+  "KiraBackend",
+  "KiraReductionJob",
+  "BladeBackend",
+  "BladeReductionJob",
+  "NeatIBPBackend",
+  "NeatIBPReductionJob",
+  "KampeDeFeriet",
+  "GammaNormalizedMeijerG",
+  "BuildIBPFamilyInventory",
+  "RunKiraReduction",
+  "RunBladeReduction",
+  "RunNeatIBPReduction",
+  "IntegralPipelineStep",
+  "DefineIntegralReduction",
+  "IntegralReductionValue",
+  "IntegralReductionRemainder",
+  "IntegralReductionMasterCombination",
+  "IntegralReductionOutcome"
+}];
+PrependTo[$ContextPath,"EFTrix`"];
+Begin["EFTrix`Private`"];
+$EFTrixKernelDirectory=DirectoryName[$InputFileName];
+$EFTrixMathematicsFiles=Get[FileNameJoin[{$EFTrixKernelDirectory,"Mathematics","ImplementationFiles.wl"}]];
+Scan[Get[FileNameJoin[Prepend[#,$EFTrixKernelDirectory]]]&, $EFTrixMathematicsFiles];
+Scan[integralLoadReductionModule,Sort[FileNames["*.wl",
+  FileNameJoin[{$EFTrixKernelDirectory,"Integration","Reductions"}]]]];
+integralCompileReductionModules[];
+End[];
+EndPackage[];
+
+If[!MemberQ[$ContextPath,"EFTrix`"],PrependTo[$ContextPath,"EFTrix`"]];

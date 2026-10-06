@@ -9,7 +9,7 @@ ClearAll[sourceSeparableFourierShapeQ,sourceSeparableFourierForm,sourceFourierIn
    A noninteger principal power may only take a base with real scaling
    degree; otherwise its base can rotate across a branch cut. *)
 sourceFourierHomogeneousDegrees[expression_,coordinates_List,conditions_] := Module[
-  {degree,tag=Unique["fourierDegree$",{Temporary}],zero=ConstantArray[0,Length[coordinates]]},
+  {degree,tag=executionSymbol["fourierDegree"],zero=ConstantArray[0,Length[coordinates]]},
   degree[value_] := Module[{parts,degrees,base},
     If[FreeQ[value,Alternatives@@coordinates],Return[zero]];
     If[MemberQ[coordinates,value],Return[UnitVector[Length[coordinates],First@FirstPosition[coordinates,value]]]];
@@ -56,13 +56,13 @@ sourceSeparableFourierForm[expression_,variables_List,domains_List,conditions_] 
   {pair=analyticConditionalData[expression],body,phase,frequencies,radii,sector,
    scope,terms,values={},convergence={},degree,powers,coefficient,signs,result},
   If[!sourceSeparableFourierShapeQ[pair[[1]],variables,domains] ||
-      !FreeQ[pair[[1]],_DiracDelta|_Derivative|_IRDelta|_IROnShellDelta|_IRPlusDistribution],Return[None]];
+      !FreeQ[pair[[1]],_DiracDelta|_Derivative],Return[None]];
   phase=First@DeleteDuplicates@Cases[pair[[1]],Power[E,arg_]/;
     !FreeQ[arg,Alternatives@@variables]:>arg,{0,Infinity}];
   frequencies=Together[Coefficient[phase,#]/I]&/@variables;
   If[!TrueQ[Refine[Element[frequencies,Reals]&&And@@(#!=0&/@frequencies),conditions]],Return[None]];
   body=Factor[pair[[1]]/Exp[phase]] Exp[phase/.Thread[variables->0]];
-  radii=Table[Unique["fourierRadius$",{Temporary}],Length[variables]];
+  radii=Table[executionSymbol["fourierRadius"],Length[variables]];
   scope=conditions&&pair[[2]]&&And@@Thread[radii>0]&&Element[radii,Reals];
   Do[
     sector=Factor[Refine[body/.Thread[variables->signs radii],scope]];

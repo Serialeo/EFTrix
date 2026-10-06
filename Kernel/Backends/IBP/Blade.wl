@@ -1,6 +1,6 @@
 (* Blade + FiniteFlow IBP backend. Compile checks and renders a direct
    scalar family once; Run consumes that compiled script and problem
-   without reconstructing the backend context. No IntegralTaskIR-to-family
+   without reconstructing the backend context. No MathematicalIntegral-to-family
    mapping is implied. *)
 
 ClearAll[
@@ -12,7 +12,6 @@ ClearAll[
   bladeRenderInput,
   bladeRenderIntegral,
   bladeBuildScript,
-  CompileBladeReductionJob,
   RunBladeReduction
 ];
 
@@ -46,7 +45,7 @@ bladeBackendValidation[backend_] := bladeBackendFailure[
   <|"Backend" -> HoldForm[backend]|>
 ];
 
-bladeReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
+bladeReductionContext[problem_IBPProblem, backend_] := Module[
   {aliases, script},
   If[!bladeIBPInputQ[problem], Return[None]];
   aliases = bladeAliasData[problem];
@@ -55,19 +54,19 @@ bladeReductionContext[problem_IBPReductionProblemIR, backend_] := Module[
 ];
 
 bladeAliasData[
-  IBPReductionProblemIR[_, data_Association]
+  IBPProblem[_, data_Association]
 ] := Module[{parameters, loops, external, parameterAliases, loopAliases, externalAliases},
   parameters = data["Parameters"];
   loops = data["LoopMomenta"];
   external = data["ExternalMomenta"];
-  parameterAliases = Symbol["EFTrix`Private`efbp" <> ToString[#]] & /@
+  parameterAliases = Symbol["EFTrix`Private`p" <> ToString[#]] & /@
     Range[Length[parameters]];
-  loopAliases = Symbol["EFTrix`Private`efbl" <> ToString[#]] & /@
+  loopAliases = Symbol["EFTrix`Private`k" <> ToString[#]] & /@
     Range[Length[loops]];
-  externalAliases = Symbol["EFTrix`Private`efbe" <> ToString[#]] & /@
+  externalAliases = Symbol["EFTrix`Private`q" <> ToString[#]] & /@
     Range[Length[external]];
   <|
-    "FamilyAlias" -> Symbol["EFTrix`Private`efbfam"],
+    "FamilyAlias" -> Symbol["EFTrix`Private`F"],
     "ParameterAliases" -> parameterAliases,
     "ForwardRules" -> Join[
       Thread[parameters -> parameterAliases],
@@ -85,11 +84,11 @@ bladeRenderInput[expression_, aliasData_Association] := ToString[
   InputForm
 ];
 
-bladeRenderIntegral[IBPIntegralIR[_,powers_List],familyAlias_Symbol] :=
+bladeRenderIntegral[FamilyIntegral[_,powers_List],familyAlias_Symbol] :=
   "BL[" <> ToString[familyAlias,InputForm] <> "," <> ToString[powers,InputForm] <> "]";
 
 bladeBuildScript[
-  problem_IBPReductionProblemIR,
+  problem_IBPProblem,
   backend_BladeBackend,
   aliasData_Association
 ] := Module[
@@ -138,7 +137,7 @@ bladeBuildScript[
       ",dimension,propagator,loop,leg,conservation,replacement,topsector,numeric,cut,prescription];",
     "target={" <> StringRiffle[targetStrings, ","] <> "};",
     "preferred={" <> StringRiffle[preferredStrings, ","] <> "};",
-    "res=BLReduce[target,preferred,\"eftrix\",\"ReadCacheQ\"->False,\"DeleteDirectory\"->True];",
+    "res=BLReduce[target,preferred,\"reduction\",\"ReadCacheQ\"->False,\"DeleteDirectory\"->True];",
     "masters=BLFamilyInf[" <> ToString[familyAlias, InputForm] <> "][\"Masters\"];",
     "payload=<|\"Results\"->res,\"Masters\"->masters|>;",
     "payload=payload/.Blade`BL[" <> ToString[familyAlias, InputForm] <>
@@ -148,25 +147,11 @@ bladeBuildScript[
       Null,
       "payload=payload/.{" <> StringRiffle[parameterPlaceholderRules, ","] <> "};"
     ],
-    "If[Head[Export[FileNameJoin[{jobDirectory,\"eftrix-blade-result.wxf\"}],payload,\"WXF\"]]=!=String,Exit[73]];",
+    "If[Head[Export[FileNameJoin[{jobDirectory,\"blade-result.wxf\"}],payload,\"WXF\"]]=!=String,Exit[73]];",
     "If[!FreeQ[payload,$Failed|_Failure],Exit[72]];",
     "Exit[0];"
   };
   StringRiffle[DeleteCases[lines, Null], "\n"] <> "\n"
-];
-
-CompileBladeReductionJob[
-  workID_, problem_IBPReductionProblemIR, backend_BladeBackend
-] := Module[{context, validatedBackend},
-  validatedBackend = bladeBackendValidation[backend];
-  If[FailureQ[validatedBackend], Return[validatedBackend]];
-  context = bladeReductionContext[problem, validatedBackend];
-  If[context===None,Return[None]];
-  BladeReductionJob[workID, context]
-];
-
-CompileBladeReductionJob[arguments___] := bladeBackendFailure[
-  "InvalidBladeReductionCompileInput", <|"Arguments" -> HoldForm[{arguments}]|>
 ];
 
 RunBladeReduction[BladeReductionJob[workID_,data_Association]] := Module[
@@ -179,8 +164,8 @@ RunBladeReduction[BladeReductionJob[workID_,data_Association]] := Module[
     Return[bladeBackendFailure["BladeBackendFilesUnavailable"]]];
   executionWithOwnedWorkspace[backendData["JobDirectory"],"blade",Function[{directory,write,run},Module[
     {scriptPath,resultPath,process,bytes,held,payload,parameters},
-    scriptPath=write["eftrix-blade.wl",context["Script"]];
-    resultPath=FileNameJoin[{directory,"eftrix-blade-result.wxf"}];
+    scriptPath=write["blade.wl",context["Script"]];
+    resultPath=FileNameJoin[{directory,"blade-result.wxf"}];
     process=executionCaptureProcess[run,{backendData["WolframKernel"],"-noprompt","-script",scriptPath}];
     If[FailureQ[process],Return[process,Module]];
     If[process["ExitCode"]=!=0 || !FileExistsQ[resultPath],
@@ -195,8 +180,8 @@ RunBladeReduction[BladeReductionJob[workID_,data_Association]] := Module[
     payload=ReleaseHold[held];held=.;parameters=problemData["Parameters"];
     payload=payload/.{
       EFTrixBackend`Parameter[index_Integer]:>parameters[[index]],
-      EFTrixBackend`Integral[family_String,powers_List]:>IBPIntegralIR[family,powers]};
-    IBPReductionResultIR[workID,<|"ProblemID"->problem[[1]],
+      EFTrixBackend`Integral[family_String,powers_List]:>FamilyIntegral[family,powers]};
+    IBPReductionResult[workID,<|"ProblemID"->problem[[1]],
       "Results"->Thread[problemData["Targets"]->payload["Results"]],"Masters"->payload["Masters"],
       "Backend"-><|"Name"->"Blade","Revision"->backend[[1]],"NThreads"->backendData["NThreads"]|>|>]
   ]]]
