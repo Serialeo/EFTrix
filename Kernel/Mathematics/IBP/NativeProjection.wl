@@ -2,7 +2,7 @@
    is mathematical data from assembly; no physical notation is accepted here. *)
 ClearAll[ibpNativeCoordinates,ibpNativeToCoordinates,ibpNativeProjectWeights,
   ibpNativeShells,ibpNativeBoundaryDirection,ibpNativeDenominators,ibpNativeFactors,ibpNativeSummands,ibpNativeComponents,
-  ibpNativeProjection,ibpNativeParameterDimensions,ibpNativeConstraintChart];
+  ibpNativeProjection,ibpNativeParameterDimensions];
 
 ibpNativeShells[expression_,loops_List] := Module[{shells,terms,records={},p,g,positive,negative,support},
   shells=DeleteDuplicates@Cases[expression,
@@ -23,7 +23,7 @@ ibpNativeCoordinates[input_Association,loops_List] := Module[
   {g=First[input["Integration"]["Variables"]]["Metric"],vectors,available,external={},scale,scales,
    loopSymbols,externalSymbols,u,externalRules={},invariants={},scalarRules={},value,
    invariant,forward={},problemBasis,i,j,l=Length[loops],e,conditions={},definitions,rows={},row,
-   coefficients,quad,linearRules,gram,basisDot},
+   coefficients,quad,linearRules,gram},
   vectors=Keys[input["Geometry"]["Vectors"]];
   definitions=Lookup[input["Geometry"],"VectorDefinitions",{}];
   available=Select[Complement[vectors,loops],!FreeQ[input["Expression"],#]&];
@@ -83,7 +83,7 @@ ibpNativeBoundaryDirection[pole_BoundaryValuePower,coordinates_Association] := M
 ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,shells_List] := Module[
   {body=input["Expression"],weights,candidates,poles,groups,polynomials,rows={},constants={},targets={},
    rank=0,row,constant,polynomial,coefficients,parameter,rules={},cuts={},variables={},dimensions={},
-   u=coordinates["UVariables"],polesToLift,base,positions},
+   u=coordinates["UVariables"],polesToLift},
   weights=Cases[body,
     w:Power[_,p_]/;!IntegerQ[p]&&vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
   weights=Join[weights,Cases[body,w:Abs[_]/;vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}]];
@@ -130,7 +130,7 @@ ibpNativeComponents[expression_,loops_List] := Module[{terms},
 ];
 
 ibpNativeDenominators[components_List,cuts_List,loops_List,coordinates_Association] := Module[
-  {expressions=Lookup[components,"LoopIntegrand"],poles,powers,records={},rules={},u,z,index,
+  {expressions=Lookup[components,"LoopIntegrand"],poles,powers,records={},rules={},u,z,
    add,cutCoordinates,formalScalars,entry,cutFactor},
   u=coordinates["UVariables"];
   add[b_,sign_,cut_,momentum_] := Module[{poly=Together[ibpNativeToCoordinates[b,coordinates]],
@@ -143,7 +143,7 @@ ibpNativeDenominators[components_List,cuts_List,loops_List,coordinates_Associati
       records[[#,"Prescription"]]===orientation&&records[[#,"CutQ"]]===cut&,None];
     If[position=!=None,Return[{position,normalization}]];
     record=<|"UPolynomial"->poly,"ProblemPolynomial"->Expand[poly/.Thread[u->coordinates["ProblemBasis"]]],
-      "Prescription"->orientation,"CutQ"->cut,"CutSupportOrientation"->0,"BranchConditions"->{},
+      "Prescription"->orientation,"CutQ"->cut,
       "CutMomentum"->Expand[momentum/.coordinates["VectorRules"]]|>;
     AppendTo[records,record];{Length[records],normalization}];
   poles=DeleteDuplicates@Cases[expressions,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}];
@@ -166,40 +166,7 @@ ibpNativeDenominators[components_List,cuts_List,loops_List,coordinates_Associati
   <|"Records"->records,"FormalScalars"->formalScalars,"DenominatorVariables"->z|>
 ];
 ibpNativeParameterDimensions[parameters_List,input_Association] := Association@Map[
-  #->Lookup[Lookup[input["Parameters"],#,<||>],"MassDimension",0]&,parameters];
-
-(* Eliminate explicitly declared affine constraints on the outer vector
-   coordinates. This is a mathematical change of variables after assembly. *)
-ibpNativeConstraintChart[input_Association] := Module[
-  {constraints=input["Constraints"],remaining=Lookup[input["Integration"]["Variables"],"Variable",{}],
-   rules={},removed={},binding=None,jacobian=1,linear,transverse,n,basis,gram,other,normalization,x,target,solution,part,
-   conditions=input["Assumptions"],parameters=input["Parameters"],held,body},
-  held=Select[remaining,!FreeQ[constraints,#]&];
-  Do[
-    linear=Select[constraints,#["Variables"]==={q}&&#["Projection"]["Kind"]==="LinearFunctional"&];
-    transverse=Select[constraints,#["Variables"]==={q}&&#["Projection"]["Kind"]==="OrthogonalProjection"&&#["Target"]===0&];
-    If[Length[linear]=!=1||Length[transverse]=!=1,Continue[]];
-    n=First[linear]["Projection"]["Vector"];basis=First[transverse]["Projection"]["KernelBasis"];
-    gram=First[transverse]["Projection"]["KernelGram"];
-    If[Length[basis]=!=2||!MemberQ[basis,n]||Diagonal[gram]=!={0,0},Continue[]];
-    other=First@DeleteCases[basis,n];normalization=gram[[1,2]];target=First[linear]["Target"];
-    If[!TrueQ[Refine[Element[{target,normalization},Reals]&&normalization!=0,conditions]],Continue[]];
-    x=executionSymbol["outerCoordinate"];solution=(target other+x n)/normalization;
-    AppendTo[rules,q->solution];removed=Join[removed,Lookup[Join[linear,transverse],"Distribution"]];
-    jacobian/=Abs[normalization];
-    part=<|"Variables"->{x},"Domains"->{{-Infinity,Infinity}},"Properties"-><|"ConvergenceConditions"->{}|>|>;
-    binding=scalarMergeBindings[binding,part];remaining=DeleteCases[remaining,q];
-    AssociateTo[parameters,x-><|"Domain"->Reals,"MassDimension"->1,"Assumptions"->{}|>];
-    conditions=conditions&&Element[x,Reals],{q,held}];
-  body=input["Expression"]/.Thread[removed->1];
-  body=If[Head[body]===Plus,Total[jacobian*(List@@body)],jacobian body];
-  <|"Input"->Join[input,<|"Expression"->body,
-    "Geometry"->Append[input["Geometry"],"VectorDefinitions"->rules],
-    "Integration"->Append[input["Integration"],"Variables"->
-      Select[input["Integration"]["Variables"],MemberQ[remaining,#["Variable"]]&]],
-    "Constraints"->Select[constraints,!MemberQ[removed,#["Distribution"]]&],
-    "Assumptions"->conditions,"Parameters"->parameters|>],"Binding"->binding|>
-];
+  #->input["Parameters"][#]["MassDimension"]&,parameters];
 
 ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
   {sourceID=Lookup[Lookup[source,"SourceBinding",<||>],"ID","MathematicalIntegral"],input,chart,
@@ -208,10 +175,10 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
    componentExternalFactors,componentMarkers,parameterBindings,extraParameterDimensions,
    extraAssumptions,projectionInput,denominatorRecords,decompositionData,
    rawSubfamilies,subfamilies,componentIntegralRows,componentIntegralGroups,componentIntegralIndex,
-   componentCombinations,decompositionParameters,parameterMarkers,components,dimension,externalMomenta,
+   componentCombinations,components,dimension,externalMomenta,
    excludedSymbols,familyPolynomials,parameters,parameterDimensions,dimensionSymbols,kinematicParameters,
    kinematicDimensions,branchConditions,problems,cutMomenta,blockFactorization,projection},
-  chart=ibpNativeConstraintChart[source];input=chart["Input"];projectionInput=input;
+  chart=vectorIntegralConstraintChart[source];input=chart["Input"];projectionInput=input;
   $vectorParameters=input["Parameters"];
   momenta=Lookup[input["Integration"]["Variables"],"Variable",{}];If[momenta==={},Return[None]];
   held=Select[momenta,!FreeQ[input["Constraints"],#]&];loops=Complement[momenta,held];If[loops==={},Return[None]];
@@ -233,7 +200,7 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
   decompositionData=ibpFamilyDecomposeDenominators[MapThread[Times,
     {componentMarkers,denominators["FormalScalars"]}],uVariables,denominatorRecords,
     Join[coordinates,<|"DenominatorVariables"->denominators["DenominatorVariables"],
-      "SymbolicMarkers"->{},"ComponentMarkers"->componentMarkers|>]];
+      "ComponentMarkers"->componentMarkers|>]];
   If[decompositionData===None||FailureQ[decompositionData],Return[decompositionData]];
   rawSubfamilies = decompositionData["Subfamilies"];
   (* Integral labels distinguish subfamilies within this projection. Reduction
@@ -297,34 +264,16 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
     componentMarkers,
     0
   ];
-  decompositionParameters = Lookup[
-    decompositionData, "ParameterIntegrals", {}
-  ];
-  parameterMarkers = Lookup[decompositionParameters, "Marker", {}];
-  components = ibpProjectionComponentData[
-    componentExternalFactors,
-    componentCombinations,
-    parameterBindings,
-    decompositionParameters
-  ];
+  components = MapThread[<|"ExternalFactor"->#1,"IntegralCombination"->#2,
+      "ParameterIntegral"->#3|>&,
+    {componentExternalFactors,componentCombinations,parameterBindings}];
   components = DeleteCases[
     components, KeyValuePattern["IntegralCombination" -> 0]
-  ];
-  extraParameterDimensions = Merge[
-    Join[
-      {extraParameterDimensions},
-      Lookup[decompositionParameters, "ParameterDimensions", {}]
-    ],
-    First
-  ];
-  extraAssumptions = DeleteDuplicates@Join[
-    extraAssumptions,
-    Flatten[Lookup[decompositionParameters, "Assumptions", {}], 1]
   ];
   dimension = input["Integration"]["Dimension"];
   externalMomenta = Lookup[externalRecords,"BackendMomentum",{}];
   excludedSymbols = Join[
-    loopSymbols, externalMomenta, parameterMarkers
+    loopSymbols, externalMomenta
   ];
   familyPolynomials = Flatten[
     (#["FamilyData"]["ProblemPolynomials"] &) /@ subfamilies,
@@ -335,8 +284,7 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
       familyPolynomials,
       extraAssumptions,
       Lookup[components, "IntegralCombination", {}],
-      Last /@ scalarRules,
-      Values /@ Lookup[Lookup[subfamilies, "FamilyData"], "SymbolicIBP"]
+      Last /@ scalarRules
     }},
     Sort@DeleteDuplicates@Join[
       Complement[analyticExpressionScalarSymbols[used],excludedSymbols],
@@ -345,7 +293,6 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
     Complement[parameters, Join[
       Lookup[invariants, "Value", {}], Keys[extraParameterDimensions]
     ]], projectionInput];
-  If[FailureQ[parameterDimensions], Return[parameterDimensions, Module]];
   parameterDimensions = Join[parameterDimensions,
     AssociationThread[Lookup[invariants, "Value", {}],
       Lookup[invariants, "MassDimension", {}]],
@@ -356,7 +303,6 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
   branchConditions = DeleteDuplicates@Join[
     externalData["BranchConditions"],
     extraAssumptions,
-    Flatten[Lookup[denominatorRecords, "BranchConditions"], 1],
     decompositionData["BranchConditions"],
     Flatten[
       (#["IntegralData"]["BranchConditions"] &) /@ subfamilies,
@@ -366,7 +312,7 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
   problems = MapIndexed[
     Function[{subfamily, index},
       Module[{familyData, integralData, topSector, cut, active,
-        cutEnergyMomenta, base, position, loopPosition},
+        cutEnergyMomenta},
         familyData = subfamily["FamilyData"];
         integralData = subfamily["IntegralData"];
         topSector = familyData["TopSector"];
@@ -393,7 +339,7 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
             "NumericRules" -> {},
             "Cut" -> cut,
             "Prescription" -> familyData["Prescription"],
-            "SymbolicIBP" -> familyData["SymbolicIBP"],
+            "SymbolicIBP" -> <||>,
             "Targets" -> integralData["Targets"],
             "PreferredIntegrals" -> {},
             "Parameters" -> parameters,
@@ -419,7 +365,7 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
     <|
       "Problems" -> problems,
       "Components" -> components,
-      "FamilyMeasure" -> "MinkowskiDMeasure","ExternalRecords"->externalRecords,
+      "ExternalRecords"->externalRecords,
       "ExternalKinematics" -> Join[
         Thread[Lookup[invariants, "Value", {}] -> Lookup[invariants, "Expression", {}]],
         (#1["BackendMomentum"] -> (#1["Scale"]#1["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}]) & /@ externalRecords),

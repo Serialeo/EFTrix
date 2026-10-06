@@ -1,3 +1,6 @@
+(* Bare stages 03-05: family/reduction results, master continuation and final outer grouping. *)
+
+(* Family inventory and reduction results *)
 (* The family stage follows source transformations until a shared collection,
    a completed value or an integral no method accepts. Shared collections
    stop after classification; their items are executed by the reduction stage
@@ -8,8 +11,7 @@
 ClearAll[bareContinueReductions,
   bareReductionResult,bareZeroOutcomeQ,bareOutcomeStage,bareReduceFamilies,bareMasterCombinationOutcome,
   bareMasterCombinationConstantQ,bareMasterCombinationValue,bareCompleteMasterReduction,
-  bareReduceRound,bareCollectionSourceIDs,bareCollectionStage,bareProjectFamilies,bareOuterGroups,
-  bareSimplifyValues];
+  bareReduceRound,bareCollectionSourceIDs,bareCollectionStage,bareProjectFamilies];
 
 bareMasterCombinationOutcome[outcome_IntegralReductionOutcome] := If[outcome[[2,"Kind"]]==="Value",
   IntegralReductionOutcome[outcome[[1]],Join[KeyDrop[outcome[[2]],{"Kind","Expression"}],
@@ -33,7 +35,7 @@ bareZeroOutcomeQ[IntegralReductionOutcome[_,data_Association]] := Switch[data["K
   _,False];
 
 (* The stage an unfinished outcome waits for: reduction of a source integral,
-   evaluation of its masters, or the outer integration of a source integral
+   evaluation of its masters, or the outer grouping of a source integral
    whose masters are evaluated (it carries their analytic domain). *)
 bareOutcomeStage[IntegralReductionOutcome[_,data_Association]] := Which[
   data["Kind"]==="MasterCombination" ||
@@ -98,7 +100,7 @@ bareProjectFamilies[assembly_BareIntegralAssemblyResult,workers_Integer,context_
     paused["FailedInputs"]]];
   If[AnyTrue[outcomes,FailureQ],Return[SelectFirst[outcomes,FailureQ]]];
   <|"Result"->BareIntegralFamilyInventoryResult[Join[
-      KeyTake[data,{"Request","Presentation"}],
+      KeyTake[data,{"Request","Presentation","Declarations"}],
       <|"IntegrationContext"->bareMathematicalContext[data["IntegrationContext"]],
         "SourceBindings"->sourceData["SourceBindings"],
         "Bindings"->paused["Bindings"],"Outcomes"->KeySort@Select[outcomes,!bareZeroOutcomeQ[#]&],
@@ -119,7 +121,7 @@ bareReduceFamilies[inventory_BareIntegralFamilyInventoryResult,workers_Integer,c
     <|"Isolate"->True,"ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity],
       "ItemResults"->Lookup[run,"ItemResults",<||>]|>];
   If[FailureQ[outcomes],Return[outcomes]];
-  <|"Result"->bareReductionResult[KeyTake[data,{"Request","IntegrationContext","Presentation"}],
+  <|"Result"->bareReductionResult[KeyTake[data,{"Request","IntegrationContext","Presentation","Declarations"}],
       bareReductionSourceData[data],Values[outcomes["Evaluations"]],
       Append[#,"Stage"->"Reduction"]&/@outcomes["Collections"]],
     "Failures"->outcomes["Failures"],"Used"->outcomes["UsedItemResults"]|>
@@ -132,7 +134,7 @@ bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,con
     stage_,run_Association] := Module[
   {data=reduction[[1]],complete,pending,remaining,held,inputs,outcomes,analytic,exclude,
    excludedQ,waitingQ,collections,restoredQ,restored,kept,failed,carried,outcomeIDs,waitingIDs,progress,resuming},
-  analytic=data["Request"]["Goal"]==="AnalyticValue";
+  analytic=data["Request"]["Goal"]==="OuterIntegrals";
   progress=Lookup[data,"ReductionProgress",<||>];
   resuming=KeyExistsQ[progress,"Stage"] && (stage===All || progress["Stage"]===stage);
   exclude=Union[Lookup[run,"Exclude",{}],If[resuming,progress["CompletedSources"],{}]];
@@ -171,38 +173,6 @@ bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,con
     "Failures"->outcomes["Failures"],"Used"->outcomes["UsedItemResults"]|>
 ];
 
-(* The groups of the outer integration are the items its shared collection
-   classifies: sources whose integrals share binders and domains are combined
-   by linearity. Classification pauses before any item is evaluated; only the
-   source IDs of each group are returned, and a source that reaches no shared
-   collection is its own group. *)
-bareOuterGroups[reduction_BareIntegralReductionResult,workers_Integer,context_Association,exclude_List] := Module[
-  {outcomes,inputs,paused,grouped={},ids,rest},
-  outcomes=Select[reduction[[1,"Outcomes"]],bareOutcomeStage[#]==="Outer" &&
-    !IntersectingQ[Lookup[#[[2,"Sources"]],"ID"],exclude]&];
-  If[outcomes==={},Return[{}]];
-  inputs=IntegralReductionInput[#[[2,"Integral"]],KeyTake[#[[2]],{"Sources","AnalyticContext"}]]&/@outcomes;
-  paused=Block[{$integralItemRecorder=None},
-    integralExecuteCollection[inputs,context,workers,IntegralReductionOutcome,True,<|"Isolate"->True|>]];
-  If[FailureQ[paused],Return[paused]];
-  Do[grouped=Join[grouped,Map[Function[members,
-      Sort@integralSourceIDs[Lookup[paused["Bindings"],Flatten[record["SourceGroups"][[members]]]]]],
-      $integralReductionModules[record["Method"]]["Collection"]["ItemMembers"][record["Context"]]]],
-    {record,paused["Collections"]}];
-  ids=Lookup[#[[2,"Sources"]],"ID"]&/@outcomes;
-  rest=Select[ids,!IntersectingQ[#,Flatten[grouped,1]]&];
-  Join[grouped,Sort/@rest]
-];
-
-(* The completed values of a group are simplified exactly under the
-   conditions of their analytic context before the stage is written. *)
-bareSimplifyValues[reduction_BareIntegralReductionResult,group_List] := BareIntegralReductionResult[
-  Append[reduction[[1]],"Outcomes"->Map[Function[outcome,
-    If[outcome[[2,"Kind"]]==="Value" && SubsetQ[group,Lookup[outcome[[2,"Sources"]],"ID"]],
-      IntegralReductionOutcome[outcome[[1]],Append[outcome[[2]],"Expression"->analyticValueSimplify[
-        outcome[[2,"Expression"]],And@@Lookup[outcome[[2,"AnalyticContext"]],"Conditions",{}]]]],
-      outcome]],reduction[[1,"Outcomes"]]]]];
-
 bareReduceRound[input_,workers_Integer,context_Association,stage_,run_Association] := Switch[Head[input],
   BareIntegralAssemblyResult,bareProjectFamilies[input,workers,context,run],
   BareIntegralFamilyInventoryResult,bareReduceFamilies[input,workers,context,run],
@@ -216,3 +186,46 @@ BareIntegralReductionOutcomes[___] := Failure["BareIntegralReductionResultRequir
 BareIntegralMasterCatalog[BareIntegralReductionResult[data_Association]] :=
   Lookup[data,"MasterCatalog",Failure["CompletedMasterReductionRequired",<||>]];
 BareIntegralMasterCatalog[___] := Failure["BareIntegralReductionResultRequired",<||>];
+
+(* Final linear grouping and mathematical delivery *)
+(* Stage 05 ends after grouping the outer integrals of evaluated masters.
+   The Bare matrix element is the sum of the
+   outcomes of a reduction in which every source integral is a value or an
+   outer integral of evaluated masters. The outer integrals are grouped by
+   their binders and domains and each group is combined by linearity into one
+   outcome of all its sources. No outer
+   integral is evaluated: their integration belongs to the user. *)
+ClearAll[bareOuterGroup,bareOuterIntegralResult];
+bareOuterGroup[outcomes_List] := Module[{integral},
+  integral=integralLinearJoin[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outcomes];
+  IntegralReductionOutcome["LinearGrouping",<|
+    "Sources"->Join@@(#[[2,"Sources"]]&/@outcomes),"AnalyticContext"->integral["AnalyticContext"],
+    "Kind"->"Remainder","Integral"->KeyDrop[integral,"AnalyticContext"]|>]
+];
+
+(* All normalization factors already occur in the source expressions. *)
+bareOuterIntegralResult[reduction_BareIntegralReductionResult] := Module[
+  {data=reduction[[1]],outer,groups,outcomes,inputs,mathematics},
+  outer=Select[data["Outcomes"],bareOutcomeStage[#]==="Outer"&];
+  groups=bareOuterGroup[outer[[#]]]&/@
+    integralLinearGroups[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outer];
+  outcomes=Join[Select[data["Outcomes"],bareOutcomeStage[#]=!="Outer"&],groups];
+  inputs=Map[Function[outcome,If[outcome[[2,"Kind"]]==="Value",
+    Join[data["Declarations"],KeyTake[outcome[[2]],{"Expression","AnalyticContext"}],
+      <|"Integration"-><|"Variables"->{}|>,"Constraints"->{},"Assumptions"->True|>],
+    Append[outcome[[2,"Integral"]],"AnalyticContext"->outcome[[2,"AnalyticContext"]]]]],outcomes];
+  mathematics=integralRepresentationData[inputs,data["Declarations"]];
+  outcomes=MapThread[Function[{outcome,input},IntegralReductionOutcome[outcome[[1]],
+    Join[outcome[[2]],<|"AnalyticContext"->input["AnalyticContext"]|>,
+      If[outcome[[2,"Kind"]]==="Value",KeyTake[input,{"Expression"}],
+        <|"Integral"->KeyDrop[input,"AnalyticContext"]|>]]]],{outcomes,mathematics["Inputs"]}];
+  BareOuterIntegralResult[Join[KeyDrop[data,{"ReductionProgress","ItemResults","Declarations"}],
+    KeyDrop[mathematics,"Inputs"],<|
+    "Outcomes"->outcomes,"Normalization"->1,
+    "Request"->KeyDrop[data["Request"],"Regulators"],"Regulators"->data["Request"]["Regulators"],
+    "Expression"->Total[integralRepresentationExpression/@mathematics["Inputs"]],
+    "FunctionDefinitions"->integralRepresentationFunctions[integralRepresentationExpression/@mathematics["Inputs"]],
+    "Presentation"->Append[data["Presentation"],"Symbols"->Join[data["Presentation"]["Symbols"],
+      MapIndexed[<|"Expression"->First[#1],"TeX"->("s_{"<>ToString[First[#2]]<>"}"),
+        "Name"->"Scalar invariant"|>&,mathematics["Definitions"]]]]|>]]
+];

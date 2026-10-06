@@ -11,9 +11,8 @@ ClearAll[bareStageItemLabel,bareStageItemWrite,bareStageItemRecorder,bareStageAs
 
 (* Items are named by the integrals I_k of the stage reports. *)
 bareStageItemLabel[labels_Association,sources_List] := Module[{numbers},
-  numbers=Sort@DeleteDuplicates@Lookup[labels,integralSourceIDs[sources],0];
-  Which[numbers==={},"Unbound",
-    Length[numbers]<=4,"I"<>StringRiffle[ToString/@numbers,"+I"],
+  numbers=Sort@DeleteDuplicates@Lookup[labels,integralSourceIDs[sources]];
+  Which[Length[numbers]<=4,"I"<>StringRiffle[ToString/@numbers,"+I"],
     True,
     "I"<>ToString[First[numbers]]<>"+"<>ToString[Length[numbers]-1]<>"more"]];
 
@@ -27,12 +26,12 @@ bareStageItemWrite[path_String,value_] := Module[{written},
 (* The recorder of one round. Completed sources are named by their
    integrals, collection item results by their identity. Failures of this
    round are written to the failure directory by their index. *)
-bareStageItemRecorder[directory_String,failures_String,labels_Association,round_String,stage_String] := <|
+bareStageItemRecorder[directory_String,failures_String,labels_Association,round_String] := <|
   "Label"->Function[sources,bareStageItemLabel[labels,sources]],
   "SourceCompleted"->Function[{sources,value},bareStageItemWrite[
     FileNameJoin[{directory,bareStageItemLabel[labels,sources]<>".wxf"}],<|"Replaces"->sources,"Value"->value|>]],
-  "CollectionItem"->Function[{method,key,result},bareStageItemWrite[
-    FileNameJoin[{directory,"result-"<>StringTake[key,UpTo[32]]<>".wxf"}],<|"Method"->method,"Key"->key,"Result"->result|>]],
+  "CollectionItem"->Function[{key,result},bareStageItemWrite[
+    FileNameJoin[{directory,"result-"<>StringTake[key,UpTo[32]]<>".wxf"}],<|"Key"->key,"Result"->result|>]],
   "ItemFailed"->Function[{n,entry},If[!DirectoryQ[failures] && !StringQ[Quiet@Check[CreateDirectory[failures],$Failed]],
     Failure["StageItemRecordFailed",<|"Path"->failures|>],
     bareStageItemWrite[FileNameJoin[{failures,round<>"-"<>ToString[n]<>".wxf"}],
@@ -55,22 +54,20 @@ bareStageAssemblyRecorder[directory_String,failures_String] := <|
 (* Stage files and round item directories in calculation order. The items of
    a round are superseded by the stage file written from that round. *)
 bareStageRank[name_String] := Replace[name,{
-  "01-graphs"->{1,0},"02-assembly"->{2,0},"03-families"->{3,0},"05-masters"->{5,0},"07-bare"->{7,0},
+  "01-graphs"->{1,0},"02-assembly"->{2,0},"03-families"->{3,0},"05-masters"->{5,0},
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..]:>{4,FromDigits[StringDrop[s,13]]},
-  s_/;StringMatchQ[s,"06-outer-"~~DigitCharacter..]:>{6,FromDigits[StringDrop[s,9]]},
   _->None}];
 bareStageItemsRank[name_String] := Replace[name,{
   "02-assembly-items"->{2,0},
   "03-families-items"->{3,0},
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..~~"-items"]:>{4,FromDigits[StringDrop[StringDrop[s,13],-6]]},
   s_/;StringMatchQ[s,"05-masters-"~~DigitCharacter..~~"-items"]:>{5,FromDigits[StringDrop[StringDrop[s,11],-6]]-10^9},
-  s_/;StringMatchQ[s,"06-outer-"~~DigitCharacter..~~"-items"]:>{6,FromDigits[StringDrop[StringDrop[s,9],-6]]},
   _->None}];
 
 bareStageRead[path_String] := Switch[First[bareStageRank[FileBaseName[path]]],
   1,ReadGraphGenerationResult[path],2,ReadBareIntegralAssemblyResult[path],
-  3,ReadBareIntegralFamilyInventoryResult[path],7,ReadBareMatrixElementResult[path],
-  _,ReadBareIntegralReductionResult[path]];
+  3,ReadBareIntegralFamilyInventoryResult[path],
+  4,ReadBareIntegralReductionResult[path],5,ReadBareOuterIntegralResult[path]];
 
 
 bareStageReadItems[directory_String] := Module[{items,results,cuts},
@@ -161,9 +158,9 @@ ReadBareCalculationStages[directory_String] := Module[{stages,latest,result,rank
       With[{roundRank=bareStageItemsRank[FileNameTake[round]],
           previous=Lookup[result[[1]],"ReductionProgress",<||>]},
         read=Append[read,"ReductionProgress"-><|
-          "Stage"->Switch[First[roundRank],4,"Reduction",5,"Masters",6,"Outer"],
+          "Stage"->Switch[First[roundRank],4,"Reduction",5,"Masters"],
           "CompletedSources"->Union[If[round===First[rounds] &&
-              Lookup[previous,"Stage",None]===Switch[First[roundRank],4,"Reduction",5,"Masters",6,"Outer"],
+              Lookup[previous,"Stage",None]===Switch[First[roundRank],4,"Reduction",5,"Masters"],
             Lookup[previous,"CompletedSources",{}],{}],
             integralSourceIDs[Lookup[read["Items"],"Replaces",{}]]]|>]]];
     result=bareStageFold[result,read],{round,rounds}];

@@ -423,11 +423,7 @@ scetIICollinearContactFamily[id_, antiField_, quarkField_, gluonField_, v_, w_] 
           {anti["Indices"][[2]], quark["Indices"][[2]]},
           IRNCProduct[SCETIIDiracSpace, {left, right, scetIIDiracSlashAlgebraElement[w]}]]
       }],
-      "IndexBindings" -> {}, "EFTPower" -> 0, "TopologyRole" -> "BulkInteraction",
-      "AllRayMomentaIncoming" -> True,
-      "DefinitionSource" -> "LPProjectedCollinearQuarkMultiGluon",
-      "LabelInverseConvention" -> "NonzeroLargeLabelInverse",
-      "Direction" -> v, "ConjugateDirection" -> w
+      "IndexBindings" -> {}, "EFTPower" -> 0, "TopologyRole" -> "BulkInteraction"
     |>
   |>]
 ];
@@ -569,4 +565,3 @@ $scetIIBulkVertexRules = Join[{
     "NBarCollinearGluon"
   ]
 }, scetIIGhostGluonRule /@ {"Soft", "NCollinear", "NBarCollinear"}];
-

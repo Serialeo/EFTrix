@@ -5,37 +5,14 @@
 
 ClearAll[
   polynomialCoordinateFailure,
-  polynomialCoordinateVariablesQ,
   polynomialCoordinateExactQ,
   polynomialAffineData,
   polynomialAffineDependencyData,
   polynomialAffineCoordinateMap,
-  polynomialCoordinateCoefficients,
   polynomialLaurentDecomposition
 ];
 
-(* Extract an ordinary polynomial over its coordinate-independent coefficient
-   field. A positive-coefficient skeleton supplies a superset of its monomial
-   support without expanding the spectator parameters. Coefficient then reads
-   the actual coefficients from the original expression, including cancellations.
-   Callers have already classified the expression as a coordinate polynomial. *)
-polynomialCoordinateCoefficients[expression_,variables_List] := Module[{support,exponents,rules},
-  support[value_] := Which[
-    FreeQ[value,Alternatives@@variables],1,
-    Head[value]===Power,support[First[value]]^Last[value],
-    AtomQ[value],value,True,Map[support,value]];
-  WithCleanup[
-    exponents=First/@CoefficientRules[support[expression],variables];
-    rules=Map[Function[powers,powers->Fold[Coefficient[#1,First[#2],Last[#2]]&,
-      expression,Transpose[{variables,powers}]]],exponents];
-    Select[rules,Last[#]=!=0&],
-    Clear[support]]
-];
-
 polynomialCoordinateFailure[tag_, data_Association : <||>] := Failure[tag, data];
-polynomialCoordinateVariablesQ[variables_List] := variables =!= {} &&
-  AllTrue[variables, MatchQ[#, _Symbol] &] && DuplicateFreeQ[variables];
-polynomialCoordinateVariablesQ[_] := False;
 polynomialCoordinateExactQ[expression_] := FreeQ[expression,
   _Real | _Missing | _Failure | Indeterminate | _DirectedInfinity | $Failed];
 
@@ -44,8 +21,7 @@ polynomialCoordinateExactQ[expression_] := FreeQ[expression,
    are allowed here so coordinate completion can use the same decomposition. *)
 polynomialAffineData[polynomials_List, variables_List] := Module[
   {rows, constants, residual},
-  If[! polynomialCoordinateVariablesQ[variables] ||
-      ! polynomialCoordinateExactQ[polynomials] ||
+  If[! polynomialCoordinateExactQ[polynomials] ||
       ! AllTrue[polynomials, PolynomialQ[#, variables] &],
     Return[polynomialCoordinateFailure["ExactPolynomialCoordinatesRequired"]]];
   rows = Table[Coefficient[polynomial, variable],
@@ -86,22 +62,10 @@ polynomialAffineDependencyData[polynomials_List, variables_List] := Module[
 polynomialAffineCoordinateMap[
   polynomials_List, variables_List, coordinates_List
 ] := Module[
-  {data, rows, constants, determinant, solution, inverse, conditions},
-  If[! polynomialCoordinateVariablesQ[variables] ||
-      ! polynomialCoordinateVariablesQ[coordinates] ||
-      Length[variables] =!= Length[coordinates] ||
-      Length[polynomials] =!= Length[variables] ||
-      ! DuplicateFreeQ[Join[variables, coordinates]] ||
-      ! AllTrue[coordinates, FreeQ[polynomials, #] &],
-    Return[polynomialCoordinateFailure["InvalidPolynomialCoordinateMapVariables"]]];
-  data = polynomialAffineData[polynomials, variables];
-  If[FailureQ[data], Return[data]];
-  rows = data["Rows"];
-  constants = data["Constants"];
+  {rows, constants, determinant, solution, inverse, conditions},
+  rows = Coefficient[#,variables]&/@polynomials;
+  constants = (#/.Thread[variables->0])&/@polynomials;
   determinant = Factor[Det[rows]];
-  If[TrueQ[determinant === 0],
-    Return[polynomialCoordinateFailure["SingularPolynomialCoordinateMap",
-      <|"Determinant" -> determinant|>]]];
   solution = Quiet@Check[LinearSolve[rows, coordinates - constants], $Failed];
   If[solution === $Failed,
     Return[polynomialCoordinateFailure["PolynomialCoordinateSolveFailed"]]];
@@ -120,8 +84,7 @@ polynomialAffineCoordinateMap[
 polynomialLaurentDecomposition[expression_, variables_List] := Module[
   {normalized, numerator, denominator, denominatorRules, denominatorPower,
    denominatorCoefficient, numeratorRules, terms},
-  If[! polynomialCoordinateVariablesQ[variables] ||
-      ! polynomialCoordinateExactQ[expression],
+  If[! polynomialCoordinateExactQ[expression],
     Return[polynomialCoordinateFailure["ExactLaurentCoordinatesRequired"]]];
   normalized = Quiet@Check[Cancel[Together[expression]], $Failed];
   If[normalized === $Failed,

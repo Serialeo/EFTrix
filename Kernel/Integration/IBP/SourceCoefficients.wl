@@ -90,8 +90,7 @@ ibpMergeFamilyReductions[problem_IBPProblem,records_List] := Module[
     output=MapThread[#1->Together[-#2[[free]].masters]&,{integrals[[pivots]],reduced}]];
   index=Association@Join[Thread[masters->masters],output];
   IBPReductionResult[{problem[[1]],"SharedRelations"},<|
-    "ProblemID"->problem[[1]],
-    "Results"->Normal[index],"Masters"->masters,"Backend"->First[records]["Backend"]|>]
+    "Results"->Normal[index],"Masters"->masters|>]
 ];
 
 ClearAll[ibpCommonFamilyInvariants];

@@ -279,7 +279,7 @@ ibpLightConeCutSector[frame_Association, parameterConditions_List, assumptions_,
 (* One sector: a directly eliminated cut density or a projective Schwinger
    Euler integrand, with its free fraction and optional Mellin scale. *)
 ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, conditions_List] := Module[
-  {assumptions, lower = {}, upper = {}, bound, region, a, parameterConditions, scalar, forms, signs,
+  {assumptions, lower = {}, upper = {}, region, a, parameterConditions, scalar, forms, signs,
    schwinger = {}, xi, A, B, constant, U, adjugate, linear = frame["Linear"], m, W, v, V, F, total, omega,
    d = frame["Dimension"] - 2, loops = frame["Loops"], gram = frame["Gram"], integrand, prefactor,
    constraintSign = None, abs, r, i, j, f},
@@ -303,7 +303,7 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
     (* The energy cone also orients its total momentum. Exposing this
        fraction-independent condition fixes its chart before elimination. *)
     AppendTo[parameterConditions,orientation Together[Total[frame["Energies"]]]>0]];
-  If[Check[Simplify[And @@ parameterConditions], False, Simplify::cas] === False, Return[{}]];
+  If[Simplify[And @@ parameterConditions] === False, Return[{}]];
   assumptions = And @@ Join[parameterConditions,
     If[frame["Free"] === {}, {}, {Element[a,Reals],First[lower] < a < First[upper]}]];
   abs[e_] := Which[TrueQ[Simplify[e > 0, assumptions]], e, TrueQ[Simplify[e < 0, assumptions]], -e,
@@ -326,7 +326,7 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
   If[frame["Constraint"] =!= None, constraintSign = Last[signs];
     (* the constraint is supported only where sigma mu > 0 *)
     AppendTo[parameterConditions, constraintSign frame["DependentCut"]["Value"] > 0];
-    If[Check[Simplify[And @@ parameterConditions], False, Simplify::cas] === False, Return[{}]]];
+    If[Simplify[And @@ parameterConditions] === False, Return[{}]]];
   (* No quadratic factor: a scaleless transverse integral. *)
   If[schwinger === {}, Return[None]];
   xi = Table[executionSymbol["lightConeX"], Length[schwinger]];
@@ -413,7 +413,7 @@ ibpLightConeNullProjectionCutChart[problem_IBPProblem,integral_FamilyIntegral] :
   conditions=dot[b,b]<0 && Coefficient[n,pivot]!=0 && Det[matrix]!=0 && Det[nullMatrix]!=0 &&
     cross!=0 && And@@(#!=0&/@scales) &&
     Element[Join[Flatten[matrix],Flatten[Lookup[linear,"Matrix"]],scales,{cross,s,dot[b,b]},contacts],Reals];
-  <|"Dimension"->data["Dimension"],"Invariant"->s,"Contacts"->contacts,
+  <|"Dimension"->data["Dimension"],"Invariant"->s,
     "Normalization"->normalization,"Conditions"->conditions,
     "Support"->Apply[Times,Join[DiracDelta[#]&/@contacts,{HeavisideTheta[s]}]]|>,
   Clear[scalar,dot]]

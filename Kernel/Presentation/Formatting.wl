@@ -644,13 +644,17 @@ BareIntegralReductionResult /: Format[
     ToString[Count[kinds,"Value"]]<>" analytic values, "<>
     ToString[Count[kinds,"Remainder"]]<>" remaining integrals."];
 
-BareMatrixElementResult /: MakeBoxes[
-  object:BareMatrixElementResult[data_Association],StandardForm
-] := With[{context=Lookup[data,"ReportContext",<||>]},
+BareOuterIntegralResult /: MakeBoxes[
+  object:BareOuterIntegralResult[data_Association],StandardForm
+] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
   InterpretationBox[ToBoxes[Panel[Column[{
-    Style["Bare matrix element",Bold],Row[{"Loop order: ",Lookup[context,"LoopOrder","—"]}]
+    Style["Outer integral groups",Bold],
+    Row[{"Loop order: ",Lookup[Lookup[data,"Request",<||>],"LoopOrder","—"],
+      "; outer integral groups: ",Count[kinds,"Remainder"],"; analytic values: ",Count[kinds,"Value"]}]
   }]],StandardForm],object,Editable->False]
 ];
-BareMatrixElementResult /: Format[
-  BareMatrixElementResult[data_Association],OutputForm
-] := "Bare matrix element, loop order "<>ToString[Lookup[Lookup[data,"ReportContext",<||>],"LoopOrder","—"]]<>".";
+BareOuterIntegralResult /: Format[
+  BareOuterIntegralResult[data_Association],OutputForm
+] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
+  "Outer integral groups, loop order "<>ToString[Lookup[Lookup[data,"Request",<||>],"LoopOrder","—"]]<>": "<>
+    ToString[Count[kinds,"Remainder"]]<>" groups, "<>ToString[Count[kinds,"Value"]]<>" analytic values."];

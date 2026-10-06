@@ -1082,8 +1082,7 @@ assemblyStatisticsContext[problemData_Association, cutData_Association] := Modul
     "Vertices" -> Map[Function[vertex, <|
       "Label" -> assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], vertex[[1]]],
       "Branch" -> assemblyVertexBranch[cutData, vertex[[1]]],
-      "Kind" -> vertex[[2, "Kind"]],
-      "SourceIdentity" -> vertex[[2, "ContourBranch"]]|>], vertices],
+      "Kind" -> vertex[[2, "Kind"]]|>], vertices],
     "FieldParities" -> fieldData,
     "OddEdgeLabels" -> (assemblyCanonicalLabel[cutData["AssemblyEdgeLabels"], #[[1]]] & /@ oddEdges),
     "CutOrders" -> cutOrders|>
@@ -1093,16 +1092,13 @@ assemblyStatisticsSign[context_Association, realization_Association] := Module[
   {selected, occurrences, pairs, contractionOrders},
   selected = Association[(compileIndexKey[{#["Kind"], #["ComponentLabel"]}] -> #) & /@
     realization["SelectedSlotData"]];
-  occurrences = Flatten[MapIndexed[Function[{vertex, position}, Module[{choice, rays, odd},
+  occurrences = Flatten[Map[Function[vertex, Module[{choice, rays, odd},
     choice = selected[compileIndexKey[{
       If[vertex["Kind"] === "Source", "SourceVertex", "BulkVertex"], vertex["Label"]}]];
     rays = choice["StatisticsRays"];
     odd = Select[Range[Length[rays]], context["FieldParities"][compileIndexKey[rays[[#, "Field"]]]] === 1 &];
-    Map[Function[slot, <|"VertexLabel" -> vertex["Label"], "Branch" -> vertex["Branch"],
-      "VertexPosition" -> First[position], "SlotPosition" -> slot,
-      "EdgeLabel" -> rays[[slot, "EdgeLabel"]], "Endpoint" -> rays[[slot, "Endpoint"]],
-      "Field" -> rays[[slot, "Field"]], "VertexKind" -> vertex["Kind"],
-      "SourceIdentity" -> vertex["SourceIdentity"], "AssemblyChoiceKey" -> choice["ChoiceKey"]|>], odd]
+    Map[Function[slot, <|"Branch" -> vertex["Branch"],
+      "EdgeLabel" -> rays[[slot, "EdgeLabel"]], "Endpoint" -> rays[[slot, "Endpoint"]]|>], odd]
   ]], context["Vertices"]], 1];
   pairs = GroupBy[occurrences, compileIndexKey[#["EdgeLabel"]] &];
   contractionOrders = Map[Function[label, Module[{key = compileIndexKey[label], pair, choice, endpoints},
@@ -1121,11 +1117,7 @@ assemblyStateSums[IRScalar[0], _List] := IRScalar[0];
 
 assemblyStateSums[expression_, cutContributions_List] := Fold[
   Function[{body, contribution},
-    IRStateSum[
-      contribution["StateVariable"],
-      contribution["StateDomain"],
-      body
-    ]
+    canonicalizeIRSum[(body/.contribution["StateVariable"]->#)&/@contribution["StateDomain"]]
   ],
   expression,
   Select[cutContributions, #1["ResolvedState"] &]
@@ -1222,9 +1214,7 @@ assemblySharedBareIntegrandData[
     measuredCutKernel,
     virtualMeasureNormalization,
     cutStateKinematicsFactor,
-    modelParameters,
-    measurementParameters,
-    conflictingParameters
+    parameterDeclarations
   },
   realizationGroups = assemblyGraphRealizationGroups[
     problemData,
@@ -1264,16 +1254,13 @@ assemblySharedBareIntegrandData[
      index-free central spectators permit reusing the common matrix element;
      indexed or noncommutative measurements take the full measured path. *)
   matrixElementReusableQ = ! cutStateMeasurementAppliedQ &&
+    NoneTrue[cutContributions,#["ResolvedState"]&] &&
     algebraIndices[scalarSpectators] === {} &&
     FreeQ[scalarSpectators, _IRNCProduct | _IRMatrixElement | _IRTrace | _IRBoundExpression] &&
     ! colorAlgebraRelevantQ[scalarSpectators] &&
     ! diracAlgebraRelevantQ[scalarSpectators];
-  modelParameters = Lookup[problemData["RuleDatabase"][[2]], "Parameters", <||>];
-  measurementParameters = Lookup[measurementData, "Parameters", <||>];
-  conflictingParameters = Select[Intersection[Keys[modelParameters], Keys[measurementParameters]],
-    ! SameQ[modelParameters[#], measurementParameters[#]] &];
-  If[conflictingParameters =!= {}, Return[Failure["ConflictingCalculationParameters", <|
-    "Keys" -> conflictingParameters|>]]];
+  parameterDeclarations=DeleteDuplicatesBy[Cases[Join[problemData["ParameterDeclarations"],
+    irParameterDeclarations[measurementData["Parameters"]]],_IRScalarParameter],irParameterDeclarationKey];
   <|
     "StatisticsContext" -> assemblyStatisticsContext[problemData, cutData],
     "RealizationGroups" -> realizationGroups,
@@ -1287,7 +1274,7 @@ assemblySharedBareIntegrandData[
     "MeasuredCutKernel" -> measuredCutKernel,
     "VirtualMeasureNormalization" -> virtualMeasureNormalization,
     "CutStateKinematicsFactor" -> cutStateKinematicsFactor,
-    "Parameters" -> Join[modelParameters, measurementParameters],
+    "Parameters" -> Association[(#[[2,"Expression"]][[1]]->#)&/@parameterDeclarations],
     "LightConeBasis" -> problemData["LightConeBasis"],
     "DiagramCombinatorialFactor" ->
       cutData["WeightFactors"]["DiagramCombinatorialFactor"],
@@ -1442,7 +1429,7 @@ assemblyBareIntegrandForRealization[
       "CliffordBackend" -> shared["CliffordBackend"]
     ],
     expressionWork = ReduceAlgebraIR[
-      expressionWork,
+      assemblyStateSums[expressionWork,shared["CutContributions"]],
       "CliffordBackend" -> shared["CliffordBackend"]
     ]
   ];
@@ -1452,10 +1439,7 @@ assemblyBareIntegrandForRealization[
       <|"RealizationKey" -> realizationKey, "Cause" -> expressionWork|>
     ]]
   ];
-  stateExpression = assemblyStateSums[
-    expressionWork,
-    shared["CutContributions"]
-  ];
+  stateExpression=expressionWork;
   expressionWork =.;
   matrixElementWork =.;
   fullReductionInput =.;

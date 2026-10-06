@@ -1,0 +1,176 @@
+(* Scalar-family objects, powers, coordinates and affine master-basis algebra. *)
+
+(* Family objects and effective powers *)
+(* Backend-neutral IBP reduction problem/result contracts.  A problem is an
+   explicitly declared loop-integral family plus reduction targets.  It is not
+   an MathematicalIntegral-to-IBP transformation, and a reduction result is not
+   an evaluated master integral. *)
+
+ClearAll[
+  ibpSymbolicBaseVector,
+  ibpIntegralEffectivePowers
+];
+
+(* Integral labels are integer lattice offsets.  Kira's symbolic_ibp entries
+   supply the algebraic base powers carried by selected family lines. *)
+ibpSymbolicBaseVector[data_Association] := Module[{count, result},
+  count = Length[data["Propagators"]];
+  result = ConstantArray[0, count];
+  KeyValueMap[(result[[#1]] = #2) &, data["SymbolicIBP"]];
+  result
+];
+
+ibpIntegralEffectivePowers[
+  FamilyIntegral[family_String, powers_List],
+  data_Association
+] /; family === data["Family"] && Length[powers] === Length[data["Propagators"]] :=
+  powers + ibpSymbolicBaseVector[data];
+
+(* A master-evaluation remainder is the unresolved mathematical family
+   problem, not a solver status. Completed values and remaining masters form
+   an exact partition of the masters required by the reduction targets. *)
+
+ClearAll[ibpMasterEvaluationIntegral];
+
+ibpMasterEvaluationIntegral[
+  FamilyIntegralEvaluation[_, data_Association]
+] := Lookup[data, "Integral", Missing["NotSpecified"]];
+
+FamilyIntegral::usage = "FamilyIntegral[family,powers] labels a scalar polynomial-family integral with the explicit measure, cut distributions and boundary prescriptions of its IBPProblem.";
+IBPProblem::usage = "IBPProblem[id,data] specifies ordinary propagator polynomials, independent vector coordinates, Gram data, integral powers and boundary conditions for integration by parts. It has no model, graph or physical-IR dependency.";
+
+(* Scalar-family coordinates and unprescribed factors *)
+(* Coordinates of an ordinary scalar-product polynomial family. *)
+ClearAll[ibpLoopList,ibpLoopPairs,ibpLoopCoordinateIndex,ibpExternalCoordinateIndex,ibpFamilyCancelUnprescribedFactors];
+ibpLoopList[x_] := If[ListQ[x],x,{x}];
+ibpLoopPairs[n_Integer?Positive] := Flatten[Table[{i,j},{i,n},{j,i,n}],1];
+ibpLoopCoordinateIndex[i_Integer,j_Integer,n_Integer?Positive] := With[{a=Min[i,j],b=Max[i,j]},
+  (a-1)(2 n-a+2)/2+b-a+1];
+ibpExternalCoordinateIndex[i_Integer,j_Integer,n_Integer?Positive,e_Integer?NonNegative] :=
+  n(n+1)/2+(i-1)e+j;
+
+ibpFamilyCancelUnprescribedFactors[expression_, variables_List,
+    records_List, formal_List] := Module[
+  {positions, rules, rational, numerator, denominator, powers, coefficient,
+   candidate},
+  positions = Select[Range[Length[records]],
+    MatchQ[records[[#, "Prescription"]], 0 | None] &&
+      ! TrueQ[Lookup[records[[#]], "CutQ", False]] &];
+  If[positions === {}, Return[expression, Module]];
+  rules = Thread[formal[[positions]] -> Lookup[records[[positions]], "UPolynomial"]];
+  rational = Cancel[Together[expression]];
+  numerator = Expand[Numerator[rational] /. rules];
+  denominator = Denominator[rational];
+  powers = Exponent[denominator, #] & /@ formal[[positions]];
+  If[! AllTrue[powers, IntegerQ[#] && # >= 0 &],
+    Return[Failure["UnprescribedDenominatorPowersRequired"], Module]];
+  coefficient = Cancel[denominator / Times @@ MapThread[Power, {formal[[positions]], powers}]];
+  If[! FreeQ[coefficient, Alternatives @@ formal[[positions]]],
+    Return[Failure["FormalDenominatorMonomialRequired"], Module]];
+  Do[
+    While[powers[[i]] > 0,
+      candidate = Cancel[Together[numerator / records[[positions[[i]], "UPolynomial"]]]];
+      If[! PolynomialQ[candidate, Join[variables, formal]], Break[]];
+      numerator = candidate; powers[[i]]--
+    ], {i, Length[positions]}];
+  numerator / (coefficient Times @@ MapThread[Power, {formal[[positions]], powers}])
+];
+
+(* Rational coefficients and affine master combinations *)
+(* Structural helpers for exact linear combinations of family integrals with
+   rational scalar coefficients. Backend adapters own parsing; their parsed
+   reduction rules are used as returned. *)
+ClearAll[
+  ibpManifestRationalFunctionQ,
+  ibpAffineMasterDecomposition
+];
+
+(* Exact rational functions are closed under addition, multiplication and
+   integer powers. Recognize that manifest structure without first combining
+   a large numerator and denominator. *)
+ibpManifestRationalFunctionQ[_Integer | _Rational, _List] := True;
+ibpManifestRationalFunctionQ[symbol_Symbol, parameters_List] :=
+  MemberQ[parameters, symbol];
+ibpManifestRationalFunctionQ[sum_Plus, parameters_List] :=
+  AllTrue[List @@ sum, ibpManifestRationalFunctionQ[#, parameters] &];
+ibpManifestRationalFunctionQ[product_Times, parameters_List] :=
+  AllTrue[List @@ product, ibpManifestRationalFunctionQ[#, parameters] &];
+ibpManifestRationalFunctionQ[
+  Power[base_, exponent_Integer], parameters_List
+] := ibpManifestRationalFunctionQ[base, parameters] &&
+  (exponent >= 0 || ! TrueQ[PossibleZeroQ[base]]);
+ibpManifestRationalFunctionQ[_, _List] := False;
+
+(* Decompose an expression as constant + Sum[coefficient_i master_i] without
+   distributing scalar parameter expressions. A product is affine only when
+   at most one factor depends on the master variables; all remaining factors
+   stay together as its scalar coefficient. *)
+ibpAffineMasterDecomposition[expression_, variables_List] := Module[
+  {count, zero, variablePattern, walk},
+  count = Length[variables];
+  zero = ConstantArray[0, count];
+  variablePattern = Alternatives @@ variables;
+  walk[value_] := Module[
+    {position, parts, factors, dependent, scalar, part},
+    position = FirstPosition[variables, value, Missing["NotFound"], {1}];
+    If[! MissingQ[position],
+      Return[{0, UnitVector[count, First[position]]}, Module]
+    ];
+    If[FreeQ[value, variablePattern], Return[{value, zero}, Module]];
+    Switch[Head[value],
+      Plus,
+        parts = walk /@ (List @@ value);
+        If[MemberQ[parts, $Failed], Return[$Failed, Module]];
+        {
+          Total[parts[[All, 1]]],
+          Total /@ Transpose[parts[[All, 2]]]
+        },
+      Times,
+        factors = List @@ value;
+        dependent = Select[factors, ! FreeQ[#, variablePattern] &];
+        If[Length[dependent] =!= 1, Return[$Failed, Module]];
+        scalar = Times @@ Select[factors, FreeQ[#, variablePattern] &];
+        part = walk[First[dependent]];
+        If[part === $Failed, Return[$Failed, Module]];
+        {scalar part[[1]], scalar # & /@ part[[2]]},
+      Power,
+        If[value[[2]] =!= 1, Return[$Failed, Module]];
+        walk[value[[1]]],
+      _,
+        $Failed
+    ]
+  ];
+  walk[expression]
+];
+
+(* Complete affine propagator bases and coefficient rows *)
+(* Complete affine propagator bases and linear coefficient rows in a declared
+   master-integral basis. *)
+ClearAll[ibpDifferentialFailure, ibpCompletePropagatorBasisQ,
+  ibpDifferentialRows];
+
+ibpDifferentialFailure[tag_, data_Association : <||>] := Failure[tag, data];
+
+(* Every loop scalar coordinate (l.l, l.p) must lie in the affine span. *)
+ibpCompletePropagatorBasisQ[propagators_List, loops_List, externals_List, scalarRules_List] := Module[
+  {coordinates, variables, linear, matrix, constants},
+  coordinates = DeleteDuplicates@Join[
+    Flatten@Table[loops[[i]] loops[[j]], {i, Length[loops]}, {j, i, Length[loops]}],
+    Flatten@Outer[Times, loops, externals]];
+  variables = Array[executionSymbol["ibpdu"] &, Length[coordinates]];
+  linear = Expand[Expand[propagators] /. Thread[coordinates -> variables] /. scalarRules];
+  matrix = Outer[Coefficient, linear, variables];
+  constants = Expand[linear - matrix.variables];
+  FreeQ[{matrix, constants}, Alternatives @@ Join[loops, externals, variables]] &&
+    MatrixRank[matrix] === Length[variables]
+];
+
+(* One exact coefficient row per distinct integral, not one substitution per
+   matrix entry. *)
+ibpDifferentialRows[expressions_List, masters_List] := Module[{parts},
+  parts=Table[With[{part=ibpAffineMasterDecomposition[expression,masters]},
+    If[part===$Failed,
+      Return[ibpDifferentialFailure["NonlinearDifferentialReduction",<|"Expression"->expression|>],Module]];
+    part[[2]]],{expression,expressions}];
+  parts
+];

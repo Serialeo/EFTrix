@@ -192,7 +192,7 @@ SCETIICutScheme[id_, ruleIDs_List] := CutScheme[id, <|
   "VanishingSourceSubgraphs" -> True
 |>];
 
-(* Rebuild the physical cut-state kernels from one global declared reference.
+(* Update the physical cut-state projectors from one global declared reference.
    This is a model choice and is independent of process, graph and loop order.
    Internal propagators, cut support, flavors and rapidity factors are unchanged.
    The reference must define a valid polarization basis on the requested cut
@@ -202,14 +202,24 @@ SCETIIWithCutPolarizationReference[EFTModel[id_, data_Association], reference_] 
   {cuts, rebuilt},
   cuts = Lookup[data, "CutRules", None];
   If[! MatchQ[cuts, {CutRule[_, _Association] ...}] ||
-      ! FreeQ[reference, _Failure | _Missing | $Failed | Indeterminate],
+      ! FreeQ[reference, _Failure | _Missing | $Failed | $Aborted | Indeterminate | _DirectedInfinity],
     Return[Failure["SCETIICutReferenceModelRequired", <||>]]];
-  rebuilt = Map[Function[cut, Module[{d = cut[[2]]},
+  rebuilt = Map[Function[cut, Module[{d = cut[[2]],projectors,kernel},
     If[! KeyExistsQ[d, "PolarizationReference"], cut,
-      If[! ContainsAll[Keys[d], {"Mode", "ParticleField", "PhaseSpaceFactors"}],
+      If[!KeyExistsQ[d,"StateKernel"] ||
+          !MatchQ[d["StateKernel"],SummedStateKernel[_]|ResolvedStateKernel[_]],
         Return[Failure["IncompleteSCETIIGluonCutDeclaration", <|"CutID" -> cut[[1]]|>], Module]];
-      scetIIGluonCutRule[cut[[1]], d["Mode"], d["ParticleField"],
-        d["PhaseSpaceFactors"], reference]
+      projectors=Cases[d["StateKernel"],
+        tensor:IRTensor[_,_List,_List,properties_Association]/;
+          Lookup[properties,"AlgebraRole",None]==="PolarizationProjector" &&
+          Lookup[properties,"ProjectorKind",None]==="MasslessPhysical":>tensor,{0,Infinity}];
+      If[projectors==={} || !AllTrue[projectors,Function[tensor,
+          With[{slot=Lookup[tensor[[4]],"ReferenceArgument",None]},
+            IntegerQ[slot] && 1<=slot<=Length[tensor[[3]]]]]],
+        Return[Failure["IncompleteSCETIIGluonCutDeclaration",<|"CutID"->cut[[1]]|>],Module]];
+      kernel=d["StateKernel"]/.Map[
+        #->ReplacePart[#,{3,#[[4,"ReferenceArgument"]]}->reference]&,projectors];
+      CutRule[cut[[1]],Join[d,<|"PolarizationReference"->reference,"StateKernel"->kernel|>]]
     ]]], cuts];
   If[! FreeQ[rebuilt, _Failure], Return[FirstCase[rebuilt, f_Failure :> f, None, Infinity]]];
   EFTModel[{id, "PhysicalCutReference", reference}, Join[data, <|"CutRules" -> rebuilt|>]]

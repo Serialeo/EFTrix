@@ -46,7 +46,7 @@ ibpIndependentCutChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
   {data=problem[[2]],loops,external,energy,cut,physical,measurement,powers,matrix,
    k,replacements,propagators,linear,scalar,dot,vectorScale,constant,directions,
    active,factors,tilted,detector,conjugate,n,nbar,w,zeta,W,M,originalM,lambda,
-   cutScales,loop,scale,pivot,kind,groups,prefactor,coefficients,i,j,part,axes,orbitPower},
+   cutScales,loop,scale,kind,groups,prefactor,coefficients,i,j,part,axes,orbitPower},
   WithCleanup[
   If[!ibpIndependentCutShape[data],Return[None]];
   loops=data["LoopMomenta"];external=data["ExternalMomenta"];energy=data["CutEnergyMomenta"];

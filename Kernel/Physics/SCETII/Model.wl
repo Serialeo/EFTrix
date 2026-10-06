@@ -1,50 +1,10 @@
-$scetIIFieldConjugation = <|
-  "SoftGhost" -> "SoftAntiGhost", "SoftAntiGhost" -> "SoftGhost",
-  "NCollinearGhost" -> "NCollinearAntiGhost", "NCollinearAntiGhost" -> "NCollinearGhost",
-  "NBarCollinearGhost" -> "NBarCollinearAntiGhost", "NBarCollinearAntiGhost" -> "NBarCollinearGhost",
-  "SoftQuark" -> "SoftAntiQuark",
-  "SoftAntiQuark" -> "SoftQuark",
-  "NCollinearQuark" -> "NCollinearAntiQuark",
-  "NCollinearAntiQuark" -> "NCollinearQuark",
-  "NBarCollinearQuark" -> "NBarCollinearAntiQuark",
-  "NBarCollinearAntiQuark" -> "NBarCollinearQuark",
-  "SoftGluon" -> "SoftGluon",
-  "NCollinearGluon" -> "NCollinearGluon",
-  "NBarCollinearGluon" -> "NBarCollinearGluon"
-|>;
+$scetIIFieldConjugation = Association[(#[[1]]->#[[2,"ConjugateField"]])&/@$scetIIFields];
 
-$scetIITensorConjugation = AssociationThread[
-  {
-    "MetricTensor",
-    "ColorFundamentalDelta",
-    "ColorAdjointDelta",
-    "ColorGenerator",
-    "ColorStructureConstant",
-    "MomentumVector",
-    "DiracSlash",
-    "DiracGamma",
-    "SCETCollinearQuarkGluonKinematic",
-    "PerpendicularDiracSlash",
-    "PerpendicularDiracGamma",
-    "DiracSlashAlgebraElement",
-    "DiracGammaAlgebraElement"
-  },
-  {
-    "MetricTensor",
-    "ColorFundamentalDelta",
-    "ColorAdjointDelta",
-    "ColorGenerator",
-    "ColorStructureConstant",
-    "MomentumVector",
-    "DiracSlash",
-    "DiracGamma",
-    "SCETCollinearQuarkGluonKinematic",
-    "PerpendicularDiracSlash",
-    "PerpendicularDiracGamma",
-    "DiracSlashAlgebraElement",
-    "DiracGammaAlgebraElement"
-  }
-];
+$scetIITensorConjugation = AssociationMap[Identity,{
+  "MetricTensor", "ColorFundamentalDelta", "ColorAdjointDelta",
+  "ColorStructureConstant", "MomentumVector", "PerpendicularDiracSlash",
+  "PerpendicularDiracGamma", "DiracSlashAlgebraElement", "DiracGammaAlgebraElement"
+}];
 
 $scetIIBranchConjugation = BranchConjugationMap[
   "SCETIIBulkTToAntiT",
@@ -62,14 +22,8 @@ $scetIIBranchConjugation = BranchConjugationMap[
       SCETIIRapidityScale -> SCETIIRapidityScale,
       SCETIIAnalyticExponent -> SCETIIAnalyticExponent
     |>,
-    "AlgebraSpaces" -> AssociationThread[
-      $scetIIAlgebraSpaces,
-      $scetIIAlgebraSpaces
-    ],
-    "IndexSpaces" -> AssociationThread[
-      $scetIIAlgebraSpaces,
-      $scetIIAlgebraSpaces
-    ],
+    "AlgebraSpaces" -> AssociationMap[Identity,$scetIIAlgebraSpaces],
+    "IndexSpaces" -> AssociationMap[Identity,$scetIIAlgebraSpaces],
     "Variances" -> <|"Up" -> "Down", "Down" -> "Up"|>,
     (* A branch adjoint reverses physical incoming/outgoing rays and the
        labelled ends of each two-point kernel. The compiler uses this complete
@@ -120,11 +74,11 @@ SCETIIReferenceModel = EFTModel[
       "ColorCount" -> IRScalarParameter["SCETII.Nc", <|
         "Expression" -> IRScalar[SCETIINc], "Domain" -> Reals,
         "Assumptions" -> {SCETIINc > 0}, "MassDimension" -> 0,
-        "Presentation" -> <|"TeX" -> "N_c", "Name" -> "Number of fundamental colors"|>|>],
+        "Presentation" -> $scetIIColorParameterPresentation[SCETIINc]|>],
       "FundamentalCasimir" -> IRScalarParameter["SCETII.CF", <|
         "Expression" -> IRScalar[SCETIICF], "Domain" -> Reals,
         "Assumptions" -> {SCETIICF > 0}, "MassDimension" -> 0,
-        "Presentation" -> <|"TeX" -> "C_F", "Name" -> "Fundamental quadratic Casimir"|>|>],
+        "Presentation" -> $scetIIColorParameterPresentation[SCETIICF]|>],
       (* Domain, assumptions and dimension are those of the default binding. *)
       "RapidityScale" -> With[{binding = SCETIIBecherBellAnalyticBinding[[2]]},
         IRScalarParameter["SCETII.nu", <|
@@ -149,24 +103,6 @@ SCETIIReferenceModel = EFTModel[
     "DefaultRapidityRegulatorBinding" ->
       SCETIIBecherBellAnalyticBinding,
     "PerturbativeOrderNames" -> {"StrongCoupling"},
-    "PerturbativeOrderPerLoop" -> <|"StrongCoupling" -> 2|>,
-    "GaugeConvention" -> <|
-      "InternalGauge" -> "Feynman", "CovariantGaugeParameter" -> 1,
-      "CovariantDerivative" -> "iD = iPartial - g0 A",
-      "FourierConvention" -> "exp(-i p.x)",
-      "CollinearLabelInverse" -> "NonzeroLargeLabelInverse",
-      "GhostKineticConvention" -> "(partial bar c)(partial c - g0 f A c)"
-    |>,
-    "FlavorContent" -> <|"ActiveFlavors" -> {"ReferenceQuark"}, "Multiplicity" -> 1|>,
-    "ReferenceScope" -> <|
-      "Masses" -> "Massless", "EFTOrder" -> "LeadingPower",
-      "Modes" -> {"Soft", "NCollinear", "NBarCollinear"},
-      "QuarkRepresentation" -> "ProjectedCollinearAndDiracSoft",
-      "BulkRules" -> "DirectRulesAndFiniteMultiplicityTemplates",
-      "FlavorScope" -> "OneMasslessFlavor",
-      "SourceRules" -> "CalculationSuppliedWilsonFamilies",
-      "FactorizationScope" -> "DecoupledSectorsWithDeclaredSources",
-      "GlauberInteractions" -> "NotIncluded"
-    |>
+    "PerturbativeOrderPerLoop" -> <|"StrongCoupling" -> 2|>
   |>
 ];

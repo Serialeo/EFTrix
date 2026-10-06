@@ -71,10 +71,10 @@ assemblyReportRegions[regions_List,declarations_Association,edgeIndex_Associatio
 assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
   {data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,cutEdges,classification,
-   cutRows,context,navigation,fields,vertexNumbers,regions},
+   cutRows,navigation,fields,vertexNumbers,regions},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Generated diagrams"->inputReport|>];
-  data=result[[1]];tasks=data["IntegralTasks"];declarations=data["Presentation"];context=data["IntegrationContext"];
-  reportInitialize[declarations,context];source=reportSource[declarations];
+  data=result[[1]];tasks=data["IntegralTasks"];declarations=data["Presentation"];
+  reportInitialize[declarations];source=reportSource[declarations];
   diagrams=AssociationThread[Lookup[data["Diagrams"],"DiagramNumber",{}],Lookup[data["Diagrams"],"Topology",{}]];
   sections=StringJoin[Map[Function[c,
     topology=diagrams[c["DiagramNumber"]];edges=topology["Edges"];
@@ -104,7 +104,7 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
         reportField[e["Field"],declarations],If[MemberQ[cutEdges,e["EdgeNumber"]],"Yes","No"]}],edges]]<>
     "</details></section>"
   ],data["Contributions"]]];
-  conventions=reportConventions[declarations,context];
+  conventions=reportConventions[declarations];
   fields=reportFieldLegend[Join[
     Flatten[Lookup[#["Topology"]["Edges"],"Field",{}]&/@data["Diagrams"]],
     Flatten[Lookup[#["Particles"],"Field",{}]&/@data["Contributions"]]],declarations];

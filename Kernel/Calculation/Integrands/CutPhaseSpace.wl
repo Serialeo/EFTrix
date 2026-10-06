@@ -1,12 +1,109 @@
+(* Physical cut phase-space materialization followed by on-shell source aggregation. *)
+
+(* Explicit regulator materialization *)
+(* Materialize a single explicitly bound cut phase-space prescription.
+   Physics supplies the registered kernel and binding; no model, field, source
+   sector or graph label authorizes an additional regulator factor. *)
+
+ClearAll[
+  rapidityContext,
+  rapidityPhaseSpaceFactor,
+  rapidityMaterializedCutParticles,
+  rapidityMaterializeCutPhaseSpaceIntegrand];
+
+(* The compiled rapidity context carries the bound kernel. The registered
+   prescription is attached for the materialized integrand. *)
+rapidityContext[problemData_Association] := Module[{context},
+  context = problemData["RapidityRegulatorContext"];
+  If[context["Binding"] === None, Return[context]];
+  Join[context, <|"Prescription" ->
+    RapidityPrescriptionFor[problemData["RuleDatabase"], context["PrescriptionID"]]|>]
+];
+
+rapidityPhaseSpaceFactor[context_Association, IRCutPhaseSpaceFactor[_, momentum_]] :=
+  context["PhaseSpaceKernel"] /. IRCutMomentum -> momentum;
+
+rapidityMaterializedCutParticles[particles_List] := Replace[
+  particles,
+  CutParticleIR[id_, particleData_Association] :>
+    CutParticleIR[id, KeyDrop[particleData, "PhaseSpaceFactors"]],
+  {1}
+];
+
+rapidityMaterializeCutPhaseSpaceIntegrand[
+  BareIntegrandIR[integrandID_, data_Association],
+  context_Association
+] := Module[
+  {
+    declarations,
+    binding,
+    prescription,
+    rapidityFactors,
+    materializationRules,
+    expression,
+    integrationDomainExpression,
+    cutMeasureData,
+    materializedData
+  },
+  declarations = CutMeasurePhaseSpaceFactors[data["CutMeasureData"]];
+
+  binding = context["Binding"];
+  If[binding === None,
+    If[declarations =!= {},
+      Return[Failure[
+        "RapidityBindingRequired",
+        <|"CutPhaseSpaceFactors" -> declarations|>
+      ]]
+    ];
+    materializedData = Join[
+      KeyTake[
+        data,
+        cutPhaseSpaceIntegrandInheritedKeys
+      ],
+      <|
+        "CutParticles" -> rapidityMaterializedCutParticles[data["CutParticles"]],
+        "RapidityFactors" -> {},
+        "RapidityRegulatorBinding" -> None,
+        "RapidityRegulatorPrescription" -> None
+      |>
+    ];
+    Return[CutPhaseSpaceIntegrandIR[integrandID, materializedData]]
+  ];
+
+  prescription = context["Prescription"];
+  rapidityFactors = rapidityPhaseSpaceFactor[context, #] & /@ declarations;
+  materializationRules = MapThread[
+    Rule,
+    {declarations, rapidityFactors}
+  ];
+  expression = data["Expression"] /. materializationRules;
+  integrationDomainExpression = data["IntegrationDomainExpression"] /. materializationRules;
+  cutMeasureData = MapAt[# /. materializationRules &, data["CutMeasureData"], {All, "Measure"}];
+
+  materializedData = Join[
+    KeyTake[
+      data,
+      cutPhaseSpaceIntegrandInheritedKeys
+    ],
+    <|
+      "Expression" -> expression,
+      "IntegrationDomainExpression" -> integrationDomainExpression,
+      "CutMeasureData" -> cutMeasureData,
+      "CutParticles" -> rapidityMaterializedCutParticles[data["CutParticles"]],
+      "RapidityFactors" -> rapidityFactors,
+      "RapidityRegulatorBinding" -> binding,
+      "RapidityRegulatorPrescription" -> prescription
+    |>
+  ];
+  CutPhaseSpaceIntegrandIR[integrandID, materializedData]
+];
+
+(* On-shell sources and aggregation *)
 (* Calculation-side phase-space materialization.
    Generic coordinate, constraint and Jacobian mathematics lives in
    Mathematics/Kinematics/PhaseSpace.wl. *)
 
 ClearAll[
-  calculationPhaseSpaceContainsAnyMomentumQ,
-  calculationPhaseSpacePoleRecords,
-  calculationPhaseSpaceBranchPolePrescriptions,
-  calculationPhaseSpacePoleData,
   calculationPhaseSpaceAggregationContext,
   calculationPhaseSpaceAggregationMember,
   calculationPhaseSpaceAccumulateMember,
@@ -49,102 +146,6 @@ calculationSeparateCutPhaseSpace[
     separated]
 ];
 
-calculationPhaseSpaceContainsAnyMomentumQ[expression_, momenta_List] :=
-  AnyTrue[momenta, ! FreeQ[expression, #] &];
-
-(* Collect each eligible source occurrence once. Branch queries below inspect
-   only this flat list, so nested denominators are neither lost nor revisited
-   through an enclosing record. The source search keeps its original levels. *)
-calculationPhaseSpacePoleRecords[expression_] := Cases[
-  expression,
-  IRPropagatorDenominator[_, _, _, _IRPolePrescription] |
-    IRScalarPropagatorDenominator[_, _, _IRPolePrescription] |
-    IRTensor[
-      "EikonalLinearDenominator" | "EikonalScalarDenominator",
-      _,
-      _List,
-      _Association
-    ],
-  Infinity
-];
-
-calculationPhaseSpaceBranchPolePrescriptions[
-  records_List,
-  momenta_List
-] := Module[{poles},
-  If[momenta === {}, Return[{}]];
-  poles = Join[
-    Cases[
-      records,
-      IRPropagatorDenominator[
-        momentumExpression_,
-        _,
-        _,
-        pole_IRPolePrescription
-      ] /; calculationPhaseSpaceContainsAnyMomentumQ[
-        momentumExpression,
-        momenta
-      ] :> pole,
-      {1}
-    ],
-    Cases[
-      records,
-      IRScalarPropagatorDenominator[
-        denominator_,
-        _,
-        pole_IRPolePrescription
-      ] /; calculationPhaseSpaceContainsAnyMomentumQ[
-        denominator,
-        momenta
-      ] :> pole,
-      {1}
-    ],
-    Flatten@Cases[
-      records,
-      tensor : IRTensor[
-        "EikonalLinearDenominator" | "EikonalScalarDenominator",
-        _,
-        arguments_List,
-        _Association
-      ] /; calculationPhaseSpaceContainsAnyMomentumQ[
-        arguments,
-        momenta
-      ] :> Cases[tensor, _IRPolePrescription, Infinity],
-      {1}
-    ]
-  ];
-  (* A set of prescriptions: canonical order, independent of appearance. *)
-  Union[poles]
-];
-
-calculationPhaseSpacePoleData[data_Association] := Module[
-  {expression, allPoles, branchMomenta, records},
-  expression = data["Expression"];
-  allPoles = Union@Cases[
-    {
-      expression,
-      data["Measure"]
-    },
-    _IRPolePrescription,
-    Infinity
-  ];
-  branchMomenta = Cases[
-      data[#],
-      MomentumBasisElement[_, momentum_] :> momentum,
-      Infinity
-    ] & /@ {"TLoopMomentumBasis", "AntiTLoopMomentumBasis"};
-  records = If[
-    AllTrue[branchMomenta, # === {} &],
-    {},
-    calculationPhaseSpacePoleRecords[expression]
-  ];
-  <|
-    "All" -> allPoles,
-    "T" -> calculationPhaseSpaceBranchPolePrescriptions[records, branchMomenta[[1]]],
-    "AntiT" -> calculationPhaseSpaceBranchPolePrescriptions[records, branchMomenta[[2]]]
-  |>
-];
-
 (* Group source expressions only when their mathematical contexts agree. *)
 calculationPhaseSpaceAggregationContext[data_Association] := <|
   "Fixed" -> KeyTake[data, {
@@ -184,7 +185,6 @@ calculationPhaseSpaceCloseAggregate[group_Association] := Module[
     calculationPhaseSpaceAggregateExpression[Lookup[members,"Expression"]]];
   If[FailureQ[expression],Return[expression]];
   data=Join[group["Fixed"],<|"Expression"->expression,"Provenance"->provenance|>];
-  AssociateTo[data,"PolePrescriptions"->calculationPhaseSpacePoleData[data]];
   OnShellPhaseSpaceIR[If[!combine,First[ids],{"OnShellAggregate",ids}],data]
 ];
 

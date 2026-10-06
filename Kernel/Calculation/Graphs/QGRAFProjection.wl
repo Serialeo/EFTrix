@@ -2,7 +2,6 @@
    This file may understand compiled EFT structures.  Backends/QGRAF.wl must not. *)
 
 ClearAll[
-  qgrafProjectionStableKey,
   qgrafProjectionProblemData,
   qgrafProjectionDatabaseData,
   qgrafProjectionSlotDescriptor,
@@ -32,11 +31,6 @@ ClearAll[
   CompileQGRAF4Job
 ];
 
-qgrafProjectionStableKey[expr_] := ToString[
-  FullForm[expr],
-  InputForm
-];
-
 qgrafProjectionProblemData[
   CompiledMatrixElementProblem[_, data_Association]
 ] := data;
@@ -55,7 +49,7 @@ qgrafProjectionBulkTopologyKey[
 ] := TopologyVertexKey[
   SortBy[
     qgrafProjectionSlotDescriptor /@ data["Slots"],
-    qgrafProjectionStableKey
+    graphIRStableKey
   ],
   KeySort[data["PerturbativeOrder"]],
   data["EFTPower"],
@@ -105,7 +99,7 @@ qgrafProjectionCandidateSourceRuleIDs[
       term["RuleIDs"],
     1
   ],
-  qgrafProjectionStableKey
+  graphIRStableKey
 ];
 
 qgrafProjectionCompileSourceTopologyVertex[
@@ -126,7 +120,7 @@ qgrafProjectionCompileSourceTopologyVertex[
           qgrafProjectionCandidateSourceRuleIDs /@ vertices,
           1
         ],
-        qgrafProjectionStableKey
+        graphIRStableKey
       ],
       "SourceVertexIDs" -> (#[[1]] & /@ vertices)
     |>
@@ -158,7 +152,7 @@ qgrafProjectionCompileTopologyVertices[
       KeyValueMap[qgrafProjectionCompileBulkTopologyVertex, bulkGroups],
       KeyValueMap[qgrafProjectionCompileSourceTopologyVertex, sourceGroups]
     ],
-    qgrafProjectionStableKey[#[[1]]] &
+    graphIRStableKey[#[[1]]] &
   ]
 ];
 
@@ -166,7 +160,7 @@ qgrafProjectionPropagatorKey[
   BulkPropagatorRule[_, data_Association]
 ] := SortBy[
   qgrafProjectionSlotDescriptor /@ data["Slots"],
-  qgrafProjectionStableKey
+  graphIRStableKey
 ];
 
 qgrafProjectionCompilePropagatorTopology[
@@ -192,13 +186,13 @@ qgrafProjectionCompilePropagatorTopologies[
   ];
   SortBy[
     KeyValueMap[qgrafProjectionCompilePropagatorTopology, groups],
-    qgrafProjectionStableKey[#[[1]]] &
+    graphIRStableKey[#[[1]]] &
   ]
 ];
 
 qgrafProjectionMakeAliasTable[ids_List, prefix_String] := Module[
   {orderedIDs, aliases},
-  orderedIDs = SortBy[DeleteDuplicates[ids], qgrafProjectionStableKey];
+  orderedIDs = SortBy[DeleteDuplicates[ids], graphIRStableKey];
   aliases = MapIndexed[prefix <> ToString[First[#2]] &, orderedIDs];
   AssociationThread[orderedIDs, aliases]
 ];
@@ -361,7 +355,7 @@ qgrafProjectionProjectTopologyVertex[
 ];
 
 qgrafProjectionPropagatorAliasKey[aliases_List] :=
-  qgrafProjectionStableKey[Sort[aliases]];
+  graphIRStableKey[Sort[aliases]];
 
 (* Determine the augmented graph loop count from a verified valence/coupling
    identity, not from a process name, a Born multiplicity guess, or a requested

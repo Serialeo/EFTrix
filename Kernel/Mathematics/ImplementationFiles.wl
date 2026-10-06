@@ -1,41 +1,37 @@
 (* Shared standalone mathematical implementation. No model or physical IR files. *)
 {
+  (* Execution resources shared by mathematical workers. *)
   {"Execution", "GeneratedSymbols.wl"},
   {"Execution", "Progress.wl"},
   {"Execution", "Scheduler.wl"},
   {"Execution", "Resources.wl"},
-  {"Integration", "Pipeline.wl"},
-  {"Mathematics", "IBP", "Objects.wl"},
-  {"Mathematics", "Integrals", "ScalarObjects.wl"},
-  {"Mathematics", "Integrals", "Expressions.wl"},
-  {"Mathematics", "Integrals", "Context.wl"},
-  {"Mathematics", "Integrals", "Bindings.wl"},
-  {"Mathematics", "Integrals", "RealDomains.wl"},
-  {"Mathematics", "Integrals", "QuadraticDomains.wl"},
-  {"Mathematics", "Integrals", "AnalyticDomains.wl"},
+
+  (* Mathematical objects, domains, coordinates and scalar-family algebra. *)
+  {"Mathematics", "IBP", "FamilyAlgebra.wl"},
+  {"Mathematics", "Integrals", "ScalarExpressions.wl"},
+  {"Mathematics", "Integrals", "Domains.wl"},
   {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
   {"Mathematics", "Integrals", "VectorGeometry.wl"},
-  {"Mathematics", "Algebra", "CoefficientDomains.wl"},
-  {"Mathematics", "Algebra", "ZeroTest.wl"},
+  {"Mathematics", "Integrals", "Representation.wl"},
+  {"Mathematics", "Algebra", "ScalarPredicates.wl"},
   {"Mathematics", "IBP", "FamilyEquivalence.wl"},
-  {"Mathematics", "IBP", "ScalarCoordinates.wl"},
   {"Mathematics", "IBP", "FamilyCoordinates.wl"},
   {"Mathematics", "IBP", "ProjectionAlgebra.wl"},
   {"Mathematics", "IBP", "NativeProjection.wl"},
-  {"Mathematics", "IBP", "DifferentialSystems.wl"},
-  {"Mathematics", "IBP", "ReductionResults.wl"},
+
+  (* Analytic master evaluation and assembly of completed values. *)
   {"AnalyticMasters", "common", "SpecialFunctions.wl"},
   {"AnalyticMasters", "common", "FamilyGeometry.wl"},
   {"AnalyticMasters", "symbolic", "FamilyIntegration.wl"},
   {"AnalyticMasters", "symbolic", "Symbolic.wl"},
   {"AnalyticMasters", "symbolic", "MasterEvaluation.wl"},
   {"AnalyticMasters", "common", "Assembly.wl"},
-  {"AnalyticMasters", "common", "KnownValues.wl"},
   {"AnalyticMasters", "symbolic", "SourceEvaluation.wl"},
+
+  (* IBP collections and external solver protocols. *)
   {"Integration", "IBP", "FamilyInventory.wl"},
   {"Integration", "IBP", "SourceCoefficients.wl"},
   {"Integration", "IBP", "SourceBackMap.wl"},
-  {"SourceIntegrals", "SourceIntegrals.wl"},
   {"Execution", "ExternalProcesses.wl"},
   {"Backends", "IBP", "Input.wl"},
   {"Backends", "IBP", "Blade.wl"},
@@ -43,10 +39,10 @@
   {"Backends", "IBP", "NeatIBP.wl"},
   {"Backends", "IBP", "Dispatch.wl"},
   {"Backends", "WolframAnalytic.wl"},
+
+  (* Admission, module registration, execution and collection scheduling. *)
   {"Integration", "Admission.wl"},
   {"Integration", "ReductionModules.wl"},
   {"Integration", "ReductionExecution.wl"},
-  {"Integration", "ReductionOutcomes.wl"},
-  {"Integration", "Tasks", "MathematicalInput.wl"},
   {"Integration", "CollectionExecution.wl"}
 }

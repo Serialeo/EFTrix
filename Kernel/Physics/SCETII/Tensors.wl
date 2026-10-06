@@ -23,7 +23,7 @@ scetIIQuarkScalarNumerator["Soft"] := Function[momentum, IRScalar[1]];
 scetIIQuarkScalarNumerator["NCollinear"] := Function[
   momentum,
   IRProduct[{
-    IRScalar[1/2],
+    IRScalar[1/$scetIILightConeNormalization],
     IRScalarProduct[
       SCETIILorentzSpace,
       SCETIINBarVector,
@@ -35,7 +35,7 @@ scetIIQuarkScalarNumerator["NCollinear"] := Function[
 scetIIQuarkScalarNumerator["NBarCollinear"] := Function[
   momentum,
   IRProduct[{
-    IRScalar[1/2],
+    IRScalar[1/$scetIILightConeNormalization],
     IRScalarProduct[
       SCETIILorentzSpace,
       SCETIINVector,
@@ -72,11 +72,7 @@ scetIIMetric[left_, right_] := IRTensor[
   {},
   <|
     "AlgebraRole" -> "Metric",
-    "TensorSpace" -> SCETIILorentzSpace,
-    "FeynCalcMap" -> FeynCalcTensorMap[
-      FeynCalcHead["Pair"],
-      {FeynCalcIndices}
-    ]
+    "TensorSpace" -> SCETIILorentzSpace
   |>
 ];
 
@@ -87,11 +83,7 @@ scetIIFundamentalDelta[left_, right_] := IRTensor[
   <|
     "AlgebraRole" -> "IdentityTensor",
     "AlgebraSpace" -> SCETIIColorFundamentalSpace,
-    "MatrixSlots" -> {1, 2},
-    "FeynCalcMap" -> FeynCalcTensorMap[
-      FeynCalcHead["SUNFDelta"],
-      {FeynCalcIndices}
-    ]
+    "MatrixSlots" -> {1, 2}
   |>
 ];
 
@@ -102,11 +94,7 @@ scetIIAdjointDelta[left_, right_] := IRTensor[
   <|
     "AlgebraRole" -> "IdentityTensor",
     "AlgebraSpace" -> SCETIIColorAdjointSpace,
-    "MatrixSlots" -> {1, 2},
-    "FeynCalcMap" -> FeynCalcTensorMap[
-      FeynCalcHead["SUNDelta"],
-      {FeynCalcIndices}
-    ]
+    "MatrixSlots" -> {1, 2}
   |>
 ];
 
@@ -119,15 +107,7 @@ scetIIColorGenerator[adjoint_, left_, right_] := IRTensor[
     "AlgebraSpace" -> SCETIIColorFundamentalSpace,
     "AdjointSpace" -> SCETIIColorAdjointSpace,
     "GeneratorSlot" -> 1,
-    "MatrixSlots" -> {2, 3},
-    "FeynCalcMap" -> FeynCalcTensorMap[
-      FeynCalcHead["SUNTF"],
-      {
-        FeynCalcIndexList[{1}],
-        FeynCalcIndexSlot[2],
-        FeynCalcIndexSlot[3]
-      }
-    ]
+    "MatrixSlots" -> {2, 3}
   |>
 ];
 
@@ -138,11 +118,7 @@ scetIIColorStructureConstant[first_, second_, third_] := IRTensor[
   <|
     "AlgebraRole" -> "StructureConstant",
     "AlgebraSpace" -> SCETIIColorAdjointSpace,
-    "AlternatingSlots" -> {1, 2, 3},
-    "FeynCalcMap" -> FeynCalcTensorMap[
-      FeynCalcHead["SUNF"],
-      {FeynCalcIndices}
-    ]
+    "AlternatingSlots" -> {1, 2, 3}
   |>
 ];
 
@@ -152,12 +128,7 @@ scetIIMomentumVector[momentum_, index_] := IRTensor[
   {momentum},
   <|
     "AlgebraRole" -> "VectorComponent",
-    "TensorSpace" -> SCETIILorentzSpace,
-    "FeynCalcMap" -> FeynCalcTensorMap[
-      FeynCalcHead["Pair"],
-      {FeynCalcIndexSlot[1], FeynCalcArgumentSlot[1]}
-    ],
-    "ArgumentStructure" -> {"Linear"}
+    "TensorSpace" -> SCETIILorentzSpace
   |>
 ];
 
@@ -169,8 +140,7 @@ scetIIDiracSlash[momentum_, left_, right_] := IRTensor[
     "AlgebraRole" -> "Slash",
     "AlgebraSpace" -> SCETIIDiracSpace,
     "MatrixSlots" -> {1, 2},
-    "VectorArgument" -> 1,
-    "ArgumentStructure" -> {"Linear"}
+    "VectorArgument" -> 1
   |>
 ];
 
@@ -189,8 +159,7 @@ scetIIDiracSlashAlgebraElement[momentum_] := IRTensor[
   <|
     "AlgebraRole" -> "Slash",
     "AlgebraSpace" -> SCETIIDiracSpace,
-    "VectorArgument" -> 1,
-    "ArgumentStructure" -> {"Linear"}
+    "VectorArgument" -> 1
   |>
 ];
 
@@ -211,7 +180,7 @@ scetIIPerpSlash[momentum_, direction_, conjugateDirection_] := IRTensor[
     "Definition" -> IRSum[{
       scetIIDiracSlashAlgebraElement[momentum],
       IRProduct[{
-        IRScalar[-1/2],
+        IRScalar[-1/$scetIILightConeNormalization],
         IRScalarProduct[
           SCETIILorentzSpace,
           conjugateDirection,
@@ -220,7 +189,7 @@ scetIIPerpSlash[momentum_, direction_, conjugateDirection_] := IRTensor[
         scetIIDiracSlashAlgebraElement[direction]
       }],
       IRProduct[{
-        IRScalar[-1/2],
+        IRScalar[-1/$scetIILightConeNormalization],
         IRScalarProduct[
           SCETIILorentzSpace,
           direction,
@@ -248,12 +217,12 @@ scetIIPerpGamma[lorentz_, direction_, conjugateDirection_] := IRTensor[
           "VectorIndexSlot" -> 1|>
       ],
       IRProduct[{
-        IRScalar[-1/2],
+        IRScalar[-1/$scetIILightConeNormalization],
         scetIIMomentumVector[direction, lorentz],
         scetIIDiracSlashAlgebraElement[conjugateDirection]
       }],
       IRProduct[{
-        IRScalar[-1/2],
+        IRScalar[-1/$scetIILightConeNormalization],
         scetIIMomentumVector[conjugateDirection, lorentz],
         scetIIDiracSlashAlgebraElement[direction]
       }]
@@ -364,9 +333,7 @@ scetIICollinearQuarkGluonKinematic[
       "AlgebraRole" -> "DefinedAlgebraElement",
       "AlgebraSpace" -> SCETIIDiracSpace,
       "MatrixSlots" -> {1, 2},
-      "AllRayMomentaIncoming" -> True,
       "Definition" -> definition
     |>
   ]
 ];
-

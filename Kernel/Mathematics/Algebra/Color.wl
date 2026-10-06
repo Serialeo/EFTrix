@@ -3,7 +3,7 @@
 
 ClearAll[
   ReduceColorAlgebraIR, colorTensorQ, colorGeneratorData, colorGeneratorTensor,
-  colorExpandGeneratorChain, colorValidateTensor, colorValidateWires,
+  colorExpandGeneratorChain, colorValidateTensor, colorReducePrepared,
   colorPrepareExpression, colorIdentityStep,
   colorGeneratorPairStep, colorStructureConstantPairStep,
   colorStructureGeneratorStep, colorGeneratorSandwichStep,
@@ -92,15 +92,6 @@ colorValidateTensor[t_IRTensor] := Module[{space, slots},
   True
 ];
 colorValidateTensor[_] := True;
-
-colorValidateWires[expression_] := Module[{groups},
-  groups = GatherBy[Select[algebraIndices[expression],
-    algebraSpaceKind[#[[2]]] === "LieColor" &], algebraIndexKey];
-  If[AnyTrue[groups, Length[#] > 2 &],
-    algebraFail["AmbiguousColorIndexMultiplicity",
-      <|"Indices" -> Select[groups, Length[#] > 2 &]|>]];
-  True
-];
 
 colorPrepareExpression[t_IRTensor] := If[
   algebraTensorRole[t] === "LieGeneratorChain",
@@ -384,8 +375,6 @@ colorAlgebraRelevantQ[expression_] :=
 colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator},
   current = flattenIRProductFactors[factors];
   While[True,
-    colorValidateWires[current];
-    Scan[colorValidateTensor, current];
     repeated = Select[current, algebraTensorRole[#] === "StructureConstant" &&
       ! DuplicateFreeQ[algebraIndexKey /@ #[[2]]] &];
     If[repeated =!= {}, current = {IRScalar[0]}; Break[]];
@@ -423,9 +412,12 @@ colorReduceExpression[t_IRTensor] := Which[
 ];
 colorReduceExpression[e_] := algebraMapChildren[colorReduceExpression, e];
 
-ReduceColorAlgebraIR[expression_] := Catch[
-  algebraCheck[expression];
-  canonicalizeIR[colorReduceExpression[
-    colorPrepareExpression[algebraCheck[resolveAlgebraIRBindings[expression]]]]],
-  algebraFailureTag
-];
+colorReducePrepared[expression_] :=
+  canonicalizeIR[colorReduceExpression[colorPrepareExpression[expression]]];
+
+ReduceColorAlgebraIR[expression_] := Catch[Module[{prepared},
+  prepared=algebraCheck[resolveAlgebraIRBindings[expression]];
+  Scan[colorValidateTensor,Cases[prepared,_IRTensor,{0,Infinity}]];
+  algebraIndexSignature[prepared];
+  colorReducePrepared[prepared]
+],algebraFailureTag];

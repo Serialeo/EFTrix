@@ -36,18 +36,7 @@ $scetIIBecherBellCutPhaseSpaceFactor = IRCutPhaseSpaceFactor[
 SCETIIBecherBellAnalyticPrescription = RapidityRegulatorPrescription[
   "BecherBellAnalytic",
   <|
-    "Scheme" -> "BecherBellAnalytic",
-    "Version" -> 3,
-    "RegularizedLightConeComponent" -> <|
-      "Basis" -> "SCETII.LightCone",
-      "Component" -> "Plus",
-      "Direction" -> SCETIINVector,
-      "Projection" -> scetIIAnalyticRapidityComponent[IRCutMomentum]
-    |>,
-    "PositivitySource" -> "CutPositiveEnergyOnShellSupport",
-    "PhaseSpaceKernel" -> $scetIIAnalyticRapidityPhaseSpaceKernel,
-    "ApplicationDomain" -> "PositiveEnergyRealCutMomentum",
-    "EikonalDenominatorAction" -> "Independent"
+    "PhaseSpaceKernel" -> $scetIIAnalyticRapidityPhaseSpaceKernel
   |>
 ];
 

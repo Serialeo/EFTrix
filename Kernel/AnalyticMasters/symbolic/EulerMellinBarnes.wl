@@ -168,9 +168,9 @@ eulerMellinBarnesContourDomain[arguments_List,variables_List,conditions_] := Mod
 
 eulerMellinBarnesChengWu[data_Association] := Module[
   {xi = data["Projective"], fraction = data["Fraction"], mellin = data["Mellin"], assumptions = data["Assumptions"],
-   integrand, variables, t, structure, constant, exponents, polynomials, z = {}, numerator = {}, denominator = {},
+   integrand, variables, t, structure, constant, exponents, polynomials, numerator = {}, denominator = {},
    remaining, scales, prefactor, domain, best,
-   terms, split, sVariable, positive, factors, kept,f,r,m,order,v},
+   sVariable, positive, factors, kept,f,order,v},
   sVariable = If[mellin === None, None, mellin["Variable"]];
   integrand = data["Prefactor"] data["Integrand"];
   If[xi=!={},integrand=integrand/.Last[xi]->1];

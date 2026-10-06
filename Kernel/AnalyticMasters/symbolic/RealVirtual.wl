@@ -13,8 +13,9 @@ ClearAll[ibpRealVirtualCutRank,ibpRealVirtualSplit,ibpRealVirtualEuler,
   ibpRealVirtualMoments,ibpRealVirtualAngularInput,ibpRealVirtualNullPairInput];
 
 ibpRealVirtualCutRank[data_Association] := Module[{energy,physical},
-  energy=Lookup[data,"CutEnergyMomenta",{}];
+  energy=Lookup[data,"CutEnergyMomenta",ConstantArray[0,Length[data["Cut"]]]];
   physical=Select[Flatten@Position[data["Cut"],1],energy[[#]]=!=0&];
+  If[physical==={},Return[0]];
   MatrixRank[Table[Coefficient[energy[[i]],l],{i,physical},{l,data["LoopMomenta"]}]]
 ];
 

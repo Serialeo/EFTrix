@@ -5,7 +5,7 @@
 ClearAll[zeroIntegrandQ];
 
 DefineIntegralReduction["ZeroIntegrand", <|
-  "Priority" -> 0,
+  "Priority" -> -100,
   "When" -> zeroIntegrandQ,
   "Rule" -> ({_, _} :> IntegralReductionValue[0])
 |>];

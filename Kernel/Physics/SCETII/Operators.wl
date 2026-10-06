@@ -15,7 +15,6 @@ scetIIWilsonEmissionRule[
     ruleID,
     <|
       "LineID" -> lineID,
-      "GaugeField" -> gaugeField,
       "Multiplicity" -> multiplicity,
       "PerturbativeOrderName" -> "StrongCoupling",
       "PerturbativeOrderPerEmission" -> 1,

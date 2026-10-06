@@ -35,7 +35,7 @@ mellinBarnesBlocks[data_Association] := Module[{vars=data["Variables"],args,grap
 
 mellinBarnesTaylorForm[block_Association,conditions_] := Module[
   {vars=block["Variables"],num=block["Numerator"],den=block["Denominator"],k,
-   upper,lower,slopes,groups,position,a,b,x,degree,region,shared,constant,v,arg,part,i},
+   upper,lower,slopes,groups,position,x,degree,region,shared,constant,v,arg,part,i},
   k=Length[vars];If[!MemberQ[{1,2},k],Return[None]];
   Do[position=FirstPosition[num,-v,None,{1},Heads->False];
     If[position===None,Return[None,Module]];num=Delete[num,position],{v,vars}];
@@ -161,7 +161,7 @@ mellinBarnesFormValue[form_Association] := Switch[Lookup[form,"Kind",None],
 
 (* Scalar parameter chart of the Symbolic line. A form is admitted by the
    shared closed-form grammar before evaluation; other forms stay outside. *)
-ClearAll[mellinBarnesCube,mellinBarnesIntegrate,mellinBarnesSectorIntegrate];
+ClearAll[mellinBarnesCube,mellinBarnesSectorIntegrate];
 
 mellinBarnesCube[expression_,variables_List,conditions_] := Module[
   {factors,powers=ConstantArray[0,Length[variables]],ends=ConstantArray[0,Length[variables]],
@@ -253,11 +253,6 @@ mellinBarnesPrepare[expression_,variables_List,domains_List,conditions_] := Modu
     form=mellinBarnesAnalyticForm[data,conditions];
     If[form===None,Return[None,Module]];form,{term,terms}];
   <|"Operation"->"Symbolic","Forms"->forms,"Prefactor"->1|>
-];
-
-mellinBarnesIntegrate[expression_,variables_List,domains_List,conditions_] := Module[{prepared},
-  prepared=mellinBarnesPrepare[expression,variables,domains,conditions];
-  If[prepared===None,None,symbolicPreparedValue[prepared]]
 ];
 
 ClearAll[symbolicPreparedValue];

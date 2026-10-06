@@ -12,6 +12,7 @@ ClearAll[
   compileRuleDatabaseFromContext,
   compileValidateSourceContract,
   compileValidatePresentation,
+  compileParameterDeclarations,compileValidateCutRules,
   compileSourceEmissionRules,
   compileSourceRapidityBinding,
   compileRapidityContext,
@@ -222,7 +223,7 @@ compileRuleDatabaseFromContext[
     bulkRuleIndex,
     bulkRuleIDs,
     branchOverrideIndex,
-    rapidityPrescriptionIndex
+    rapidityPrescriptionIndex,cutValidation
   },
   perturbativeOrder = context["PerturbativeOrder"];
   propagatorRules = validateBulkRulePowers[
@@ -238,8 +239,6 @@ compileRuleDatabaseFromContext[
     perturbativeOrder
   ];
   If[FailureQ[familyRules], Return[familyRules]];
-  familyRules = validateBulkRulePowers[familyRules];
-  If[FailureQ[familyRules], Return[familyRules]];
   vertexRules = Join[vertexRules, familyRules];
   bulkRuleIndex = compileBulkRuleIndex[propagatorRules, vertexRules];
   If[FailureQ[bulkRuleIndex], Return[bulkRuleIndex]];
@@ -253,11 +252,12 @@ compileRuleDatabaseFromContext[
     Lookup[data, "RapidityRegulatorPrescriptions", {}]
   ];
   If[FailureQ[rapidityPrescriptionIndex], Return[rapidityPrescriptionIndex]];
+  cutValidation=compileValidateCutRules[data["CutRules"]];
+  If[FailureQ[cutValidation],Return[cutValidation]];
   RuleDatabase[
     modelID,
     <|
       "Fields" -> data["Fields"],
-      "Parameters" -> Lookup[data, "Parameters", <||>],
       "BulkRuleIndex" -> bulkRuleIndex,
       "CutRules" -> data["CutRules"],
       "BranchConjugation" -> compileBranchConjugationMap[
@@ -278,7 +278,7 @@ compileValidateSourceContract[
     missing,
     tInsertion,
     antiTInsertion,
-    sourceMomentumMode,
+    sourceMomentumMode,modeData,momentumSpace,spaceData,compatibleQ,
     statisticsConvention,
     statisticsData,
     statisticsRequired
@@ -328,6 +328,22 @@ compileValidateSourceContract[
       <|"ContractID" -> contractID, "SourceMomentumMode" -> sourceMomentumMode|>
     ]]
   ];
+  modeData=sourceMomentumMode[[2]];
+  momentumSpace=Lookup[modeData,"MomentumSpace",None];
+  If[!MatchQ[momentumSpace,IRAlgebraSpace[_String]],
+    Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
+  spaceData=Catch[algebraSpaceData[momentumSpace],algebraFailureTag];
+  If[FailureQ[spaceData] || Lookup[spaceData,"AlgebraKind",None]=!="Bilinear" ||
+      (sourceMomentumMode[[1]]==="PositionSpace" &&
+        !MemberQ[{-1,1},Lookup[modeData,"FourierSign",None]]),
+    Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
+  compatibleQ[v_] := MemberQ[{0,IRScalar[0]},v] ||
+    (lorentzVectorQ[v] && lorentzVectorCompatibleQ[v,momentumSpace]);
+  If[sourceMomentumMode[[1]]==="FixedTransfer" && !compatibleQ[modeData["Momentum"]],
+    Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
+  If[AnyTrue[{tInsertion,antiTInsertion},
+      !KeyExistsQ[#[[2]],"Position"] || !compatibleQ[#[[2,"Position"]]]&],
+    Return[Failure["InvalidSourceInsertionPosition",<|"ContractID"->contractID|>]]];
   statisticsConvention = contractData["StatisticsConvention"];
   If[! MatchQ[statisticsConvention, StatisticsConvention[_, _Association]],
     Return[Failure[
@@ -364,6 +380,37 @@ compileValidateSourceContract[
   True
 ];
 
+compileParameterDeclarations[modelData_Association,contractData_Association,known_List] := Module[
+  {parameters=Lookup[modelData,"Parameters",<||>],declarations,agreement},
+  If[!AssociationQ[parameters] || !AllTrue[Values[parameters],MatchQ[#,_IRScalarParameter|_IRExternalVector]&],
+    Return[Failure["ModelParameterDeclarationsRequired",<||>]]];
+  declarations=irValidateParameterDeclarations[{modelData,contractData},known];
+  If[FailureQ[declarations],Return[declarations]];
+  declarations=DeleteDuplicates@Join[known,declarations];
+  agreement=irParameterDeclarationsAgree[declarations];
+  If[FailureQ[agreement],agreement,DeleteDuplicatesBy[declarations,irParameterDeclarationKey]]
+];
+
+compileValidateCutRules[rules_] := Module[{data,kernel,factors,required},
+  If[!MatchQ[rules,{CutRule[_,_Association]...}],Return[Failure["CutRuleDeclarationsRequired",<||>]]];
+  If[!DuplicateFreeQ[First/@rules],
+    Return[Failure["DuplicateCutRuleIDs",<|"CutRuleIDs"->(First/@rules)|>]]];
+  required={"Mode","StateKernel","StateDomain","StateVariable","ParticleField",
+    "Orientation","CutIndexSignature","OnShellKernel","IntegrationMeasure"};
+  Do[
+    data=rule[[2]];
+    If[!ContainsAll[Keys[data],required],Return[Failure["IncompleteCutRuleDeclaration",<|"CutRuleID"->rule[[1]]|>],Module]];
+    kernel=data["StateKernel"];
+    If[!MatchQ[kernel,SummedStateKernel[_]|ResolvedStateKernel[_]] ||
+        (Head[kernel]===ResolvedStateKernel &&
+          (!ListQ[data["StateDomain"]] || !irExplicitValueQ[data["StateDomain"]])),
+      Return[Failure["InvalidCutStateDeclaration",<|"CutRuleID"->rule[[1]]|>],Module]];
+    factors=Lookup[data,"PhaseSpaceFactors",{}];
+    If[!MatchQ[factors,{IRCutPhaseSpaceFactor[_,IRCutMomentum]...}] || !DuplicateFreeQ[factors],
+      Return[Failure["InvalidCutPhaseSpaceFactors",<|"CutRuleID"->rule[[1]]|>],Module]],{rule,rules}];
+  True
+];
+
 compileValidateSourceContract[contract_] := Failure[
   "InvalidSourceContract",
   <|"SourceContract" -> contract|>
@@ -372,12 +419,9 @@ compileValidateSourceContract[contract_] := Failure[
 (* Presentation is user-declared input. Validate it once before any stage
    result carries it to the report renderer. *)
 compileValidatePresentation[modelData_Association,contractData_Association] := Module[
-  {titleQ,notationQ,modelPresentation,sourcePresentation,fields,spaces,parameters,
-   invalidField,invalidSpace,invalidParameter},
+  {titleQ,modelPresentation,sourcePresentation,fields,spaces,invalidField,invalidSpace},
   titleQ[p_] := irPresentationQ[p] &&
     StringQ[Lookup[p,"Name",None]] && StringTrim[p["Name"]]=!="";
-  notationQ[p_] := irPresentationQ[p] &&
-    (p===<||> || ContainsAll[Keys[p],{"TeX","Name"}]);
   modelPresentation=Lookup[modelData,"Presentation",<||>];
   sourcePresentation=Lookup[contractData,"Presentation",<||>];
   If[!titleQ[modelPresentation],
@@ -402,14 +446,6 @@ compileValidatePresentation[modelData_Association,contractData_Association] := M
   If[!MissingQ[invalidSpace],
     Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"AlgebraSpace",
       "Object"->HoldForm[invalidSpace]|>]]];
-  parameters=Cases[
-    {Lookup[modelData,"Parameters",<||>],contractData},
-    _IRScalarParameter|_IRExternalVector,Infinity];
-  invalidParameter=SelectFirst[parameters,
-    !notationQ[Lookup[Last[#],"Presentation",<||>]]&,Missing["NotFound"]];
-  If[!MissingQ[invalidParameter],
-    Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"ParameterOrVector",
-      "Object"->HoldForm[invalidParameter]|>]]];
   True
 ];
 
@@ -517,7 +553,7 @@ compileRapidityContext[
   ];
   bindingID = binding[[1]];
   bindingData = binding[[2]];
-  requiredBindingKeys = {"PrescriptionID", "Scale", "Exponent"};
+  requiredBindingKeys = {"PrescriptionID", "Scale", "ScaleDomain", "ScaleAssumptions", "Exponent"};
   missingBindingKeys = Select[
     requiredBindingKeys,
     ! KeyExistsQ[bindingData, #] || MissingQ[bindingData[#]] &
@@ -529,12 +565,15 @@ compileRapidityContext[
         "BindingID" -> bindingID,
         "MissingKeys" -> missingBindingKeys,
         "MessageTemplate" ->
-          "Rapidity binding `1` is missing required fields `2`. A binding must provide PrescriptionID, Scale, and Exponent.",
+          "Rapidity binding `1` is missing required fields `2`.",
         "MessageParameters" -> {bindingID, missingBindingKeys}
       |>
     ]]
   ];
   If[
+    !irExplicitValueQ[bindingData["ScaleDomain"]] ||
+    !ListQ[bindingData["ScaleAssumptions"]] ||
+    !irExplicitValueQ[bindingData["ScaleAssumptions"]] ||
     ! FreeQ[
       Lookup[bindingData, {"Scale", "Exponent"}],
       _Failure | _Missing | $Failed | Indeterminate | _DirectedInfinity |
@@ -636,7 +675,7 @@ CompileMatrixElementProblem[
     rapidityContext,
     rapidityRegulatorValidation,
     sourceVertexCatalog,
-    lightConeBasis
+    lightConeBasis,parameterDeclarations,scaleSymbols,declaredSymbols
   },
   lightConeBasis = Lookup[modelData, "LightConeBasis", None];
   If[lightConeBasis =!= None,
@@ -648,6 +687,9 @@ CompileMatrixElementProblem[
   specificationID = context["SpecificationID"];
   sourceContractValidation = compileValidateSourceContract[contract];
   If[FailureQ[sourceContractValidation], Return[sourceContractValidation]];
+  parameterDeclarations=compileParameterDeclarations[modelData,contract[[2]],
+    Join[context["RequestContract"]["Parameters"],context["RequestContract"]["Regulators"]]];
+  If[FailureQ[parameterDeclarations],Return[parameterDeclarations]];
   presentationValidation = compileValidatePresentation[modelData,contract[[2]]];
   If[FailureQ[presentationValidation], Return[presentationValidation]];
   sourceEmissionRules = compileSourceEmissionRules[modelData, contract, context["PerturbativeOrder"]];
@@ -669,6 +711,11 @@ CompileMatrixElementProblem[
     rapidityBinding
   ];
   If[FailureQ[rapidityContext], Return[rapidityContext]];
+  If[rapidityBinding=!=None,
+    scaleSymbols=analyticExpressionScalarSymbols[coefficientDomainToOrdinary[rapidityBinding[[2,"Scale"]]]];
+    declaredSymbols=Cases[parameterDeclarations,IRScalarParameter[_,d_Association]:>d["Expression"][[1]]];
+    If[!SubsetQ[declaredSymbols,scaleSymbols],
+      Return[Failure["RapidityScaleParameterDeclarationRequired",<|"Symbols"->Complement[scaleSymbols,declaredSymbols]|>]]]];
   rapidityRegulatorValidation = compileValidateRapidityRegulatorDeclaration[
     context,
     rapidityContext
@@ -692,7 +739,8 @@ CompileMatrixElementProblem[
       "CalculationSpecification" -> specification,
       "SourceContract" -> contract,
       "RapidityRegulatorContext" -> rapidityContext,
-      "SourceVertexCatalog" -> sourceVertexCatalog
+      "SourceVertexCatalog" -> sourceVertexCatalog,
+      "ParameterDeclarations"->parameterDeclarations
     |>
   ]
 ];

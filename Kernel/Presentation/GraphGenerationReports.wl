@@ -27,7 +27,7 @@ graphReportEndpoint[diagram_Integer,vertex_Integer,leg_Integer] :=
 graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,cuts_List,classification_] := Module[
   {data=graph[[2]],topology,vertices,edges,indices,vertexRows,edgeRows,kind,cutRows,row,
    vertex,attached},
-  topology=forwardGraphTopology[graph];
+  topology=forwardGraphGeometry[graph];
   vertices=topology["Vertices"];edges=topology["Edges"];
   indices=AssociationThread[Lookup[vertices,"VertexNumber"],Range[Length[vertices]]];
   edgeRows=MapIndexed[Function[{edge,i},
@@ -61,13 +61,13 @@ graphGenerationReportHTML[result_GraphGenerationResult,overviewReport_:None] := 
   navigation=reportNavigation[<|"Calculation overview"->overviewReport|>];
   data=result[[1]];spec=data["Problem"][[2,"CalculationSpecification",2]];
   declarations=reportDeclarations[data["Problem"]];
-  reportInitialize[declarations,<||>];source=reportSource[declarations];
+  reportInitialize[declarations];source=reportSource[declarations];
   graphs=data["ForwardGraphs"];cuts=data["CutGraphs"];
   summary=graphReportTable[{"Diagram generation","Value"},{{"Perturbative loop order",spec["LoopOrder"]},
     {"Contributing forward diagrams",Length[graphs]},{"Cut contributions",Length[cuts]}}];
   sections=StringJoin[Map[Function[g,graphReportSection[g,g[[1,2]],
     declarations,Select[cuts,#[[1,1]]===g[[1]]&],data["Classification"]]],graphs]];
-  conventions=reportConventions[declarations,<||>];
+  conventions=reportConventions[declarations];
   fields=reportFieldLegend[Flatten[Map[Function[g,
     Flatten[#[[2,"Fields"]]&/@g[[2,"Vertices"]],1]],graphs],1],declarations];
   reportDocument["Diagram generation — "<>declarations["Source"]["Name"],source<>

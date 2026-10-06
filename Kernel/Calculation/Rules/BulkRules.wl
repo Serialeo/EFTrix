@@ -48,10 +48,13 @@ instantiateBulkVertexFamily[
   template = Lookup[data, "RuleTemplate", None];
   If[! MatchQ[parameter, EmissionParameter[_]] || ! AssociationQ[template],
     Return[Failure["InvalidBulkVertexFamilyTemplate", <|"FamilyID" -> id|>]]];
-  template = instantiateEmissionTemplate[template, parameter[[1]], count];
   If[! AllTrue[{"Slots", "Kernel", "IndexBindings", "SymmetricSlotRange",
         "EFTPower", "TopologyRole"}, KeyExistsQ[template, #] &],
     Return[Failure["IncompleteBulkVertexFamilyTemplate", <|"FamilyID" -> id|>]]];
+  template = instantiateEmissionTemplate[template, parameter[[1]], count];
+  If[! compileEFTPowerQ[template["EFTPower"]],
+    Return[Failure["InvalidBulkRuleEFTPower", <|"FamilyID" -> id,
+      "EFTPower" -> template["EFTPower"]|>]]];
   slots = Flatten[template["Slots"], 1];
   range = template["SymmetricSlotRange"];
   If[! ListQ[slots] || ! AllTrue[slots, Function[slot, AssociationQ[slot] &&
@@ -61,12 +64,12 @@ instantiateBulkVertexFamily[
       ! AllTrue[slots, MatchQ[#["Indices"], {___IRIndex}] &] ||
       ! MatchQ[range, {_Integer, _Integer}] || ! ListQ[template["IndexBindings"]],
     Return[Failure["InvalidBulkVertexFamilySlots", <|"FamilyID" -> id|>]]];
+  If[! FreeQ[{slots, template["Kernel"], template["IndexBindings"]}, _EmissionParameter | _EmissionIndex | _EmissionList |
+        _EmissionSum | _EmissionProduct | _Failure | _Missing],
+    Return[Failure["UnresolvedBulkVertexFamily", <|"FamilyID" -> id, "Multiplicity" -> count|>]]];
   kernel = bulkSymmetrizeKernel[template["Kernel"], template["IndexBindings"],
     slots, Range @@ range];
   If[FailureQ[kernel], Return[kernel]];
-  If[! FreeQ[{slots, kernel}, _EmissionParameter | _EmissionIndex | _EmissionList |
-        _EmissionSum | _EmissionProduct | _Failure | _Missing],
-    Return[Failure["UnresolvedBulkVertexFamily", <|"FamilyID" -> id, "Multiplicity" -> count|>]]];
   grade = data["PerturbativeOrderPerMultiplicity"];
   order = AssociationMap[count Lookup[grade, #, 0] &, Keys[target]];
   BulkVertexRule[{id, count}, Join[KeyDrop[template, {"SymmetricSlotRange"}], <|

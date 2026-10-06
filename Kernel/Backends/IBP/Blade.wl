@@ -181,9 +181,8 @@ RunBladeReduction[BladeReductionJob[workID_,data_Association]] := Module[
     payload=payload/.{
       EFTrixBackend`Parameter[index_Integer]:>parameters[[index]],
       EFTrixBackend`Integral[family_String,powers_List]:>FamilyIntegral[family,powers]};
-    IBPReductionResult[workID,<|"ProblemID"->problem[[1]],
-      "Results"->Thread[problemData["Targets"]->payload["Results"]],"Masters"->payload["Masters"],
-      "Backend"-><|"Name"->"Blade","Revision"->backend[[1]],"NThreads"->backendData["NThreads"]|>|>]
+    IBPReductionResult[workID,<|
+      "Results"->Thread[problemData["Targets"]->payload["Results"]],"Masters"->payload["Masters"]|>]
   ]]]
 ];
 

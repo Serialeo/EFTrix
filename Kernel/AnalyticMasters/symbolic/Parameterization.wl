@@ -31,7 +31,8 @@ feynmanParameterData[] := Catch[Module[
     "Euclidean" -> Lookup[request, "Euclidean", False],
     FeynCalc`FCReplaceD -> {D -> request["Dimension"]},
     FeynCalc`FeynmanIntegralPrefactor -> "Unity", Check -> False];
-  If[! MatchQ[fp, {_, _, _List}], Return[None]];
+  If[FailureQ[fp],Return[fp]];
+  If[fp===$Failed,Return[Failure["FeynmanParameterizationFailed",<||>]]];
   (* Integrate the native projective measure in the standard simplex gauge.
      Successive fractions map that simplex to a cube, with its full
      Jacobian. In particular, sum x_i=1 eliminates a unit-mass U polynomial

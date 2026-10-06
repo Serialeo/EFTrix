@@ -37,7 +37,7 @@ executionWorkerValue[function_Function, item_] := Block[
 (* A worker defaults to the standalone mathematical package. The physical
    compiler supplies its own initializer only for graph/assembly work. *)
 $executionWorkerInitialization=With[{file=FileNameJoin[{$EFTrixKernelDirectory,"Mathematics.wl"}]},HoldComplete[Get[file]]];
-executionInitializeWorker[kernel_, root_String, threads_] :=
+executionInitializeWorker[kernel_, threads_] :=
   With[{threadCount=threads,initialization=$executionWorkerInitialization},
     Parallel`Developer`Send[kernel,Block[{$HistoryLength=0,$Assumptions=True},Module[{loaded},
       loaded=Check[ReleaseHold[initialization];True,False];
@@ -58,27 +58,27 @@ executionInitializeWorker[kernel_, root_String, threads_] :=
    this is transport metadata, never a scientific field or a stored stage.
    Held symbols are inspected without evaluating any owned definitions.
    Association keys require their own traversal. *)
-executionWorkerPacket[index_Integer,value_] := Module[{keys,symbols,temporary},
+executionWorkerPacket[value_] := Module[{keys,symbols,temporary},
   keys=Cases[HoldComplete[value],a_Association :> Keys[a],{0,Infinity},Heads->True];
   symbols=DeleteDuplicates@Join[
     Cases[HoldComplete[value],s_Symbol :> HoldComplete[s],{0,Infinity},Heads->True],
     Cases[keys,s_Symbol :> HoldComplete[s],{0,Infinity},Heads->True]];
   temporary=Select[symbols,Replace[#,HoldComplete[s_Symbol] :>
     MemberQ[Attributes[s],Temporary]]&];
-  {index,value,temporary}
+  {value,temporary}
 ];
-executionWorkerPacketValue[{index_Integer,value_,temporary:{HoldComplete[_Symbol]...}}] := (
+executionWorkerPacketValue[{value_,temporary:{HoldComplete[_Symbol]...}}] := (
   Scan[Replace[#,HoldComplete[s_Symbol] :> SetAttributes[s,Temporary]]&,temporary];
-  {index,value}
+  value
 );
 executionWorkerPacketValue[value_] := value;
 
-executionSendWork[kernel_, index_Integer, item_] := With[
-  {i=index,packet=executionWorkerPacket[index,item]},
+executionSendWork[kernel_, item_] := With[
+  {packet=executionWorkerPacket[item]},
   Parallel`Developer`Send[kernel,
-    EFTrix`Private`executionWorkerPacket[i,EFTrix`Private`executionWorkerValue[
+    EFTrix`Private`executionWorkerPacket[EFTrix`Private`executionWorkerValue[
       EFTrix`Private`$EFTrixWorkerFunction,
-      EFTrix`Private`executionWorkerPacketValue[packet][[2]]]]
+      EFTrix`Private`executionWorkerPacketValue[packet]]]
   ]
 ];
 
@@ -174,25 +174,19 @@ executionQueueInSession[items_List,function_Function,requestedWorkers_Integer,
 
 executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     prepare_Function,accept_Function,limits_Association] := Module[
-  {count=Length[items],queue=AssociationThread[Range[Length[items]],items],pending=Range[Length[items]],enqueue,bindPacket,
-   finish,additions,newIndices,acceptWork=accept,workers,useWorkers,runSeconds,
-   owned={},available={},unconfirmed=<||>,attemptedCount=0,submittedCount=0,completedCount=0,
-   collectResults=False,results=<||>,peak=0,
+  {count=Length[items],queue=AssociationThread[Range[Length[items]],items],pending=Range[Length[items]],enqueue,
+   finish,additions,newIndices,acceptWork=accept,workers,useWorkers,
+   owned={},available={},unconfirmed=<||>,peak=0,
    outcome,packet,sent,response,value,index,kernel,position,stop,run,poll,progress,
-   priority,workerCleanup,stageResult,cleanup=True},
+   stageResult,cleanup=True},
   workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
   enqueue=Lookup[limits,"Enqueue",None];
-  bindPacket=Lookup[limits,"BindPacket",Function[{index,packet,kernel},packet]];
-  workerCleanup=Lookup[limits,"WorkerCleanup",Function[Null,Null]];
-  priority=Lookup[limits,"EnqueuePosition","Back"];
   useWorkers=TrueQ[Lookup[limits,"UseWorkers",True]] && workers>1 && $KernelID===0;
-  runSeconds=Lookup[limits,"RunTimeSeconds",Infinity];
   If[useWorkers,
     If[!AssociationQ[$executionSession] || TrueQ[$executionSession["Failed"]],
       Return[executionFailure["ExecutionSessionUnavailable"]]];
     If[workers>$executionSession["ParallelWorkers"],Return[executionFailure["ExecutionSessionCapacityExceeded"]]];
     owned=Take[$executionSession["Kernels"],workers]];
-  collectResults=Lookup[limits,"CollectResults",False];
   stop[cause_] := Throw[cause,executionQueueTag];
   (* Historical index lists are materialized only for an incomplete run.
      During execution only undispatched packets and unconfirmed work survive. *)
@@ -206,26 +200,24 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     executionFailure["ParallelWorkerReceiveFailed"]];
   finish[i_,returned_] := Module[{accepted=acceptWork[i,returned]},
     If[FailureQ[accepted],stop[accepted]];
-    If[collectResults,AssociateTo[results,i->accepted]];
-    KeyDropFrom[unconfirmed,i];completedCount++;
+    KeyDropFrom[unconfirmed,i];
     If[enqueue=!=None,
       additions=enqueue[i,accepted];If[FailureQ[additions],stop[additions]];
       newIndices=Range[count+1,count+Length[additions]];
       AssociateTo[queue,AssociationThread[newIndices,additions]];
-      pending=If[priority==="Front",Join[newIndices,pending],Join[pending,newIndices]];
+      pending=Join[newIndices,pending];
       count+=Length[additions];additions=.]];
   run[] := Catch[
     If[useWorkers,
-      stageResult=executionWorkerStage[owned,function,workerCleanup];
+      stageResult=executionWorkerStage[owned,function];
       If[FailureQ[stageResult],stop[stageResult]];available=owned];
     While[pending=!={} || $executionActiveWorkers=!={},
       If[!useWorkers,
         index=First[pending];pending=Rest[pending];
         packet=prepare[index,queue[index]];
         If[FailureQ[packet],stop[packet]];
-        packet=bindPacket[index,packet,0];If[FailureQ[packet],stop[packet]];
         KeyDropFrom[queue,index];AssociateTo[unconfirmed,index->True];
-        attemptedCount++;submittedCount++;peak=1;
+        peak=1;
         value=executionWorkerValue[function,packet];packet=.;
         If[FailureQ[value],stop[value]];finish[index,value];value=.,
         While[pending=!={} && available=!={},
@@ -233,13 +225,12 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           packet=prepare[index,queue[index]];
           If[FailureQ[packet],stop[packet]];
           kernel=First[available];available=Rest[available];
-          packet=bindPacket[index,packet,kernel];If[FailureQ[packet],stop[packet]];
-          KeyDropFrom[queue,index];AssociateTo[unconfirmed,index->False];attemptedCount++;
+          KeyDropFrom[queue,index];AssociateTo[unconfirmed,index->False];
           AppendTo[$executionActiveWorkers,<|"Kernel"->kernel,"Index"->index|>];
           peak=Max[peak,Length[$executionActiveWorkers]];
-          sent=executionSendWork[kernel,index,packet];
+          sent=executionSendWork[kernel,packet];
           If[sent===$Failed,stop[executionFailure["ParallelWorkerSendFailed",<|"Index"->index|>]]];
-          packet=.;AssociateTo[unconfirmed,index->True];submittedCount++];
+          packet=.;AssociateTo[unconfirmed,index->True]];
         position=None;
         Do[response=poll[$executionActiveWorkers[[j,"Kernel"]]];
           If[response=!=Parallel`Developer`$NotReady,position=j;Break[]],{j,Length[$executionActiveWorkers]}];
@@ -247,13 +238,10 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           kernel=$executionActiveWorkers[[position,"Kernel"]];index=$executionActiveWorkers[[position,"Index"]];
           If[!MatchQ[response,{"Returned",_}],stop[executionFailure["ParallelWorkerReceiveFailed",<|"Index"->index|>]]];
           $executionActiveWorkers=Delete[$executionActiveWorkers,position];AppendTo[available,kernel];response=executionWorkerPacketValue[response[[2]]];
-          value=response[[2]];response=.;If[FailureQ[value],stop[value]];
+          value=response;response=.;If[FailureQ[value],stop[value]];
           finish[index,value];value=.]]];
-    Join[If[collectResults,<|"Results"->Values[KeySort[results]]|>,<||>],
-      <|"EnumeratedCount"->count,"DispatchAttemptedCount"->attemptedCount,
-        "SubmittedCount"->submittedCount,"CompletedCount"->completedCount,
-        "PeakInFlight"->peak|>],executionQueueTag];
-  outcome=CheckAbort[TimeConstrained[run[],runSeconds,executionFailure["ParallelRunTimeout"]],
+    <|"EnumeratedCount"->count,"PeakInFlight"->peak|>,executionQueueTag];
+  outcome=CheckAbort[run[],
     executionFailure["ParallelRunAborted"]];
   If[useWorkers,
     If[!FailureQ[outcome],cleanup=executionReleaseWorkerStage[owned]];
@@ -262,14 +250,13 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
       If[FailureQ[cleanup],outcome=executionFailure["WorkerStageCleanupFailed",<|"Result"->outcome,"Cause"->cleanup|>]];
       cleanup=executionCleanupWorkers[$executionSession["Kernels"],$executionActiveWorkers,
         $executionSession["CleanupTimeSeconds"]];
-      $executionActiveWorkers={}],
-    cleanup=executionWorkerValue[Function[ignored,workerCleanup[]],Null]];
+      $executionActiveWorkers={}]];
   With[{result=If[FailureQ[outcome] || FailureQ[cleanup],
       executionFailure["ParallelExecutionIncomplete",Join[progress[],<|"Cause"->outcome,"Cleanup"->cleanup|>]],outcome]},
     (* Mutation callbacks can keep the local association symbol reachable.
        Transfer the completed value first, then release its private owner;
        this never clears a result or an input still held by the caller. *)
-    Clear[results,queue,unconfirmed,packet,response,value,
-      run,finish,progress,poll,stop,acceptWork,enqueue,bindPacket,workerCleanup];
+    Clear[queue,unconfirmed,packet,response,value,
+      run,finish,progress,poll,stop,acceptWork,enqueue];
     result]
 ];

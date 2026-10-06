@@ -589,7 +589,7 @@ lcOrdinaryIR[sys_, x_] := Which[
 lcRationalIR[sys_, {num_, den_}] := lcOrdinaryIR[sys, Together[num/den]];
 
 (* A leading record as an IR factor; an unchanged record keeps its source. *)
-lcRecordIR[sys_Association, original_Association, record_Association] := Module[{value, coefficients},
+lcRecordIR[sys_Association, original_Association, record_Association] := Module[{coefficients},
   If[record === original, Return[record["Source"]]];
   Switch[record["Kind"],
     "Constant" | "Measure" | "Unknown", record["Source"],

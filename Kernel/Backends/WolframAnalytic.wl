@@ -34,7 +34,6 @@ wolframAnalyticLogDirectory[_] := None;
    fields are transmitted once; item order and independent conditions are
    unchanged. This is local execution input, not a stored stage or a cache. *)
 wolframAnalyticBatch[inputs_List,backend_WolframAnalyticBackend] := Module[{keys,common},
-  If[!AllTrue[inputs,AssociationQ],Return[Failure["AnalyticBatchInputsRequired",<||>]]];
   If[inputs==={},Return[{}]];
   keys=Select[Intersection@@(Keys/@inputs),Function[key,SameQ@@Lookup[inputs,key]]];
   common=KeyTake[First[inputs],keys];
@@ -43,10 +42,7 @@ wolframAnalyticBatch[inputs_List,backend_WolframAnalyticBackend] := Module[{keys
 ];
 
 wolframAnalyticRun[input_Association, backend_WolframAnalyticBackend] := Module[
-  {checked, data},
-  checked = wolframAnalyticBackendValidation[backend];
-  If[FailureQ[checked], Return[checked]];
-  data = backend[[2]];
+  {data=backend[[2]]},
   executionWithOwnedWorkspace[data["JobDirectory"], "analytic",
     Function[{directory, write, run}, Module[{request, process, path, result},
       request = Join[input, <|"Version" -> backend[[1]],

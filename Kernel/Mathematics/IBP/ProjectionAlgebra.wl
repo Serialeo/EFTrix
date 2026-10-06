@@ -2,51 +2,11 @@
    the coefficients needed to reconstruct the source integral. *)
 
 ClearAll[ibpIntegralMonomialFactorQ,ibpNonzeroIntegralMonomials,
-  ibpProjectionParameterTerms,
-  ibpProjectionComponentData,
   ibpProjectionLoopSupport,
   ibpProjectionPositiveQuadraticQ,
   ibpProjectionIndependentLoopBlockData,
   ibpProjectionFactorIndependentLoopBlocks,
   ibpProjectionCollectComponents];
-
-ibpProjectionParameterTerms[combination_, markers_List] := Select[
-  If[markers === {}, {{} -> combination}, CoefficientRules[combination, markers]],
-  Last[#] =!= 0 &
-];
-
-ibpProjectionComponentData[
-  externalFactors_List,
-  combinations_List,
-  bindings_List,
-  parameterData_List
-] := Module[
-  {markers, distinctCombinations, decompositions, termsByCombination,
-   components = {}, powers, coefficient, selected, merged},
-  markers = Lookup[parameterData, "Marker", {}];
-  (* Parameter terms depend on the combination and its markers. External
-     factors and existing parameter bindings still belong to each source. *)
-  distinctCombinations = DeleteDuplicates[combinations];
-  decompositions = ibpProjectionParameterTerms[#, markers] & /@ distinctCombinations;
-  termsByCombination = AssociationThread[distinctCombinations, decompositions];
-  Do[
-    Do[
-      powers = First[rule];
-      coefficient = Last[rule];
-      selected = Pick[parameterData, powers, 1];
-      merged = Fold[scalarMergeBindings, bindings[[i]],
-        Lookup[selected, "ParameterIntegral", {}]];
-      AppendTo[components, <|
-        "ExternalFactor" -> externalFactors[[i]],
-        "IntegralCombination" -> coefficient,
-        "ParameterIntegral" -> merged
-      |>],
-      {rule, termsByCombination[combinations[[i]]]}
-    ],
-    {i, Length[combinations]}
-  ];
-  components
-];
 
 ibpProjectionLoopSupport[polynomial_, loops_List] :=
   Select[loops, ! FreeQ[polynomial, #] &];
@@ -85,7 +45,7 @@ ibpProjectionIndependentLoopBlockData[
     loops, external, propagators, count, family, targets, preferred,
     integralRows, supports, activeIndices, activeSupports, edges, blocks,
     lineBlocks, descriptors = {}, block, indices, blockLoops,
-    coordinates, prescribed, quadraticPrescribed, quadraticSigns,
+    prescribed, quadraticPrescribed, quadraticSigns,
     targetPrescription, flips, newFamily, newData, newTargets, newPreferred,
     newSymbolic, cutEnergy, oldIntegrals, rules,
     mapped, powers
@@ -144,10 +104,9 @@ ibpProjectionIndependentLoopBlockData[
         AnyTrue[integralRows, AllTrue[#[[indices]], SameQ[#, 0] &] &],
       Return[<|"Problems" -> {problem}, "Rules" -> {}|>, Module]
     ];
-    coordinates = ibpPropagatorCoordinates[
+    If[!ibpCompletePropagatorBasisQ[
       propagators[[indices]], blockLoops, external, data["ScalarProducts"]
-    ];
-    If[FailureQ[coordinates],
+    ],
       Return[<|"Problems" -> {problem}, "Rules" -> {}|>, Module]
     ];
     prescribed = Select[

@@ -11,8 +11,21 @@ ClearAll[
   measurementDistinctTupleQ,
   measurementBind,
   measurementCompileExpression,
-  measurementReduce
+  measurementReduce,measurementValidateDeclaration,measurementCompileForCut
 ];
+
+measurementValidateDeclaration[IdentityMeasurement[_],_List:{}] := {};
+measurementValidateDeclaration[MeasurementOperator[id_,data_Association],known_List:{}] := Module[
+  {parameters=Lookup[data,"Parameters",<||>],declarations,agreement},
+  If[!KeyExistsQ[data,"Expression"],Return[Failure["MeasurementExpressionRequired",<|"MeasurementID"->id|>]]];
+  If[!AssociationQ[parameters] || !AllTrue[Values[parameters],MatchQ[#,_IRScalarParameter|_IRExternalVector]&],
+    Return[Failure["MeasurementParameterDeclarationsRequired",<|"MeasurementID"->id|>]]];
+  declarations=irValidateParameterDeclarations[data,known];
+  If[FailureQ[declarations],Return[declarations]];
+  agreement=irParameterDeclarationsAgree[Join[known,declarations]];
+  If[FailureQ[agreement],agreement,declarations]
+];
+measurementValidateDeclaration[measurement_,_List:{}] := Failure["MeasurementDeclarationRequired",<|"Measurement"->HoldForm[measurement]|>];
 
 measurementParticleViews[CutGraphIR[_, data_Association]] := MapIndexed[
   measurementParticleView[First[#2], #1] &,
@@ -387,7 +400,7 @@ measurementReduce[operation_, _List] := Failure[
   |>
 ];
 
-CompileMeasurement[
+measurementCompileForCut[
   IdentityMeasurement[measurementID_],
   CutGraphIR[_, _Association],
   MomentumRoutingIR[_, _Association]
@@ -402,18 +415,11 @@ CompileMeasurement[
 (* Compilation binds the declared operator to the cut particles. It preserves
    the exact measurement: an asymptotic operation on a complete integral cannot
    be replaced by selecting powers of its measurement factor in isolation. *)
-CompileMeasurement[
+measurementCompileForCut[
   MeasurementOperator[measurementID_, data_Association],
   cutGraph : CutGraphIR[_, _Association],
   routing : MomentumRoutingIR[_, _Association]
 ] := Module[{particles, expression},
-  If[
-    ! KeyExistsQ[data, "Expression"],
-    Return[Failure[
-      "MeasurementExpressionRequired",
-      <|"MeasurementID" -> measurementID|>
-    ]]
-  ];
   particles = measurementParticleViews[cutGraph];
   expression = measurementCompileExpression[
     data["Expression"],
@@ -434,4 +440,9 @@ CompileMeasurement[
       "Parameters" -> Lookup[data, "Parameters", <||>]
     |>
   ]
+];
+
+CompileMeasurement[measurement_,cut_CutGraphIR,routing_MomentumRoutingIR] := Module[{declarations},
+  declarations=measurementValidateDeclaration[measurement];
+  If[FailureQ[declarations],declarations,measurementCompileForCut[measurement,cut,routing]]
 ];

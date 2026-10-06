@@ -17,7 +17,7 @@ ClearAll[
   diracValidateMatrixElement,
   diracMatrixElement, diracCloseMatrixStep, diracJoinMatrixStep, diracVectorGammaStep,
   diracClosedMatrixNetwork, diracReduceFORMProductComponents,
-  diracValidateMatrixWires, diracAlgebraRelevantQ,
+  diracReducePrepared, diracAlgebraRelevantQ,
   diracReduceMonomial, diracReduceExpression
 ];
 
@@ -229,7 +229,6 @@ cliffordTrace[space_, body_, spectators_List : {}] := Module[{key, value, blocke
     Return[$cliffordTraceCache[key]]];
   cliffordSpaceData[space];
   terms = Block[{$cliffordPreserveSlashSums = True}, cliffordPolynomial[body, space]];
-  Scan[lorentzValidateWires[#[[2]]] &, terms];
   value = canonicalizeIRSum[
     cliffordTraceScaledWord[space, #[[1]], #[[2]], blockedKeys] & /@ terms];
   If[AssociationQ[$cliffordTraceCache], AssociateTo[$cliffordTraceCache, key -> value]];
@@ -296,20 +295,9 @@ diracPrepareExpression[e_, ancestors_List : {}] :=
 (* Distribute central coefficients outside a matrix element. This makes its
    endpoint incidence explicit in every monomial before joining the matrices. *)
 diracMatrixElement[space_, indices_List, body_] := Module[{terms},
-  diracValidateMatrixElement[space, indices];
   terms = cliffordNormalPolynomial[cliffordPolynomial[body, space], space];
   canonicalizeIRSum[canonicalizeIRProduct[{#[[1]],
     IRMatrixElement[space, indices, cliffordWordExpression[space, #[[2]]]]}] & /@ terms]
-];
-
-diracValidateMatrixWires[factors_List] := Module[{groups},
-  groups = GatherBy[Select[algebraIndices[factors],
-    algebraSpaceKind[#[[2]]] === "Clifford" &], algebraIndexKey];
-  If[AnyTrue[groups, Length[#] > 2 &],
-    algebraFail["AmbiguousCliffordIndexMultiplicity", <|"Indices" -> groups|>]];
-  If[AnyTrue[groups, Length[#] === 2 && ! algebraIndexPairQ @@ # &],
-    algebraFail["CliffordIndexVarianceMismatch", <|"Indices" -> groups|>]];
-  True
 ];
 
 diracEarlyMetricStep[factors_List] := Catch[Module[{tensor, indices, rest, space, next},
@@ -361,7 +349,6 @@ diracJoinMatrixStep[factors_List] := Catch[Module[{trace, replacement},
 diracClosedMatrixNetwork[factors_List] := Module[{current, next},
   current = flattenIRProductFactors[factors];
   While[True,
-    diracValidateMatrixWires[current];
     next = diracCloseMatrixStep[current];
     If[SameQ[next, current], Break[]]; current = next
   ];
@@ -425,7 +412,6 @@ diracAlgebraRelevantQ[e_] := AnyTrue[List @@ e, diracAlgebraRelevantQ];
 diracReduceMonomial[factors_List] := Module[{current, next, expanded},
   current = flattenIRProductFactors[factors];
   While[True,
-    diracValidateMatrixWires[current];
     next = diracEarlyMetricStep[current];
     If[SameQ[next, current], next = diracVectorGammaStep[current]];
     If[SameQ[next, current], next = diracJoinMatrixStep[current]];
@@ -475,7 +461,7 @@ diracReduceProductComponents[factors_List] := Module[{flat, components, reduced}
       (* Distribute and contract only this connected index network. Close
          its newly generated Lorentz contractions BEFORE restoring scalar
          denominators, measures and independent contraction components. *)
-      algebraCheck[ReduceLorentzAlgebraIR[canonicalizeIRSum[
+      algebraCheck[lorentzReducePrepared[canonicalizeIRSum[
         diracReduceMonomial /@ algebraProductTermsSelective[block,
           Function[term, diracAlgebraRelevantQ[term] || algebraIndices[term] =!= {}]]
       ]]],
@@ -490,23 +476,22 @@ diracReduceExpression[t_IRTensor] /; algebraSpaceKind[algebraTensorSpace[t]] ===
   cliffordPolynomialExpression[cliffordPolynomial[t, algebraTensorSpace[t]], algebraTensorSpace[t]];
 diracReduceExpression[e_] := algebraMapChildren[diracReduceExpression, e];
 
-Options[ReduceDiracAlgebraIR] = {"CliffordBackend" -> None};
-ReduceDiracAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[
- {$cliffordTraceCache = <||>, $cliffordBackend = OptionValue["CliffordBackend"]},
- Module[{prepared, reduced},
-  If[$cliffordBackend =!= None, algebraCheck[formBackendValidation[$cliffordBackend]]];
-  prepared = diracPrepareExpression[algebraCheck[resolveAlgebraIRBindings[expression]]];
-  (* Validate the complete factored type before splitting independent networks.
-     Validating each trace alone would accept a sum of incompatible free-index
-     types. This check neither distributes alternatives nor evaluates traces. *)
-  If[MatchQ[$cliffordBackend, _FORMBackend], algebraIndexSignature[prepared]];
-  reduced = diracReduceExpression[prepared];
-  (* diracMatrixElement already returns PBW-normal words with scalar
-     coefficients distributed outside the matrix element. Do not re-embed an
-     algebraic sum into one matrix body: that would mix alternative monomials
-     and make their free-index occurrences appear simultaneous downstream. *)
-  If[MatchQ[reduced, _IRMatrixElement],
-    reduced = If[MatchQ[$cliffordBackend, _FORMBackend],
-      diracReduceFORMProductComponents[{reduced}], diracReduceMonomial[{reduced}]]];
+diracReducePrepared[prepared_,backend_] := Block[
+ {$cliffordTraceCache=<||>,$cliffordBackend=backend},Module[{reduced},
+  reduced=diracReduceExpression[prepared];
+  (* Matrix words are already in normal form, with central coefficients outside. *)
+  If[MatchQ[reduced,_IRMatrixElement],
+    reduced=If[MatchQ[backend,_FORMBackend],
+      diracReduceFORMProductComponents[{reduced}],diracReduceMonomial[{reduced}]]];
   canonicalizeIR[reduced]
-]], algebraFailureTag];
+]];
+
+Options[ReduceDiracAlgebraIR]={"CliffordBackend"->None};
+ReduceDiracAlgebraIR[expression_,OptionsPattern[]] := Catch[Module[
+  {prepared,backend=OptionValue["CliffordBackend"]},
+  If[backend=!=None,algebraCheck[formBackendValidation[backend]]];
+  prepared=diracPrepareExpression[algebraCheck[resolveAlgebraIRBindings[expression]]];
+  (* Check the external factored index type before splitting its networks. *)
+  algebraIndexSignature[prepared];
+  diracReducePrepared[prepared,backend]
+],algebraFailureTag];

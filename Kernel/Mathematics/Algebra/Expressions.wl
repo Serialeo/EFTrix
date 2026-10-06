@@ -95,8 +95,7 @@ algebraMetricTensor[space_, left_, right_] := IRTensor[
 ];
 algebraVectorTensor[space_, vector_, index_] := IRTensor[
   "VectorComponent", {index}, {vector},
-  <|"AlgebraRole" -> "VectorComponent", "TensorSpace" -> space,
-    "ArgumentStructure" -> {"Linear"}|>
+  <|"AlgebraRole" -> "VectorComponent", "TensorSpace" -> space|>
 ];
 
 (* Contract an explicitly declared metric/identity, rejecting ambiguous wires.
@@ -440,11 +439,14 @@ ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRPro
   Module[
     {current, next, backend = OptionValue["CliffordBackend"]},
     If[backend =!= None, algebraCheck[formBackendValidation[backend]]];
-    current = algebraCheck[resolveAlgebraIRBindings[expression]];
+    current=algebraCheck[resolveAlgebraIRBindings[expression]];
+    Scan[colorValidateTensor,Cases[current,_IRTensor,{0,Infinity}]];
+    current=diracPrepareExpression[colorPrepareExpression[current]];
+    algebraIndexSignature[current];
     While[True,
-      next = algebraCheck[ReduceColorAlgebraIR[current]];
-      next = algebraCheck[ReduceDiracAlgebraIR[next, "CliffordBackend" -> backend]];
-      next = algebraCheck[ReduceLorentzAlgebraIR[next]];
+      next=algebraCheck[colorReducePrepared[current]];
+      next=algebraCheck[diracReducePrepared[next,backend]];
+      next=algebraCheck[lorentzReducePrepared[next]];
       next = canonicalizeIR[next];
       If[SameQ[current, next], Break[]];
       current = next

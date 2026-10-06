@@ -90,7 +90,7 @@ BuildFundamentalWilsonEmissionKernel[
         },
         {direction},
         <|"AlgebraRole" -> "VectorComponent",
-          "TensorSpace" -> lorentzSpace, "ArgumentStructure" -> {"Linear"}|>
+          "TensorSpace" -> lorentzSpace|>
       ]
     ],
     EmissionProduct[

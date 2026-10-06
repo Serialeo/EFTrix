@@ -22,7 +22,6 @@ ClearAll[
   calculationCutFieldRecord,
   calculationCutFieldData,
   calculationCutRuleByID,
-  calculationCutPhaseSpaceFactors,
   calculationCutParticle,
   calculationCutParticles,
   calculationCutBuildCandidate,
@@ -162,34 +161,6 @@ calculationCutRuleByID[rules_List, ruleID_] := First@Cases[
   rule : CutRule[ruleID, _Association] :> rule
 ];
 
-calculationCutPhaseSpaceFactors[ruleID_, ruleData_Association] := Module[
-  {factors, invalid},
-  factors = Lookup[ruleData, "PhaseSpaceFactors", {}];
-  If[! ListQ[factors],
-    Return[Failure[
-      "InvalidCutPhaseSpaceFactors",
-      <|"CutRuleID" -> ruleID, "PhaseSpaceFactors" -> factors|>
-    ]]
-  ];
-  invalid = Select[
-    factors,
-    ! MatchQ[#, IRCutPhaseSpaceFactor[_, IRCutMomentum]] &
-  ];
-  If[invalid =!= {},
-    Return[Failure[
-      "InvalidCutPhaseSpaceFactor",
-      <|"CutRuleID" -> ruleID, "Factors" -> invalid|>
-    ]]
-  ];
-  If[! DuplicateFreeQ[factors],
-    Return[Failure[
-      "DuplicateCutPhaseSpaceFactor",
-      <|"CutRuleID" -> ruleID, "PhaseSpaceFactors" -> factors|>
-    ]]
-  ];
-  factors
-];
-
 calculationCutParticle[
   fields_List,
   rules_List,
@@ -198,10 +169,8 @@ calculationCutParticle[
 ] := Module[{rule, ruleData, tFieldData, phaseSpaceFactors, particleField},
   rule = calculationCutRuleByID[rules, ruleID];
   ruleData = calculationCutRuleData[rule];
-  phaseSpaceFactors = calculationCutPhaseSpaceFactors[ruleID, ruleData];
-  If[FailureQ[phaseSpaceFactors], Return[phaseSpaceFactors]];
-  particleField = Lookup[ruleData, "ParticleField", Missing["NotDeclared"]];
-  If[MissingQ[particleField], Return[Failure["CutParticleFieldRequired", <|"CutRuleID" -> ruleID|>]]];
+  phaseSpaceFactors = Lookup[ruleData,"PhaseSpaceFactors",{}];
+  particleField = ruleData["ParticleField"];
   tFieldData = calculationCutFieldData[fields, particleField];
   CutParticleIR[
     {"RawCutParticle", edgeID},

@@ -37,8 +37,7 @@ kiraBackendValidation[
     "Executable",
     "FermatExecutable",
     "JobDirectory",
-    "Parallel",
-    "FireFlyRevision"
+    "Parallel"
   };
   missing = Select[required, ! KeyExistsQ[data, #] &];
   If[
@@ -46,8 +45,7 @@ kiraBackendValidation[
       ! StringQ[data["Executable"]] || StringTrim[data["Executable"]] === "" ||
       ! StringQ[data["FermatExecutable"]] || StringTrim[data["FermatExecutable"]] === "" ||
       ! StringQ[data["JobDirectory"]] || StringTrim[data["JobDirectory"]] === "" ||
-      ! IntegerQ[data["Parallel"]] || data["Parallel"] < 1 ||
-      ! StringQ[data["FireFlyRevision"]] || StringTrim[data["FireFlyRevision"]] === "",
+      ! IntegerQ[data["Parallel"]] || data["Parallel"] < 1,
     kiraBackendFailure[
       "InvalidKiraBackend",
       <|"Backend" -> HoldForm[backend], "MissingKeys" -> missing|>
@@ -304,9 +302,6 @@ kiraJobPaths[directory_String, aliases_Association] := Module[{family},
   family = aliases["FamilyName"];
   <|
     "Config" -> FileNameJoin[{directory, "config"}],
-    "Kinematics" -> FileNameJoin[{directory, "config", "kinematics.yaml"}],
-    "IntegralFamilies" -> FileNameJoin[{directory, "config", "integralfamilies.yaml"}],
-    "Targets" -> FileNameJoin[{directory, "integrals"}],
     "Result" -> FileNameJoin[{directory, "results", family, "kira_integrals.m"}],
     "Masters" -> FileNameJoin[{directory, "results", family, "masters"}]
   |>
@@ -437,7 +432,7 @@ kiraExecuteReduction[
   workID_,
   context_Association,
   directory_String, write_Function, run_Function
-] := Module[{backend=context["Backend"],backendData=context["Backend"][[2]],
+] := Module[{backendData=context["Backend"][[2]],
     problem=context["Problem"],paths,process,outputText,masterText,parsedRules,
     masters},
     paths=kiraJobPaths[directory,context["AliasData"]];
@@ -459,10 +454,7 @@ kiraExecuteReduction[
     If[FailureQ[masters],Return[masters,Module]];
     parsedRules=kiraCompleteMasterTargets[parsedRules,masters,problem[[2,"Targets"]]];
     parsedRules=kiraRestorePropagatorNormalization[parsedRules,context];
-    IBPReductionResult[workID,<|"ProblemID"->problem[[1]],
-      "Results"->parsedRules,"Masters"->masters,
-      "Backend"-><|"Name"->"Kira","Version"->backend[[1]],
-        "Parallel"->backendData["Parallel"],"FireFlyRevision"->backendData["FireFlyRevision"]|>|>]
+    IBPReductionResult[workID,<|"Results"->parsedRules,"Masters"->masters|>]
 ];
 
 RunKiraReduction[KiraReductionJob[workID_,data_Association]] := Module[

@@ -1,9 +1,8 @@
 (* This process owns one finite mathematical batch and all third-party state. *)
 Begin["EFTrixAnalyticRunner`Private`"];
 $analyticMastersDirectory=DirectoryName[DirectoryName[$InputFileName]];
-Scan[Symbol["EFTrix`" <> #] &, {"ScalarIntegral", "BoundaryValuePower", "VectorDelta",
-  "FamilyIntegral", "IBPProblem", "FamilyIntegralEvaluation", "KampeDeFeriet",
-  "GammaNormalizedMeijerG"}];
+Scan[Symbol["EFTrix`" <> #] &,
+  Get[FileNameJoin[{$analyticMastersDirectory,"..","Mathematics","PublicSymbols.wl"}]]];
 $ContextPath = {"EFTrix`", "System`"};
 $HistoryLength=0;
 Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Execution","GeneratedSymbols.wl"}]];
@@ -13,7 +12,7 @@ finish[value_, code_] := Module[{event},
   event=executionLogEvent["ProcessFinished",<|"ExitCode"->code|>];
   Export["result.wxf",If[FailureQ[event],event,value],"WXF"];
   Exit[If[FailureQ[event],1,code]]];
-If[! AssociationQ[request], finish[Failure["InvalidAnalyticRequest", <||>], 1]];
+If[request===$Failed,finish[Failure["AnalyticRequestReadFailed",<||>],1]];
 $executionLogDirectory=Lookup[request,"LogDirectory",None];
 $executionLogContext=Join[Lookup[request,"LogContext",<||>],<|
   "RequestDirectory"->Directory[],"CallerPID"->Lookup[request,"CallerPID",Null],
@@ -22,56 +21,38 @@ logStarted=executionLogEvent["ProcessStarted",<||>];
 If[FailureQ[logStarted],finish[logStarted,1]];
 If[request["Version"] =!= ToString[$VersionNumber, InputForm],
   finish[Failure["WolframVersionMismatch", <|"Actual" -> $VersionNumber|>], 1]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","ScalarObjects.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","Expressions.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","Context.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","AnalyticDomains.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","ScalarExpressions.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","Domains.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","PolynomialCoordinates.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","Bindings.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","RealDomains.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Integrals","QuadraticDomains.wl"}]];
 Get[FileNameJoin[{$analyticMastersDirectory,"common","SpecialFunctions.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Algebra","ZeroTest.wl"}]];
-realCells=<||>;
+Get[FileNameJoin[{DirectoryName[$InputFileName],"..","..","Mathematics","Algebra","ScalarPredicates.wl"}]];
 Get[FileNameJoin[{$analyticMastersDirectory,"symbolic","Symbolic.wl"}]];
 
 completeQ[value_] := FreeQ[value, _Integrate | _Sum | _SeriesData | _Real |
   _MellinConvolve | _MellinTransform | _InverseMellinTransform |
   _Inactive | _DifferentialRoot | _InterpolatingFunction | _Failure | _Missing |
   $Failed | $Aborted | Undefined | Indeterminate | _DirectedInfinity];
-analyticBatch[evaluate_] := Module[{inputs=request["Inputs"],common=request["CommonInput"],values={},value,item,i},
-  If[!ListQ[inputs] || !AssociationQ[common] || !AllTrue[inputs,AssociationQ],
-    Return[Failure["InvalidAnalyticBatch",<||>]]];
+analyticBatch[] := Module[{inputs=request["Inputs"],common=request["CommonInput"],values={},value,item,i},
   Do[
     item=Join[common,inputs[[i]],KeyTake[request,{"Version","Packages"}]];
     value=executionLogSpan["BatchItem",<|"Index"->i,"Count"->Length[inputs]|>,
-      analyticOperation[item,evaluate]];
+      analyticOperation[item]];
     If[FailureQ[value],Return[Failure["AnalyticBatchFailed",<|
       "Index"->i,"Cause"->value,"Values"->values|>],Module]];
     AppendTo[values,value];item=.;value=.,{i,Length[inputs]}];
   values
 ];
 
-differentialOperation[operation_String,evaluate_] := Module[{},
-  If[!TrueQ[differentialOperationsLoaded],
-    Get[FileNameJoin[{$analyticMastersDirectory,"differential","Differential.wl"}]];
-    differentialOperationsLoaded=True];
-  Switch[operation,"CutIntegral",differentialCutIntegral[evaluate],
-    "RieszCutIntegral",differentialRieszCutIntegral[evaluate]]
-];
-
 (* Reset ambient assumptions for every member; mathematical conditions come
    only from its explicit input. No scientific result survives process exit. *)
-analyticOperation[input_Association,evaluate_] := Block[{request=input,$Assumptions=True,
+analyticOperation[input_Association] := Block[{request=input,$Assumptions=True,
     $executionLogContext=Join[$executionLogContext,Lookup[input,"LogContext",<||>]]},
   executionLogSpan["AnalyticOperation",<|"RequestOperation"->input["Operation"]|>,Catch[Module[{value,failure},
     value=Switch[request["Operation"],
-      "CutIntegral",differentialOperation["CutIntegral",evaluate],
-      "RieszCutIntegral",differentialOperation["RieszCutIntegral",evaluate],
       "PrepareSymbolic",prepareSymbolic[request["Integral"]],
       "Symbolic",symbolicPreparedValue[request],
       "MellinBarnes",mellinBarnesSectorIntegrate[],
-      "Batch",analyticBatch[evaluate],
+      "Batch",analyticBatch[],
       _,Failure["UnknownAnalyticOperation",<||>]];
     If[FailureQ[value],Return[value,Module]];
     failure=FirstCase[value,item_Failure:>item,None,{0,Infinity}];
@@ -84,8 +65,7 @@ analyticOperation[input_Association,evaluate_] := Block[{request=input,$Assumpti
     value
   ],operationTag]]
 ];
-result=analyticWithExactOperations[Function[evaluate,
-  CheckAbort[analyticOperation[request,evaluate],Failure["AnalyticBackendAborted",<||>]]]];
+result=CheckAbort[analyticOperation[request],Failure["AnalyticBackendAborted",<||>]];
 request=.;
 End[];
 EFTrixAnalyticRunner`Private`finish[EFTrixAnalyticRunner`Private`result,

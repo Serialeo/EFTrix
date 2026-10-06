@@ -25,20 +25,15 @@ executionWorkerExchange[kernels_List,send_Function,label_String,seconds_] := Mod
   result
 ];
 
-executionWorkerStage[kernels_List,work_Function,cleanup_Function] :=
-  With[{stage=executionWorkerPacket[0,{work,cleanup}]},executionWorkerExchange[kernels,
+executionWorkerStage[kernels_List,work_Function] :=
+  With[{stage=executionWorkerPacket[work]},executionWorkerExchange[kernels,
     Function[k,Parallel`Developer`Send[k,
-      With[{payload=EFTrix`Private`executionWorkerPacketValue[stage][[2]]},
-        EFTrix`Private`$EFTrixWorkerFunction=payload[[1]];
-        EFTrix`Private`$EFTrixWorkerCleanup=payload[[2]]];
+      EFTrix`Private`$EFTrixWorkerFunction=EFTrix`Private`executionWorkerPacketValue[stage];
       {"StageReady",$KernelID}]],"StageReady",$executionSession["InitializationTimeSeconds"]]];
 
 executionReleaseWorkerStage[kernels_List] := executionWorkerExchange[kernels,
-  Function[k,Parallel`Developer`Send[k,Module[{result},
-    result=EFTrix`Private`executionWorkerValue[
-      Function[ignored,EFTrix`Private`$EFTrixWorkerCleanup[]],Null];
-    EFTrix`Private`$EFTrixWorkerFunction=.;EFTrix`Private`$EFTrixWorkerCleanup=.;
-    If[FailureQ[result],result,{"StageReleased",$KernelID}]]]],
+  Function[k,Parallel`Developer`Send[k,
+    EFTrix`Private`$EFTrixWorkerFunction=.;{"StageReleased",$KernelID}]],
   "StageReleased",$executionSession["CleanupTimeSeconds"]];
 
 WithExecutionSession[settings_Association,body_] := Module[
@@ -76,7 +71,7 @@ WithExecutionSession[settings_Association,body_] := Module[
         If[launched===$Failed || Length[owned]=!=workers,
           fail[Failure["ParallelWorkerLaunchIncomplete",<|"RequestedWorkers"->workers,"OwnedWorkerCount"->Length[owned]|>]]];
         initialized=executionWorkerExchange[owned,
-          Function[k,executionInitializeWorker[k,$EFTrixKernelDirectory,workerThreads]],"Initialized",initSeconds];
+          Function[k,executionInitializeWorker[k,workerThreads]],"Initialized",initSeconds];
         If[FailureQ[initialized],fail[initialized]]];
       $executionSession=<|"ParallelWorkers"->workers,"Kernels"->owned,"Failed"->False,
         "CleanupTimeSeconds"->cleanupSeconds,"InitializationTimeSeconds"->initSeconds|>;

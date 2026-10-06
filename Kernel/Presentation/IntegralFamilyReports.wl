@@ -69,13 +69,12 @@ familyReportSourceIndex[data_Association,entries_List,inputReport_] := Module[{t
 ];
 
 familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,overviewReport_:None] := Catch[Block[
-  {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
+  {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},Module[
   {data=result[[1]],declarations,outcomes,familyCounts,offsets,entries,prepared,numbers,label,
    navigation,item,summary,completed,unresolved,zeros},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Input integrals"->inputReport|>];
   declarations=data["Presentation"];outcomes=Values[data["Outcomes"]];
-  reportInitialize[declarations,<|"IntegrationContext"->data["IntegrationContext"],
-    "AnalyticContexts"->(#[[2,"AnalyticContext"]]&/@outcomes)|>];
+  reportInitialize[declarations];
   familyCounts=Length[Lookup[#["Context"],"Classes",{}]]&/@data["Collections"];
   offsets=Prepend[Accumulate[familyCounts],0];
   entries=Flatten[MapIndexed[
@@ -96,8 +95,8 @@ familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,over
       If[Length[numbers]===1,"Integral ","Integrals "]<>StringRiffle[ToString/@numbers,", "]<>"</h2>"<>
       "<p>"<>label<>"</p>"<>
       reportDisplay[reductionReportIntegralLabel[numbers]<>"="<>
-        If[item[[2,"Kind"]]==="Value",reportTeX[item[[2,"Expression"]]],
-          reductionReportRemainder[reductionReportPayload[item]]]]<>"</section>")|>],
+        If[item[[2,"Kind"]]==="Value",reportBoundedTeX[item[[2,"Expression"]]],
+          reductionReportRemainder[reductionReportPayload[item]]]]<>reportPartsHTML[]<>"</section>")|>],
     {index,Keys[data["Outcomes"]]}];
   If[completed=!={},AppendTo[summary,{"Analytic values obtained in 03",ToString[Length[DeleteDuplicates[completed]]]}]];
   If[unresolved=!={},AppendTo[summary,{"Unresolved after 03",ToString[Length[DeleteDuplicates[unresolved]]]}]];

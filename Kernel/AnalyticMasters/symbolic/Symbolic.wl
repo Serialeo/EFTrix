@@ -16,7 +16,6 @@ Get[FileNameJoin[{DirectoryName[$InputFileName],"ThreeBodyMeasured.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"IndependentCuts.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"MellinBarnes.wl"}]];
 Get[FileNameJoin[{DirectoryName[$InputFileName],"Parameterization.wl"}]];
-Get[FileNameJoin[{DirectoryName[$InputFileName],"..","common","ScalarIntegration.wl"}]];
 
 (* Input charts of the parameter/Euler -> Mellin-Barnes line. Chart selection
    happens before evaluation. Only masters with a complete closed-form plan enter

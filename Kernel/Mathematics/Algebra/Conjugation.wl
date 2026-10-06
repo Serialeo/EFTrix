@@ -217,9 +217,8 @@ conjugationIR[expression_, data_Association] /; MemberQ[
     IRPropagatorDenominator, IRScalarPropagatorDenominator, IRAbs, IRExp,
     IRBesselJ, IRBesselK, IRGamma,
     IRDelta, IRTheta, IRPositiveEnergyTheta, IROnShellDelta,
-    IRPositionDifference, IRMomentumComponent,
-    IRCutPhaseSpaceFactor,
-    IRStateSum, IRIntegrationVariable}, Head[expression]
+    IRPositionDifference,
+    IRCutPhaseSpaceFactor, IRIntegrationVariable}, Head[expression]
 ] := Map[conjugationIR[#, data] &, expression];
 conjugationIR[expression_, _Association] :=
   conjugationFail["UnsupportedAlgebraConjugation",

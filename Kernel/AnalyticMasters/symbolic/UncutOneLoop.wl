@@ -13,18 +13,12 @@ oneLoopEulerProjectedQuadraticData[
    shiftSquared, constant, massSquared},
   expanded = Expand[denominator];
   If[Exponent[expanded, loop] =!= 2,
-    Return[Failure[
-      "ProjectedQuadraticLoopDegreeRequired",
-      <|"Denominator" -> denominator|>
-    ]]
+    Return[None]
   ];
   factor = Coefficient[expanded, loop, 2];
   If[! (IntegerQ[factor] || MatchQ[factor, _Rational]) ||
       ! TrueQ[factor > 0],
-    Return[Failure[
-      "PositiveProjectedQuadraticNormalizationRequired",
-      <|"Denominator" -> denominator, "Factor" -> factor|>
-    ]]
+    Return[None]
   ];
   linear = Expand[Coefficient[expanded, loop, 1]];
   shiftCoefficients = Together[Coefficient[linear, #]/(2 factor)] & /@
@@ -33,34 +27,23 @@ oneLoopEulerProjectedQuadraticData[
       shiftCoefficients,
       ibpInputRationalScalarQ[#, parameters] &
     ],
-    Return[Failure[
-      "ProjectedQuadraticShiftUnsupported",
-      <|"Denominator" -> denominator,
-        "ShiftCoefficients" -> shiftCoefficients|>
-    ]]
+    Return[None]
   ];
   shift = Expand[shiftCoefficients . externalMomenta];
   residualLinear = Together[linear - 2 factor shift];
   If[residualLinear =!= 0,
-    Return[Failure[
-      "ProjectedQuadraticLinearReconstructionFailed",
-      <|"Denominator" -> denominator, "Residual" -> residualLinear|>
-    ]]
+    Return[None]
   ];
   shiftSquared = Expand[shift^2] /. scalarRules // Expand;
   constant = Expand[expanded /. loop -> 0];
   massSquared = Together[shiftSquared - constant/factor];
   If[! ibpInputRationalScalarQ[massSquared, parameters],
-    Return[Failure[
-      "ProjectedQuadraticMassUnsupported",
-      <|"Denominator" -> denominator, "MassSquared" -> massSquared|>
-    ]]
+    Return[None]
   ];
   <|
     "Momentum" -> Expand[loop + shift],
     "MassSquared" -> massSquared,
-    "Factor" -> factor,
-    "Representation" -> "ProjectedScalarProductCoordinates"
+    "Factor" -> factor
   |>
 ];
 
@@ -76,7 +59,7 @@ oneLoopEulerQuadraticData[
   ];
   If[
     direct =!= None,
-    Join[direct, <|"Representation" -> "ExplicitQuadraticMomentumForm"|>],
+    direct,
     oneLoopEulerProjectedQuadraticData[
       denominator, loop, externalMomenta, scalarRules, parameters
     ]

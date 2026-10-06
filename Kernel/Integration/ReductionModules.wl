@@ -34,12 +34,14 @@ integralMethodKeys[input_] := Module[{facts=integralReductionStructure[input]},
    collected while the files load and compiled once all of them are present. *)
 integralLoadReductionModule[file_String] := With[
   {loaded=CheckAbort[Check[Get[file],$Failed],$Aborted]},
-  If[loaded===$Failed || loaded===$Aborted,
-    Failure["IntegralReductionSourceLoadFailed",<|"File"->file,"Result"->loaded|>],True]];
+  Which[loaded===$Failed || loaded===$Aborted,
+      Failure["IntegralReductionSourceLoadFailed",<|"File"->file,"Result"->loaded|>],
+    FailureQ[loaded],loaded,
+    True,True]];
 
 DefineIntegralReduction[name_String,spec_Association] := (
   AssociateTo[$integralReductionDeclarations,name->Join[<|"Input"->Association|>,spec]];
-  IntegralReductionDefinition[name]);
+  Null);
 
 integralCompileReductionModules[] := (
   KeyValueMap[integralCompileReduction,$integralReductionDeclarations];
@@ -52,7 +54,7 @@ integralCompileReduction[name_String,spec_Association] := Module[
   scopes=DeleteDuplicates[integralNormalizeReductionStructure[spec["Input"],#]&/@scopes];
   priority=Lookup[spec,"Priority",100];
   contexts=Lookup[spec,"Context",<||>];
-  definition=Join[spec,<|"Name"->name,"Structure"->scopes,"Priority"->priority|>];
+  definition=KeyTake[spec,{"Prepare","When","Evaluate","Collection"}];
   If[KeyExistsQ[spec,"Rule"],
     AssociateTo[definition,"PreparedRule"->integralCompileReductionRule[name,spec["Rule"]]]];
   AssociateTo[$integralReductionModules,name->definition];
@@ -60,7 +62,7 @@ integralCompileReduction[name_String,spec_Association] := Module[
   AssociateTo[$integralReductionStructures,spec["Input"]->templates];
   KeyValueMap[If[!KeyExistsQ[$integralContextFields,#1],AssociateTo[$integralContextFields,#1->#2]]&,contexts];
   Scan[integralIndexReduction[name,spec["Input"],#,priority]&,scopes];
-  IntegralReductionDefinition[name]
+  Null
 ];
 
 (* The rule matches structure only; an explicit When predicate carries its
@@ -74,7 +76,7 @@ integralEvaluateReductionRule[IntegralReductionRuleMatch[_String,body_HoldComple
 integralModuleAdmission[name_String][input_,context_Association,origin_Association,target_Symbol] := Module[
   {definition,prepared,condition,work},
   definition=$integralReductionModules[name];
-  If[KeyExistsQ[definition,"Rule"],
+  If[KeyExistsQ[definition,"PreparedRule"],
     prepared=Replace[{input,context},definition["PreparedRule"]];
     If[!MatchQ[prepared,IntegralReductionRuleMatch[name,_HoldComplete]],Return[None]];
     If[KeyExistsQ[definition,"When"],

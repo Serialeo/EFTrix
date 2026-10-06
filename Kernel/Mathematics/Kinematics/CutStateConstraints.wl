@@ -33,8 +33,7 @@ cutStateProjectionExpression[
   {},
   {momentum},
   <|
-    "Space" -> space,
-    "ArgumentStructure" -> {"Linear"}
+    "Space" -> space
   |>
 ];
 

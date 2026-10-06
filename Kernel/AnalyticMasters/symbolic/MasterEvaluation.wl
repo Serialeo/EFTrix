@@ -95,8 +95,10 @@ ClearAll[
   ibpMasterEvaluationValues,ibpMasterPlanLog,
   ibpMapCanonicalEvaluation,ibpOrderMasterEvaluations];
 ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
-  data=HoldComplete[arguments]/.WolframAnalyticBackend[version_,configuration_Association]:>
-    WolframAnalyticBackend[version,KeyDrop[configuration,"LogDirectory"]];
+  data=HoldComplete[arguments]/.{
+    WolframAnalyticBackend[version_,configuration_Association]:>
+      WolframAnalyticBackend[version,KeyDrop[configuration,"LogDirectory"]],
+    IBPReductionResult[_,reduction_Association]:>KeyTake[reduction,{"Results","Masters"}]};
   (* Expose association keys syntactically, including inside held functions,
      without evaluating a method's body to obtain Keys. *)
   data=data/.Association->Inactive[Association];
@@ -126,7 +128,7 @@ ibpMapCanonicalEvaluation[value_FamilyIntegralEvaluation,from_List,to_List,
   data=value[[2]];
   FamilyIntegralEvaluation[{problem[[1]],integral},<|
     "ProblemID"->problem[[1]],"Integral"->integral,
-    "Expression"->(data["Expression"]/.rules),"Normalization"->requirements["Normalization"],
+    "Expression"->(data["Expression"]/.rules),
     "KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],
       data["KinematicConditions"]/.rules],
     "ConvergenceDomain"->(data["ConvergenceDomain"]/.rules),
@@ -149,7 +151,7 @@ ibpMasterEvaluationBase[originalItems_List] := ibpMasterPlanLog[originalItems,Mo
   masters=ibpRequiredMasters[#["Problem"],#["Reduction"]]&/@items;
   Do[Do[
     form=ibpIntegralCanonicalForm[items[[i,"Problem"]],master,items[[i,"Requirements","KinematicConditions"]]];
-    key=items[[i,"Requirements","Normalization"]]<>":"<>form["Key"];
+    key=form["Key"];
     AssociateTo[forms,{i,master}-><|"Key"->key,"Symbols"->form["Symbols"]|>];
     If[!KeyExistsQ[classes,key],AssociateTo[classes,key->{}]];
     classes[key]=Append[classes[key],{i,master}],{master,masters[[i]]}];
@@ -255,5 +257,5 @@ ibpMasterEvaluationItemResult[item_Association,masters_List,restored_List] := Mo
   remaining=Complement[masters,ibpMasterEvaluationIntegral/@evaluations];
   If[remaining==={},evaluations,MasterEvaluationRemainder[{problem[[1]],"IBPMasterEvaluationRemainder"},<|
     "Problem"->problem,"Reduction"->item["Reduction"],"Evaluations"->evaluations,"RemainingMasters"->remaining,
-    Sequence@@Normal@KeyTake[item["Requirements"],{"Normalization","KinematicConditions"}]|>]]
+    Sequence@@Normal@KeyTake[item["Requirements"],{"KinematicConditions"}]|>]]
 ];

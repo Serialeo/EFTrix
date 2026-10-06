@@ -1007,7 +1007,7 @@ materializeSourceOperatorInsertion[
     contributions,
     groups
   },
-  required = {"Position", "Operator"};
+  required = {"Operator"};
   missing = Select[required, ! KeyExistsQ[insertionData, #] &];
   If[missing =!= {},
     Return[Failure[

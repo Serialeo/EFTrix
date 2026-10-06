@@ -107,8 +107,7 @@ formCliffordContext[expression_] := Catch[Module[
         Switch[term["Kind"],
           "Metric", "d_(" <> StringRiffle[index /@ slots, ","] <> ")",
           "Outer", component[term["Left"], slots[[1]]] <> "*" <>
-            component[term["Right"], slots[[2]]],
-          _, fail["FORMCliffordProjectorTermUnsupported", <|"Term" -> term|>]] <>
+            component[term["Right"], slots[[2]]]] <>
         ")"], terms], "+"] <> ")"
   ];
   (* Materialize source-ordered subwords from children to parents. Each
@@ -216,7 +215,7 @@ formCliffordContext[expression_] := Catch[Module[
     pairRules, {"id " <> dim <> "=efrat(" <> dim <> ",1);"}, vectorRules, metricRules,
     {".sort", "PolyRatFun efrat;", "Multiply efrat(1,1);", ".sort",
       "#write \"EFTrixFORMBEGIN:%E:EFTrixFORMEND\",EFTrixExpression", ".end", ""}], "\n"];
-  <|"Script" -> script, "Atoms" -> atoms, "TraceCount" -> traceCount|>
+  <|"Script" -> script, "Atoms" -> atoms|>
 ], algebraFailureTag];
 
 (* Execution and the arithmetic stream parser are shared with exact algebra. *)
@@ -224,9 +223,7 @@ formCliffordExecute[context_Association,backend_FORMBackend] :=
   formExecuteExpression[context["Script"],backend,
     Function[read,formParseExactArithmetic[read,context]]];
 
-formReduceClosedCliffordNetwork[expression_, backend_FORMBackend] := Module[{validation, context},
-  validation = formBackendValidation[backend];
-  If[FailureQ[validation], Return[validation]];
+formReduceClosedCliffordNetwork[expression_, backend_FORMBackend] := Module[{context},
   context = formCliffordContext[expression];
   If[FailureQ[context], Return[context]];
   formCliffordExecute[context, backend]

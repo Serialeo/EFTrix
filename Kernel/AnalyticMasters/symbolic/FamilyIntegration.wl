@@ -90,7 +90,7 @@ ClearAll[ibpFamilyVariables,ibpFamilyWeights,ibpFamilyScaling,ibpFamilyScalarGeo
 
 ibpFamilyWeights[problem_IBPProblem,parameters_List] := Module[
   {data=problem[[2]],momenta,declared,unknown,weights,degrees,all,eqs={},euler,coefficientEquations,
-   solution,values,rule,p,i},
+   solution,values,rule,i},
   momenta=Join[data["LoopMomenta"],data["ExternalMomenta"]];
   declared=Association[Normal[Lookup[data,"KinematicInvariantDimensions",<||>]]];
   declared=Join[AssociationThread[data["LoopMomenta"],ConstantArray[1,Length[data["LoopMomenta"]]]],declared];
@@ -116,22 +116,14 @@ ibpFamilyWeights[problem_IBPProblem,parameters_List] := Module[
 ];
 
 ibpFamilyVariables[problem_IBPProblem] := Module[
-  {data=problem[[2]],momenta,observables,parameters,jacobian,independent={},invariants={},rank=0,rows,
-   dimensions,selected,i},
+  {data=problem[[2]],momenta,observables,parameters,dimensions},
   momenta=Join[data["LoopMomenta"],data["ExternalMomenta"]];
   observables=DeleteDuplicates@Join[Last/@data["ScalarProducts"],Flatten[
     Last/@CoefficientRules[Expand[#],momenta]&/@data["Propagators"]]];
   parameters=Select[data["Parameters"],!FreeQ[observables,#] &&
     FreeQ[{data["Dimension"],Values[data["SymbolicIBP"]]},#]&];
-  jacobian=Outer[D,observables,parameters];
-  Do[selected=Append[independent,i];
-    If[MatrixRank[jacobian[[All,selected]]]>rank,independent=selected;rank++],{i,Length[parameters]}];
-  rows={};rank=0;
-  Do[If[MatrixRank[Append[rows,jacobian[[i]]]]>rank,AppendTo[invariants,i];AppendTo[rows,jacobian[[i]]];rank++],
-    {i,Length[observables]}];
   dimensions=ibpFamilyWeights[problem,parameters];
-  <|"Parameters"->parameters,"IndependentParameters"->parameters[[independent]],
-    "IndependentInvariants"->observables[[invariants]],"CoefficientCoordinates"->observables,
+  <|"Parameters"->parameters,
     "MassDimensions"->KeyTake[dimensions,parameters],
     "MomentumDimensions"->KeyTake[dimensions,momenta]|>
 ];
@@ -293,7 +285,7 @@ ibpFamilyScalarGeometry[problem_IBPProblem,conditions_,active_List] := Module[
     FreeQ[massSquared,Alternatives@@Join[loops,external]] &&
       TrueQ[Simplify[massSquared>=0,Assumptions->conditions]]]];
   support=If[causal,HeavisideTheta[s],1];
-  <|"Coordinates"->z,"CutPositions"->Range[Length[cut]],"CutIndices"->cut,
+  <|"Coordinates"->z,"CutIndices"->cut,
     "Propagators"->AssociationThread[active,Together[polynomials/.inverse]],"EnergyProjections"->energy,
     "Measure"->measure,"GramSupport"->(Times@@(HeavisideTheta/@minor)),
     "Conditions"->domain,"ReferenceMomentum"->reference,"FutureReference"->referenceIsSum,
@@ -399,25 +391,22 @@ ibpFamilyIntegralInputData[problem_IBPProblem,integral_FamilyIntegral,
    backend; batch members retain their own support and continuation domain. *)
 ibpFamilyIntegralValue[problem_IBPProblem,integral_FamilyIntegral,
     requirements_Association,data_Association,value_] := Module[
-  {normalization,expression,scalar=value,condition=True,baseConditions},
+  {expression,scalar=value,condition=True,baseConditions},
   If[scalar===None || FailureQ[scalar],Return[scalar]];
   baseConditions=Lookup[data,"KinematicConditions",requirements["KinematicConditions"]];
   If[!ListQ[data["Support"]],
     {scalar,condition}=analyticConditionalData[scalar];
     condition=Block[{$Assumptions=True},Simplify[analyticDomainCondition[condition],Assumptions->
-      (And@@baseConditions&&data["ConvergenceDomain"])]];
-    If[condition===False,Return[Failure["InconsistentFamilyValueDomain",<||>]]]];
-  normalization=If[requirements["Normalization"]==="MinkowskiDMeasure",1,
-    (I Pi^(problem[[2,"Dimension"]]/2))^-Length[problem[[2,"LoopMomenta"]]]];
+      (And@@baseConditions&&data["ConvergenceDomain"])]]];
   If[ListQ[data["Support"]],
-    If[!ListQ[scalar] || Length[scalar]=!=Length[data["Support"]] || MemberQ[scalar,None],Return[None]];
+    If[MemberQ[scalar,None],Return[None]];
     expression=Total[MapThread[Function[{v,s},With[{pair=analyticConditionalData[v]},
-      ConditionalExpression[Apply[Times,{normalization data["Prefactor"] pair[[1]],s}],pair[[2]]]]],{scalar,data["Support"]}]],
-    expression=normalization data["Prefactor"] scalar;
+      ConditionalExpression[Apply[Times,{data["Prefactor"] pair[[1]],s}],pair[[2]]]]],{scalar,data["Support"]}]],
+    expression=data["Prefactor"] scalar;
     If[data["Support"]=!=None,expression=Apply[Times,{expression,data["Support"]}]]];
   FamilyIntegralEvaluation[{problem[[1]],integral},<|
     "ProblemID"->problem[[1]],"Integral"->integral,
-    "Expression"->expression,"Normalization"->requirements["Normalization"],
+    "Expression"->expression,
     "KinematicConditions"->DeleteDuplicates@Join[baseConditions,analyticConditionList[condition]],
     "ConvergenceDomain"->data["ConvergenceDomain"],"AnalyticContinuation"->data["AnalyticContinuation"]|>]
 ];

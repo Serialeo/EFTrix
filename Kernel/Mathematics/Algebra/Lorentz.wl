@@ -13,7 +13,7 @@ ClearAll[
   lorentzPolarizationProjectorChainContraction,
   lorentzPolarizationProjectorPairContraction,
   lorentzPolarizationProjectorStep,
-  lorentzValidateWires, lorentzReduceMonomial,
+  lorentzReducePrepared, lorentzReduceMonomial,
   lorentzPrepareExpression, lorentzAlgebraRelevantQ, lorentzReduceExpression
 ];
 
@@ -109,17 +109,6 @@ lorentzScalarProductValue[space_, left_, right_] := Module[{l, r},
   canonicalizeIRSum[Flatten[Table[
     canonicalizeIRProduct[{lt[[1]], rt[[1]], lorentzBasisProduct[space, lt[[2]], rt[[2]]]}],
     {lt, l}, {rt, r}], 1]]
-];
-
-lorentzValidateWires[factors_List] := Module[{groups},
-  groups = GatherBy[Select[algebraIndices[factors],
-    algebraSpaceKind[#[[2]]] === "Bilinear" &], algebraIndexKey];
-  If[AnyTrue[groups, Length[#] > 2 &],
-    algebraFail["AmbiguousLorentzIndexMultiplicity",
-      <|"Indices" -> Select[groups, Length[#] > 2 &]|>]];
-  If[AnyTrue[groups, Length[#] === 2 && ! algebraIndexPairQ @@ # &],
-    algebraFail["LorentzIndexVarianceMismatch", <|"Indices" -> groups|>]];
-  True
 ];
 
 lorentzMetricStep[factors_List] := Catch[Module[{space, next},
@@ -274,11 +263,6 @@ lorentzPolarizationProjectorAppliedVectorTerms[
   external_,
   sharedSlot_Integer
 ] := Module[{space, terms},
-  If[! MemberQ[{1, 2}, sharedSlot],
-    algebraFail["InvalidPolarizationProjectorSharedSlot", <|
-      "SharedSlot" -> sharedSlot
-    |>]
-  ];
   space = data["Space"];
   terms = lorentzPolarizationProjectorTerms[data];
   Map[
@@ -301,9 +285,7 @@ lorentzPolarizationProjectorAppliedVectorTerms[
               lorentzScalarProduct[space, term["Left"], external]
             }],
             term["Right"]
-          },
-        True,
-          algebraFail["InvalidPolarizationProjectorTerm", <|"Term" -> term|>]
+          }
       ]
     ],
     terms
@@ -377,11 +359,7 @@ lorentzPolarizationProjectorPairContraction[
         canonicalizeIRProduct[{
           lorentzScalarProduct[space, left["Left"], right["Left"]],
           lorentzScalarProduct[space, left["Right"], right["Right"]]
-        }],
-      True,
-        algebraFail["InvalidPolarizationProjectorTerm", <|
-          "Terms" -> {left, right}
-        |>]
+        }]
     ]
   }];
   canonicalizeIRSum[Flatten[
@@ -566,20 +544,18 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
 
 lorentzReduceMonomial[factors_List] := Module[{current, next, expanded},
   current = flattenIRProductFactors[factors];
+  expanded = algebraProductTermsSelective[current, lorentzAlgebraRelevantQ];
+  If[! SameQ[expanded, {current}],
+    Return[canonicalizeIRSum[lorentzReduceMonomial /@ expanded], Module]];
   While[True,
-    (* A distributed outer alternative may still contain a factored indexed
-       sum. Its index occurrences are alternatives, not simultaneous wires.
-       Open only such sums before monomial validation; scalar spectators stay
-       factored. Repeat after contractions that expose another product/sum. *)
-    expanded = algebraProductTermsSelective[current, lorentzAlgebraRelevantQ];
-    If[! SameQ[expanded, {current}],
-      Return[canonicalizeIRSum[lorentzReduceMonomial /@ expanded], Module]];
-    lorentzValidateWires[current];
     next = lorentzMetricStep[current];
     If[SameQ[next, current], next = lorentzPolarizationProjectorStep[current]];
     If[SameQ[next, current], next = lorentzVectorPairStep[current]];
     If[SameQ[next, current], Break[]];
-    current = flattenIRProductFactors[next]
+    current = flattenIRProductFactors[next];
+    expanded = algebraProductTermsSelective[current, lorentzAlgebraRelevantQ];
+    If[! SameQ[expanded, {current}],
+      Return[canonicalizeIRSum[lorentzReduceMonomial /@ expanded], Module]]
   ];
   canonicalizeIRProduct[current]
 ];
@@ -629,12 +605,11 @@ lorentzReduceExpression[e_] := algebraMapChildren[lorentzReduceExpression, e];
    Memoize only during this one reduction, keeping the full exact arguments
    as the key. Block restores the uncached definition on success, Failure or
    abort; no global memo table, cross-call state or persistent data is kept. *)
-ReduceLorentzAlgebraIR[expression_] := Block[{lorentzScalarProduct},
+lorentzReducePrepared[expression_] := Block[{lorentzScalarProduct},
   lorentzScalarProduct[space_, left_, right_] :=
     lorentzScalarProduct[space, left, right] =
       lorentzScalarProductValue[space, left, right];
-  Catch[Module[{current, next},
-  current = algebraCheck[resolveAlgebraIRBindings[expression]];
+  Module[{current=expression,next},
   While[True,
     next = lorentzReduceExpression[lorentzPrepareExpression[current]];
     next = canonicalizeIR[next];
@@ -642,5 +617,11 @@ ReduceLorentzAlgebraIR[expression_] := Block[{lorentzScalarProduct},
     current = next
   ];
   next
-  ], algebraFailureTag]
+  ]
 ];
+
+ReduceLorentzAlgebraIR[expression_] := Catch[Module[{prepared},
+  prepared=algebraCheck[resolveAlgebraIRBindings[expression]];
+  algebraIndexSignature[prepared];
+  lorentzReducePrepared[prepared]
+],algebraFailureTag];

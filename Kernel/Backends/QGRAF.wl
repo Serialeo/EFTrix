@@ -140,7 +140,7 @@ qgraf4RenderMachineStyle[] := StringJoin[
   "<prologue>\n",
   "EFTrixQGRAF4|4.0\n",
   "<diagram>\n",
-  "DIAGRAM|<diagram_index>|<sign>1|<symmetry_factor>\n",
+  "DIAGRAM|<diagram_index>|<symmetry_factor>\n",
   "<vertex_loop>",
   "VERTEX|<vertex_index>|[v]\n",
   "<end>",
@@ -315,15 +315,13 @@ qgraf4ParsePropagator[jobData_Association, line_String] := Module[
 qgraf4ParseDiagramBlock[
   QGRAF4Job[jobID_, jobData_Association], block_List
 ] := Module[
-  {header, diagramNumber, rawSign, combinatorialFactor, vertices = {},
+  {header, diagramNumber, combinatorialFactor, vertices = {},
    propagators = {}, parsed, failure},
-  header = qgraf4RequireParts[First[block], 3, "DIAGRAM"];
+  header = qgraf4RequireParts[First[block], 2, "DIAGRAM"];
   If[FailureQ[header], Return[header]];
   diagramNumber = qgraf4ParseUnsignedInteger[header[[1]]];
   If[FailureQ[diagramNumber], Return[diagramNumber]];
-  rawSign = qgraf4ParseRational[header[[2]]];
-  If[FailureQ[rawSign], Return[rawSign]];
-  combinatorialFactor = qgraf4ParseRational[header[[3]]];
+  combinatorialFactor = qgraf4ParseRational[header[[2]]];
   If[FailureQ[combinatorialFactor], Return[combinatorialFactor]];
   failure = Catch[Do[
     Which[
@@ -342,7 +340,6 @@ qgraf4ParseDiagramBlock[
     ], {line, Rest[block]}], qgraf4DiagramFailureTag];
   If[FailureQ[failure], Return[failure]];
   QGRAFDiagramRecord[{jobID, diagramNumber}, <|
-    "RawSign" -> rawSign,
     "CombinatorialFactor" -> combinatorialFactor,
     "Vertices" -> vertices,
     "Propagators" -> propagators|>]

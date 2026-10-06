@@ -6,6 +6,7 @@ ClearAll[reportKey,reportPresentation,reportDeclarations,
   reportInitialize,reportRegister,reportName,reportLocalName,reportTeX,
   reportFactors,reportProduct,reportSum,reportBoundary,reportFunction,reportHypergeometric,reportAppell,reportAffineScalar,
   reportMath,reportDisplay,reportHTMLTable,reportDocument,reportNavigation,reportSource,
+  reportPart,reportAbbreviate,reportBoundedTeX,reportPartFunctions,reportPartsHTML,
   reportConventions,reportFieldPresentation,reportField,reportFieldLegend,
   reportDomain,reportDifferential,reportVectorFactor,reportScalarProduct,reportLinkQ];
 (* Explicit report links may be relative paths or use an allowed URI scheme. *)
@@ -45,11 +46,9 @@ reportRegister[expression_,p_Association] := Module[{key=reportKey[expression],p
     Throw[Failure["ConflictingDeclaredNotation",<||>],reportTag]];
   AssociateTo[$reportNames,key->p]
 ];
-reportInitialize[d_Association,context_Association] := Module[{objects,p},
+reportInitialize[d_Association] := Module[{objects=d["Parameters"],p},
   $reportNames=<||>;$reportLocalNames=<||>;$reportLocalCounts=<||>;$reportUsed={};
   Scan[reportRegister[#["Expression"],KeyDrop[#,"Expression"]]&,d["Symbols"]];
-  objects=DeleteDuplicates@Join[d["Parameters"],
-    Cases[context,_IRScalarParameter|_IRExternalVector,Infinity]];
   $reportParameters=objects;
   Do[p=reportPresentation[obj];
     If[p=!=<||>,reportRegister[Which[AssociationQ[obj],obj["Expression"],Head[obj]===IRScalarParameter,obj[[2,"Expression",1]],True,obj],p]],
@@ -69,6 +68,36 @@ reportLocalName[x_,base_String] := Module[{key=reportKey[x],n},
   $reportLocalNames[key]
 ];
 reportMath[s_String] := "\\("<>graphReportEscape[s]<>"\\)";
+
+(* A report shows an expression in full up to a size budget. A larger
+   expression keeps its integrals, domains, measures and visible factors;
+   every remaining part above the budget is named E_k and summarized after
+   the formula by its additive terms, functions and size. The stage data
+   keep the complete expression; nothing is evaluated or simplified here. *)
+$reportExpressionBudget=600;
+$reportParts={};
+reportPart /: reportTeX[reportPart[k_Integer]] := "\\mathcal E_{"<>ToString[k]<>"}";
+reportAbbreviate[expression_] := Module[{walk},
+  walk[e_] := Which[
+    LeafCount[e]<=$reportExpressionBudget,e,
+    Head[e]===ScalarIntegral,ScalarIntegral[e[[1]],Replace[e[[2]],d_List:>walk/@d,{1}],walk[e[[3]]],e[[4]]],
+    Head[e]===ConditionalExpression,ConditionalExpression[walk[e[[1]]],walk[e[[2]]]],
+    Head[e]===Times,walk/@e,
+    True,AppendTo[$reportParts,e];reportPart[Length[$reportParts]]];
+  walk[expression]];
+reportBoundedTeX[expression_] := reportTeX[reportAbbreviate[expression]];
+reportPartFunctions[part_] := StringRiffle[KeyValueMap[#1<>If[#2>1," \[Times] "<>ToString[#2],""]&,
+  Counts[Cases[part,f_[___]/;Head[f]===Symbol && !MemberQ[{Plus,Times,Power,List,Rule,And,Or,Not,
+      Equal,Unequal,Less,LessEqual,Greater,GreaterEqual,Inequality,Element,Dot,Indexed,Complex,Rational},f] &&
+    (Context[f]=!="System`" || MemberQ[Attributes[f],NumericFunction]):>SymbolName[f],{0,Infinity},Heads->False]]],", "];
+(* The parts named since the last call, as a table; the list is then reset. *)
+reportPartsHTML[] := With[{parts=$reportParts},$reportParts={};
+  If[parts==={},"","<details><summary>"<>ToString[Length[parts]]<>
+    " abbreviated part(s); the complete expression is in the stage data</summary>"<>
+    reportHTMLTable[{"Part","Additive terms","Functions","Leaf count"},
+      MapIndexed[{reportMath["\\mathcal E_{"<>ToString[First[#2]]<>"}"],
+        ToString[If[Head[#1]===Plus,Length[#1],1]],graphReportEscape[reportPartFunctions[#1]],
+        ToString[LeafCount[#1]]}&,parts]]<>"</details>"]];
 reportDisplay[s_String] := "<div class='formula'>\\["<>graphReportEscape[s]<>"\\]</div>";
 reportHTMLTable[headers_List,rows_List] := "<table><thead><tr>"<>
   StringJoin[("<th>"<>graphReportEscape[#]<>"</th>")&/@headers]<>"</tr></thead><tbody>"<>
@@ -100,7 +129,7 @@ reportFactors[IRSum[x_List]] := Module[{terms=DeleteCases[x,0|IRScalar[0]|
     IRPower[IRScalar[0],IRScalar[_Integer?Positive]]]},
   If[Length[terms]===1,reportFactors[First[terms]],{IRSum[terms]}]];
 reportFactors[x_] := {x};
-reportProduct[x_List] := Module[{factors=Flatten[reportFactors/@x,1],n={},d={},sign=1,b,e,part,coefficient},
+reportProduct[x_List] := Module[{factors=Flatten[reportFactors/@x,1],n={},d={},sign=1,b,e,coefficient},
   coefficient=Times@@Select[factors,MatchQ[#,_Integer|_Rational]&];
   factors=Select[factors,!MatchQ[#,_Integer|_Rational]&];
   If[coefficient===0,Return["0"]];
@@ -334,7 +363,7 @@ reportSource[d_Association] := Module[{s=d["Source"],model=d["Model"]},
     StringJoin[reportDisplay/@Lookup[s,"Definitions",{}]]<>
     reportDisplay["x_T="<>reportTeX[d["Positions"]["T"]]<>",\\qquad x_{\\bar T}="<>reportTeX[d["Positions"]["AntiT"]]]
 ];
-reportConventions[d_Association,context_Association] := Module[{geometry={},rows,frame,p,key,assumptions,objects},
+reportConventions[d_Association] := Module[{geometry={},rows,p,assumptions,objects},
   Do[
     If[AssociationQ[space],
       Scan[AppendTo[geometry,reportTeX[First[#]]<>"="<>reportTeX[Last[#]]]&,space["GramRules"]];
@@ -347,10 +376,6 @@ reportConventions[d_Association,context_Association] := Module[{geometry={},rows
       If[Lookup[algebraSpaceData[space],"EuclideanNormFactor",None]===IRScalar[-1],
         AppendTo[geometry,"|v_\\perp|_{\\mathrm E}^{2}=-v_\\perp^{2}"]]]],
     {space,d["Spaces"]}];
-  frame=Lookup[context,"LightConeFrame",<||>];
-  If[AssociationQ[frame] && ContainsAll[Keys[frame],{"ProjectionDirection","ConjugateDirection","Normalization"}],
-    AppendTo[geometry,"k^+="<>reportTeX[frame["ProjectionDirection"]]<>"\\!\\cdot k,\\qquad k^-="<>
-      reportTeX[frame["ConjugateDirection"]]<>"\\!\\cdot k"]];
   objects=Association[Map[Function[obj,If[AssociationQ[obj],reportKey[obj["Expression"]]->obj,
     reportKey[If[Head[obj]===IRScalarParameter,obj[[2,"Expression",1]],obj]]->Last[obj]]],$reportParameters]];
   (* Geometry and source formula rendering mark shared symbols as used before

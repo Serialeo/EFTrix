@@ -14,23 +14,11 @@ KampeDeFeriet[{{a_},{b1_},{b2_}},{{c_},{},{}},x_,y_] /;
       SameQ[x,y] || SameQ[x,0] || SameQ[x,1] || SameQ[y,0] || SameQ[y,1] ||
       AllTrue[{a,b1,b2,c,x,y},NumericQ] := AppellF1[a,b1,b2,c,x,y];
 
-(* Closed functions remain mathematical values during structural source
-   transformations. Convert under HoldComplete, before extracting a large
-   density can invoke System Appell simplification. No parameter, argument,
-   convergence condition or continuation record is changed. *)
-ClearAll[analyticFunctionForm,analyticFunctionKey];
-analyticFunctionForm[held_HoldComplete] := Module[
-  {head=executionSymbol["closedAppell"],value},
-  value=held/.AppellF1->head;
-  With[{tag=head},value=FixedPoint[Function[expression,
-    expression/.HoldPattern[tag[a_,b1_,b2_,c_,x_,y_]]:>
-      KampeDeFeriet[{{a},{b1},{b2}},{{c},{},{}},x,y]],value]];
-  ReleaseHold[value/.head->AppellF1]
-];
-
-(* Collection identities use one held representation of this same function.
-   This never releases the native Appell head for evaluation and never changes
-   the saved result; structural optimization cannot make a completed item new. *)
+(* Collection identities use one held representation of the Appell F1
+   specialization above. This never releases the native Appell head for
+   evaluation and never changes the saved result; structural optimization
+   cannot make a completed item new. *)
+ClearAll[analyticFunctionKey];
 analyticFunctionKey[held_HoldComplete] := Module[
   {head=executionSymbol["closedAppellKey"],value},
   With[{tag=head},SetAttributes[tag,HoldAllComplete]];

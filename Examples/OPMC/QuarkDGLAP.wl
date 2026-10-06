@@ -11,7 +11,9 @@
    written to Stages/Order<order>/ unless supplied. Each invocation replaces
    its output directory; assembly and resume inputs are read first. --resume
    continues from the latest stage of a stage directory and the completed
-   items of its unfinished round. *)
+   items of its unfinished round. The calculation ends with 05-masters.wxf,
+   the grouped outer integrals of evaluated masters, whose integration
+   belongs to the user. *)
 
 Needs["EFTrix`"];
 Needs["EFTrix`Physics`SCETII`"];
@@ -19,7 +21,6 @@ Needs["EFTrix`Physics`SCETII`"];
 ClearAll[
   OPMCHardScale,
   OPMCImpactParameter,
-  OPMCSquaredImpactParameter,
   OPMCQuarkDGLAPDetector
 ];
 
@@ -38,26 +39,10 @@ OPMCImpactParameter = ValidateIRExternalVector@IRExternalVector[
   "OPMC.b",
   SCETIITransverseSpace,
   <|
-    "GeometricRole" -> "Position",
     "Domain" -> Reals,
     "MassDimension" -> -1,
     "Presentation" -> <|
       "TeX" -> "b_\\perp", "Name" -> "Transverse impact parameter"
-    |>
-  |>
-];
-
-OPMCSquaredImpactParameter = ValidateIRScalarParameter@IRScalarParameter[
-  "OPMC.bSquared",
-  <|
-    "Expression" -> IRScalar[bSquared],
-    "Domain" -> Reals,
-    "Assumptions" -> {bSquared > 0},
-    "MassDimension" -> -2,
-    "Presentation" -> <|
-      "TeX" -> "b_T^2",
-      "Name" -> "Squared transverse impact parameter",
-      "Definitions" -> {"b_T^2=-b_\\perp^2"}
     |>
   |>
 ];
@@ -155,7 +140,6 @@ OPMCQuarkDGLAPSourceContract = SourceContract["OPMC.CurrentSoft", <|
       <|"AlgebraRole" -> "Slash", "AlgebraSpace" -> SCETIIDiracSpace,
         "MatrixSlots" -> {1, 2}, "VectorArgument" -> 1|>]
   }],
-  "Kinematics" -> <|"TransverseRelations" -> {}|>,
   "StatisticsConvention" -> StatisticsConvention["CurrentSoftVacuum", <|
     "BranchOrder" -> {"AntiT", "T"}, "ExternalSourceOrder" -> {"T", "AntiT"},
     "PairingCrossingFactor" -> -1|>],
@@ -209,7 +193,7 @@ OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := CalculationRequest[
   "OPMC.QuarkDGLAP.Bare",
   <|
     "LoopOrder" -> order,
-    "Goal" -> "AnalyticValue",
+    "Goal" -> "OuterIntegrals",
     "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
     "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator}
   |>
@@ -359,7 +343,7 @@ Module[
     If[Length[arguments]<2,Print["--resume requires a stage directory"];Exit[64]];
     input=ReadBareCalculationStages[ExpandFileName[arguments[[2]]]];
     If[FailureQ[input],Print[input];Exit[1]];
-    If[Head[input]===BareMatrixElementResult,Print["The stage directory holds a completed Bare result"];Exit[0]];
+    If[Head[input]===BareOuterIntegralResult,Print["The stage directory holds the completed outer integral groups"];Exit[0]];
     order=If[Head[input]===GraphGenerationResult,
       input[[1,"Problem",2,"CalculationSpecification",2,"LoopOrder"]],input[[1,"Request","LoopOrder"]]];
     arguments=Prepend[Drop[arguments,2],ToString[order]],
@@ -390,8 +374,7 @@ Module[
       "IBPBackend" -> KiraBackend["3.1", <|
         "Executable" -> executables["Kira"],
         "FermatExecutable" -> executables["Fermat"],
-        "JobDirectory" -> kiraDirectory, "Parallel" -> 1,
-        "FireFlyRevision" -> "kira-3.1-subproject"|>],
+        "JobDirectory" -> kiraDirectory, "Parallel" -> 1|>],
       "AnalyticBackend" -> WolframAnalyticBackend[ToString[$VersionNumber, InputForm], <|
         "WolframKernel" -> executables["WolframKernel"],
         "JobDirectory" -> analyticDirectory,
@@ -419,7 +402,7 @@ Module[
         Scan[Print["  ", #["Stage"], "  ", #["Sources"], "  ", #["Kind"], "  ", #["Method"], ": ",
           #["Failure"], "  (", #["File"], ")"] &, failure[[2, "Failures"]]],
       Head[input] === GraphGenerationResult,
-        summary = BareCalculationFailureSummary[failure, input] /.
+        summary = BareCalculationFailureSummary[failure] /.
           IRAlgebraSpace[name_] :> name;
         Print["Failure chain: ", summary["Chain"]];
         Scan[Print["Cut ", #["CutIndex"], " (QGRAF diagram ", #["QGRAFDiagramNumber"], "): ",
@@ -437,7 +420,9 @@ Module[
       Print["Master catalog by loop count: ",
         GroupBy[summary["Families"],Length[#["Problem"][[2,"LoopMomenta"]]]&,
           <|"Families"->Length[#],"NetMasterEntries"->Total[Length/@Lookup[#,"Masters"]]|>&]],
-      Print["Analytic bare matrix element completed"]]
+      Print["Outer integral groups: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"],
+        "  analytic values: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Value"],
+        "  (",FileNameJoin[{stageDirectory,"05-masters.wxf"}],")"]]
   ]
 ]
   ]

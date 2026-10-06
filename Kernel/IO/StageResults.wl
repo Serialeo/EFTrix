@@ -1,3 +1,6 @@
+(* Stage-file encoding, filesystem operations and explicit stage handoffs. *)
+
+(* Shared file operations and mathematical encoding *)
 (* Explicit stage-file I/O only. No default path, discovery or cache lookup. *)
 ClearAll[stageWriteFile,stageWriteResult,stageReadResult];
 
@@ -114,3 +117,53 @@ stageReadResult[path_String,tag_String] := Module[{result},
   result=Quiet@Check[Import[path,"WXF"],$Failed];
   If[result===$Failed,Failure[tag<>"ReadFailed",<|"Path"->path|>],stageDecode[result]]
 ];
+
+(* Graph-stage handoff *)
+(* Explicit graph-stage data handoff; shared file mechanics live in StageResults. *)
+ClearAll[WriteGraphGenerationResult,ReadGraphGenerationResult];
+WriteGraphGenerationResult[path_String,result_GraphGenerationResult] :=
+  stageWriteResult[path,result];
+WriteGraphGenerationResult[___] := Failure["ExplicitPathAndGraphGenerationResultRequired",<||>];
+ReadGraphGenerationResult[path_String] :=
+  stageReadResult[path,"GraphGeneration"];
+ReadGraphGenerationResult[___] := Failure["ExplicitGraphGenerationPathRequired",<||>];
+
+(* Assembly-stage handoff *)
+(* Explicit paths only; no discovery, checkpoint state or stored answers. *)
+ClearAll[WriteBareIntegralAssemblyResult,ReadBareIntegralAssemblyResult];
+WriteBareIntegralAssemblyResult[path_String,result_BareIntegralAssemblyResult] :=
+  stageWriteResult[path,result];
+WriteBareIntegralAssemblyResult[___] := Failure["ExplicitPathAndBareIntegralAssemblyResultRequired",<||>];
+ReadBareIntegralAssemblyResult[path_String] :=
+  stageReadResult[path,"BareIntegralAssembly"];
+ReadBareIntegralAssemblyResult[___] := Failure["ExplicitBareIntegralAssemblyPathRequired",<||>];
+
+(* Family-stage handoff *)
+(* Explicit family-stage handoff; no discovery, cache lookup or reduction. *)
+ClearAll[WriteBareIntegralFamilyInventoryResult,ReadBareIntegralFamilyInventoryResult];
+WriteBareIntegralFamilyInventoryResult[path_String,result_BareIntegralFamilyInventoryResult] :=
+  stageWriteResult[path,result];
+WriteBareIntegralFamilyInventoryResult[___] := Failure["ExplicitPathAndBareIntegralFamilyInventoryResultRequired",<||>];
+ReadBareIntegralFamilyInventoryResult[path_String] :=
+  stageReadResult[path,"BareIntegralFamilyInventory"];
+ReadBareIntegralFamilyInventoryResult[___] := Failure["ExplicitBareIntegralFamilyInventoryPathRequired",<||>];
+
+(* Reduction-stage handoff *)
+(* Explicit stage handoff, using the current source contract. *)
+ClearAll[WriteBareIntegralReductionResult,ReadBareIntegralReductionResult];
+WriteBareIntegralReductionResult[path_String,result_BareIntegralReductionResult] :=
+  stageWriteResult[path,result];
+WriteBareIntegralReductionResult[___] := Failure["ExplicitPathAndBareIntegralReductionResultRequired",<||>];
+ReadBareIntegralReductionResult[path_String] :=
+  stageReadResult[path,"BareIntegralReduction"];
+ReadBareIntegralReductionResult[___] := Failure["ExplicitBareIntegralReductionPathRequired",<||>];
+
+(* Final outer-integral handoff *)
+(* Explicit final-stage delivery without evaluation or re-validation. *)
+ClearAll[WriteBareOuterIntegralResult,ReadBareOuterIntegralResult];
+WriteBareOuterIntegralResult[path_String,result_BareOuterIntegralResult] :=
+  stageWriteResult[path,result];
+WriteBareOuterIntegralResult[___] := Failure["ExplicitPathAndBareOuterIntegralResultRequired",<||>];
+ReadBareOuterIntegralResult[path_String] :=
+  stageReadResult[path,"BareOuterIntegral"];
+ReadBareOuterIntegralResult[___] := Failure["ExplicitBareOuterIntegralPathRequired",<||>];

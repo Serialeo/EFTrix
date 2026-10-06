@@ -34,9 +34,8 @@ DefineIntegralReduction["IBPReduction", <|
 ibpReductionItemMembers[context_Association] :=
   Map[DeleteDuplicates[#["InputIndex"]&/@#["Members"]]&,context["Classes"]];
 
-(* Keep symbolic propagator powers in the family when that representation is
-   supported. If it is not, introduce their scalar projections before asking
-   another integration method to act. *)
+(* Project the mathematical integral onto polynomial families and choose a
+   backend that consumes their actual representation. *)
 ibpReductionPrepare[input_Association,context_Association] := Module[{projection,backends,mathematical},
   mathematical=ibpNativeProjection[input];
   If[mathematical===None||FailureQ[mathematical],Return[mathematical]];
@@ -86,7 +85,7 @@ ibpReductionPrepareCollection[prepared_List] := Module[{invariants,inventory,cla
    already a master receives its identity rule. Keep precisely the masters
    used by these rules, so unrelated unsolved integrals do not block a source. *)
 ibpReductionResultForProblem[problem_IBPProblem, rules_List,
-    masters_List, backend_Association] := Module[
+    masters_List] := Module[
   {index, selected, used},
   index = Association[Join[(# -> #) & /@ masters, rules]];
   selected = Map[Function[target, target -> index[target]],
@@ -95,9 +94,7 @@ ibpReductionResultForProblem[problem_IBPProblem, rules_List,
   used = Select[masters, MemberQ[used, #] &];
   IBPReductionResult[
     StringRiffle[ToString /@ Flatten[{problem[[1]]}], "-"], <|
-      "ProblemID" -> problem[[1]],
-      "Results" -> selected, "Masters" -> used,
-      "Backend" -> backend|>]
+      "Results" -> selected, "Masters" -> used|>]
 ];
 
 ibpReductionEvaluateFamily[input_Association] := Module[{problem=input["Problem"],job,result},
@@ -130,7 +127,7 @@ ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
     rules=Normal@KeyTake[Association[entry["Reduction"][[2,"Results"]]],member["MappingToRepresentative"]["MappedTargets"]];
     rules=ibpFamilySourceBackMap[rules,member,entry]/.data["InverseInvariantRules"];
     masters=ibpFamilySourceBackMap[entry["Reduction"][[2,"Masters"]],member,entry];
-    red=ibpReductionResultForProblem[problem,rules,masters,entry["Reduction"][[2,"Backend"]]];
+    red=ibpReductionResultForProblem[problem,rules,masters];
     reductions[[member["ProjectionProblemIndex"]]]=red,
     {entry,data["Entries"]}];
   {projection,pairs}=ibpSourceNetProjection[prepared["Projection"],reductions];

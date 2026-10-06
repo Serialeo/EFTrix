@@ -34,16 +34,11 @@ neatIBPBackendValidation[
     "JobDirectory",
     "MathKernelLimit",
     "ThreadLimit",
-    "FiniteFieldModulus",
-    "KiraVersion",
-    "FireFlyRevision",
-    "SingularVersion",
-    "SpaSMRevision"
+    "FiniteFieldModulus"
   };
   stringKeys = {
     "PackageRoot", "SingularExecutable", "SpaSMLibrary",
-    "KiraExecutable", "FermatExecutable", "JobDirectory", "KiraVersion",
-    "FireFlyRevision", "SingularVersion", "SpaSMRevision"
+    "KiraExecutable", "FermatExecutable", "JobDirectory"
   };
   integerKeys = {"MathKernelLimit", "ThreadLimit", "FiniteFieldModulus"};
   missing = Select[required, ! KeyExistsQ[data, #] &];
@@ -357,11 +352,7 @@ RunNeatIBPReduction[
       masters=neatIBPParseExpression[mastersText,aliases,problem];
       mastersText=.;
       If[FailureQ[masters],Return[masters,Module]];
-      IBPReductionResult[workID,<|
-        "ProblemID"->problem[[1]],"Results"->reduction,"Masters"->masters,
-        "Backend"-><|"Name"->"NeatIBPToKira","NeatIBPRevision"->backend[[1]],
-          "KiraVersion"->backendData["KiraVersion"],"FireFlyRevision"->backendData["FireFlyRevision"],
-          "SingularVersion"->backendData["SingularVersion"],"SpaSMRevision"->backendData["SpaSMRevision"]|>|>]
+      IBPReductionResult[workID,<|"Results"->reduction,"Masters"->masters|>]
     ]]
   ]
 ];

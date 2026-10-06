@@ -64,7 +64,7 @@ reductionReportPendingCollections[data_Association] := Module[
   {collections=Lookup[data,"Collections",{}],index,stages,numbers,rows},
   If[collections==={},Return[""]];
   index=AssociationThread[reportKey/@Lookup[data["SourceBindings"],"ID"],Range[Length[data["SourceBindings"]]]];
-  stages=<|"Reduction"->"04","Masters"->"05","Outer"->"06"|>;
+  stages=<|"Reduction"->"04","Masters"->"05"|>;
   rows=Map[Function[c,
     numbers=Sort@DeleteDuplicates[Lookup[index,reportKey/@bareCollectionSourceIDs[c]]];
     {stages[c["Stage"]],ToString[Length[Lookup[c,"Results",<||>]]]<>" / "<>ToString[Length[c["Inputs"]]],
@@ -86,7 +86,7 @@ reductionReportRemainder[input_Association] := Block[{$reportLocalNames=<||>,$re
     AssociateTo[$reportLocalNames,reportKey[v["Variable"]]->name],{v,variables}];
   StringJoin[("\\int_{"<>reportDomain[#["Domain"],#["Variable"]]<>"}"<>
     reportDifferential[#["Variable"],#["Dimension"]])&/@variables]<>
-    "\\;\\left["<>reportTeX[expression]<>"\\right]"
+    "\\;\\left["<>reportBoundedTeX[expression]<>"\\right]"
 ]];
 
 (* Source projections already contain the contracted IBP combinations.
@@ -168,8 +168,7 @@ reductionReportCatalog[data_Association] := Module[
       AssociateTo[sources,i->Join[sourceData,<|"Families"->sourceFamilies,"IntegralMap"->integralMap|>]],
       {i,Keys[sources]}]];
   sources=Map[Function[source,integralMap=source["IntegralMap"];
-    Join[source,<|"Labels"->Lookup[integralMap,source["Masters"]],
-      "Names"->Lookup[masters[[Lookup[integralMap,source["Masters"]]]],"Name"]|>]],sources];
+    Append[source,"Names"->Lookup[masters[[Lookup[integralMap,source["Masters"]]]],"Name"]]],sources];
   <|"Sources"->sources,"Families"->families,"Masters"->masters,"Kinematics"->kinematics|>
 ];
 (* The producer has already collected monomials and their coefficients. *)
@@ -284,11 +283,11 @@ reductionReportMasterLinks[data_Association] := "<p>Masters: "<>StringRiffle[
 
 reductionReportRemainder[_] := Throw[Failure["UnsupportedRemainingIntegralNotation",<||>],reportTag];
 reductionReportRemainder[MasterIntegralCombination[_,data_Association]] /; KeyExistsQ[data,"Expression"] :=
-  reportTeX[data["Expression"]];
+  reportBoundedTeX[data["Expression"]];
 
-reductionReportHTML[result_BareIntegralReductionResult,title_String,inputReport_,overviewReport_,
-    coefficientFile_String] := Catch[Block[
-  {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
+reductionReportHTML[result:(_BareIntegralReductionResult|_BareOuterIntegralResult),title_String,
+    inputReport_,overviewReport_,coefficientFile_String,lead_String:""] := Catch[Block[
+  {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},Module[
   {data,declarations,index,outcomes,rows,sections,numbers,resultLabel,links,navigation,
    pending,catalog,definitions,combination,coefficients=<||>,classes,counts,labels,activeClasses,
    summary,showDimensions,pendingNumbers,zeroNumbers},
@@ -301,8 +300,7 @@ reductionReportHTML[result_BareIntegralReductionResult,title_String,inputReport_
   activeClasses=Select[Keys[labels],KeyExistsQ[counts,#]&];
   summary=If[activeClasses==={},"",reportHTMLTable[{"Result present","Count"},
     {labels[#],ToString[counts[#]]}&/@activeClasses]];
-  reportInitialize[declarations,<|"IntegrationContext"->data["IntegrationContext"],
-    "AnalyticContexts"->(#[[2,"AnalyticContext"]]&/@outcomes)|>];
+  reportInitialize[declarations];
   catalog=reductionReportCatalog[data];definitions=reductionReportDefinitions[catalog];
   index=AssociationThread[reportKey[#["ID"]]&/@data["SourceBindings"],Range[Length[data["SourceBindings"]]]];
   pendingNumbers=Lookup[index,reportKey/@integralSourceIDs[
@@ -331,12 +329,12 @@ reductionReportHTML[result_BareIntegralReductionResult,title_String,inputReport_
     "<article id='reduction-"<>ToString[First[position]]<>"'><h3>"<>
       If[Length[numbers]===1,"Integral ","Integrals "]<>StringRiffle[ToString/@numbers,", "]<>"</h3>"<>
       reportDisplay[reductionReportIntegralLabel[numbers]<>"="<>
-        If[item[[2,"Kind"]]==="Value",reportTeX[item[[2,"Expression"]]],
+        If[item[[2,"Kind"]]==="Value",reportBoundedTeX[item[[2,"Expression"]]],
           If[KeyExistsQ[catalog["Sources"],First[position]],
             combination=reductionReportCombination[reductionReportPayload[item],catalog["Sources"][First[position]],numbers];
             AssociateTo[coefficients,First[numbers]->combination["Coefficients"]];
             combination["TeX"],
-            reductionReportRemainder[reductionReportPayload[item]]]]] <>
+            reductionReportRemainder[reductionReportPayload[item]]]]]<>reportPartsHTML[]<>
         If[KeyExistsQ[catalog["Sources"],First[position]],
           reductionReportMasterLinks[catalog["Sources"][First[position]]],""]<>"</article>")|>],outcomes];
   sections=StringJoin[Map[Function[kind,
@@ -346,7 +344,7 @@ reductionReportHTML[result_BareIntegralReductionResult,title_String,inputReport_
       StringJoin[Lookup[Select[sections,#["Class"]===kind&],"HTML"]]<>"</section>"],activeClasses]];
   <|"HTML"->reportDocument[title<>" — "<>declarations["Source"]["Name"],
     "<p class='eyebrow'>"<>graphReportEscape[declarations["Source"]["Name"]]<>"</p>"<>
-    "<h1>"<>graphReportEscape[title]<>"</h1>"<>navigation<>
+    "<h1>"<>graphReportEscape[title]<>"</h1>"<>navigation<>lead<>
     "<p>"<>ToString[Length[outcomes]]<>" nonzero source outcomes.</p>"<>summary<>
     If[zeroNumbers==={},"","<p>Zero source integrals: "<>
       StringRiffle[("<span id='integral-"<>ToString[#]<>"'>"<>reportMath["I_{"<>ToString[#]<>"}"]<>"</span>")&/@zeroNumbers,", "]<>".</p>"]<>

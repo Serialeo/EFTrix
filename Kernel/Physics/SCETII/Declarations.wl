@@ -1,3 +1,11 @@
+(* SCET-II spaces, parameters, fields, geometry and independent EFT power counting. *)
+
+(* Spaces, parameters and field content *)
+$scetIILightConeNormalization = 2;
+$scetIIColorParameterPresentation = <|
+  SCETIINc -> <|"TeX" -> "N_c", "Name" -> "Number of fundamental colors"|>,
+  SCETIICF -> <|"TeX" -> "C_F", "Name" -> "Fundamental quadratic Casimir"|>
+|>;
 
 SCETIILorentzSpace = DeclareAlgebraSpace[
   "SCETII.LorentzD",
@@ -21,14 +29,10 @@ SCETIILorentzSpace = DeclareAlgebraSpace[
       {IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"],
        IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"], 0},
       {IRLightConeDirection["SCETII.LightCone", "N", "SCETII.n"],
-       IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"], 2}
+       IRLightConeDirection["SCETII.LightCone", "NBar", "SCETII.nbar"], $scetIILightConeNormalization}
     },
     "Dimension" -> SCETIIDimension,
-    "Signature" -> {1, SCETIIDimension - 1},
-    "FeynCalcIndexMap" -> FeynCalcIndexMap[
-      FeynCalcHead["LorentzIndex"],
-      "IdentityAndDimension"
-    ]
+    "Signature" -> {1, SCETIIDimension - 1}
   |>
 ];
 
@@ -49,11 +53,7 @@ SCETIITransverseSpace = DeclareAlgebraSpace[
        geometry rather than infer it from a sector name or momentum label. *)
     "EuclideanNormFactor" -> IRScalar[-1],
     "Dimension" -> SCETIIDimension - 2,
-    "Signature" -> {SCETIIDimension - 2, 0},
-    "FeynCalcIndexMap" -> FeynCalcIndexMap[
-      FeynCalcHead["LorentzIndex"],
-      "IdentityAndDimension"
-    ]
+    "Signature" -> {SCETIIDimension - 2, 0}
   |>
 ];
 
@@ -65,20 +65,13 @@ SCETIIColorFundamentalSpace = DeclareAlgebraSpace[
     "Representation" -> "Fundamental",
     "Presentation" -> <|
       "TeX" -> "F", "Name" -> "Fundamental color representation",
-      "Symbols" -> {
-        <|"Expression" -> SCETIINc, "TeX" -> "N_c", "Name" -> "Number of fundamental colors"|>,
-        <|"Expression" -> SCETIICF, "TeX" -> "C_F", "Name" -> "Fundamental quadratic Casimir"|>
-      }
+      "Symbols" -> KeyValueMap[Join[<|"Expression"->#1|>,#2]&, $scetIIColorParameterPresentation]
     |>,
     "GeneratorsTraceless" -> True,
     "Dimension" -> SCETIINc,
     "QuadraticCasimir" -> SCETIICF,
     "GeneratorCommutatorCoefficient" -> I,
-    "GeneratorTraceNormalization" -> 1/2,
-    "FeynCalcIndexMap" -> FeynCalcIndexMap[
-      FeynCalcHead["SUNFIndex"],
-      "IdentityOnly"
-    ]
+    "GeneratorTraceNormalization" -> 1/2
   |>
 ];
 
@@ -93,11 +86,7 @@ SCETIIColorAdjointSpace = DeclareAlgebraSpace[
     "Dimension" -> SCETIINc^2 - 1,
     "QuadraticCasimir" -> SCETIINc,
     "GeneratorCommutatorCoefficient" -> I,
-    "GeneratorTraceNormalization" -> SCETIINc,
-    "FeynCalcIndexMap" -> FeynCalcIndexMap[
-      FeynCalcHead["SUNIndex"],
-      "IdentityOnly"
-    ]
+    "GeneratorTraceNormalization" -> SCETIINc
   |>
 ];
 
@@ -108,12 +97,7 @@ SCETIIDiracSpace = DeclareAlgebraSpace[
     "IndexConvention" -> "ComponentLabels",
     "Presentation" -> <|"TeX" -> "Dirac", "Name" -> "Dirac spinor space"|>,
     "VectorSpace" -> SCETIILorentzSpace,
-    "TraceIdentity" -> 4,
-    "FeynCalcIndexMap" -> FeynCalcIndexMap[
-      FeynCalcHead["DiracIndex"],
-      "IdentityOnly"
-    ],
-    "FeynCalcProductMap" -> FeynCalcProductMap[FeynCalcHead["DOT"]]
+    "TraceIdentity" -> 4
   |>
 ];
 
@@ -274,20 +258,18 @@ scetIIGhostFields[mode_String] := Module[{suffix, modeName},
   {
   EFTField[mode <> "Ghost", <|
     "Sector" -> mode, "ConjugateField" -> mode <> "AntiGhost",
-    "Presentation" -> <|"TeX" -> "c_" <> suffix, "Name" -> modeName <> " ghost", "LineStyle" -> "Dotted", "ArrowAtField" -> "Into"|>,
+    "Presentation" -> <|"TeX" -> "c_" <> suffix, "Name" -> modeName <> " ghost"|>,
     "Statistics" -> $scetIIGhostStatistics, "Spin" -> 0,
     "SpinRepresentation" -> <|"LorentzRepresentation" -> "GrassmannScalar"|>,
     "IndexSignature" -> $scetIIGhostIndexSignature,
-    "QuantumNumbers" -> Join[$scetIIGluonQuantumNumbers, <|"GhostNumber" -> 1|>],
-    "Mass" -> IRScalar[0], "PhysicalState" -> False|>],
+    "QuantumNumbers" -> Join[$scetIIGluonQuantumNumbers, <|"GhostNumber" -> 1|>]|>],
   EFTField[mode <> "AntiGhost", <|
     "Sector" -> mode, "ConjugateField" -> mode <> "Ghost",
-    "Presentation" -> <|"TeX" -> "\\bar c_" <> suffix, "Name" -> modeName <> " antighost", "LineStyle" -> "Dotted", "ArrowAtField" -> "OutOf"|>,
+    "Presentation" -> <|"TeX" -> "\\bar c_" <> suffix, "Name" -> modeName <> " antighost"|>,
     "Statistics" -> $scetIIGhostStatistics, "Spin" -> 0,
     "SpinRepresentation" -> <|"LorentzRepresentation" -> "ConjugateGrassmannScalar"|>,
     "IndexSignature" -> $scetIIAntiGhostIndexSignature,
-    "QuantumNumbers" -> Join[$scetIIGluonQuantumNumbers, <|"GhostNumber" -> -1|>],
-    "Mass" -> IRScalar[0], "PhysicalState" -> False|>]
+    "QuantumNumbers" -> Join[$scetIIGluonQuantumNumbers, <|"GhostNumber" -> -1|>]|>]
   }
 ];
 
@@ -298,13 +280,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "Soft",
       "ConjugateField" -> "SoftAntiQuark",
-      "Presentation" -> <|"TeX" -> "q_s", "Name" -> "Soft quark", "LineStyle" -> "Solid", "ArrowAtField" -> "Into"|>,
+      "Presentation" -> <|"TeX" -> "q_s", "Name" -> "Soft quark"|>,
       "Statistics" -> $scetIIFermionStatistics,
       "Spin" -> 1/2,
       "SpinRepresentation" -> $scetIIQuarkSpinRepresentation,
       "IndexSignature" -> $scetIIQuarkIndexSignature,
-      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers
     |>
   ],
   EFTField[
@@ -312,13 +293,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "Soft",
       "ConjugateField" -> "SoftQuark",
-      "Presentation" -> <|"TeX" -> "\\bar q_s", "Name" -> "Soft antiquark", "LineStyle" -> "Solid", "ArrowAtField" -> "OutOf"|>,
+      "Presentation" -> <|"TeX" -> "\\bar q_s", "Name" -> "Soft antiquark"|>,
       "Statistics" -> $scetIIFermionStatistics,
       "Spin" -> 1/2,
       "SpinRepresentation" -> $scetIIAntiQuarkSpinRepresentation,
       "IndexSignature" -> $scetIIAntiQuarkIndexSignature,
-      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers
     |>
   ],
   EFTField[
@@ -326,13 +306,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "NCollinear",
       "ConjugateField" -> "NCollinearAntiQuark",
-      "Presentation" -> <|"TeX" -> "q_n", "Name" -> "n-collinear quark", "LineStyle" -> "Solid", "ArrowAtField" -> "Into"|>,
+      "Presentation" -> <|"TeX" -> "q_n", "Name" -> "n-collinear quark"|>,
       "Statistics" -> $scetIIFermionStatistics,
       "Spin" -> 1/2,
       "SpinRepresentation" -> $scetIIQuarkSpinRepresentation,
       "IndexSignature" -> $scetIIQuarkIndexSignature,
-      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers
     |>
   ],
   EFTField[
@@ -340,13 +319,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "NCollinear",
       "ConjugateField" -> "NCollinearQuark",
-      "Presentation" -> <|"TeX" -> "\\bar q_n", "Name" -> "n-collinear antiquark", "LineStyle" -> "Solid", "ArrowAtField" -> "OutOf"|>,
+      "Presentation" -> <|"TeX" -> "\\bar q_n", "Name" -> "n-collinear antiquark"|>,
       "Statistics" -> $scetIIFermionStatistics,
       "Spin" -> 1/2,
       "SpinRepresentation" -> $scetIIAntiQuarkSpinRepresentation,
       "IndexSignature" -> $scetIIAntiQuarkIndexSignature,
-      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers
     |>
   ],
   EFTField[
@@ -354,13 +332,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "NBarCollinear",
       "ConjugateField" -> "NBarCollinearAntiQuark",
-      "Presentation" -> <|"TeX" -> "q_{\\bar n}", "Name" -> "n-bar-collinear quark", "LineStyle" -> "Solid", "ArrowAtField" -> "Into"|>,
+      "Presentation" -> <|"TeX" -> "q_{\\bar n}", "Name" -> "n-bar-collinear quark"|>,
       "Statistics" -> $scetIIFermionStatistics,
       "Spin" -> 1/2,
       "SpinRepresentation" -> $scetIIQuarkSpinRepresentation,
       "IndexSignature" -> $scetIIQuarkIndexSignature,
-      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIQuarkQuantumNumbers
     |>
   ],
   EFTField[
@@ -368,13 +345,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "NBarCollinear",
       "ConjugateField" -> "NBarCollinearQuark",
-      "Presentation" -> <|"TeX" -> "\\bar q_{\\bar n}", "Name" -> "n-bar-collinear antiquark", "LineStyle" -> "Solid", "ArrowAtField" -> "OutOf"|>,
+      "Presentation" -> <|"TeX" -> "\\bar q_{\\bar n}", "Name" -> "n-bar-collinear antiquark"|>,
       "Statistics" -> $scetIIFermionStatistics,
       "Spin" -> 1/2,
       "SpinRepresentation" -> $scetIIAntiQuarkSpinRepresentation,
       "IndexSignature" -> $scetIIAntiQuarkIndexSignature,
-      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIAntiQuarkQuantumNumbers
     |>
   ],
   EFTField[
@@ -382,13 +358,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "Soft",
       "ConjugateField" -> "SoftGluon",
-      "Presentation" -> <|"TeX" -> "A_s", "Name" -> "Soft gluon", "LineStyle" -> "Curly"|>,
+      "Presentation" -> <|"TeX" -> "A_s", "Name" -> "Soft gluon"|>,
       "Statistics" -> $scetIIBosonStatistics,
       "Spin" -> 1,
       "SpinRepresentation" -> $scetIIGluonSpinRepresentation,
       "IndexSignature" -> $scetIIGluonIndexSignature,
-      "QuantumNumbers" -> $scetIIGluonQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIGluonQuantumNumbers
     |>
   ],
   EFTField[
@@ -396,13 +371,12 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "NCollinear",
       "ConjugateField" -> "NCollinearGluon",
-      "Presentation" -> <|"TeX" -> "A_n", "Name" -> "n-collinear gluon", "LineStyle" -> "Curly"|>,
+      "Presentation" -> <|"TeX" -> "A_n", "Name" -> "n-collinear gluon"|>,
       "Statistics" -> $scetIIBosonStatistics,
       "Spin" -> 1,
       "SpinRepresentation" -> $scetIIGluonSpinRepresentation,
       "IndexSignature" -> $scetIIGluonIndexSignature,
-      "QuantumNumbers" -> $scetIIGluonQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIGluonQuantumNumbers
     |>
   ],
   EFTField[
@@ -410,13 +384,45 @@ $scetIIFields = Join[{
     <|
       "Sector" -> "NBarCollinear",
       "ConjugateField" -> "NBarCollinearGluon",
-      "Presentation" -> <|"TeX" -> "A_{\\bar n}", "Name" -> "n-bar-collinear gluon", "LineStyle" -> "Curly"|>,
+      "Presentation" -> <|"TeX" -> "A_{\\bar n}", "Name" -> "n-bar-collinear gluon"|>,
       "Statistics" -> $scetIIBosonStatistics,
       "Spin" -> 1,
       "SpinRepresentation" -> $scetIIGluonSpinRepresentation,
       "IndexSignature" -> $scetIIGluonIndexSignature,
-      "QuantumNumbers" -> $scetIIGluonQuantumNumbers,
-      "Mass" -> IRScalar[0]
+      "QuantumNumbers" -> $scetIIGluonQuantumNumbers
     |>
   ]
 }, Flatten[scetIIGhostFields /@ {"Soft", "NCollinear", "NBarCollinear"}, 1]];
+
+(* Light-cone geometry *)
+(* Model geometry is independent of the EFT scaling declarations. *)
+SCETIILightConeBasis = <|
+  "ProjectionDirection" -> SCETIINVector,
+  "ConjugateDirection" -> SCETIINBarVector,
+  "MomentumSpace" -> SCETIILorentzSpace,
+  "TransverseSpace" -> SCETIITransverseSpace,
+  "Normalization" -> IRScalar[$scetIILightConeNormalization],
+  (* Both null basis vectors are future directed.  This explicit domain fact
+     is required before positive k.n can discharge a positive-energy theta. *)
+  "PositiveEnergyProjectionDirections" -> {
+    SCETIINVector,
+    SCETIINBarVector
+  }
+|>;
+
+(* EFT scaling and overlap declarations *)
+(* Momentum-component scaling, field modes and overlap subtractions.
+   These exponents define the EFT expansion independently of loop order. *)
+SCETIIPowerCounting = <|
+  "LeadingPower" -> 0,
+  "MomentumComponentConvention" -> <|
+    "NDot" -> SCETIINVector,
+    "NBarDot" -> SCETIINBarVector,
+    "Transverse" -> SCETIITransverseSpace|>,
+  "ModeScalings" -> <|
+    "Soft" -> <|"Momentum" -> <|"NDot" -> 1, "NBarDot" -> 1, "Transverse" -> 1|>|>,
+    "NCollinear" -> <|"Momentum" -> <|"NDot" -> 2, "NBarDot" -> 0, "Transverse" -> 1|>|>,
+    "NBarCollinear" -> <|"Momentum" -> <|"NDot" -> 0, "NBarDot" -> 2, "Transverse" -> 1|>|>|>,
+  "ZeroBins" -> <|"NCollinear" -> "Soft", "NBarCollinear" -> "Soft"|>,
+  "FieldScalings" -> Association[(#[[1]]-><|"Mode"->#[[2,"Sector"]]|>)&/@$scetIIFields]
+|>;

@@ -7,7 +7,6 @@
 
 ClearAll[
   resolveCalculationRequiredRequestKeys,
-  resolveCalculationExplicitValueQ,
   resolveCalculationMissingKeys,
   resolveCalculationUnknownKeys,
   resolveCalculationNonNegativeIntegerQ,
@@ -32,11 +31,6 @@ resolveCalculationRequiredRequestKeys[] := {
   "Regulators"
 };
 
-resolveCalculationExplicitValueQ[value_] := FreeQ[
-  HoldComplete[value],
-  _Missing | _Failure | $Failed | Indeterminate | _DirectedInfinity
-];
-
 resolveCalculationNonNegativeIntegerQ[value_] :=
   IntegerQ[value] && TrueQ[value >= 0];
 
@@ -54,7 +48,7 @@ resolveCalculationParameterValidation[
   requestID_,
   role_,
   parameter_
-] := Module[{validated, parameterID, parameterData},
+] := Module[{validated, parameterID},
   validated = ValidateIRScalarParameter[parameter];
   If[FailureQ[validated],
     Return[Failure[
@@ -68,7 +62,6 @@ resolveCalculationParameterValidation[
     ]]
   ];
   parameterID = validated[[1]];
-  parameterData = validated[[2]];
   If[! StringQ[parameterID] || StringLength[StringTrim[parameterID]] == 0,
     Return[Failure[
       "CalculationParameterIDRequired",
@@ -76,39 +69,6 @@ resolveCalculationParameterValidation[
         "RequestID" -> requestID,
         "Role" -> role,
         "ParameterID" -> parameterID
-      |>
-    ]]
-  ];
-  If[! resolveCalculationExplicitValueQ[parameterData["Domain"]],
-    Return[Failure[
-      "CalculationParameterDomainRequired",
-      <|
-        "RequestID" -> requestID,
-        "Role" -> role,
-        "ParameterID" -> parameterID,
-        "Domain" -> parameterData["Domain"]
-      |>
-    ]]
-  ];
-  If[! resolveCalculationExplicitValueQ[parameterData["Assumptions"]],
-    Return[Failure[
-      "CalculationParameterAssumptionsRequired",
-      <|
-        "RequestID" -> requestID,
-        "Role" -> role,
-        "ParameterID" -> parameterID,
-        "Assumptions" -> parameterData["Assumptions"]
-      |>
-    ]]
-  ];
-  If[! resolveCalculationExplicitValueQ[parameterData["MassDimension"]],
-    Return[Failure[
-      "CalculationParameterMassDimensionRequired",
-      <|
-        "RequestID" -> requestID,
-        "Role" -> role,
-        "ParameterID" -> parameterID,
-        "MassDimension" -> parameterData["MassDimension"]
       |>
     ]]
   ];
@@ -250,8 +210,8 @@ resolveCalculationRequestContract[
     ]]
   ];
   loopOrder = requestData["LoopOrder"];
-  goal = Lookup[requestData, "Goal", "AnalyticValue"];
-  If[!MemberQ[{"AnalyticValue", "IBPMasterCombination"}, goal],
+  goal = Lookup[requestData, "Goal", "OuterIntegrals"];
+  If[!MemberQ[{"OuterIntegrals", "IBPMasterCombination"}, goal],
     Return[Failure["InvalidCalculationGoal", <|"RequestID" -> requestID, "Goal" -> goal|>]]];
   If[! resolveCalculationNonNegativeIntegerQ[loopOrder],
     Return[Failure[
@@ -345,24 +305,14 @@ resolveCalculationFieldModesAcceptedQ[
     AssociationQ[fieldData] &&
       KeyExistsQ[fieldData, "Mode"] &&
       KeyExistsQ[modeScalings, fieldData["Mode"]] &&
-      Xor[KeyExistsQ[fieldData, "Power"], KeyExistsQ[fieldData, "Components"]] &&
-      If[KeyExistsQ[fieldData, "Power"],
-        MatchQ[fieldData["Power"], _Integer | _Rational],
-        AssociationQ[fieldData["Components"]] &&
-          Sort[Keys[fieldData["Components"]]] ===
-            Sort[Keys[modeScalings[fieldData["Mode"]]["Momentum"]]] &&
-          AllTrue[Values[fieldData["Components"]],
-            MatchQ[#, _Integer | _Rational] &]]
+      Keys[fieldData] === {"Mode"}
   ]
 ];
 
 resolveCalculationModeScalingQ[data_Association] :=
-  ContainsAll[Keys[data], {"Momentum", "Derivative"}] &&
+  Keys[data] === {"Momentum"} &&
   AssociationQ[data["Momentum"]] && data["Momentum"] =!= <||> &&
-  AssociationQ[data["Derivative"]] &&
-  Sort[Keys[data["Momentum"]]] === Sort[Keys[data["Derivative"]]] &&
-  AllTrue[Join[Values[data["Momentum"]], Values[data["Derivative"]]],
-    MatchQ[#, _Integer | _Rational] &];
+  AllTrue[Values[data["Momentum"]], MatchQ[#, _Integer | _Rational] &];
 resolveCalculationModeScalingQ[_] := False;
 
 resolveCalculationPowerCounting[
@@ -374,8 +324,7 @@ resolveCalculationPowerCounting[
     missing,
     modeScalings,
     fieldScalings,
-    leadingPower,
-    convention
+    leadingPower
   },
   powerCounting = Lookup[
     modelData,
@@ -390,10 +339,9 @@ resolveCalculationPowerCounting[
   ];
   missing = Select[
     {
-      "ExpansionParameter",
+      "MomentumComponentConvention",
       "ModeScalings",
       "FieldScalings",
-      "PowerConvention",
       "LeadingPower"
     },
     ! KeyExistsQ[powerCounting, #] &
@@ -407,16 +355,14 @@ resolveCalculationPowerCounting[
   modeScalings = powerCounting["ModeScalings"];
   fieldScalings = powerCounting["FieldScalings"];
   leadingPower = powerCounting["LeadingPower"];
-  convention = powerCounting["PowerConvention"];
   If[
     ! AssociationQ[modeScalings] || modeScalings === <||> ||
+      ! AssociationQ[powerCounting["MomentumComponentConvention"]] ||
       ! AllTrue[Values[modeScalings], resolveCalculationModeScalingQ] ||
       ! AssociationQ[fieldScalings] ||
       ! MatchQ[modelData["Fields"], {___EFTField}] ||
       Sort[Keys[fieldScalings]] =!= Sort[First /@ modelData["Fields"]] ||
       ! resolveCalculationFieldModesAcceptedQ[fieldScalings, modeScalings] ||
-      Head[powerCounting["ExpansionParameter"]] =!= Symbol ||
-      ! StringQ[convention] || StringTrim[convention] === "" ||
       ! MatchQ[leadingPower, _Integer | _Rational] ||
       ! MatchQ[Lookup[powerCounting, "ZeroBins", <||>], _Association?(SubsetQ[Keys[modeScalings],
         Join[Keys[#], Values[#]]] &)],
@@ -426,7 +372,6 @@ resolveCalculationPowerCounting[
         "ModelID" -> modelID,
         "ModeScalings" -> modeScalings,
         "FieldScalings" -> fieldScalings,
-        "PowerConvention" -> convention,
         "LeadingPower" -> leadingPower
       |>
     ]]
@@ -434,8 +379,6 @@ resolveCalculationPowerCounting[
   ResolvedPowerCounting[
     modelID,
     <|
-      "ExpansionParameter" -> powerCounting["ExpansionParameter"],
-      "PowerConvention" -> convention,
       "LeadingPower" -> leadingPower,
       "Definition" -> powerCounting
     |>

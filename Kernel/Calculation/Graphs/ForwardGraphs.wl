@@ -138,8 +138,7 @@ BuildForwardGraphIRFromQGRAF[
       "LoopOrder" -> topology["LoopOrder"],
       "ConnectedComponentCount" -> topology["ConnectedComponentCount"],
       "PerturbativeOrder" -> forwardGraphPerturbativeOrder[vertices],
-      "CombinatorialFactor" -> diagramData["CombinatorialFactor"],
-      "QGRAFRawSign" -> diagramData["RawSign"]
+      "CombinatorialFactor" -> diagramData["CombinatorialFactor"]
     |>;
   graphIR = ForwardGraphIR[forwardGraphID, graphData];
   ForwardGraphIR[

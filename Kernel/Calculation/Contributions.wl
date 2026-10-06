@@ -1,3 +1,64 @@
+(* Contribution metadata and reporting geometry. Born labels do not select algorithms. *)
+
+(* Contribution metadata *)
+(* Structural metadata belongs to the whole cut graph, but is NOT a
+   Born-relative R/V classification. A cut particle is not an extra emission. *)
+contributionMetadata[
+  cutMultiplicity_Integer,
+  tLoops_Integer,
+  antiTLoops_Integer,
+  forwardGraphLoopOrder_,
+  perturbativeOrder_
+] /; And @@ (NonNegative /@ {cutMultiplicity, tLoops, antiTLoops}) :=
+  <|
+    "CutParticleMultiplicity" -> cutMultiplicity,
+    "TotalBranchLoopOrder" -> tLoops + antiTLoops,
+    "BranchLoopOrders" -> <|
+      "T" -> tLoops,
+      "AntiT" -> antiTLoops
+    |>,
+    "ForwardGraphLoopOrder" -> forwardGraphLoopOrder,
+    "PerturbativeOrder" -> perturbativeOrder
+  |>;
+
+(* Recorded graph geometry and particle content *)
+(* Vertex and edge geometry of a forward graph and the particle content of a
+   cut, as recorded by the graph and assembly stages. Each edge endpoint is
+   assigned the leg of its vertex that carries the endpoint's field. *)
+ClearAll[cutParticleDescriptors,forwardGraphGeometry];
+
+cutParticleDescriptors[cut_CutGraphIR] := contributionParticleContent[cut[[2,"CutParticles"]]];
+
+forwardGraphGeometry[forward_ForwardGraphIR] := Module[
+  {data=forward[[2]],vertices,endpoints,legPositions=<||>,edges},
+  vertices=Map[Function[vertex,
+    vertex /. GraphVertexIR[id_,vertexData_Association]:><|
+      "VertexNumber"->id,
+      "Kind"->vertexData["Kind"],
+      "ContourBranch"->vertexData["ContourBranch"],
+      "Fields"->(First/@vertexData["Fields"])|>],data["Vertices"]];
+  endpoints=Flatten[Map[Function[edge,
+    edge /. GraphEdgeIR[id_,edgeData_Association]:>{
+      <|"Key"->{id,"Source"},"Vertex"->edgeData["Source"],"Field"->edgeData["Orientation"]["SourceField"]|>,
+      <|"Key"->{id,"Target"},"Vertex"->edgeData["Target"],"Field"->edgeData["Orientation"]["TargetField"]|>}],
+    data["Edges"]],1];
+  Scan[Function[vertex,Module[
+    {fields=vertex["Fields"],remaining,position},
+    remaining=Range[Length[fields]];
+    Do[
+      position=SelectFirst[remaining,SameQ[fields[[#1]],endpoint["Field"]]&,Missing[]];
+      AssociateTo[legPositions,endpoint["Key"]->position];
+      remaining=DeleteCases[remaining,position,{1},1],
+      {endpoint,Select[endpoints,SameQ[#1["Vertex"],vertex["VertexNumber"]]&]}]]],vertices];
+  edges=Map[Function[edge,
+    edge /. GraphEdgeIR[id_,edgeData_Association]:><|
+      "EdgeNumber"->id,"SourceVertex"->edgeData["Source"],"SourceLeg"->legPositions[{id,"Source"}],
+      "TargetVertex"->edgeData["Target"],"TargetLeg"->legPositions[{id,"Target"}],
+      "Field"->edgeData["Field"]|>],data["Edges"]];
+  <|"Vertices"->vertices,"Edges"->edges|>
+];
+
+(* Explicit Born-relative reporting *)
 (* Reporting only: Born-relative R/V labels of WHOLE cut contributions.
    They never select an integrator, alter a graph, or discard a contribution.
    The caller supplies current and tree-Born graph results with explicit physical declarations;

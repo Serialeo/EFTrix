@@ -1,3 +1,6 @@
+(* Graph-stage construction and reconstruction of its retained cut topology. *)
+
+(* Graph-stage construction *)
 (* Graph/cut topology and optional Born-relative classification are available
    before any integrand is assembled. *)
 ClearAll[GenerateMatrixElementGraphs,graphGenerationClassification,
@@ -24,7 +27,7 @@ graphGenerationClassification[___] := Failure["ExplicitBornGraphResultRequired",
 Options[GenerateMatrixElementGraphs]={"BornReference"->None};
 
 GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPattern[]] := Catch[Module[
-  {required,check,problem,job,records,graphs,cuts,contributingIDs,classification,data},
+  {required,check,problem,job,records,graphs,cuts,contributingIDs,classification,data,parameters},
   required={"Model","SourceContract","Request","Measurement","CutStateKinematics","CutScheme"};
   If[Sort[Keys[declaration]]=!=Sort[required],
     Return[Failure["CompletePhysicalDeclarationRequired",<|"RequiredKeys"->required|>],Module]];
@@ -32,6 +35,10 @@ GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPa
     Throw[Failure["GraphGenerationFailed",<|"Stage"->stage,"Cause"->value|>],graphGenerationTag],value];
   problem=check[CompileMatrixElementProblem[declaration["Model"],
     declaration["SourceContract"],declaration["Request"]],"Compile"];
+  parameters=check[measurementValidateDeclaration[declaration["Measurement"],
+    problem[[2,"ParameterDeclarations"]]],"MeasurementDeclaration"];
+  problem=CompiledMatrixElementProblem[problem[[1]],Append[problem[[2]],"ParameterDeclarations"->
+    DeleteDuplicatesBy[Join[problem[[2,"ParameterDeclarations"]],parameters],irParameterDeclarationKey]]];
   job=check[CompileQGRAF4Job[problem[[1]],problem,qgraf],"GraphJob"];
   records=check[RunQGRAF4[job],"GraphExecutionParsingAndCleanup"];
   graphs=check[BuildForwardGraphIRFromQGRAF[
@@ -49,3 +56,23 @@ GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPa
     "Classification"->classification|>]]
 ],graphGenerationTag];
 GenerateMatrixElementGraphs[___] := Failure["PhysicalDeclarationAndExplicitGraphBackendRequired",<||>];
+
+(* Retained cuts and their forward topology *)
+(* Join retained cuts to their forward topology for the current operation.
+   The graph stage owns this relationship; consumers use it as produced. *)
+ClearAll[graphGenerationResolveCuts];
+
+graphGenerationResolveCuts[GraphGenerationResult[data_Association]] := Module[
+  {byID,scheme},
+  byID=AssociationThread[First/@data["ForwardGraphs"],data["ForwardGraphs"]];
+  scheme=data["CutScheme"];
+  Map[Function[cut,Module[{forward},
+    forward=Lookup[byID,Key[cut[[1,1]]]];
+    CutGraphIR[cut[[1]],Join[cut[[2]],<|
+      "ForwardGraph"->forward,
+      "CutSchemeID"->scheme[[1]],
+      "MomentumSpace"->scheme[[2,"MomentumSpace"]],
+      "WeightFactors"->Append[cut[[2,"WeightFactors"]],
+        "DiagramCombinatorialFactor"->forward[[2,"CombinatorialFactor"]]]
+    |>]]]],data["CutGraphs"]]
+];
