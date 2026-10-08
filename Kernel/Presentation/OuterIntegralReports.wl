@@ -1,5 +1,5 @@
-(* The final stage report: the declared Bare symbol is the sum of the listed
-   outcomes, shown in the notation of the reduction reports. *)
+(* The reports of stages 05 and 06: the declared Bare symbol is the sum of
+   the listed outcomes, shown in the notation of the reduction reports. *)
 ClearAll[reportBareOrder,reportBareSymbol,outerIntegralReportLead,WriteBareOuterIntegralReport];
 reportBareOrder[0] := "Tree-level bare contribution";
 reportBareOrder[1] := "One-loop bare contribution";
@@ -37,3 +37,67 @@ WriteBareOuterIntegralReport[path_String,result_BareOuterIntegralResult,OptionsP
   If[FailureQ[report],report,stageWriteFile[path,report["HTML"],"Text"]]
 ];
 WriteBareOuterIntegralReport[___] := Failure["ExplicitPathAndBareOuterIntegralResultRequired",<||>];
+
+(* Stage 06: the integrated outer integral groups and the tree of the
+   declared ordered limits. A Laurent node lists its coefficients by power, a
+   principal-parts node its pole terms and the remainder. *)
+ClearAll[orderedExpansionReportStep,orderedExpansionReportNode,orderedExpansionReportLead,
+  WriteBareOrderedExpansionReport];
+orderedExpansionReportStep[step_Association] := Switch[step["Operation"],
+  "Laurent","Laurent series in "<>reportMath[reportTeX[Lookup[step,"Coordinate",step["Parameter"]]]]<>
+    " about "<>reportMath[reportTeX[step["Point"]]]<>" up to order "<>ToString[step["Order"]]<>
+    If[KeyExistsQ[step,"Relation"],", with "<>reportMath[reportTeX[step["Parameter"]]<>"="<>reportTeX[step["Relation"]]],""],
+  "PrincipalParts","Principal parts in "<>reportMath[reportTeX[step["Parameter"]]]<>
+    " at the poles that coincide with "<>reportMath[reportTeX[step["Parameter"]]<>"="<>reportTeX[step["Point"]]],
+  "Limit",reportMath[reportTeX[step["Parameter"]]<>"\\to "<>reportTeX[step["Point"]]]<>
+    " in the remainder of its principal parts"];
+
+orderedExpansionReportNode[node_] := Which[
+  AssociationQ[node] && node["Operation"]==="Laurent",
+    "<ul>"<>StringJoin[KeyValueMap[Function[{k,child},"<li>Coefficient of "<>
+      reportMath["\\left["<>reportTeX[node["Variable"]-node["Point"]]<>"\\right]^{"<>ToString[k]<>"}"]<>":"<>
+      orderedExpansionReportNode[child]<>"</li>"],node["Coefficients"]]]<>"</ul>",
+  AssociationQ[node] && node["Operation"]==="PrincipalParts" && node["Poles"]==={},
+    "<p>No pole in "<>reportMath[reportTeX[node["Parameter"]]]<>" coincides with "<>
+      reportMath[reportTeX[node["Parameter"]]<>"="<>reportTeX[node["Point"]]]<>".</p>"<>
+      orderedExpansionReportNode[node["Remainder"]],
+  AssociationQ[node] && node["Operation"]==="PrincipalParts",
+    "<ul>"<>StringJoin[Map[Function[pole,"<li>Coefficient of "<>
+      reportMath["\\left["<>reportTeX[node["Parameter"]-pole["Location"]]<>"\\right]^{-"<>ToString[pole["Order"]]<>"}"]<>":"<>
+      orderedExpansionReportNode[pole["Residue"]]<>"</li>"],node["Poles"]]]<>
+      "<li>Remainder:"<>orderedExpansionReportNode[node["Remainder"]]<>"</li></ul>",
+  True,reportDisplay[reportBoundedTeX[node]]<>reportPartsHTML[]];
+
+orderedExpansionReportLead[data_Association,dataFile_String] := Catch[Module[{expansion},
+  reportInitialize[data["Presentation"]];
+  expansion=Which[
+    !KeyExistsQ[data,"OrderedExpansion"],
+      "<p>Some outer integrals are not completed; the ordered expansion needs the complete value.</p>",
+    FailureQ[data["OrderedExpansion"]],
+      "<p>The ordered expansion failed: "<>graphReportEscape[data["OrderedExpansion"][[1]]]<>".</p>",
+    True,orderedExpansionReportNode[data["OrderedExpansion"]]];
+  "<p>"<>reportBareOrder[data["Request"]["LoopOrder"]]<>": "<>
+    reportMath[reportBareSymbol[<|"Presentation"->data["Presentation"],
+      "LoopOrder"->data["Request"]["LoopOrder"]|>]<>"=\\sum_k I_k"]<>
+    ", the sum of the outcomes below. Every outer integral group of the masters stage is integrated as one item; "<>
+    "its value is the meromorphic continuation from the convergence domain stated in its analytic context. "<>
+    "Import the companion WXF for the exact Expression, the OrderedExpansion tree, the Parameters, "<>
+    "Assumptions, Definitions and BranchConventions; no physical model is needed to interpret them.</p>"<>
+    "<p><a href='"<>graphReportEscape[dataFile]<>"' download>Download the exact value and its ordered expansion</a>.</p>"<>
+    "<section id='ordered-expansion'><h2>Ordered expansion</h2><ol>"<>
+    StringJoin[("<li>"<>orderedExpansionReportStep[#]<>"</li>")&/@data["Request"]["OrderedLimits"]]<>"</ol>"<>
+    expansion<>"</section>"],reportTag];
+
+Options[WriteBareOrderedExpansionReport]={"InputReport"->None,"OverviewReport"->None};
+WriteBareOrderedExpansionReport[path_String,result_BareOrderedExpansionResult,OptionsPattern[]] := Module[
+  {lead,report},
+  If[FileExistsQ[ExpandFileName[path]],
+    Return[Failure["StageOutputAlreadyExists",<|"Path"->ExpandFileName[path]|>]]];
+  lead=Block[{$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},
+    orderedExpansionReportLead[result[[1]],FileBaseName[path]<>".wxf"]];
+  If[FailureQ[lead],Return[lead]];
+  report=reductionReportHTML[result,"Outer integrals and ordered expansion",OptionValue["InputReport"],
+    OptionValue["OverviewReport"],FileBaseName[path]<>"-coefficients.wxf",lead];
+  If[FailureQ[report],report,stageWriteFile[path,report["HTML"],"Text"]]
+];
+WriteBareOrderedExpansionReport[___] := Failure["ExplicitPathAndBareOrderedExpansionResultRequired",<||>];

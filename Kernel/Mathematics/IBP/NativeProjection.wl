@@ -1,8 +1,8 @@
 (* Scalar-product coordinates of a fully defined vector integral. The input
    is mathematical data from assembly; no physical notation is accepted here. *)
 ClearAll[ibpNativeCoordinates,ibpNativeToCoordinates,ibpNativeProjectWeights,
-  ibpNativeShells,ibpNativeBoundaryDirection,ibpNativeDenominators,ibpNativeFactors,ibpNativeSummands,ibpNativeComponents,
-  ibpNativeProjection,ibpNativeParameterDimensions];
+  ibpNativeConeSign,ibpNativeFixedSignBoundaries,ibpNativeShells,ibpNativeBoundaryDirection,ibpNativeDenominators,ibpNativeFactors,ibpNativeSummands,ibpNativeComponents,
+  ibpNativeProjection,ibpNativeProjectionWith,ibpNativeParameterDimensions];
 
 ibpNativeShells[expression_,loops_List] := Module[{shells,terms,records={},p,g,positive,negative,support},
   shells=DeleteDuplicates@Cases[expression,
@@ -18,6 +18,27 @@ ibpNativeShells[expression_,loops_List] := Module[{shells,terms,records={},p,g,p
       "Momentum"->Which[support===positive,p,support===negative,-p,True,0],"Support"->support|>],{delta,shells}];
   records
 ];
+
+(* Sign of a scalar product a.b on the support: when a and b are each a
+   nonnegative or nonpositive combination of future causal vectors (cut
+   momenta with positive energy, declared future directions), a.b has the
+   product of their signs; 0 when this is not shown. *)
+ibpNativeConeSign[HoldPattern[Dot[a_,_,b_]],future_List,vectors_List] := Module[{side},
+  side[x_] := Module[{lambda=Table[executionSymbol["cone"],Length[future]],equations},
+    equations=And@@Thread[Coefficient[Expand[x-lambda.future],vectors]==0];
+    Which[MatchQ[FindInstance[equations && And@@Thread[lambda>=0],lambda,Reals],{__}],1,
+      MatchQ[FindInstance[equations && And@@Thread[lambda<=0],lambda,Reals],{__}],-1,True,0]];
+  side[a] side[b]];
+ibpNativeConeSign[c_?NumericQ base_,future_List,vectors_List] /; c=!=0 :=
+  Sign[c] ibpNativeConeSign[base,future,vectors];
+ibpNativeConeSign[_,_,_] := 0;
+
+(* A boundary value of fixed sign on the support does not depend on its i0:
+   an integer power of a base of either fixed sign, or any power of a
+   positive base, is the ordinary power. *)
+ibpNativeFixedSignBoundaries[expression_,future_List,vectors_List] := expression/.
+  BoundaryValuePower[b_,p_,_,_]/;With[{sign=ibpNativeConeSign[b,future,vectors]},
+    sign===1 || (sign===-1 && IntegerQ[p])]:>b^p;
 
 ibpNativeCoordinates[input_Association,loops_List] := Module[
   {g=First[input["Integration"]["Variables"]]["Metric"],vectors,available,external={},scale,scales,
@@ -79,24 +100,28 @@ ibpNativeBoundaryDirection[pole_BoundaryValuePower,coordinates_Association] := M
 
 (* Introduce only independent real polynomial projections. A dependent
    projection is expressed in existing coordinates using its exact affine
-   relation on the quadratic delta constraints. *)
-ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,shells_List] := Module[
-  {body=input["Expression"],weights,candidates,poles,groups,polynomials,rows={},constants={},targets={},
-   rank=0,row,constant,polynomial,coefficients,parameter,rules={},cuts={},variables={},dimensions={},
-   u=coordinates["UVariables"],polesToLift},
-  weights=Cases[body,
-    w:Power[_,p_]/;!IntegerQ[p]&&vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
-  weights=Join[weights,Cases[body,w:Abs[_]/;vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}]];
-  candidates=DeleteDuplicates@Cases[weights,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}];
-  poles=DeleteDuplicates@Cases[body,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}];
-  groups=GatherBy[ibpNativeBoundaryDirection[#,coordinates]&/@poles,#["Polynomial"]&];
-  polesToLift=Select[groups,Length[DeleteDuplicates[Lookup[#,"Orientation"]]]>1&];
-  candidates=DeleteDuplicates@Join[candidates,First/@Lookup[Flatten[polesToLift,1],"Pole",{}]];
-  polynomials=ibpNativeToCoordinates[#["Base"],coordinates]&/@shells;
-  Do[row=Coefficient[polynomial,u];If[MatrixRank[Append[rows,row]]>rank,
-    AppendTo[rows,row];AppendTo[constants,polynomial/.Thread[u->0]];AppendTo[targets,0];rank++],
-    {polynomial,polynomials}];
-  Do[
+   relation on the quadratic delta constraints. The scalar products of
+   non-integer powers are projected first. The argument of a kernel (Abs,
+   Hypergeometric0F1) is projected as a whole: its scalar products are
+   projected only as far as needed to make the numerator of the argument
+   affine in the scalar-product coordinates, the scalar product occurring in
+   the most nonlinear monomials first.
+
+   Regulated powers. With a first declared ordered limit that is a Laurent
+   expansion of a parameter p at p0, a power whose exponent vanishes at p0 is
+   regulated: its scalar products are not projected. One expressed by the
+   projections is replaced by them; otherwise each positive scalar product d
+   of its base enters as d^s through a marker, resolved per family by
+   ibpFamilySymbolicLines. *)
+ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,shells_List,regulator_] := Module[
+  {body=input["Expression"],weights,regulated,kernels,candidates,regulatedCandidates,poles,groups,polynomials,
+   rows={},constants={},targets={},rank=0,row,constant,polynomial,coefficients,rules={},kernelRules={},
+   cuts={},variables={},dimensions={},u=coordinates["UVariables"],polesToLift,symbolic={},markers=<||>,
+   future,rewrite,project,affineQ,argument,numerator,denominator,dots,ts,nonlinear,choice},
+  (* The value of a projected candidate: an expression in earlier
+     projections, or a new parameter; None when it is not affine. *)
+  project[candidate_] := Module[{parameter},
+    If[KeyExistsQ[Association[rules],candidate],Return[Association[rules][candidate],Module]];
     polynomial=ibpNativeToCoordinates[candidate,coordinates];
     If[!PolynomialQ[polynomial,u]||AnyTrue[First/@CoefficientRules[polynomial,u],Total[#]>1&],Return[None,Module]];
     row=Coefficient[polynomial,u];constant=polynomial/.Thread[u->0];
@@ -106,10 +131,72 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
       parameter=executionSymbol["projection"];AppendTo[rules,candidate->parameter];
       AppendTo[variables,parameter];AppendTo[dimensions,vectorIntegralDimension[candidate]];
       AppendTo[cuts,<|"Base"->parameter-candidate,"CutMomentum"->0|>];
-      AppendTo[rows,row];AppendTo[constants,constant];AppendTo[targets,parameter];rank++],{candidate,candidates}];
+      AppendTo[rows,row];AppendTo[constants,constant];AppendTo[targets,parameter];rank++];
+    Last[Last[rules]]];
+  weights=Cases[body,
+    w:Power[_,p_]/;!IntegerQ[p]&&vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
+  regulated=If[regulator===None,{},Select[weights,
+    !FreeQ[#[[2]],regulator["Parameter"]] && Together[#[[2]]/.regulator["Parameter"]->regulator["Point"]]===0&]];
+  weights=Select[weights,!MemberQ[regulated,#]&];
+  kernels=DeleteDuplicates@Cases[body,w:(Abs|Hypergeometric0F1)[__]/;vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
+  candidates=DeleteDuplicates@Cases[weights,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}];
+  poles=DeleteDuplicates@Cases[body,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}];
+  groups=GatherBy[ibpNativeBoundaryDirection[#,coordinates]&/@poles,#["Polynomial"]&];
+  polesToLift=Select[groups,Length[DeleteDuplicates[Lookup[#,"Orientation"]]]>1&];
+  candidates=DeleteDuplicates@Join[candidates,First/@Lookup[Flatten[polesToLift,1],"Pole",{}]];
+  polynomials=ibpNativeToCoordinates[#["Base"],coordinates]&/@shells;
+  Do[row=Coefficient[polynomial,u];If[MatrixRank[Append[rows,row]]>rank,
+    AppendTo[rows,row];AppendTo[constants,polynomial/.Thread[u->0]];AppendTo[targets,0];rank++],
+    {polynomial,polynomials}];
+  Do[If[project[candidate]===None,Return[None,Module]],{candidate,candidates}];
+  Do[
+    argument=If[Head[kernel]===Abs,kernel[[1]],kernel[[2]]];
+    While[True,
+      {numerator,denominator}=Through[{Numerator,Denominator}[Together[argument/.rules]]];
+      If[!vectorIntegralContainsQ[numerator,loops],Break[]];
+      If[vectorIntegralContainsQ[denominator,loops],
+        Do[If[project[d]===None,Return[None,Module]],
+          {d,DeleteDuplicates@Cases[denominator,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}]}];
+        Continue[]];
+      dots=DeleteDuplicates@Cases[numerator,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}];
+      ts=Table[executionSymbol["dot"],Length[dots]];
+      nonlinear=Select[CoefficientRules[Expand[numerator/.Thread[dots->ts]],ts],Total[First[#]]>1&];
+      If[nonlinear==={},
+        (* The common factor free of the integration momenta stays outside. *)
+        With[{content=PolynomialGCD@@Last/@CoefficientRules[Expand[numerator/.Thread[dots->ts]],ts]},
+          With[{value=project[Expand[numerator/content]]},If[value===None,Return[None,Module]];
+            AppendTo[kernelRules,kernel->(kernel/.argument->content value/denominator)]]];Break[]];
+      choice=First@MaximalBy[Range[Length[dots]],Count[First/@nonlinear,e_/;e[[#]]>0]&];
+      If[project[dots[[choice]]]===None,Return[None,Module]]],{kernel,kernels}];
+  regulatedCandidates=Complement[DeleteDuplicates@Cases[regulated,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,
+    {0,Infinity}],Keys[Association[rules]]];
+  Do[
+    polynomial=ibpNativeToCoordinates[candidate,coordinates];
+    If[!PolynomialQ[polynomial,u]||AnyTrue[First/@CoefficientRules[polynomial,u],Total[#]>1&],Return[None,Module]];
+    row=Coefficient[polynomial,u];constant=polynomial/.Thread[u->0];
+    If[MatrixRank[Append[rows,row]]===rank,
+      coefficients=LinearSolve[Transpose[rows],row];
+      AppendTo[rules,candidate->Together[constant+coefficients.(targets-constants)]],
+      AppendTo[symbolic,candidate]],{candidate,regulatedCandidates}];
   body=body/.Join[(#["Distribution"]->1&/@shells),(#["Support"]->1&/@Select[shells,#["Support"]=!=None&])];
-  body=body/.rules;
-  <|"Expression"->body,"Cuts"->Join[(<|"Base"->#["Base"],"CutMomentum"->#["Momentum"]|>&/@shells),cuts],
+  body=(body/.kernelRules)/.rules;
+  (* b^s = rest^s prod d_i^(m_i s) for the positive symbolic products d_i of
+     b and a positive rest. *)
+  future=Join[DeleteCases[Lookup[shells,"Momentum",{}],0],Lookup[input["Geometry"],"FutureDirections",{}]];
+  rewrite[w:Power[b_,s_]] := Module[{ds=Select[symbolic,!FreeQ[b,#]&],ts,b1,m,rest},
+    If[ds==={},Return[w,Module]];
+    If[!AllTrue[ds,ibpNativeConeSign[#,future,Keys[input["Geometry"]["Vectors"]]]===1&],Throw[None,ibpNativeProjectWeights]];
+    ts=Table[executionSymbol["base"],Length[ds]];
+    b1=Together[b/.Thread[ds->ts]];
+    m=(Exponent[Numerator[b1],#]-Exponent[Denominator[b1],#])&/@ts;
+    rest=Together[b1/Times@@(ts^m)];
+    If[!FreeQ[rest,Alternatives@@ts] || vectorIntegralContainsQ[rest,loops] ||
+      !TrueQ[Simplify[rest>0,input["Assumptions"]]],Throw[None,ibpNativeProjectWeights]];
+    rest^s Times@@MapThread[Function[{d,k},Module[{key={d,Expand[k s]}},
+      If[!KeyExistsQ[markers,key],markers[key]=executionSymbol["regulator"]];markers[key]]],{ds,m}]];
+  body=Catch[body/.w:Power[b_,s_]/;!IntegerQ[s] && !FreeQ[b,Alternatives@@symbolic]:>rewrite[w],ibpNativeProjectWeights];
+  If[body===None,Return[None]];
+  <|"Expression"->body,"Symbolic"->KeyValueMap[<|"Base"->#1[[1]],"Exponent"->#1[[2]],"Marker"->#2|>&,markers],"Cuts"->Join[(<|"Base"->#["Base"],"CutMomentum"->#["Momentum"]|>&/@shells),cuts],
     "Binding"->If[variables==={},None,<|"Variables"->variables,"Domains"->ConstantArray[{-Infinity,Infinity},Length[variables]],
       "Properties"-><|"ConvergenceConditions"->{}|>|>],
     "ParameterDimensions"->AssociationThread[variables,dimensions],"Assumptions"->(Element[#,Reals]&/@variables)|>
@@ -129,9 +216,9 @@ ibpNativeComponents[expression_,loops_List] := Module[{terms},
       "LoopIntegrand"->Times@@Select[factors,vectorIntegralContainsQ[#,loops]&]|>]],terms]
 ];
 
-ibpNativeDenominators[components_List,cuts_List,loops_List,coordinates_Association] := Module[
+ibpNativeDenominators[components_List,cuts_List,symbolic_List,loops_List,coordinates_Association] := Module[
   {expressions=Lookup[components,"LoopIntegrand"],poles,powers,records={},rules={},u,z,
-   add,cutCoordinates,formalScalars,entry,cutFactor},
+   add,cutCoordinates,formalScalars,entry,cutFactor,symbolicRecords},
   u=coordinates["UVariables"];
   add[b_,sign_,cut_,momentum_] := Module[{poly=Together[ibpNativeToCoordinates[b,coordinates]],
       clearing,normalization,position,record,orientation},
@@ -156,6 +243,10 @@ ibpNativeDenominators[components_List,cuts_List,loops_List,coordinates_Associati
     AppendTo[rules,power->{entry[[1]],power[[2]],entry[[2]]^power[[2]]}],{power,powers}];
   cutCoordinates=(add[#["Base"],0,True,#["CutMomentum"]]&/@cuts);
   If[MemberQ[cutCoordinates,None],Return[None]];
+  (* A symbolic base d = normalization P of its record polynomial P. *)
+  symbolicRecords=Map[Function[r,With[{e=add[r["Base"],0,False,0]},If[e===None,None,
+    <|"Marker"->r["Marker"],"Record"->e[[1]],"Exponent"->r["Exponent"],"Normalization"->e[[2]]|>]]],symbolic];
+  If[MemberQ[symbolicRecords,None],Return[None]];
   z=Table[executionSymbol["denominator"],Length[records]];
   rules=(First[#]->Last[#][[3]] z[[Last[#][[1]]]]^Last[#][[2]]&/@rules);
   cutFactor=Times@@(1/(Abs[#[[2]]] z[[#[[1]]]])&/@cutCoordinates);
@@ -163,12 +254,24 @@ ibpNativeDenominators[components_List,cuts_List,loops_List,coordinates_Associati
   If[vectorIntegralContainsQ[formalScalars,loops]||
     AnyTrue[formalScalars,!PolynomialQ[Numerator[Together[#]],Join[u,z]]||
       !PolynomialQ[Denominator[Together[#]],Join[u,z]]&],Return[None]];
-  <|"Records"->records,"FormalScalars"->formalScalars,"DenominatorVariables"->z|>
+  <|"Records"->records,"FormalScalars"->formalScalars,"DenominatorVariables"->z,"SymbolicRecords"->symbolicRecords|>
 ];
 ibpNativeParameterDimensions[parameters_List,input_Association] := Association@Map[
   #->input["Parameters"][#]["MassDimension"]&,parameters];
 
-ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
+(* The regulated projection is tried first when the first declared ordered
+   limit is a Laurent expansion; a family it cannot form is projected with
+   every weight. *)
+ibpNativeProjection[source_Association,limits_List:{}] := Module[{step,regulator=None,result=None},
+  If[limits=!={} && limits[[1,"Operation"]]==="Laurent",
+    step=limits[[1]];
+    regulator=<|"Parameter"->step["Parameter"],"Order"->step["Order"],
+      "Point"->(Lookup[step,"Relation",step["Parameter"]]/.Lookup[step,"Coordinate",step["Parameter"]]->step["Point"])|>];
+  If[regulator=!=None,result=ibpNativeProjectionWith[source,regulator]];
+  If[result===None,ibpNativeProjectionWith[source,None],result]
+];
+
+ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[source,Module[
   {sourceID=Lookup[Lookup[source,"SourceBinding",<||>],"ID","MathematicalIntegral"],input,chart,
    momenta,held,loops,coordinates,shells,lifted,factorComponents,denominators,
    loopSymbols,externalRecords,uVariables,scalarRules,externalData,invariants,
@@ -177,31 +280,43 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
    rawSubfamilies,subfamilies,componentIntegralRows,componentIntegralGroups,componentIntegralIndex,
    componentCombinations,components,dimension,externalMomenta,
    excludedSymbols,familyPolynomials,parameters,parameterDimensions,dimensionSymbols,kinematicParameters,
-   kinematicDimensions,branchConditions,problems,cutMomenta,blockFactorization,projection},
-  chart=vectorIntegralConstraintChart[source];input=chart["Input"];projectionInput=input;
+   kinematicDimensions,branchConditions,problems,cutMomenta,blockFactorization,projection,plane,planeRules={},sourceInput},
+  chart=vectorIntegralConstraintChart[source];input=chart["Input"];
   $vectorParameters=input["Parameters"];
   momenta=Lookup[input["Integration"]["Variables"],"Variable",{}];If[momenta==={},Return[None]];
   held=Select[momenta,!FreeQ[input["Constraints"],#]&];loops=Complement[momenta,held];If[loops==={},Return[None]];
+  (* A transverse plane wave is replaced by its rotational average, so its
+     vector is not a family momentum. Its invariant is a parameter of the
+     projection only; outer factors carry its definition. *)
+  sourceInput=input;
+  plane=transversePlaneWave[input,loops];
+  If[AssociationQ[plane],input=plane["Input"];$vectorParameters=input["Parameters"];
+    planeRules=(#["Value"]->#["Expression"]&)/@plane["Invariants"]];
+  projectionInput=input;
   coordinates=ibpNativeCoordinates[input,loops];
   {loopSymbols,externalRecords,uVariables,scalarRules,invariants}=Lookup[coordinates,
     {"LoopSymbols","ExternalRecords","UVariables","ScalarRules","Invariants"}];
   externalData=KeyTake[coordinates,"BranchConditions"];
   shells=ibpNativeShells[input["Expression"],loops];If[shells===None,Return[None]];
   cutMomenta=DeleteCases[Lookup[shells,"Momentum",{}],0];
-  lifted=ibpNativeProjectWeights[input,loops,coordinates,shells];If[!AssociationQ[lifted],Return[lifted]];
+  input=Append[input,"Expression"->ibpNativeFixedSignBoundaries[input["Expression"],
+    Join[cutMomenta,Lookup[input["Geometry"],"FutureDirections",{}]],Keys[input["Geometry"]["Vectors"]]]];
+  lifted=ibpNativeProjectWeights[input,loops,coordinates,shells,regulator];If[!AssociationQ[lifted],Return[lifted]];
   factorComponents=ibpNativeComponents[lifted["Expression"],loops];
-  componentExternalFactors=vectorIntegralNormalize[#/.Lookup[input["Geometry"],"VectorDefinitions",{}]]&/@
+  componentExternalFactors=vectorIntegralNormalize[#/.Lookup[input["Geometry"],"VectorDefinitions",{}]/.planeRules]&/@
     Lookup[factorComponents,"ExternalFactor"];
   componentMarkers=Table[executionSymbol["component"],Length[factorComponents]];
   parameterBindings=ConstantArray[scalarMergeBindings[chart["Binding"],lifted["Binding"]],Length[factorComponents]];
   extraParameterDimensions=lifted["ParameterDimensions"];extraAssumptions=lifted["Assumptions"];
-  denominators=ibpNativeDenominators[factorComponents,lifted["Cuts"],loops,coordinates];
+  denominators=ibpNativeDenominators[factorComponents,lifted["Cuts"],lifted["Symbolic"],loops,coordinates];
   If[!AssociationQ[denominators],Return[denominators]];denominatorRecords=denominators["Records"];
   decompositionData=ibpFamilyDecomposeDenominators[MapThread[Times,
     {componentMarkers,denominators["FormalScalars"]}],uVariables,denominatorRecords,
     Join[coordinates,<|"DenominatorVariables"->denominators["DenominatorVariables"],
-      "ComponentMarkers"->componentMarkers|>]];
+      "ComponentMarkers"->componentMarkers,"SymbolicRecords"->denominators["SymbolicRecords"]|>]];
   If[decompositionData===None||FailureQ[decompositionData],Return[decompositionData]];
+  (* A family taken at the regulator limit differs at first order in it. *)
+  If[AnyTrue[decompositionData["Subfamilies"],#["Approximate"]&] && regulator["Order"]>=1,Return[None]];
   rawSubfamilies = decompositionData["Subfamilies"];
   (* Integral labels distinguish subfamilies within this projection. Reduction
      results are bound to the complete problem definition and target set. *)
@@ -339,7 +454,7 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
             "NumericRules" -> {},
             "Cut" -> cut,
             "Prescription" -> familyData["Prescription"],
-            "SymbolicIBP" -> <||>,
+            "SymbolicIBP" -> subfamily["SymbolicIBP"],
             "Targets" -> integralData["Targets"],
             "PreferredIntegrals" -> {},
             "Parameters" -> parameters,
@@ -373,7 +488,8 @@ ibpNativeProjection[source_Association] := vectorIntegralScope[source,Module[
     |>
   ];
   <|"Projection"->ibpProjectionCollectComponents[projection],
-    "SourceIntegrationData"->Join[KeyTake[input,{"Constraints","Assumptions","Geometry","Parameters"}],
+    "RegulatorLimit"->If[AnyTrue[decompositionData["Subfamilies"],#["Approximate"]&],regulator,None],
+    "SourceIntegrationData"->Join[KeyTake[sourceInput,{"Constraints","Assumptions","Geometry","Parameters"}],
       <|"Integration"->Append[input["Integration"],"Variables"->
         Select[input["Integration"]["Variables"],MemberQ[held,#["Variable"]]&]]|>]|>
 ]];

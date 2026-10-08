@@ -658,3 +658,20 @@ BareOuterIntegralResult /: Format[
 ] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
   "Outer integral groups, loop order "<>ToString[Lookup[Lookup[data,"Request",<||>],"LoopOrder","—"]]<>": "<>
     ToString[Count[kinds,"Remainder"]]<>" groups, "<>ToString[Count[kinds,"Value"]]<>" analytic values."];
+
+BareOrderedExpansionResult /: MakeBoxes[
+  object:BareOrderedExpansionResult[data_Association],StandardForm
+] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
+  InterpretationBox[ToBoxes[Panel[Column[{
+    Style["Outer integrals and ordered expansion",Bold],
+    Row[{"Loop order: ",Lookup[Lookup[data,"Request",<||>],"LoopOrder","—"],
+      "; analytic values: ",Count[kinds,"Value"],"; outer integrals not completed: ",Count[kinds,"Remainder"],
+      "; ordered expansion: ",Which[!KeyExistsQ[data,"OrderedExpansion"],"—",
+        FailureQ[data["OrderedExpansion"]],"failed",True,"complete"]}]
+  }]],StandardForm],object,Editable->False]
+];
+BareOrderedExpansionResult /: Format[
+  BareOrderedExpansionResult[data_Association],OutputForm
+] := With[{kinds=Lookup[#[[2]],"Kind",None]&/@Lookup[data,"Outcomes",{}]},
+  "Outer integrals and ordered expansion, loop order "<>ToString[Lookup[Lookup[data,"Request",<||>],"LoopOrder","—"]]<>": "<>
+    ToString[Count[kinds,"Value"]]<>" analytic values, "<>ToString[Count[kinds,"Remainder"]]<>" outer integrals not completed."];

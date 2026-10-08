@@ -76,6 +76,13 @@ barePrepareSourceRequest[result_GraphGenerationResult,cliffordBackend_] := Modul
 (* Construct the stage only after the source queue has closed every cut.
    Keep each topology once; formulas remain owned by the integral tasks.
    Each cut carries the counted region decisions of its integrands. *)
+(* A resolved ordered-limit step in ordinary mathematics. *)
+ClearAll[bareOrderedLimitLower];
+bareOrderedLimitLower[step_Association] := Join[KeyTake[step,{"Operation"}],
+  Map[physicalScalarLower,KeyTake[step,{"Parameter","Point","Relation"}]],
+  If[KeyExistsQ[step,"Coordinate"],<|"Coordinate"->physicalScalarLower[IRScalarParameterExpression[step["Coordinate"]]]|>,<||>],
+  KeyTake[step,{"Order"}]];
+
 ClearAll[bareIntegralAssemblyResult];
 bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,completed_Association,
     context_Association] := Module[
@@ -113,8 +120,9 @@ bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,completed_Asso
     "Contributions"->(KeyTake[#,{"CutGraphSignature","WholeContributionClass"}]&/@
       classification["Contributions"])|>];
   BareIntegralAssemblyResult[<|
-    "Request"->Append[KeyTake[spec,{"LoopOrder","Goal"}],
-      "Regulators"->(physicalScalarLower[IRScalarParameterExpression[#]]&/@spec["Regulators"])],
+    "Request"->Join[KeyTake[spec,{"LoopOrder","Goal"}],
+      <|"Regulators"->(physicalScalarLower[IRScalarParameterExpression[#]]&/@spec["Regulators"])|>,
+      If[KeyExistsQ[spec,"OrderedLimits"],<|"OrderedLimits"->(bareOrderedLimitLower/@spec["OrderedLimits"])|>,<||>]],
     "IntegralTasks"->tasks,"IntegrationContext"->bareMathematicalContext[context],
     "Declarations"-><|"Parameters"->integralMergeData[#[[2,"Parameters"]]&/@tasks],
       "Geometry"->integralMergeData[Prepend[#[[2,"Geometry"]]&/@tasks,

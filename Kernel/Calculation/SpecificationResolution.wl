@@ -13,6 +13,7 @@ ClearAll[
   resolveCalculationParameterValidation,
   resolveCalculationParameterList,
   resolveCalculationRegulatorList,
+  resolveCalculationOrderedLimits,
   resolveCalculationParameterDeclarationConsistency,
   resolveCalculationRequestContract,
   resolveCalculationPerturbativeDefinition,
@@ -41,7 +42,7 @@ resolveCalculationMissingKeys[data_Association, required_List] := Select[
 
 resolveCalculationUnknownKeys[data_Association] := Complement[
   Keys[data],
-  Append[resolveCalculationRequiredRequestKeys[], "Goal"]
+  Join[resolveCalculationRequiredRequestKeys[], {"Goal", "OrderedLimits"}]
 ];
 
 resolveCalculationParameterValidation[
@@ -172,7 +173,8 @@ resolveCalculationRequestContract[
     parameters,
     regulators,
     consistency,
-    goal
+    goal,
+    orderedLimits
   },
   If[! StringQ[requestID] || StringLength[StringTrim[requestID]] == 0,
     Return[Failure[
@@ -211,8 +213,10 @@ resolveCalculationRequestContract[
   ];
   loopOrder = requestData["LoopOrder"];
   goal = Lookup[requestData, "Goal", "OuterIntegrals"];
-  If[!MemberQ[{"OuterIntegrals", "IBPMasterCombination"}, goal],
+  If[!MemberQ[{"OuterIntegrals", "IBPMasterCombination", "OrderedExpansion"}, goal],
     Return[Failure["InvalidCalculationGoal", <|"RequestID" -> requestID, "Goal" -> goal|>]]];
+  If[(goal === "OrderedExpansion") =!= KeyExistsQ[requestData, "OrderedLimits"],
+    Return[Failure["OrderedLimitsBelongToOrderedExpansion", <|"RequestID" -> requestID, "Goal" -> goal|>]]];
   If[! resolveCalculationNonNegativeIntegerQ[loopOrder],
     Return[Failure[
       "InvalidLoopOrder",
@@ -241,12 +245,47 @@ resolveCalculationRequestContract[
     regulators
   ];
   If[FailureQ[consistency], Return[consistency]];
-  <|
+  orderedLimits = If[goal === "OrderedExpansion",
+    resolveCalculationOrderedLimits[requestID, requestData["OrderedLimits"], Join[parameters, regulators]], {}];
+  If[FailureQ[orderedLimits], Return[orderedLimits]];
+  Join[<|
     "LoopOrder" -> loopOrder,
     "Goal" -> goal,
     "Parameters" -> parameters,
     "Regulators" -> regulators
-  |>
+  |>, If[goal === "OrderedExpansion", <|"OrderedLimits" -> orderedLimits|>, <||>]]
+];
+
+(* Ordered limits of the value, in their declared order. Each step names a
+   declared parameter by ID. Laurent: Point, Order and optionally an
+   expansion Coordinate (a new scalar parameter) with the Relation giving the
+   parameter in it; PrincipalParts and Limit: a Point in declared parameters.
+   Points and relations stay IR scalars until lowered with the request. *)
+resolveCalculationOrderedLimits[requestID_, steps_, declared_List] := Module[
+  {ids = First /@ declared, symbols, resolve},
+  If[!MatchQ[steps, {__Association}],
+    Return[Failure["OrderedLimitsListRequired", <|"RequestID" -> requestID|>]]];
+  symbols = Association[(First[#] -> IRScalarParameterExpression[#]) & /@ declared];
+  resolve[step_] := Module[{keys = Sort[Keys[step]], coordinate, known},
+    If[!MemberQ[ids, Lookup[step, "Parameter", None]],
+      Return[Failure["OrderedLimitParameterUndeclared", <|"RequestID" -> requestID, "Step" -> step|>], Module]];
+    Switch[Lookup[step, "Operation", None],
+      "Laurent",
+        If[!MemberQ[{Sort[{"Operation", "Parameter", "Point", "Order"}],
+              Sort[{"Operation", "Parameter", "Point", "Order", "Coordinate", "Relation"}]}, keys] ||
+            !IntegerQ[step["Order"]],
+          Return[Failure["InvalidOrderedLimitStep", <|"RequestID" -> requestID, "Step" -> step|>], Module]];
+        If[KeyExistsQ[step, "Coordinate"],
+          coordinate = ValidateIRScalarParameter[step["Coordinate"]];
+          If[FailureQ[coordinate], Return[coordinate, Module]];
+          Join[step, <|"Parameter" -> symbols[step["Parameter"]], "Coordinate" -> coordinate|>],
+          Append[step, "Parameter" -> symbols[step["Parameter"]]]],
+      "PrincipalParts" | "Limit",
+        If[keys =!= Sort[{"Operation", "Parameter", "Point"}],
+          Return[Failure["InvalidOrderedLimitStep", <|"RequestID" -> requestID, "Step" -> step|>], Module]];
+        Append[step, "Parameter" -> symbols[step["Parameter"]]],
+      _, Failure["InvalidOrderedLimitStep", <|"RequestID" -> requestID, "Step" -> step|>]]];
+  With[{resolved = resolve /@ steps}, SelectFirst[resolved, FailureQ, resolved]]
 ];
 
 resolveCalculationRequestContract[requestID_, requestData_] := Failure[

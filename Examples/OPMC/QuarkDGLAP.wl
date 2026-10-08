@@ -11,9 +11,9 @@
    written to Stages/Order<order>/ unless supplied. Each invocation replaces
    its output directory; assembly and resume inputs are read first. --resume
    continues from the latest stage of a stage directory and the completed
-   items of its unfinished round. The calculation ends with 05-masters.wxf,
-   the grouped outer integrals of evaluated masters, whose integration
-   belongs to the user. *)
+   items of its unfinished round. The calculation ends with 06-outer.wxf:
+   the outer integrals of 05-masters integrated exactly and the value
+   expanded in the declared ordered limits. *)
 
 Needs["EFTrix`"];
 Needs["EFTrix`Physics`SCETII`"];
@@ -150,6 +150,7 @@ ClearAll[
   OPMCLorentzSpinParameter,
   OPMCDimensionRegulator,
   OPMCAnalyticRapidityRegulator,
+  OPMCDimensionalEpsilon,
   OPMCQuarkDGLAPRequest,
   OPMCQuarkDGLAPProblem
 ];
@@ -189,13 +190,36 @@ OPMCAnalyticRapidityRegulator = IRScalarParameter[
   |>
 ];
 
+OPMCDimensionalEpsilon = IRScalarParameter[
+  "OPMC.epsilon",
+  <|
+    "Expression" -> IRScalar[epsilon],
+    "Domain" -> Reals,
+    "Assumptions" -> {},
+    "MassDimension" -> 0,
+    "Presentation" -> <|"TeX" -> "\\epsilon", "Name" -> "Dimensional regulator"|>
+  |>
+];
+
+(* The ordered limits of the OPMC moments: eta -> 0 at fixed D and generic
+   J_L; the principal parts of the J_L poles that reach J_L = 2 - D, at
+   fixed D; the Laurent series in epsilon with D = 4 - 2 epsilon; and
+   J_L -> 2 - D in the remainder of those principal parts. *)
 OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := CalculationRequest[
   "OPMC.QuarkDGLAP.Bare",
   <|
     "LoopOrder" -> order,
-    "Goal" -> "OuterIntegrals",
+    "Goal" -> "OrderedExpansion",
     "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
-    "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator}
+    "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator},
+    "OrderedLimits" -> {
+      <|"Operation" -> "Laurent", "Parameter" -> "SCETII.eta", "Point" -> 0, "Order" -> 0|>,
+      <|"Operation" -> "PrincipalParts", "Parameter" -> "OPMC.JL",
+        "Point" -> IRScalar[2 - SCETIIDimension]|>,
+      <|"Operation" -> "Laurent", "Parameter" -> "SCETII.D", "Coordinate" -> OPMCDimensionalEpsilon,
+        "Relation" -> IRScalar[4 - 2 epsilon], "Point" -> 0, "Order" -> 0|>,
+      <|"Operation" -> "Limit", "Parameter" -> "OPMC.JL", "Point" -> IRScalar[2 - SCETIIDimension]|>
+    }
   |>
 ];
 
@@ -343,7 +367,7 @@ Module[
     If[Length[arguments]<2,Print["--resume requires a stage directory"];Exit[64]];
     input=ReadBareCalculationStages[ExpandFileName[arguments[[2]]]];
     If[FailureQ[input],Print[input];Exit[1]];
-    If[Head[input]===BareOuterIntegralResult,Print["The stage directory holds the completed outer integral groups"];Exit[0]];
+    If[Head[input]===BareOrderedExpansionResult,Print["The stage directory holds the completed ordered expansion"];Exit[0]];
     order=If[Head[input]===GraphGenerationResult,
       input[[1,"Problem",2,"CalculationSpecification",2,"LoopOrder"]],input[[1,"Request","LoopOrder"]]];
     arguments=Prepend[Drop[arguments,2],ToString[order]],
@@ -420,9 +444,8 @@ Module[
       Print["Master catalog by loop count: ",
         GroupBy[summary["Families"],Length[#["Problem"][[2,"LoopMomenta"]]]&,
           <|"Families"->Length[#],"NetMasterEntries"->Total[Length/@Lookup[#,"Masters"]]|>&]],
-      Print["Outer integral groups: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"],
-        "  analytic values: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Value"],
-        "  (",FileNameJoin[{stageDirectory,"05-masters.wxf"}],")"]]
+      Print["Integrated outer integral groups: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Value"],
+        "  ordered expansion: ",FileNameJoin[{stageDirectory,"06-outer.wxf"}]]]
   ]
 ]
   ]

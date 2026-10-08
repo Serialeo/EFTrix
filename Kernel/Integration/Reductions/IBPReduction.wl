@@ -6,6 +6,7 @@
    evaluation of this combination is a separate mathematical operation. *)
 
 ClearAll[
+  ibpOrderedLimitsContext,
   ibpReductionPrepare,
   ibpReductionKinematicConditions,
   ibpReductionPrepareCollection,
@@ -17,7 +18,7 @@ ClearAll[
 ];
 
 DefineIntegralReduction["IBPReduction", <|
-  "Context" -> <|"IBPBackend" -> ibpBackendContext|>,
+  "Context" -> <|"IBPBackend" -> ibpBackendContext, "OrderedLimits" -> ibpOrderedLimitsContext|>,
   "Priority" -> -10,
   "Prepare" -> ibpReductionPrepare,
   "Collection" -> <|
@@ -36,8 +37,12 @@ ibpReductionItemMembers[context_Association] :=
 
 (* Project the mathematical integral onto polynomial families and choose a
    backend that consumes their actual representation. *)
+(* The ordered limits of the request decide which weights are regulated. *)
+ibpOrderedLimitsContext[limits_List] := limits;
+ibpOrderedLimitsContext[limits_] := Failure["OrderedLimitsListRequired",<|"OrderedLimits"->limits|>];
+
 ibpReductionPrepare[input_Association,context_Association] := Module[{projection,backends,mathematical},
-  mathematical=ibpNativeProjection[input];
+  mathematical=ibpNativeProjection[input,Lookup[context,"OrderedLimits",{}]];
   If[mathematical===None||FailureQ[mathematical],Return[mathematical]];
   projection=mathematical["Projection"];
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
@@ -46,7 +51,8 @@ ibpReductionPrepare[input_Association,context_Association] := Module[{projection
     AnyTrue[backends,ibpBackendAcceptsQ[problem,#]&]]],Return[None]];
   <|"Projection"->projection,"Backend"->context["IBPBackend"],
     "Conditions"->(ibpReductionKinematicConditions[input,#]&/@projection[[2,"Problems"]]),
-    "SourceIntegrationData"->mathematical["SourceIntegrationData"]|>
+    "SourceIntegrationData"->mathematical["SourceIntegrationData"],
+    "RegulatorLimit"->mathematical["RegulatorLimit"]|>
 ];
 
 ibpReductionKinematicConditions[
@@ -119,8 +125,12 @@ ibpReductionAssemblyData[context_Association,results_Association,members_List] :
     "InverseInvariantRules"->context["InverseInvariantRules"][[k]]|>|>,{k,members}]
 ];
 
+(* A family taken at the limit of its regulated powers is recorded in the
+   analytic context of its source. *)
 ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
-  {reductions,member,problem,rules,masters,red,projection,pairs,conditions,combination},
+  {reductions,member,problem,rules,masters,red,projection,pairs,conditions,combination,additions},
+  additions=If[prepared["RegulatorLimit"]===None,<||>,<|"BranchConventions"->{Join[
+    <|"Definition"->"RegulatedPowersAtTheirFirstOrderedLimit"|>,prepared["RegulatorLimit"]]}|>];
   reductions=ConstantArray[None,Length[prepared["Projection"][[2,"Problems"]]]];
   Do[member=entry["Member"];
     problem=prepared["Projection"][[2,"Problems",member["ProjectionProblemIndex"]]];
@@ -132,11 +142,13 @@ ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
     {entry,data["Entries"]}];
   {projection,pairs}=ibpSourceNetProjection[prepared["Projection"],reductions];
   If[projection[[2,"Components"]]==={},Return[IntegralReductionValue[0],Module]];
-  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},prepared["SourceIntegrationData"]],Module]];
+  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},prepared["SourceIntegrationData"]]/.
+    (head:IntegralReductionValue|IntegralReductionRemainder)[x_,a_Association]:>
+      head[x,Merge[{a,additions},Flatten[#,1]&]],Module]];
   conditions=prepared["Conditions"][[First@FirstPosition[
     First/@prepared["Projection"][[2,"Problems"]],#[[1]]]]]&/@projection[[2,"Problems"]];
   combination=MasterIntegralCombination[{projection[[1,1]],"IBPMasterCombination"},<|
     "Projection"->projection,"Reductions"->pairs,"MasterResults"->{},"KinematicConditions"->conditions,
     "SourceIntegrationData"->prepared["SourceIntegrationData"]|>];
-  IntegralReductionMasterCombination[combination]
+  IntegralReductionMasterCombination[combination,additions]
 ];

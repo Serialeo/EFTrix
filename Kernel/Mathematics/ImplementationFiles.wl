@@ -12,12 +12,17 @@
   {"Mathematics", "Integrals", "Domains.wl"},
   {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
   {"Mathematics", "Integrals", "VectorGeometry.wl"},
+  {"Mathematics", "Integrals", "TransversePlaneWave.wl"},
   {"Mathematics", "Integrals", "Representation.wl"},
   {"Mathematics", "Algebra", "ScalarPredicates.wl"},
   {"Mathematics", "IBP", "FamilyEquivalence.wl"},
   {"Mathematics", "IBP", "FamilyCoordinates.wl"},
   {"Mathematics", "IBP", "ProjectionAlgebra.wl"},
   {"Mathematics", "IBP", "NativeProjection.wl"},
+  {"Mathematics", "IBP", "DifferentialSystems.wl"},
+  {"Mathematics", "Asymptotics", "RegionSubtractions.wl"},
+  {"Mathematics", "Asymptotics", "LightConeComponents.wl"},
+  {"Mathematics", "IBP", "DifferentialBoundaries.wl"},
 
   (* Analytic master evaluation and assembly of completed values. *)
   {"AnalyticMasters", "common", "SpecialFunctions.wl"},
@@ -27,6 +32,13 @@
   {"AnalyticMasters", "symbolic", "MasterEvaluation.wl"},
   {"AnalyticMasters", "common", "Assembly.wl"},
   {"AnalyticMasters", "symbolic", "SourceEvaluation.wl"},
+
+  (* Outer integrals of evaluated masters (stage 06). *)
+  {"Mathematics", "OuterIntegrals", "Support.wl"},
+  {"Mathematics", "OuterIntegrals", "GeneratingIntegral.wl"},
+  {"Mathematics", "OuterIntegrals", "ChamberMellin.wl"},
+  {"Mathematics", "OuterIntegrals", "IteratedIntegration.wl"},
+  {"Mathematics", "Expansions", "OrderedLimits.wl"},
 
   (* IBP collections and external solver protocols. *)
   {"Integration", "IBP", "FamilyInventory.wl"},

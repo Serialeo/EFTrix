@@ -14,6 +14,9 @@ ClearAll[
   ibpFamilyIndependentDenominatorSetQ,
   ibpFamilyGroupIndependentTerms,
   ibpFamilyMonomialBasis,
+  ibpFamilyAffineExpansion,
+  ibpFamilyPartnerConstant,
+  ibpFamilySymbolicLines,
   ibpFamilyDecomposeDenominators,
   ibpFamilyCompleteCoordinates,
   ibpFamilyIntegralCombinations
@@ -349,6 +352,75 @@ ibpFamilyMonomialBasis[
   <|"ScalarUBasis" -> basis, "ComponentCoefficients" -> coefficientRows|>
 ];
 
+(* A record polynomial as c0 + sum c_j P_j of the given lines, or None when
+   it is independent of them. Record polynomials are affine in u. *)
+ibpFamilyAffineExpansion[index_Integer,lines_List,records_List,uVariables_List] := Module[
+  {data,rows,constants,coefficients},
+  data=polynomialAffineData[Lookup[records[[Append[lines,index]]],"UPolynomial"],uVariables];
+  If[FailureQ[data],Return[data]];
+  rows=data["Rows"];constants=data["Constants"];
+  coefficients=If[lines==={},{},Quiet@Check[LinearSolve[Transpose[Most[rows]],Last[rows]],$Failed]];
+  If[coefficients===$Failed || (lines==={} && !AllTrue[Last[rows],#===0&]) ||
+      (lines=!={} && !AllTrue[Expand[Transpose[Most[rows]].coefficients-Last[rows]],#===0&]),Return[None]];
+  <|"Coefficients"->coefficients,"Constant"->Together[Last[constants]-coefficients.Most[constants]]|>
+];
+
+(* The value c0 of d + d' on the support of the cut records, for symbolic
+   bases d = normalization P; None when it is not constant there. *)
+ibpFamilyPartnerConstant[r_Association,partner_Association,records_List,uVariables_List] := Module[
+  {cut=Select[Range[Length[records]],TrueQ[Lookup[records[[#]],"CutQ",False]]&],data,rows,constants,c,sum},
+  sum=Expand[r["Normalization"] records[[r["Record"],"UPolynomial"]]+
+    partner["Normalization"] records[[partner["Record"],"UPolynomial"]]];
+  data=polynomialAffineData[Append[Lookup[records[[cut]],"UPolynomial",{}],sum],uVariables];
+  If[FailureQ[data],Return[None]];
+  rows=data["Rows"];constants=data["Constants"];
+  c=If[cut==={},{},Quiet@Check[LinearSolve[Transpose[Most[rows]],Last[rows]],$Failed]];
+  If[c===$Failed || !AllTrue[Expand[If[cut==={},0 Last[rows],Transpose[Most[rows]].c]-Last[rows]],#===0&],Return[None]];
+  Together[Last[constants]-If[cut==={},0,c.Most[constants]]]
+];
+
+(* Symbolic powers of one subfamily. A symbolic record r is a positive base
+   d with d^s = (normalization P_r)^s for its record polynomial P_r, s
+   vanishing at the point of the regulator limit; a family index is the
+   power of 1/P, so d^s on a line adds -s to its symbolic index. A pole in
+   the regulator arises at the zero of an uncut active line carrying its own
+   symbolic power (a pole line). Exact: a record among the active lines
+   carries its power; a record constant on the support is that constant; a
+   record proportional to one line joins its power. A record with a partner,
+   another symbolic base d' with d + d' = c0 constant on the support, and
+   not itself a pole line, is c0^s: (d/c0)^s with 0 <= d/c0 <= 1 differs
+   from 1 at first order in s uniformly in every other variable, and has no
+   pole at d = 0 (Approximate). Any other record independent of the lines
+   becomes a line with its power; otherwise None.
+   {lines, symbolic index by line, marker values, approximation used}. *)
+ibpFamilySymbolicLines[active_List,symbolic_List,records_List,uVariables_List] := Module[
+  {lines=active,base=<||>,values=<||>,approximate=False,own,poles,pending,expansion,uncut,partner,c0,j},
+  own=Select[symbolic,MemberQ[active,#["Record"]] && !TrueQ[Lookup[records[[#["Record"]]],"CutQ",False]]&];
+  poles=DeleteDuplicates[Lookup[own,"Record",{}]];
+  Do[base[r["Record"]]=Lookup[base,r["Record"],0]-r["Exponent"];
+    values[r["Marker"]]=r["Normalization"]^r["Exponent"],{r,own}];
+  pending=Select[symbolic,!MemberQ[poles,#["Record"]]&];
+  Do[
+    expansion=ibpFamilyAffineExpansion[r["Record"],lines,records,uVariables];
+    If[FailureQ[expansion],Return[expansion,Module]];
+    uncut=If[expansion===None,None,Select[Transpose[{lines,expansion["Coefficients"]}],
+      !TrueQ[Lookup[records[[#[[1]]]],"CutQ",False]] && !ibpFamilyExactZeroQ[#[[2]]]&]];
+    partner=SelectFirst[DeleteCases[symbolic,r],ibpFamilyPartnerConstant[r,#,records,uVariables]=!=None&,None];
+    Which[
+      uncut==={},values[r["Marker"]]=(r["Normalization"] expansion["Constant"])^r["Exponent"],
+      ListQ[uncut] && Length[uncut]===1 && ibpFamilyExactZeroQ[expansion["Constant"]],
+        j=uncut[[1,1]];base[j]=Lookup[base,j,0]-r["Exponent"];
+        values[r["Marker"]]=(r["Normalization"] uncut[[1,2]])^r["Exponent"],
+      partner=!=None,
+        c0=ibpFamilyPartnerConstant[r,partner,records,uVariables];
+        values[r["Marker"]]=c0^r["Exponent"];approximate=True,
+      expansion===None,
+        AppendTo[lines,r["Record"]];base[r["Record"]]=Lookup[base,r["Record"],0]-r["Exponent"];
+        values[r["Marker"]]=r["Normalization"]^r["Exponent"],
+      True,Return[None,Module]],{r,pending}];
+  <|"Lines"->lines,"SymbolicBase"->base,"Values"->values,"Approximate"->approximate|>
+];
+
 ibpFamilyDecomposeDenominators[
   scalarInputs_List,uVariables_List,denominatorRecords_List,coordinates_Association
 ] := Module[
@@ -356,7 +428,8 @@ ibpFamilyDecomposeDenominators[
    componentMarkers=coordinates["ComponentMarkers"],
    loopSymbolSpec=coordinates["LoopSymbols"],
    externalRecords=(<|"BackendMomentum"->#|>&/@coordinates["ExternalMomenta"]),
-   scalarRules=coordinates["ScalarRules"],laurents,parsedTerms,failure,termDecompositions,
+   scalarRules=coordinates["ScalarRules"],symbolic=Lookup[coordinates,"SymbolicRecords",{}],
+   laurents,parsedTerms,failure,termDecompositions,
    finalTerms,groups,subfamilies,branchConditions,uCount=Length[uVariables],records=denominatorRecords,
    denominatorCount=Length[denominatorRecords]},
   formalScalars=ibpFamilyCancelUnprescribedFactors[#,uVariables,denominatorRecords,formalDenominators]&/@formalScalars;
@@ -399,21 +472,31 @@ ibpFamilyDecomposeDenominators[
   groups = ibpFamilyGroupIndependentTerms[
     finalTerms, records, uVariables
   ];
+  (* Symbolic powers are resolved per subfamily; a line that carries only a
+     symbolic power is outside the top sector of integer indices. *)
   subfamilies = Map[
     Function[group,
-      Module[{active, componentTerms, basis, familyData},
+      Module[{active, resolved, lines, componentTerms, basis, familyData},
         active = group["ActiveDenominatorIndices"];
+        resolved = ibpFamilySymbolicLines[active, symbolic, records, uVariables];
+        If[resolved === None, Return[None, Module]];
+        lines = resolved["Lines"];
         componentTerms = ibpFamilySplitComponentTerms[
-          group["Terms"], componentMarkers
+          Map[Append[#, "Coefficient" -> Cancel[Together[#["Coefficient"] /. resolved["Values"]]]] &,
+            group["Terms"]], componentMarkers
         ];
         basis = ibpFamilyMonomialBasis[componentTerms, uVariables, records];
         familyData = ibpFamilyCompleteCoordinates[
-          records[[active]], loopSymbolSpec, externalRecords, uVariables, scalarRules
+          records[[lines]], loopSymbolSpec, externalRecords, uVariables, scalarRules
         ];
         If[familyData === None || FailureQ[familyData], Return[familyData, Module]];
+        familyData["TopSector"] = MapIndexed[If[First[#2] <= Length[lines] && !MemberQ[active, lines[[First[#2]]]], 0, #1] &,
+          familyData["TopSector"]];
         Join[<|
-          "ActiveDenominatorIndices" -> active,
-          "FamilyData" -> familyData
+          "ActiveDenominatorIndices" -> lines,
+          "FamilyData" -> familyData,
+          "SymbolicIBP" -> Association[KeyValueMap[First@FirstPosition[lines, #1] -> #2 &, resolved["SymbolicBase"]]],
+          "Approximate" -> resolved["Approximate"]
         |>, basis]
       ]
     ],

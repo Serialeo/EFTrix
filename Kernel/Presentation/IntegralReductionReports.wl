@@ -285,7 +285,7 @@ reductionReportRemainder[_] := Throw[Failure["UnsupportedRemainingIntegralNotati
 reductionReportRemainder[MasterIntegralCombination[_,data_Association]] /; KeyExistsQ[data,"Expression"] :=
   reportBoundedTeX[data["Expression"]];
 
-reductionReportHTML[result:(_BareIntegralReductionResult|_BareOuterIntegralResult),title_String,
+reductionReportHTML[result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_BareOrderedExpansionResult),title_String,
     inputReport_,overviewReport_,coefficientFile_String,lead_String:""] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},Module[
   {data,declarations,index,outcomes,rows,sections,numbers,resultLabel,links,navigation,

@@ -53,7 +53,7 @@ stageSummaryOutcome[outcome_IntegralReductionOutcome,index_Association] := Modul
 
 (* An integral whose item failed in this invocation is not one no method
    accepts: it keeps its input with no producing method. *)
-stageSummaryData[result:(_BareIntegralReductionResult|_BareOuterIntegralResult),stage_String,
+stageSummaryData[result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_BareOrderedExpansionResult),stage_String,
     failures_List] := Module[
   {data=result[[1]],index,outcomes,collections,numbers,failed,pending},
   index=AssociationThread[integralSourceIDs[data["SourceBindings"]],Range[Length[data["SourceBindings"]]]];
@@ -75,7 +75,7 @@ stageSummaryData[result:(_BareIntegralReductionResult|_BareOuterIntegralResult),
     "Failures"->failures|>
 ];
 
-writeStageSummary[path_String,result:(_BareIntegralReductionResult|_BareOuterIntegralResult),stage_String,
+writeStageSummary[path_String,result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_BareOrderedExpansionResult),stage_String,
     failures_List] :=
   stageWriteFile[path,stageSummaryData[result,stage,failures],"RawJSON"];
 
@@ -127,6 +127,9 @@ calculationReportData[result_BareIntegralReductionResult] :=
 calculationReportData[result_BareOuterIntegralResult] :=
   <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
     "Outer"->result|>;
+calculationReportData[result_BareOrderedExpansionResult] :=
+  <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
+    "Expansion"->result|>;
 calculationReportData[_] := Failure["CalculationStageResultRequired",<||>];
 
 calculationReportLinks[links_List] := If[
@@ -147,6 +150,15 @@ calculationReportHTML[result_,links_List] := Catch[Block[
     formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>
       " is the sum of "<>ToString[Count[kinds,"Remainder"]]<>" outer integral groups of evaluated masters and "<>
       ToString[Count[kinds,"Value"]]<>" analytic values; the outer integrations are not performed.</p></section>"];
+  If[KeyExistsQ[data,"Expansion"],
+    kinds=#[[2,"Kind"]]&/@data["Expansion"][[1,"Outcomes"]];
+    formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>" is the sum of "<>
+      ToString[Count[kinds,"Value"]]<>" analytic values"<>If[MemberQ[kinds,"Remainder"],
+        " and "<>ToString[Count[kinds,"Remainder"]]<>" outer integrals not completed","; every outer integral is performed"]<>". "<>
+      Which[!KeyExistsQ[data["Expansion"][[1]],"OrderedExpansion"],"The ordered expansion needs the complete value.",
+        FailureQ[data["Expansion"][[1,"OrderedExpansion"]]],"The ordered expansion failed: "<>
+          graphReportEscape[data["Expansion"][[1,"OrderedExpansion"]][[1]]]<>".",
+        True,"Its ordered expansion in the declared limits is in the stage report."]<>"</p></section>"];
   If[KeyExistsQ[data,"Reduction"],
     kinds=#[[2,"Kind"]]&/@data["Reduction"][[1,"Outcomes"]];
     formula="<section id='result'><h2>Current stage</h2><p>"<>
@@ -164,7 +176,7 @@ calculationReportHTML[result_,links_List] := Catch[Block[
   reportDocument[source["Name"],
     "<p class='eyebrow'>"<>graphReportEscape[model["Name"]]<>"</p><h1>"<>
       graphReportEscape[source["Name"]]<>"</h1><p>"<>
-      If[KeyExistsQ[data,"Outer"],reportBareOrder[data["LoopOrder"]],
+      If[KeyExistsQ[data,"Outer"] || KeyExistsQ[data,"Expansion"],reportBareOrder[data["LoopOrder"]],
         "Perturbative loop order: "<>ToString[data["LoopOrder"]]]<>"</p>"<>
       If[description==="","","<p>"<>graphReportEscape[description]<>"</p>"]<>formula<>navigation]
 ]],reportTag];

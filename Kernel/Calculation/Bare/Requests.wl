@@ -113,7 +113,7 @@ CalculateBareMatrixElement[graphs_GraphGenerationResult,context_Association,Opti
 (* A supplied stage carries its mathematical context. Only this invocation's
    runtime capabilities are rebound. *)
 CalculateBareMatrixElement[stage:(_BareIntegralAssemblyResult|_BareIntegralFamilyInventoryResult|
-    _BareIntegralReductionResult),execution_Association,OptionsPattern[]] :=
+    _BareIntegralReductionResult|_BareOuterIntegralResult),execution_Association,OptionsPattern[]] :=
   Module[{context,directory=OptionValue["StageDirectory"]},
     context=bareExecutionContext[stage[[1,"IntegrationContext"]],execution];
     If[FailureQ[context],Return[context]];

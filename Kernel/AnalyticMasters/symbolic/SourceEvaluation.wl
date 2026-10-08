@@ -120,9 +120,11 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
       prepared=results[id];If[FailureQ[prepared],Continue[]];
       k=First@FirstPosition[context["InputItems"][[id,"Integrals"]],Last[member]];
       If[!AssociationQ[prepared[[k]]],Continue[]];
-      job=<|"Class"->key,"Item"->i,"Integral"->Last[member],
-        "Input"->prepared[[k,"Input"]],"Backend"->prepared[[k,"Backend"]],
-        "Prepared"->KeyDrop[prepared[[k]],{"Input","Backend"}],"Requirements"->plan["Items"][[i,"Requirements"]]|>;
+      job=If[KeyExistsQ[prepared[[k]],"Value"],
+        <|"Class"->key,"Item"->i,"Integral"->Last[member],"Value"->prepared[[k,"Value"]]|>,
+        <|"Class"->key,"Item"->i,"Integral"->Last[member],
+          "Input"->prepared[[k,"Input"]],"Backend"->prepared[[k,"Backend"]],
+          "Prepared"->KeyDrop[prepared[[k]],{"Input","Backend"}],"Requirements"->plan["Items"][[i,"Requirements"]]|>];
       Break[],{member,members}];
     If[waiting,Continue[]];
     id=If[job===None,None,add[ibpMasterEvaluationSolveInput[plan,job],

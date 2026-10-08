@@ -1,0 +1,62 @@
+(* Rotational average of a transverse plane wave. A vector w whose metric is
+   the orthogonal complement of a basis B in a parent space may enter an
+   integrand only through phases Exp[I w.W + r], linear in w. When every other
+   vector of the integrand, of its definitions and of its time direction lies
+   in the span of B, the integral over the full Lebesgue measure of the
+   integration vectors is invariant under rotations of the complement, and the
+   phase may be replaced by its average over them:
+     <Exp[I w.W]> = Hypergeometric0F1[dT/2, -(w.w)(W⊥.W⊥)/4],
+   dT the dimension of the complement, W⊥ the part of W orthogonal to B, all
+   products in the parent metric. The scalar w.w becomes a new parameter, so w
+   no longer enters the integrand; its definition is returned as an invariant.
+   An integrand outside this form is returned as None. *)
+ClearAll[transversePlaneWaveVectors,transversePlaneWave];
+
+(* The vectors an expression contains after the vector definitions. *)
+transversePlaneWaveVectors[expression_,definitions_List] := With[{vectors=Keys[$vectorGeometry["Vectors"]]},
+  Select[vectors,!FreeQ[expression/.definitions,#]&]];
+
+transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,Module[
+  {expression=input["Expression"],definitions=Lookup[input["Geometry"],"VectorDefinitions",{}],
+   phases,candidates,w,metric,parent,basis,dimension,others,tau,exponents,linear,coefficients,
+   vectorsW,square,gram,projected,invariant,conditions,rules,averaged},
+  phases=DeleteDuplicates@Cases[expression,Power[E,x_]/;vectorIntegralContainsQ[x,loops]:>x,{0,Infinity}];
+  If[phases==={},Return[None]];
+  candidates=Select[Keys[$vectorGeometry["Vectors"]],Function[v,
+    !MemberQ[loops,v] && KeyExistsQ[$vectorGeometry["Metrics"][$vectorGeometry["Vectors"][v]["Metric"]],"ParentSpace"] &&
+    !FreeQ[phases,v] && FreeQ[expression/.(Power[E,x_]/;!FreeQ[x,v]:>1),v] &&
+    FreeQ[input["Constraints"],v] && FreeQ[definitions,v]]];
+  If[Length[candidates]=!=1,Return[None]];
+  w=First[candidates];
+  metric=$vectorGeometry["Metrics"][$vectorGeometry["Vectors"][w]["Metric"]];
+  parent=metric["ParentSpace"];basis=metric["OrthogonalTo"];dimension=metric["Dimension"];
+  others=Complement[transversePlaneWaveVectors[{expression/.(Power[E,x_]/;!FreeQ[x,w]:>1),
+    input["Constraints"]},definitions],Join[loops,{w}]];
+  If[!SubsetQ[basis,others] || !SubsetQ[basis,Lookup[$vectorGeometry,"FutureDirections",{}]],Return[None]];
+  (* Each phase exponent is linear in w: I w.W plus a w-free remainder. *)
+  rules=Map[Function[x,Module[{normal,marked,tauSymbols},
+    normal=vectorIntegralNormalize[x/.definitions];
+    marked=normal/.{Dot[w,_,v_]:>tau[v],Dot[v_,_,w]:>tau[v]};
+    tauSymbols=DeleteDuplicates@Cases[marked,_tau,{0,Infinity}];
+    If[tauSymbols==={} || !PolynomialQ[marked,tauSymbols] || Max[Total/@(First/@CoefficientRules[marked,tauSymbols])]>1,
+      Return[None,Module]];
+    coefficients=Coefficient[marked,#]/I&/@tauSymbols;
+    vectorsW=First/@tauSymbols;
+    gram=Table[vectorIntegralDot[parent,a,b],{a,basis},{b,basis}];
+    projected[a_,b_] := vectorIntegralDot[parent,a,b]-(vectorIntegralDot[parent,a,#]&/@basis).Inverse[gram].
+      (vectorIntegralDot[parent,#,b]&/@basis);
+    square=Together@Sum[coefficients[[i]] coefficients[[j]] projected[vectorsW[[i]],vectorsW[[j]]],
+      {i,Length[vectorsW]},{j,Length[vectorsW]}];
+    {x,marked/.tau[_]->0,square}]],phases];
+  If[MemberQ[rules,None],Return[None]];
+  invariant=executionSymbol["invariant"];
+  conditions=analyticConditionList[vectorIntegralInvariantConditions[Dot[w,parent,w]]/.Dot[w,parent,w]->invariant];
+  averaged=expression/.Map[Function[rule,Power[E,rule[[1]]]->
+    Exp[rule[[2]]] Hypergeometric0F1[dimension/2,-invariant rule[[3]]/4]],rules];
+  <|"Input"->Join[input,<|"Expression"->averaged,
+      "Parameters"->Append[input["Parameters"],invariant-><|"Domain"->Reals,"Assumptions"->conditions,
+        "MassDimension"->2 $vectorGeometry["Vectors"][w]["MassDimension"]|>],
+      "Assumptions"->input["Assumptions"]&&And@@conditions|>],
+    "Invariants"->{<|"Value"->invariant,"Expression"->Dot[w,parent,w],
+      "MassDimension"->2 $vectorGeometry["Vectors"][w]["MassDimension"]|>}|>
+]];

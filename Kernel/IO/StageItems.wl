@@ -54,12 +54,13 @@ bareStageAssemblyRecorder[directory_String,failures_String] := <|
 (* Stage files and round item directories in calculation order. The items of
    a round are superseded by the stage file written from that round. *)
 bareStageRank[name_String] := Replace[name,{
-  "01-graphs"->{1,0},"02-assembly"->{2,0},"03-families"->{3,0},"05-masters"->{5,0},
+  "01-graphs"->{1,0},"02-assembly"->{2,0},"03-families"->{3,0},"05-masters"->{5,0},"06-outer"->{6,0},
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..]:>{4,FromDigits[StringDrop[s,13]]},
   _->None}];
 bareStageItemsRank[name_String] := Replace[name,{
   "02-assembly-items"->{2,0},
   "03-families-items"->{3,0},
+  "06-outer-items"->{6,-1},
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..~~"-items"]:>{4,FromDigits[StringDrop[StringDrop[s,13],-6]]},
   s_/;StringMatchQ[s,"05-masters-"~~DigitCharacter..~~"-items"]:>{5,FromDigits[StringDrop[StringDrop[s,11],-6]]-10^9},
   _->None}];
@@ -67,7 +68,8 @@ bareStageItemsRank[name_String] := Replace[name,{
 bareStageRead[path_String] := Switch[First[bareStageRank[FileBaseName[path]]],
   1,ReadGraphGenerationResult[path],2,ReadBareIntegralAssemblyResult[path],
   3,ReadBareIntegralFamilyInventoryResult[path],
-  4,ReadBareIntegralReductionResult[path],5,ReadBareOuterIntegralResult[path]];
+  4,ReadBareIntegralReductionResult[path],5,ReadBareOuterIntegralResult[path],
+  6,ReadBareOrderedExpansionResult[path]];
 
 
 bareStageReadItems[directory_String] := Module[{items,results,cuts},
@@ -140,6 +142,15 @@ bareStageFold[result_BareIntegralFamilyInventoryResult,read_Association] := Modu
       Lookup[data["Bindings"],#]&/@record["SourceGroups"],ids]],collections],{item,read["Items"]}];
   BareIntegralFamilyInventoryResult[Join[bareStageOfferResults[data,read],
     <|"Outcomes"->evaluations,"Collections"->collections|>]]
+];
+(* The outer integral groups an unfinished stage 06 completed; a later
+   invocation's item supersedes the same sources' earlier one. *)
+bareStageFold[result_BareOuterIntegralResult,read_Association] := Module[{data=result[[1]],completed},
+  completed=Join[Select[Lookup[Lookup[data,"OuterProgress",<||>],"Completed",{}],
+    With[{ids=integralSourceIDs[#["Replaces"]]},
+      NoneTrue[read["Items"],IntersectingQ[integralSourceIDs[#["Replaces"]],ids]&]]&],read["Items"]];
+  BareOuterIntegralResult[If[completed==={},KeyDrop[data,"OuterProgress"],
+    Append[data,"OuterProgress"-><|"Completed"->completed|>]]]
 ];
 bareStageFold[result_,_Association] := result;
 

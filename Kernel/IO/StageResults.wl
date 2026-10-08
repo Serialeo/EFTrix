@@ -167,3 +167,13 @@ WriteBareOuterIntegralResult[___] := Failure["ExplicitPathAndBareOuterIntegralRe
 ReadBareOuterIntegralResult[path_String] :=
   stageReadResult[path,"BareOuterIntegral"];
 ReadBareOuterIntegralResult[___] := Failure["ExplicitBareOuterIntegralPathRequired",<||>];
+
+(* Outer integration and ordered expansion handoff *)
+(* Explicit stage-06 delivery without evaluation or re-validation. *)
+ClearAll[WriteBareOrderedExpansionResult,ReadBareOrderedExpansionResult];
+WriteBareOrderedExpansionResult[path_String,result_BareOrderedExpansionResult] :=
+  stageWriteResult[path,result];
+WriteBareOrderedExpansionResult[___] := Failure["ExplicitPathAndBareOrderedExpansionResultRequired",<||>];
+ReadBareOrderedExpansionResult[path_String] :=
+  stageReadResult[path,"BareOrderedExpansion"];
+ReadBareOrderedExpansionResult[___] := Failure["ExplicitBareOrderedExpansionPathRequired",<||>];

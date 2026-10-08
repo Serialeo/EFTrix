@@ -188,8 +188,19 @@ ibpMasterEvaluationInput[item_Association] := Join[KeyDrop[item,"Item"],<|
   "Problem"->ibpMasterLocalProblem[item["Problem"],item["Integrals"]],
   "Integrals"->ibpMasterLocalIntegrals[item["Integrals"]]|>];
 
-ibpMasterEvaluationItemInputs[item_Association] :=
-  ibpMellinBarnesMasterInputs[item["Problem"],item["Integrals"],item["Requirements"],item["Execution"]];
+(* The differential-equation line is tried first for the whole family; its
+   values are carried as completed values, and only the remaining masters
+   receive a Mellin-Barnes representation. *)
+ibpMasterEvaluationItemInputs[item_Association] := Module[{solved,remaining,inputs},
+  solved=ibpDifferentialMasterEvaluations[item["Problem"],item["Integrals"],item["Requirements"],item["Execution"]];
+  If[FailureQ[solved],Return[solved]];
+  remaining=Select[item["Integrals"],!KeyExistsQ[solved,#]&];
+  inputs=If[remaining==={},{},
+    ibpMellinBarnesMasterInputs[item["Problem"],remaining,item["Requirements"],item["Execution"]]];
+  If[FailureQ[inputs],Return[inputs]];
+  inputs=AssociationThread[remaining,inputs];
+  Map[If[KeyExistsQ[solved,#],<|"Value"->solved[#]|>,inputs[#]]&,item["Integrals"]]
+];
 
 ibpMasterEvaluationValues[initial_Association] := Module[
   {plan=initial,items=initial["Items"],evaluations=initial["Evaluations"],member,key,value,i,master},
@@ -217,10 +228,13 @@ ibpMasterEvaluationJob[job_Association] := Module[{result},
 
 (* One canonical integral produces its exact value in the worker. Domain
    interpretation belongs to this item too, not to the controller callback. *)
+ibpMasterEvaluationSolveInput[plan_Association,job_Association] /; KeyExistsQ[job,"Value"] :=
+  <|"Phase"->"Integrals","Value"->job["Value"]|>;
 ibpMasterEvaluationSolveInput[plan_Association,job_Association] := <|"Phase"->"Integrals",
   "Inputs"->{job["Input"]},"Integrals"->ibpMasterLocalIntegrals[{job["Integral"]}],"Backend"->job["Backend"],
   "Evaluation"-><|"Problem"->ibpMasterLocalProblem[plan["Items"][[job["Item"],"Problem"]],{job["Integral"]}],
     "Integral"->ibpMasterLocalIntegrals[job["Integral"]],"Requirements"->job["Requirements"],"Prepared"->job["Prepared"]|>|>;
+ibpMasterEvaluationSolve[input_Association] /; KeyExistsQ[input,"Value"] := input["Value"];
 ibpMasterEvaluationSolve[input_Association] := Module[{result,entry=input["Evaluation"],value},
   result=ibpMasterEvaluationJob[input];If[FailureQ[result],Return[result]];
   value=ibpFamilyIntegralValue[entry["Problem"],entry["Integral"],entry["Requirements"],entry["Prepared"],First[result["Values"]]];

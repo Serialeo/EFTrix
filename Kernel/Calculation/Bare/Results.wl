@@ -1,4 +1,5 @@
-(* Bare stages 03-05: family/reduction results, master continuation and final outer grouping. *)
+(* Bare stages 03-06: family/reduction results, master continuation, outer grouping and the
+   outer integration with its ordered expansion. *)
 
 (* Family inventory and reduction results *)
 (* The family stage follows source transformations until a shared collection,
@@ -134,7 +135,7 @@ bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,con
     stage_,run_Association] := Module[
   {data=reduction[[1]],complete,pending,remaining,held,inputs,outcomes,analytic,exclude,
    excludedQ,waitingQ,collections,restoredQ,restored,kept,failed,carried,outcomeIDs,waitingIDs,progress,resuming},
-  analytic=data["Request"]["Goal"]==="OuterIntegrals";
+  analytic=MemberQ[{"OuterIntegrals","OrderedExpansion"},data["Request"]["Goal"]];
   progress=Lookup[data,"ReductionProgress",<||>];
   resuming=KeyExistsQ[progress,"Stage"] && (stage===All || progress["Stage"]===stage);
   exclude=Union[Lookup[run,"Exclude",{}],If[resuming,progress["CompletedSources"],{}]];
@@ -176,6 +177,7 @@ bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,con
 bareReduceRound[input_,workers_Integer,context_Association,stage_,run_Association] := Switch[Head[input],
   BareIntegralAssemblyResult,bareProjectFamilies[input,workers,context,run],
   BareIntegralFamilyInventoryResult,bareReduceFamilies[input,workers,context,run],
+  BareOuterIntegralResult,bareIntegrateOuterRound[input,workers,context,run],
   _,bareContinueReductions[input,workers,context,stage,run]];
 
 (* Accessors of the reduction stage. The stage is consumed as produced. *)
@@ -187,14 +189,14 @@ BareIntegralMasterCatalog[BareIntegralReductionResult[data_Association]] :=
   Lookup[data,"MasterCatalog",Failure["CompletedMasterReductionRequired",<||>]];
 BareIntegralMasterCatalog[___] := Failure["BareIntegralReductionResultRequired",<||>];
 
-(* Final linear grouping and mathematical delivery *)
+(* Linear grouping of the outer integrals *)
 (* Stage 05 ends after grouping the outer integrals of evaluated masters.
    The Bare matrix element is the sum of the
    outcomes of a reduction in which every source integral is a value or an
    outer integral of evaluated masters. The outer integrals are grouped by
    their binders and domains and each group is combined by linearity into one
-   outcome of all its sources. No outer
-   integral is evaluated: their integration belongs to the user. *)
+   outcome of all its sources. The OuterIntegrals goal delivers these groups;
+   the OrderedExpansion goal integrates them in stage 06. *)
 ClearAll[bareOuterGroup,bareOuterIntegralResult];
 bareOuterGroup[outcomes_List] := Module[{integral},
   integral=integralLinearJoin[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outcomes];
@@ -226,6 +228,51 @@ bareOuterIntegralResult[reduction_BareIntegralReductionResult] := Module[
     "Expression"->Total[integralRepresentationExpression/@mathematics["Inputs"]],
     "FunctionDefinitions"->integralRepresentationFunctions[integralRepresentationExpression/@mathematics["Inputs"]],
     "Presentation"->Append[data["Presentation"],"Symbols"->Join[data["Presentation"]["Symbols"],
-      MapIndexed[<|"Expression"->First[#1],"TeX"->("s_{"<>ToString[First[#2]]<>"}"),
+      MapIndexed[<|"Expression"->First[#1],"TeX"->("u_{"<>ToString[First[#2]]<>"}"),
         "Name"->"Scalar invariant"|>&,mathematics["Definitions"]]]]|>]]
+];
+
+(* Outer integration and ordered expansion *)
+(* Stage 06 integrates each outer integral group of 05 as one item. A group
+   whose item failed keeps its integral; a group whose integrations no form
+   completes keeps its integrated part as an outer integral. OuterProgress of
+   a 05 stage holds the groups an interrupted 06 completed; they are not
+   executed again. Expression is the exact sum of the outcomes. When it has no
+   integral left, the declared ordered limits act on it; an expansion that
+   fails is returned in place of the tree. *)
+ClearAll[bareIntegrateOuterRound,bareOrderedExpansionResult];
+bareIntegrateOuterRound[outer_BareOuterIntegralResult,workers_Integer,context_Association,run_Association] := Module[
+  {data=outer[[1]],completed,done,recorded,waitingQ,pending,held,inputs,executed,failed},
+  (* Completed groups are recorded again in this invocation's round. *)
+  completed=Lookup[Lookup[data,"OuterProgress",<||>],"Completed",{}];
+  done=integralSourceIDs[Lookup[completed,"Replaces",{}]];
+  recorded=SelectFirst[integralRecordItem["SourceCompleted",#["Replaces"],#["Value"]]&/@completed,FailureQ,Null];
+  If[FailureQ[recorded],Return[recorded]];
+  waitingQ[outcome_] := outcome[[2,"Kind"]]==="Remainder" &&
+    !IntersectingQ[Lookup[outcome[[2,"Sources"]],"ID"],Join[done,Lookup[run,"Exclude",{}]]];
+  pending=Select[data["Outcomes"],waitingQ];
+  held=Select[data["Outcomes"],!waitingQ[#] && !SubsetQ[done,Lookup[#[[2,"Sources"]],"ID"]]&];
+  inputs=IntegralReductionInput[OuterIntegration[<|"Integral"->#[[2,"Integral"]],
+    "AnalyticContext"->#[[2,"AnalyticContext"]]|>],KeyTake[#[[2]],{"Sources","AnalyticContext"}]]&/@pending;
+  executed=If[inputs==={},<|"Evaluations"-><||>,"Failures"->{},"FailedIndices"->{}|>,
+    integralExecuteCollection[inputs,context,workers,IntegralReductionOutcome,False,<|"Isolate"->True,
+      "ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity]|>]];
+  If[FailureQ[executed],Return[executed]];
+  failed=pending[[Select[executed["FailedIndices"],#<=Length[pending]&]]];
+  <|"Result"->bareOrderedExpansionResult[KeyDrop[data,"OuterProgress"],
+      Join[held,Lookup[completed,"Value",{}],failed,Values[executed["Evaluations"]]]],
+    "Failures"->executed["Failures"],"Used"->{}|>
+];
+
+bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expression,result},
+  terms=If[#[[2,"Kind"]]==="Value",#[[2,"Expression"]],#[[2,"Integral"]]["Expression"]]&/@outcomes;
+  expression=Total[terms];
+  result=Join[KeyDrop[data,{"Outcomes","Expression","FunctionDefinitions"}],<|
+    "Outcomes"->outcomes,"Expression"->expression,
+    "FunctionDefinitions"->integralRepresentationFunctions[expression],
+    "BranchConventions"->Join[data["BranchConventions"],<|
+      "OuterIntegrals"->"The value of each integrated outer integral group is the meromorphic continuation from the ConvergenceDomain stated in the BranchConventions of its AnalyticContext.",
+      "OrderedLimits"->"The steps of Request.OrderedLimits act in order. Laurent: the series in its coordinate about its point up to its order, all other parameters fixed. PrincipalParts: the principal parts at the poles in the parameter that coincide with its point when every later Laurent coordinate is at its point. Limit: the parameter at its point in the remainder of its principal parts."|>]|>];
+  If[!FreeQ[expression,_ScalarIntegral],Return[BareOrderedExpansionResult[result]]];
+  BareOrderedExpansionResult[Append[result,"OrderedExpansion"->orderedLimitExpansion[expression,data["Request"]["OrderedLimits"]]]]
 ];
