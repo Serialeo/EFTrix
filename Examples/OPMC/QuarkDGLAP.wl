@@ -273,7 +273,7 @@ With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
   If[! MissingQ[scriptPosition] &&
       ExpandFileName[ObjectPart[$CommandLine, FirstArgument[scriptPosition] + 1]] === ExpandFileName[$InputFileName],
 Module[
-  {arguments,order,workers,executables,formDirectory,kiraDirectory,analyticDirectory,
+  {arguments,order,workers,executables,formDirectory,kiraDirectory,
    input,result,summary,execution,stageDirectory,resume,written,
    graphLinks,assemblyLinks,itemSeconds,failure},
   arguments = Drop[$CommandLine, FirstArgument[scriptPosition] + 1];
@@ -354,7 +354,6 @@ Module[
 
   formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
-  analyticDirectory = CreateDirectory[];
   execution = <|
       "CliffordBackend" -> FORMBackend["5.0.2", <|
         "Executable" -> executables["FORM"], "Flavor" -> "FORM",
@@ -362,23 +361,18 @@ Module[
       "IBPBackend" -> KiraBackend["3.1", <|
         "Executable" -> executables["Kira"],
         "FermatExecutable" -> executables["Fermat"],
-        "JobDirectory" -> kiraDirectory, "Parallel" -> 1|>],
-      "AnalyticBackend" -> WolframAnalyticBackend[ToString[$VersionNumber, InputForm], <|
-        "WolframKernel" -> executables["WolframKernel"],
-        "JobDirectory" -> analyticDirectory,
-        "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"], {"FeynCalc"}]|>]|>;
+        "JobDirectory" -> kiraDirectory, "Parallel" -> 1|>]|>;
   (* An item still running after this time keeps its input and is reported. *)
   itemSeconds = 3600;
   (* The staged runner persists its input before the first queue starts workers. *)
   result = WithCleanup[
     CalculateBareMatrixElement[input,
-      KeyTake[execution, {"IBPBackend", "AnalyticBackend"}],
+      KeyTake[execution, {"IBPBackend"}],
       "CliffordBackend" -> execution["CliffordBackend"],
       "StageDirectory" -> stageDirectory, "ParallelWorkers" -> workers,
       "ItemTimeSeconds" -> itemSeconds],
     DeleteDirectory[formDirectory, DeleteContents -> True];
-    DeleteDirectory[kiraDirectory, DeleteContents -> True];
-    DeleteDirectory[analyticDirectory, DeleteContents -> True]];
+    DeleteDirectory[kiraDirectory, DeleteContents -> True]];
 
   Print["Stage directory: ", stageDirectory];
   If[FailureQ[result],

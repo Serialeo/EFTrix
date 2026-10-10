@@ -1,7 +1,7 @@
-(* Source-router declaration; analytic work is in AnalyticMasters/common/Assembly.wl. *)
+(* Source-router declaration; master values are in Integration/IBP/MasterEvaluation.wl. *)
 DefineIntegralReduction["IBPSourceMasterEvaluation",<|
   "Input"->"MasterIntegralCombination","Priority"->50,
-  "Context"-><|"AnalyticBackend"->wolframAnalyticBackendValidation|>,
+  "Context"-><|"IBPBackend"->ibpBackendContext|>,
   "Prepare"->ibpSourceMasterEvaluationPrepare,
   "Collection"-><|"Prepare"->ibpSourceMasterCollectionPrepare,
     "Evaluate"->ibpSourceMasterCollectionEvaluate,"Advance"->ibpSourceMasterCollectionAdvance,

@@ -1,4 +1,4 @@
-(* Symbolic evaluation of the already reduced, net source coefficients.
+(* Master values of the already reduced, net source coefficients.
    Source/cut membership is preserved by the collection's existing bindings;
    only equivalent mathematical family data share a job. *)
 ClearAll[ibpSourceMasterEvaluationPrepare,
@@ -8,12 +8,12 @@ ClearAll[ibpSourceMasterEvaluationPrepare,
 
 (* One unchanged unresolved source is not re-executed in this request. *)
 ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=
-  ibpSourceMasterExhaustedWork[ibpMasterWorkKey["Symbolic",problem,reduction,
+  ibpSourceMasterExhaustedWork[ibpMasterWorkKey["DifferentialMasters",problem,reduction,
     SortBy[known,ibpMasterEvaluationIntegral],requirements,execution]];
 
 ibpSourceMasterEvaluationPrepare[input_?(RecordQ["MasterIntegralCombination"]),context_Association] := Module[
-  {data=input[[2]],execution=KeyTake[context,{"IBPBackend","AnalyticBackend"}],net,requirements,known},
-  If[!KeyExistsQ[execution,"AnalyticBackend"],Return[None]];
+  {data=input[[2]],execution=KeyTake[context,{"IBPBackend"}],net,requirements,known},
+  If[!KeyExistsQ[execution,"IBPBackend"],Return[None]];
   If[data["MasterResults"]=!={} && AllTrue[data["MasterResults"],ListQ[#] || integralUnresolvedWorkQ[
       ibpSourceMasterExhaustedKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
         KeyTake[#[[2]],{"KinematicConditions"}],
@@ -72,13 +72,12 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
     classes[[c]]=Append[classes[[c]],"EvaluationIndices"->indices],{c,Length[classes]}];
   If[items=!={},
     masterCounts=Length[ibpRequiredMasters[#["Problem"],#["Reduction"]]]&/@items;
-    event=ibpMasterPlanLog[items,
-      executionLogEvent["MasterCollectionPrepared",<|"FamilyJobs"->Length[items],
-        "MasterCount"->Total[masterCounts],"MasterCounts"->masterCounts,
-        "ProblemIDs"->(ToString[#["Problem"][[1]],InputForm]&/@items)|>]];
+    event=executionLogEvent["MasterCollectionPrepared",<|"FamilyJobs"->Length[items],
+      "MasterCount"->Total[masterCounts],"MasterCounts"->masterCounts,
+      "ProblemIDs"->(ToString[#["Problem"][[1]],InputForm]&/@items)|>];
     If[FailureQ[event],Return[event]]];
-  (* The controller retains only dependencies and labels. Preparation,
-     canonical values and each family's scale restoration are separate items. *)
+  (* The controller retains only dependencies and labels. Each family's
+     master values and its scale restoration are separate items. *)
   plan=ibpMasterEvaluationBase[items];If[FailureQ[plan],Return[plan]];
   inputItems=ibpMasterEvaluationInputItems[plan];
   memberItems=ConstantArray[{},Length[prepared]];
@@ -99,50 +98,40 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
 
 ibpSourceMasterCollectionEvaluate[input_Association] := Switch[input["Phase"],
   "Inputs",ibpMasterEvaluationItemInputs[input],
-  "Integrals",ibpMasterEvaluationSolve[input],
   "Restore",ibpMasterEvaluationRestore[input]];
 
 ibpSourceMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks"];
 
-(* Select the first admitted representation in family order, as before.
-   Only an earlier candidate for that same canonical integral can delay it.
-   New work is appended, so item indices remain stable throughout the graph. *)
+(* Each class takes the value of the first item, in family order, that
+   solved it; only an earlier item still being solved can delay it. New
+   work is appended, so item indices remain stable throughout the graph. *)
 ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := integralWithEvaluationScope[Module[
-  {context=initial,plan=initial["Plan"],inputs={},add,key,members,member,i,k,id,prepared,job,waiting,
-   required,keys,values,value,symbols,task,ready},
+  {context=initial,plan=initial["Plan"],inputs={},add,key,members,member,i,k,id,prepared,selection,waiting,
+   required,keys,values,value,symbols,ready},
   add[input_,metadata_] := (AppendTo[inputs,input];
     context["Tasks"]=Append[context["Tasks"],metadata];Length[context["Tasks"]]);
   Do[If[KeyExistsQ[plan["ClassValues"],key] || KeyExistsQ[context["Selections"],key],Continue[]];
-    members=plan["Classes"][key];job=None;waiting=False;
+    members=plan["Classes"][key];selection=None;waiting=False;
     Do[i=First[member];id=context["PreparationTasks"][i];
       If[!KeyExistsQ[results,id],waiting=True;Break[]];
       prepared=results[id];If[FailureQ[prepared],Continue[]];
       k=First@FirstPosition[context["InputItems"][[id,"Integrals"]],Last[member]];
       If[!AssociationQ[prepared[[k]]],Continue[]];
-      job=If[KeyExistsQ[prepared[[k]],"Value"],
-        <|"Class"->key,"Item"->i,"Integral"->Last[member],"Value"->prepared[[k,"Value"]]|>,
-        <|"Class"->key,"Item"->i,"Integral"->Last[member],
-          "Input"->prepared[[k,"Input"]],"Backend"->prepared[[k,"Backend"]],
-          "Prepared"->KeyDrop[prepared[[k]],{"Input","Backend"}],"Requirements"->plan["Items"][[i,"Requirements"]]|>];
+      selection=<|"Item"->i,"Integral"->Last[member],"Task"->id,"Position"->k|>;
       Break[],{member,members}];
     If[waiting,Continue[]];
-    id=If[job===None,None,add[ibpMasterEvaluationSolveInput[plan,job],
-      <|"Phase"->"Integrals","Item"->job["Item"],"Integral"->job["Integral"],
-        "Members"->Union@Flatten[context["ItemMembers"][[DeleteDuplicates[First/@members]]],1]|>]];
-    AssociateTo[context[["Selections"]],key->id],{key,Keys[plan["Classes"]]}];
+    AssociateTo[context[["Selections"]],key->selection],{key,Keys[plan["Classes"]]}];
   Do[If[KeyExistsQ[context["Restorations"],i],Continue[]];
     required=Select[plan["Masters"][[i]],
       !MemberQ[ibpMasterEvaluationIntegral/@plan["OriginalItems"][[i,"Known"]],#]&];
     keys=plan["Forms"][{i,#}]["Key"]&/@required;
-    If[!AllTrue[keys,KeyExistsQ[plan["ClassValues"],#] ||
-        (KeyExistsQ[context["Selections"],#] && (context["Selections"][#]===None ||
-          KeyExistsQ[results,context["Selections"][#]]))&],Continue[]];
+    If[!AllTrue[keys,KeyExistsQ[plan["ClassValues"],#] || KeyExistsQ[context["Selections"],#]&],Continue[]];
     values={};Do[key=plan["Forms"][{i,integral}]["Key"];
       If[KeyExistsQ[plan["ClassValues"],key],
         value=plan["ClassValues"][key]["Value"];symbols=plan["ClassValues"][key]["Symbols"],
-        id=context["Selections"][key];If[id===None || FailureQ[results[id]],Continue[]];
-        value=results[id];task=context["Tasks"][[id]];
-        symbols=plan["Forms"][{task["Item"],task["Integral"]}]["Symbols"]];
+        selection=context["Selections"][key];If[selection===None,Continue[]];
+        value=results[selection["Task"]][[selection["Position"],"Value"]];
+        symbols=plan["Forms"][{selection["Item"],selection["Integral"]}]["Symbols"]];
       AppendTo[values,<|"Integral"->integral,"Value"->value,"Symbols"->symbols,
         "TargetSymbols"->plan["Forms"][{i,integral}]["Symbols"]|>],{integral,required}];
     id=If[values==={},None,add[ibpMasterEvaluationRestoreInput[plan,i,values],

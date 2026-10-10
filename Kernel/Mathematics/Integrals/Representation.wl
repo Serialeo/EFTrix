@@ -196,12 +196,6 @@ integralRepresentationExpression[input_Association] := Module[{variables=input["
    analytic layer. Only functions actually present in the delivered formula
    are included. Their continuation is mathematical, never model dependent. *)
 integralRepresentationFunctions[expression_] := Association@DeleteCases[{
-  If[FreeQ[expression,_KampeDeFeriet],Nothing,
-    KampeDeFeriet-><|
-      "Definition"->"For upper groups {A,B,C} and lower groups {D,E,F}, sum over m,n>=0 of product(Pochhammer[A,m+n]) product(Pochhammer[B,m]) product(Pochhammer[C,n]) x^m y^n / (product(Pochhammer[D,m+n]) product(Pochhammer[E,m]) product(Pochhammer[F,n]) m! n!). Empty products are 1. The function is the joint meromorphic continuation of this series from the origin on its principal branch, with the explicit boundary directions of the surrounding expression."|>],
-  If[FreeQ[expression,_GammaNormalizedMeijerG],Nothing,
-    GammaNormalizedMeijerG-><|
-      "Definition"->"GammaNormalizedMeijerG[upper,lower,z,normalizations,side] is the joint meromorphic continuation in all parameters of MeijerG[upper,lower,z]/product(Gamma[normalizations]). At simultaneous poles continue the quotient jointly before specializing parameters. For side>0 use its principal value; for side<0 conjugate the MeijerG value with conjugated upper/lower parameters, keeping z and the Gamma normalization arguments unchanged."|>],
   If[FreeQ[expression,Inactive[DiracDelta][_?(RecordQ["VectorDelta"])]],Nothing,
     Inactive[DiracDelta]-><|
       "Definition"->"Inactive[DiracDelta][<|\"Vector\"->v,\"Dimension\"->d|>] is the d-dimensional Dirac distribution in the declared real coordinate space or projected subspace. In orthonormal coordinates it is product(DiracDelta[v_j],j=1..d), with Lebesgue measure and integral 1. Its Gaussian representation uses the positive coordinate norm sum(v_j^2,j=1..d): (4 Pi t)^(-d/2) Exp[-sum(v_j^2)/(4 t)], t->0 from above. Symbolic d is continued dimensionally with the enclosing integral; the coordinate norm does not replace the declared bilinear metric."|>]

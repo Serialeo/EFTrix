@@ -88,7 +88,7 @@ integralExecutionSourcesOf[state_Association,indices_List] :=
    current input when used. *)
 integralItemForm[expr_,rules_List] := (HoldComplete[expr]/.rules)/.Association->Inactive[Association];
 integralItemKey[method_String,input_,rules_List] := IntegerString[Hash[
-  executionCanonicalForm[analyticFunctionKey[integralItemForm[{method,input},rules]]],"SHA256"],16,64];
+  executionCanonicalForm[integralItemForm[{method,input},rules]],"SHA256"],16,64];
 integralItemCanonicalResult[input_,result_,rules_List] := Module[{inSymbols,held},
   inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
   held=integralItemForm[result,rules];
@@ -112,7 +112,7 @@ integralExecutionCollectionRecord[state_Association,group_Association] := Join[
 
 integralExecutionMissingCapabilities[records_,preparedContext_Association] := With[{missing=Complement[
     Cases[records,reference_?(RecordQ["IntegralRuntimeCapability"]):>reference["RuntimeCapability"],Infinity],
-    Keys[KeyTake[preparedContext,{"IBPBackend","AnalyticBackend"}]]]},
+    Keys[KeyTake[preparedContext,{"IBPBackend"}]]]},
   If[missing==={},None,Failure["RuntimeCapabilityRequired",<|"Capabilities"->DeleteDuplicates[missing]|>]]];
 
 integralExecutionSourcePackets[state_,work_List] := Module[{indices,bindings},
@@ -614,7 +614,7 @@ integralExecutionRun[initial_Association,packets_List,context_Association,worker
    the invocation that resumes the collections. Scheduler paths and unresolved
    work keys are transient and are not carried across the pause. *)
 integralExecutionRuntimeRules[context_Association] :=
-  KeyValueMap[#2-><|"RuntimeCapability"->#1|>&,KeyTake[context,{"IBPBackend","AnalyticBackend"}]];
+  KeyValueMap[#2-><|"RuntimeCapability"->#1|>&,KeyTake[context,{"IBPBackend"}]];
 
 (* Options: Isolate keeps failed items out of the queue's failure;
    ItemTimeSeconds bounds one item; ItemResults offers recorded collection

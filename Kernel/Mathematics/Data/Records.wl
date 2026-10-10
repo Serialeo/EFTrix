@@ -139,7 +139,7 @@ $recordFields=<|
    IntegralReductionOutcome: the outcome of a source, Kind Value,
      MasterCombination or Remainder, with the method that produced it.
    IntegralRuntimeCapability: where a stage refers to the runtime capability
-     (IBPBackend or AnalyticBackend) of the invocation that continues it.
+     (IBPBackend) of the invocation that continues it.
    Mathematical objects without a System function are records inside inactive
    System heads, which keep them atomic in arithmetic:
    Inactive[Integrate][<|"Family"->f,"Powers"->p|>] is the integral of the

@@ -1,4 +1,4 @@
-(* Symbolic master admission, exact evaluation and restoration. *)
+(* Master values of the families and their scale and basis restoration. *)
 
 (* Positive dilation is a shared coordinate change, not an alternative
    integral evaluator. Every method receives the same unit-scale problem,
@@ -79,25 +79,19 @@ ibpMasterScaleValue[value_?(RecordQ["FamilyIntegralEvaluation"]),item_Associatio
     "AnalyticContinuation"->integralRenameBound[data["AnalyticContinuation"],rules]|>]|>
 ];
 
-(* One analytic line: the original master is represented as a parameter/Euler
-   integral and evaluated through Mellin-Barnes. Equal mathematical integrals
-   share one independent batch. Master values stay exact through scale and
-   basis restoration and leave this line as complete analytic expressions. *)
+(* The masters of a family are solved by its differential equations. Equal
+   mathematical integrals share one value. Master values stay exact through
+   scale and basis restoration. *)
 ClearAll[
   ibpMasterWorkKey,
   ibpMasterEvaluationWork,ibpMasterWorkSymbol,ibpMasterEvaluationBase,
   ibpMasterEvaluationInputItems,ibpMasterEvaluationInput,ibpMasterLocalIntegrals,ibpMasterLocalProblem,ibpMasterLocalValue,
-  ibpMasterEvaluationItemInputs,
-  ibpMasterEvaluationJob,
-  ibpMasterEvaluationSolveInput,ibpMasterEvaluationSolve,ibpMasterEvaluationRestoreInput,
+  ibpMasterEvaluationItemInputs,ibpMasterEvaluationRestoreInput,
   ibpMasterEvaluationRestore,ibpMasterEvaluationItemResult,
-  ibpMasterEvaluationValues,ibpMasterPlanLog,
-  ibpMapCanonicalEvaluation,ibpOrderMasterEvaluations];
+  ibpMasterEvaluationValues,ibpMapCanonicalEvaluation,ibpOrderMasterEvaluations];
 ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
-  data=HoldComplete[arguments]/.{
-    WolframAnalyticBackend[version_,configuration_Association]:>
-      WolframAnalyticBackend[version,KeyDrop[configuration,"LogDirectory"]],
-    (KeyValuePattern[{"Reduction"->reduction_Association}]?(RecordQ["IBPReductionResult"])):>KeyTake[reduction,{"Results","Masters"}]};
+  data=HoldComplete[arguments]/.
+    (KeyValuePattern[{"Reduction"->reduction_Association}]?(RecordQ["IBPReductionResult"])):>KeyTake[reduction,{"Results","Masters"}];
   (* Expose association keys syntactically, including inside held functions,
      without evaluating a method's body to obtain Keys. *)
   data=data/.Association->Inactive[Association];
@@ -113,10 +107,6 @@ ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
 
 ibpOrderMasterEvaluations[masters_List,evaluations_List] :=
   Lookup[AssociationThread[ibpMasterEvaluationIntegral/@evaluations,evaluations],masters,Missing["NotFound"]];
-
-ibpMasterPlanLog[items_List,body_] := Block[{$executionLogDirectory=If[items==={},None,
-    wolframAnalyticLogDirectory[Lookup[First[items]["Execution"],"AnalyticBackend",None]]]},body];
-SetAttributes[ibpMasterPlanLog,HoldRest];
 
 (* A value of the representative integral is a value of every member under
    the bijection of their canonical symbol lists. Conditions are expressed in
@@ -134,13 +124,11 @@ ibpMapCanonicalEvaluation[value_?(RecordQ["FamilyIntegralEvaluation"]),from_List
     "AnalyticContinuation"->integralRenameBound[data["AnalyticContinuation"],rules]|>|>
 ];
 
-(* Representations are prepared before execution, in three steps: the shared
-   base (scale charts, canonical classes and known values), one preparation
-   per item of its masters without a value, and one job per batch of
-   admitted canonical integrals, each class taken from the first item, in
-   item order, that admits it. There is no candidate priority, cross-line
-   Known state or return to an earlier solver. *)
-ibpMasterEvaluationBase[originalItems_List] := ibpMasterPlanLog[originalItems,Module[
+(* Values are computed in two steps: the shared base (scale charts,
+   canonical classes and known values), then one item per family solving its
+   masters without a value; each class takes the value of the first item, in
+   item order, that solves it. *)
+ibpMasterEvaluationBase[originalItems_List] := Module[
   {items,scaled,scalings,masters,forms=<||>,classes=<||>,classValues=<||>,key,form,
    member,i,master,value},
   scaled=ibpMasterScaleInput/@originalItems;
@@ -161,10 +149,10 @@ ibpMasterEvaluationBase[originalItems_List] := ibpMasterPlanLog[originalItems,Mo
   ibpMasterEvaluationValues[<|"Items"->items,"OriginalItems"->originalItems,
     "Scalings"->scalings,"Masters"->masters,"Forms"->forms,"Classes"->classes,
     "ClassValues"->classValues,"Evaluations"->(#["Known"]&/@items)|>]
-]];
+];
 
-(* Each item's masters without a value are prepared together and admitted
-   independently; a missing form does not block other masters. *)
+(* Each item's masters without a value are solved together; a master
+   without a value does not block the others. *)
 ibpMasterEvaluationInputItems[plan_Association] := Module[{integrals},
   Table[integrals=Select[plan["Masters"][[i]],
       !MemberQ[ibpMasterEvaluationIntegral/@plan["Evaluations"][[i]],#]&];
@@ -190,18 +178,12 @@ ibpMasterEvaluationInput[item_Association] := Join[KeyDrop[item,"Item"],<|
   "Problem"->ibpMasterLocalProblem[item["Problem"],item["Integrals"]],
   "Integrals"->ibpMasterLocalIntegrals[item["Integrals"]]|>];
 
-(* The differential-equation line is tried first for the whole family; its
-   values are carried as completed values, and only the remaining masters
-   receive a Mellin-Barnes representation. *)
-ibpMasterEvaluationItemInputs[item_Association] := Module[{solved,remaining,inputs},
+(* The differential equations of the family give the values of its
+   masters; a master they do not solve stays without a value (None). *)
+ibpMasterEvaluationItemInputs[item_Association] := Module[{solved},
   solved=ibpDifferentialMasterEvaluations[item["Problem"],item["Integrals"],item["Requirements"],item["Execution"]];
   If[FailureQ[solved],Return[solved]];
-  remaining=Select[item["Integrals"],!KeyExistsQ[solved,#]&];
-  inputs=If[remaining==={},{},
-    ibpMellinBarnesMasterInputs[item["Problem"],remaining,item["Requirements"],item["Execution"]]];
-  If[FailureQ[inputs],Return[inputs]];
-  inputs=AssociationThread[remaining,inputs];
-  Map[If[KeyExistsQ[solved,#],<|"Value"->solved[#]|>,inputs[#]]&,item["Integrals"]]
+  Map[If[KeyExistsQ[solved,#],<|"Value"->solved[#]|>,None]&,item["Integrals"]]
 ];
 
 ibpMasterEvaluationValues[initial_Association] := Module[
@@ -214,34 +196,6 @@ ibpMasterEvaluationValues[initial_Association] := Module[
         member["Symbols"],items[[i,"Problem"]],master,items[[i,"Requirements"]]]],
     {master,plan["Masters"][[i]]}],{i,Length[items]}];
   Append[plan,"Evaluations"->evaluations]
-];
-
-(* Only admitted forms enter this batch. Execution failures propagate;
-   a broken completion contract cannot trigger another route. *)
-ibpMasterEvaluationJob[job_Association] := Module[{result},
-  result=Block[{$executionLogDirectory=wolframAnalyticLogDirectory[job["Backend"]]},
-    executionLogSpan["MasterIntegrals",<|"Line"->"Symbolic",
-      "Count"->Length[job["Inputs"]],"Integrals"->
-        (ToString[#,InputForm]&/@job["Integrals"])|>,
-      wolframAnalyticBatch[job["Inputs"],job["Backend"]]]];
-  If[FailureQ[result],Failure["IBPMasterEvaluationFailed",<|"Cause"->result|>],
-    <|"Values"->result|>]
-];
-
-(* One canonical integral produces its exact value in the worker. Domain
-   interpretation belongs to this item too, not to the controller callback. *)
-ibpMasterEvaluationSolveInput[plan_Association,job_Association] /; KeyExistsQ[job,"Value"] :=
-  <|"Phase"->"Integrals","Value"->job["Value"]|>;
-ibpMasterEvaluationSolveInput[plan_Association,job_Association] := <|"Phase"->"Integrals",
-  "Inputs"->{job["Input"]},"Integrals"->ibpMasterLocalIntegrals[{job["Integral"]}],"Backend"->job["Backend"],
-  "Evaluation"-><|"Problem"->ibpMasterLocalProblem[plan["Items"][[job["Item"],"Problem"]],{job["Integral"]}],
-    "Integral"->ibpMasterLocalIntegrals[job["Integral"]],"Requirements"->job["Requirements"],"Prepared"->job["Prepared"]|>|>;
-ibpMasterEvaluationSolve[input_Association] /; KeyExistsQ[input,"Value"] := input["Value"];
-ibpMasterEvaluationSolve[input_Association] := Module[{result,entry=input["Evaluation"],value},
-  result=ibpMasterEvaluationJob[input];If[FailureQ[result],Return[result]];
-  value=ibpFamilyIntegralValue[entry["Problem"],entry["Integral"],entry["Requirements"],entry["Prepared"],First[result["Values"]]];
-  If[FailureQ[value],value,If[MatchQ[value,_?(RecordQ["FamilyIntegralEvaluation"])],value,
-    Failure["SymbolicMasterEvaluationIncomplete",<|"Integral"->entry["Integral"],"PreparedInput"->First[input["Inputs"]]|>]]]
 ];
 
 (* Restore a family's new values once, independently of every other family.

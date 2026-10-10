@@ -204,7 +204,6 @@ reportHypergeometric[a_List,b_List,z_,regularized : (True|False) : False] :=
 reportTeX[HypergeometricPFQ[a_List,b_List,z_]] := reportHypergeometric[a,b,z];
 reportTeX[Hypergeometric2F1[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z];
 reportTeX[AppellF1[a_,b1_,b2_,c_,x_,y_]] := reportAppell[a,b1,b2,c,x,y];
-reportTeX[HoldPattern[KampeDeFeriet[{{a_},{b1_},{b2_}},{{c_},{},{}},x_,y_]]] := reportAppell[a,b1,b2,c,x,y];
 reportAppell[a_,b1_,b2_,c_,x_,y_] :=
   "F_1\\!\\left("<>reportTeX[reportAffineScalar[a]]<>";"<>
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@{b1,b2},","]<>";"<>
@@ -223,23 +222,6 @@ reportTeX[MeijerG[{a1_List,a2_List},{b1_List,b2_List},z_]] :=
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@Join[a1,a2],","]<>"\\\\"<>
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@Join[b1,b2],","]<>
     "\\end{matrix};\\,"<>reportTeX[z]<>"\\right)";
-
-reportTeX[GammaNormalizedMeijerG[upper_List,lower_List,argument_,normalizations_List,_]] :=
-  "\\frac{"<>reportTeX[MeijerG[upper,lower,argument]]<>"}{"<>
-    If[normalizations==={},"1",StringJoin[reportFunction["\\Gamma",{#}]&/@normalizations]]<>"}";
-
-reportTeX[KampeDeFeriet[
-    {upperBoth_List,upperX_List,upperY_List},
-    {lowerBoth_List,lowerX_List,lowerY_List},x_,y_]] := Module[{group},
-  group[values_List] := If[values==={},"-",
-    StringRiffle[reportTeX[reportAffineScalar[#]]&/@values,","]];
-  "F_{"<>ToString[Length[lowerBoth]]<>":"<>ToString[Length[lowerX]]<>";"<>
-    ToString[Length[lowerY]]<>"}^{"<>ToString[Length[upperBoth]]<>":"<>
-    ToString[Length[upperX]]<>";"<>ToString[Length[upperY]]<>"}"<>
-    "\\!\\left(\\begin{matrix}"<>group[upperBoth]<>" : "<>group[upperX]<>" ; "<>
-    group[upperY]<>"\\\\"<>group[lowerBoth]<>" : "<>group[lowerX]<>" ; "<>
-    group[lowerY]<>"\\end{matrix};\\,"<>reportTeX[x]<>",\\,"<>reportTeX[y]<>"\\right)"
-];
 
 reportTeX[Inactive[DiracDelta][x_]] := reportFunction["\\delta",{x}];
 reportTeX[Inactive[HeavisideTheta][x_]] := reportFunction["\\theta",{x}];

@@ -85,7 +85,7 @@ analyticConditionalData[expression_] := Module[{parts,used=False,guard,pieces,re
    Combining partial expressions intersects their actual domains; Piecewise
    keeps the first applicable branch. Binders are not traversed here: their
    integrands are checked at the operation consuming that integral. *)
-ClearAll[analyticConditionList,analyticDomainCondition,analyticDomainConsistentQ];
+ClearAll[analyticConditionList,analyticDomainCondition];
 
 analyticConditionList[conditions_] := DeleteCases[DeleteDuplicates@FixedPoint[
   Flatten[Replace[#,value_And:>List@@value,{1}],1]&,
@@ -93,7 +93,6 @@ analyticConditionList[conditions_] := DeleteCases[DeleteDuplicates@FixedPoint[
 analyticDomainCondition[conditions_] := Block[{$Assumptions=True},
   Simplify[LogicalExpand[And@@analyticConditionList[conditions]]]];
 
-analyticDomainConsistentQ[conditions_] := analyticDomainCondition[conditions]=!=False;
 
 (* Support normalization *)
 (* Exact support normalization of native scalar densities. Domains and

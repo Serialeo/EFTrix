@@ -4,7 +4,7 @@
 (* The mathematical context of a stage and the runtime capabilities of one
    invocation. A saved stage carries only the mathematical context. *)
 ClearAll[bareExecutionContext,bareMathematicalContext,$bareRuntimeContextFields];
-$bareRuntimeContextFields={"IBPBackend","AnalyticBackend"};
+$bareRuntimeContextFields={"IBPBackend"};
 bareMathematicalContext[context_Association] := KeyDrop[context,$bareRuntimeContextFields];
 
 (* Runtime capabilities supplied for this invocation do not enter a saved

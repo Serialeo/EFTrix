@@ -19,13 +19,10 @@ configuredEnvironment[name_String] := With[{value=Environment[name]},
 configuredPaths[declarations_Association] := Select[
   Map[configuredEnvironment,declarations],StringQ
 ];
-packagePaths=FileNameJoin[{#,"FeynCalc.m"}]&/@configuredPaths[<|"FeynCalc"->"EFTRIX_FEYNCALC_ROOT"|>];
 $Configuration = <|
   "SourceRoot" -> requiredEnvironment["EFTRIX_SOURCE_ROOT"],
-  "Executables" -> Join[<|"WolframKernel"->requiredEnvironment["EFTRIX_WOLFRAM_KERNEL"]|>,
-    configuredPaths[<|"QGRAF"->"EFTRIX_QGRAF","FORM"->"EFTRIX_FORM",
-      "TFORM"->"EFTRIX_TFORM","Kira"->"EFTRIX_KIRA","Fermat"->"EFTRIX_FERMAT"|>]],
-  "WolframPackages" -> packagePaths
+  "Executables" -> configuredPaths[<|"QGRAF"->"EFTRIX_QGRAF","FORM"->"EFTRIX_FORM",
+    "TFORM"->"EFTRIX_TFORM","Kira"->"EFTRIX_KIRA","Fermat"->"EFTRIX_FERMAT"|>]
 |>;
 
 sourceFile = FileNameJoin[{$Configuration["SourceRoot"], "Kernel", "EFTrix.wl"}];

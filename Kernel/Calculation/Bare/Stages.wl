@@ -21,7 +21,7 @@
    returned, and the other items go on. Within this invocation an item is not
    executed again once it has failed or a round has left it unchanged, so a
    stage ends when none of its items is waiting. Item events go to log/. *)
-ClearAll[bareCalculateStages,bareStageTitle,bareStageLabels,bareStageLogBackend,bareStagePayload,
+ClearAll[bareCalculateStages,bareStageTitle,bareStageLabels,bareStagePayload,
   bareStageRemoveDirectory];
 
 bareStageTitle[file_String] := Which[
@@ -36,31 +36,23 @@ bareStageLabels[result_] := With[{ids=If[KeyExistsQ[result,"SourceBindings"],
     integralSourceIDs[ObjectPart[result, "SourceBindings"]],FirstArgument/@ObjectPart[result, "IntegralTasks"]]},
   AssociationThread[ids,Range[Length[ids]]]];
 
-(* The analytic backend logs its process events beside the item events of
-   this invocation unless it declares its own log directory. *)
-bareStageLogBackend[context_Association,directory_String] := With[{backend=Lookup[context,"AnalyticBackend",None]},
-  If[MatchQ[backend,WolframAnalyticBackend[_String,_Association]] && !KeyExistsQ[ObjectPart[backend, 2],"LogDirectory"],
-    Append[context,"AnalyticBackend"->WolframAnalyticBackend[ObjectPart[backend, 1],Append[ObjectPart[backend, 2],"LogDirectory"->directory]]],
-    context]];
-
-(* Association field order, the two exact Appell representations and the
-   names of generated symbols do not constitute a new mathematical remainder.
-   The held function key does not reevaluate completed analytic functions
-   while detecting stalled rounds. *)
+(* Association field order and the names of generated symbols do not
+   constitute a new mathematical remainder. The held payload does not
+   reevaluate completed analytic functions while detecting stalled rounds. *)
 bareStagePayload[outcome_?(RecordQ["IntegralReductionOutcome"])] := With[
   {payload=ObjectPart[outcome, 2, If[ObjectPart[outcome, 2, "Kind"]==="MasterCombination","Combination","Integral"]]},
   With[{ordered=If[AssociationQ[payload],KeySort[payload],payload]},
-    executionCanonicalForm[analyticFunctionKey[HoldComplete[ordered]]]]];
+    executionCanonicalForm[HoldComplete[ordered]]]];
 
 bareStageRemoveDirectory[directory_String] := (
   If[DirectoryQ[directory],Quiet@Check[DeleteDirectory[directory,DeleteContents->True],Null]];
   If[DirectoryQ[directory],Failure["StageDirectoryCleanupFailed",<|"Directory"->directory|>],Null]);
 
-bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage"},ExpressionForm[#]]&),supplied_Association,directory_String,workers_,clifford_,itemSeconds_:Infinity,
+bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage"},ExpressionForm[#]]&),context_Association,directory_String,workers_,clifford_,itemSeconds_:Infinity,
     stopAfter_:All] := Module[
   {reports={},failures={},itemFailures={},exclude={},openItems={},labels=<||>,written,assembly,families,reduction,
    round,remainders,final,name=None,previous=None,overview="index.html",result,stageWrite,
-   reductionStage,latest=None,writeOverview,failWithOverview,goal,context,execution,roundContext,roundRun,
+   reductionStage,latest=None,writeOverview,failWithOverview,goal,execution,roundContext,roundRun,
    waiting,pendingCollections,waitingQ,settle,runStage,logDirectory,failureDirectory,actionable,offered,
    withOffered,assemblyItems,summary,expansion=None},
   If[!DirectoryQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
@@ -70,8 +62,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
   logDirectory=FileNameJoin[{directory,"log"}];failureDirectory=FileNameJoin[{directory,"failures"}];
   If[!DirectoryQ[logDirectory] && !StringQ[Quiet@Check[CreateDirectory[logDirectory],$Failed]],
     Return[Failure["StageDirectoryCreationFailed",<|"Directory"->logDirectory|>]]];
-  context=bareStageLogBackend[supplied,logDirectory];
-  execution=KeyTake[context,{"IBPBackend","AnalyticBackend"}];
+  execution=KeyTake[context,{"IBPBackend"}];
   goal=If[ExpressionForm[input]==="GraphStage",
     ObjectPart[input, "CalculationSpecification", 2, "Goal"],ObjectPart[input, "Request", "Goal"]];
   offered=If[ExpressionForm[input]==="GraphStage",<||>,Lookup[input,"ItemResults",<||>]];

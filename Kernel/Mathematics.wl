@@ -1,5 +1,5 @@
 (* Standalone mathematics: importing a completed 02 integral requires no
-   model, FeynCalc, graph definitions or physical expression registry. *)
+   model, graph definitions or physical expression registry. *)
 BeginPackage["EFTrix`Mathematics`"];
 Scan[Symbol["EFTrix`"<>#]&,
   Get[FileNameJoin[{DirectoryName[$InputFileName],"Mathematics","PublicSymbols.wl"}]]];

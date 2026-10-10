@@ -19,9 +19,10 @@
    cut energies and the externals then has bounded components, so the
    support is bounded. Otherwise the sum e of the declared future
    directions of the family orients them, theta(q^0) = theta(q.e), and
-   only an elliptic support is described. Inside g = G(p,k) > 0 the transverse Gram matrix is
-   definite, so the minors and every q.T keep their signs on each connected
-   component; on the support it is one component of {g > 0}.
+   an elliptic or a parabolic support is described. Inside g = G(p,k) > 0
+   the transverse Gram matrix is definite, so the minors and every q.T keep
+   their signs on each connected component; on the support it is one
+   component of {g > 0}.
 
    Elliptic support. When two coordinates remain, g is quadratic,
    g = gamma - (z-c).K.(z-c). If K is not positive definite, every
@@ -33,6 +34,14 @@
    sphere, every line a product V_i.k with a future causal V_i; Feynman
    parameters and the Euler integral of the resulting 2F1 give one chart
    with positive coefficients (pbSphereCharts).
+
+   Parabolic support. Without a bounded support the quadratic form may be
+   degenerate, g = kappa (X - Y^2) in affine coordinates, kappa > 0: the
+   support is the convex region X > Y^2 (pbParabolaRep). The projective map
+   X = (1+xi)/(1-xi), Y = eta/(1-xi) sends the unit disk onto it, with
+   X - Y^2 = (1-xi^2-eta^2)/(1-xi)^2 and Jacobian 2/(1-xi)^3; each line
+   becomes L(xi,eta)/(1-xi). The integral is then elliptic, with the extra
+   line 1 - xi, null and tangent to the disk at the image of infinity.
 
    Corner coefficient. Along iterated limits w_i -> 0 the regions of a
    chart are the lower facets of the Newton polytope of its factors in
@@ -49,7 +58,11 @@
    integrated first, with the cut momenta as externals, by Schwinger
    parameters (pbVirtualCharts); its cut part must then be pointlike. The
    result is one positive chart per cone of the Schwinger simplex on which
-   every linear form keeps one sign, its i0 phases constant.
+   every linear form keeps one sign, its i0 phases constant. A cone alone
+   may diverge on a face where a linear form vanishes while the sum of the
+   cones, the boundary value (H - i0)^-nu, does not: the line of that form
+   takes the power nu + delta on the whole simplex, and the corner
+   coefficient is the limit delta -> 0 of the sum over the cones.
 
    Facet integrals. A chart variable v on which only one factor depends,
    A + B v^k, integrates as
@@ -59,7 +72,7 @@
    this form (None). *)
 ClearAll[pbS,pbLinear,pbSign,pbBaikov,pbFactors,pbPointChart,pbSphereData,pbSphereCharts,
   pbSupportSign,pbSplit,pbTrivialCut,pbSupport,pbVirtualLine,pbConeSplit,pbVirtualCharts,parametricSupportFactors,pbExponents,pbVertices,pbMinkowski,pbFacetNormals,pbInitial,pbCornerStep,pbMonomialSplit,
-  pbFacetValue,pbFacetValueRecursive,parametricBoundaryCharts,parametricCornerConstant];
+  pbFacetValue,pbFacetValueRecursive,parametricBoundaryCharts,parametricCornerConstant,pbParabolaRep,pbAuxiliaryLimit];
 
 pbS[a_,b_] := pbS[b,a] /; !OrderedQ[{a,b}];
 
@@ -162,6 +175,35 @@ pbSphereData[rep_Association] := Module[{z=rep["Variables"],g=rep["Gram"],hessia
   center=First@Solve[Thread[(D[g,#]&/@z)==0],z];
   {center,Together[g/.center],-hessian/2}];
 
+(* A degenerate quadratic g with Hessian H of rank 1, H_ii < 0 for some i:
+   with e the i-th unit vector and n = H_ii e_j - H_ij e_i (H.n = 0),
+   g(X n + Y e) = A + beta X - kappa (Y - b/(2 kappa))^2 + ..., kappa =
+   -H_ii/2, beta the slope along n. The disk coordinates of the parabolic
+   support give a representation with an elliptic Gram, or None when the
+   signs of kappa and beta are not decided. *)
+pbParabolaRep[rep_Association,conditions_] := Catch[Module[
+  {z=rep["Variables"],g=rep["Gram"],gp=rep["GramExponent"],hessian,i,j,n,e,kappa,g0,grad,beta,b,a,
+   xi=executionSymbol["disk"],eta=executionSymbol["disk"],x,y,rules,lines},
+  hessian=D[g,{z,2}];
+  If[Length[z]=!=2 || !FreeQ[hessian,Alternatives@@z] || Together[Det[hessian]]=!=0,Throw[None,pbParabolaRep]];
+  i=SelectFirst[{1,2},pbSign[hessian[[#,#]],conditions]===-1&,Throw[None,pbParabolaRep]];j=3-i;
+  e=UnitVector[2,i];n=hessian[[i,i]] UnitVector[2,j]-hessian[[i,j]] UnitVector[2,i];
+  kappa=-hessian[[i,i]]/2;
+  g0=Together[g/.Thread[z->0]];grad=D[g,#]&/@z/.Thread[z->0];
+  beta=Together[grad.n];b=Together[grad.e];
+  If[pbSign[beta,conditions]===0,Throw[None,pbParabolaRep]];
+  a=Together[g0+b^2/(4 kappa)];
+  (* X = (A + beta X_n)/kappa, Y = Y_e - b/(2 kappa) *)
+  x=(1+xi)/(1-xi);y=eta/(1-xi);
+  rules=Thread[z->Together[n (kappa x-a)/beta+(y+b/(2 kappa)) e]];
+  lines=Map[{Together[Cancel[Together[#[[1]]/.rules] (1-xi)]],#[[2]]}&,rep["Lines"]];
+  If[!AllTrue[lines[[All,1]],PolynomialQ[#,{xi,eta}]&],Throw[None,pbParabolaRep]];
+  Join[rep,<|"Variables"->{xi,eta},"Gram"->1-xi^2-eta^2,
+    "Prefactor"->Join[rep["Prefactor"],{{kappa,gp},{4 kappa^2,1},{pbSign[beta,conditions] beta,-1}}],
+    "Lines"->DeleteCases[Append[lines,{1-xi,Together[-2gp-3-Total[rep["Lines"][[All,2]]]]}],{_,0}],
+    "Minors"->(Together[#/.rules]&/@rep["Minors"]),"Thetas"->(Together[#/.rules]&/@rep["Thetas"]),
+    "Product"->Function[{p,q},Together[rep["Product"][p,q]/.rules]]|>]],pbParabolaRep];
+
 (* Elliptic support. z = c + A^-1 zeta, A^T A = K/gamma, maps it to the unit
    disk, and
      Integral[g^gp f, d^2 z] = gamma^(gp+1) det(K)^(-1/2) Integral[(1-zeta^2)^gp f, d^2 zeta].
@@ -177,7 +219,8 @@ pbSphereData[rep_Association] := Module[{z=rep["Variables"],g=rep["Gram"],hessia
        = Pi/(gp+1) Gamma[N]/prod Gamma[nu_i] Gamma[gp+2]/(Gamma[(N+1)/2] Gamma[gp+2-(N+1)/2])
          Integral[prod t_i^(nu_i-1) r^((N-1)/2) (1+r)^(N/2-gp-2) (a^2 + r V^2)^(-N/2)],
    t_n = 1 and t_1..t_(n-1), r in (0, oo). Every polynomial has positive
-   coefficients. Collinear limits are faces of the Feynman simplex. *)
+   coefficients. Collinear limits are faces of the Feynman simplex. For
+   N = 2 gp + 3 the 2F1 is elementary, (1 - z)^(-N/2), and no r remains. *)
 pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditions_] := Catch[Module[
   {z=rep["Variables"],gp=rep["GramExponent"],signs,lines,nu,n,a,grads,m,t,r=executionSymbol["sphere"],
    big,constant,bases,f},
@@ -197,6 +240,14 @@ pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditio
     f=pbFactors[constant,{},invariants,conditions];
     Throw[If[f===None,None,{<|"Variables"->{},"Constant"->f[[1]],"Factors"->f[[2]]|>}],pbSphereCharts]];
   t=Append[Table[executionSymbol["feynman"],{n-1}],1];
+  (* N = 2 gp + 3 (projectively invariant integrand): the 2F1 is
+     (V^2/a^2)^(-N/2) and the sphere average is (V^2)^(-N/2) *)
+  If[Together[gp+2-(big+1)/2]===0,
+    bases=Join[constant,{{Gamma[big]/Times@@(Gamma/@nu),1}},Table[{t[[i]],nu[[i]]-1},{i,n-1}],
+      {{Expand[t.m.t],-big/2}}];
+    f=pbFactors[bases,Most[t],invariants,conditions];
+    If[f===None,Throw[None,pbSphereCharts]];
+    Throw[{<|"Variables"->Most[t],"Constant"->f[[1]],"Factors"->f[[2]]|>},pbSphereCharts]];
   bases=Join[constant,{{Gamma[gp+2]/(Gamma[(big+1)/2] Gamma[gp+2-(big+1)/2]),1},{Gamma[big]/Times@@(Gamma/@nu),1}},
     Table[{t[[i]],nu[[i]]-1},{i,n-1}],
     {{r,(big-1)/2},{1+r,big/2-gp-2},{Expand[(t.a)^2+r Expand[t.m.t]],-big/2}}];
@@ -255,6 +306,8 @@ pbSupport[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(Recor
     0,<|"Representation"->rep,"Sphere"->None,"Virtual"->split[[3]],"Data"->data,"Powers"->powers,
       "Functions"->Join[{rep["Total"],rep["Gram"]},rep["Minors"],rep["Thetas"]]|>,
     2,sphere=pbSphereData[rep];
+      If[sphere===None && !rep["Bounded"],
+        rep=pbParabolaRep[rep,conditions];If[rep===None,Return[None]];sphere=pbSphereData[rep]];
       If[sphere===None || (!rep["Bounded"] &&
           (pbSign[sphere[[3,1,1]],conditions]=!=1 || pbSign[Det[sphere[[3]]],conditions]=!=1)),None,
         <|"Representation"->rep,"Sphere"->sphere,"Virtual"->None,"Data"->data,"Powers"->powers,
@@ -302,11 +355,12 @@ pbConeSplit[generators_List,signs_List,form_,alpha_List] := Module[{plus,minus,z
        = Gamma[lambda-N_z] prod Gamma[nu_j]/Gamma[lambda] (F0 - i tau 0)^(N_z-lambda) prod (H_j - i tau 0)^-nu_j,
    all bases in one half plane. A base X < 0 gives (X - i tau 0)^p =
    |X|^p E^(-I tau Pi p). Linear forms H_j of both signs on the simplex
-   split it into cones on which they keep one sign. *)
+   split it into cones on which they keep one sign; the coefficients of a
+   form on a cone are cancelled exactly before their signs are read. *)
 pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module[
   {rep=support["Representation"],data=support["Data"],powers=support["Powers"],virtual=support["Virtual"],
    dimension,k,others,product,dot,lines,decompositions,prescriptions,nu,quadratic,linear,tau,phase=1,scale=1,
-   b,c,bz,cz,n,alpha,bsum,u,f0,h,big,nz,lambda,coefficientSigns,cones,charts},
+   b,c,bz,cz,n,alpha,bsum,u,f0,h,split,auxiliary,big,nz,lambda,coefficientSigns,cones,charts},
   dimension=data["Dimension"];k=virtual["Loop"];
   others=DeleteCases[Join[data["LoopMomenta"],data["ExternalMomenta"]],k];
   product=rep["Product"];
@@ -324,7 +378,6 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
   If[Length[tau]=!=1,Throw[None,pbVirtualCharts]];tau=First[tau];
   (* (s Y)^-nu = |s|^-nu Y^-nu, times E^(I tau Pi nu) for s < 0 *)
   Do[With[{sq=decompositions[[q,1]]},scale*=Abs[sq]^-nu[[q]];If[sq<0,phase*=Exp[I tau Pi nu[[q]]]]],{q,quadratic}];
-  Do[If[tau prescriptions[[j]]===-1,phase*=Exp[I tau Pi nu[[j]]]],{j,linear}];
   b=decompositions[[quadratic,2]]/decompositions[[quadratic,1]];c=decompositions[[quadratic,3]]/decompositions[[quadratic,1]];
   bz=(tau prescriptions[[#]] decompositions[[#,2]])&/@linear;cz=(tau prescriptions[[#]] decompositions[[#,3]])&/@linear;
   If[!AllTrue[Flatten[Outer[dot,bz,bz]],#===0&],Throw[None,pbVirtualCharts]];
@@ -332,16 +385,27 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
   bsum=alpha.b;u=Total[alpha];
   f0=Expand[Together[dot[bsum,bsum]-u alpha.c]];
   h=Expand[Together[2 dot[bsum,#1]-u #2]]&@@@Transpose[{bz,cz}];
-  big=Total[nu];nz=Total[nu[[linear]]];lambda=big-dimension/2;
-  coefficientSigns[form_,variables_] := DeleteDuplicates[pbSign[#,conditions]&/@(Last/@CoefficientRules[form,variables])];
+  (* coefficients cancelled exactly: a rational chart leaves zero
+     coefficients that are not literally zero *)
+  coefficientSigns[form_,variables_] := DeleteDuplicates[pbSign[#,conditions]&/@
+    DeleteCases[Together/@(Last/@CoefficientRules[form,variables]),0]];
   If[f0===0 || AnyTrue[h,#===0&],Throw[None,pbVirtualCharts]];
-  (* split the simplex along every linear form of both signs *)
+  (* The simplex is split along every linear form of both signs. Each cone
+     alone may diverge on the face H = 0 where the sum of the cones does
+     not; the lines of these forms take the auxiliary power nu + delta on
+     the whole simplex, and the corner coefficient is the delta -> 0 limit
+     of the sum. *)
+  split=Select[Range[Length[h]],Length[DeleteCases[coefficientSigns[h[[#]],alpha],0]]>1&];
+  auxiliary=If[split==={},{},{executionSymbol["auxiliary"]}];
+  Do[nu[[linear[[j]]]]+=First[auxiliary],{j,split}];
+  Do[If[tau prescriptions[[j]]===-1,phase*=Exp[I tau Pi nu[[j]]]],{j,linear}];
+  big=Total[nu];nz=Total[nu[[linear]]];lambda=big-dimension/2;
   cones={IdentityMatrix[n]};
-  Do[If[Length[DeleteCases[coefficientSigns[form,alpha],0]]>1,
+  Do[With[{form=h[[j]]},
       cones=Flatten[Map[Function[cone,With[{values=Map[With[{v=Together[form/.Thread[alpha->#]]},
             If[v===0,0,With[{sign=pbSign[v,conditions]},If[sign===0,Throw[None,pbVirtualCharts],sign]]]]&,cone]},
-        With[{split=pbConeSplit[cone,values,form,alpha]},If[split===None,Throw[None,pbVirtualCharts],split]]]],cones],1]],
-    {form,h}];
+        With[{pieces=pbConeSplit[cone,values,form,alpha]},If[pieces===None,Throw[None,pbVirtualCharts],pieces]]]],cones],1]],
+    {j,split}];
   charts=Map[Function[cone,Module[{t=Append[Table[executionSymbol["cone"],{n-1}],1],a,signF,signsH,bases,f,jacobian},
     a=Expand[t.cone];
     signF=coefficientSigns[Expand[f0/.Thread[alpha->a]],Most[t]];signsH=coefficientSigns[Expand[#/.Thread[alpha->a]],Most[t]]&/@h;
@@ -357,7 +421,7 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
       Table[{a[[q]],nu[[quadratic[[q]]]]-1},{q,n}]];
     f=pbFactors[bases,Most[t],invariants,conditions];
     If[f===None,Throw[None,pbVirtualCharts]];
-    <|"Variables"->Most[t],"Constant"->f[[1]],"Factors"->f[[2]]|>]],cones];
+    <|"Variables"->Most[t],"Constant"->f[[1]],"Factors"->f[[2]],"Auxiliary"->auxiliary|>]],cones];
   charts],pbVirtualCharts];
 
 (* Irreducible factors of the support functions whose sign is not fixed on
@@ -408,21 +472,24 @@ pbInitial[f_,vars_List,r_List] := Module[{rules=CoefficientRules[f,vars],low},
   low=Min[(r.First[#])&/@rules];
   {low,FromCoefficientRules[Select[rules,r.First[#]==low&],vars]}];
 
-(* Facet charts of one limit v -> 0 with degree target, or None. *)
+(* Facet charts of one limit v -> 0 with degree target, or None. A degree
+   is compared at auxiliary exponents zero: terms whose powers of v merge
+   there are summed before the limit. *)
 pbCornerStep[chart_Association,v_,target_,conditions_] := Catch[Module[
-  {vars=Append[chart["Variables"],v],factors,points,dim,orthogonal,regions={}},
+  {vars=Append[chart["Variables"],v],factors,points,dim,orthogonal,regions={},
+   equal=Together[(#-target)/.Thread[Lookup[chart,"Auxiliary",{}]->0]]===0&},
   factors=Select[chart["Factors"],!FreeQ[#[[1]],Alternatives@@vars]&];
-  If[FreeQ[factors,v],Throw[If[Together[target]===0,{chart},{}],pbCornerStep]];
+  If[FreeQ[factors,v],Throw[If[equal[0],{chart},{}],pbCornerStep]];
   points=pbMinkowski[pbExponents[#[[1]],vars]&/@factors];
   dim=MatrixRank[(#-First[points])&/@points];
   If[dim<Length[vars],
     orthogonal=If[Length[points]===1,IdentityMatrix[Length[vars]],NullSpace[(#-First[points])&/@Rest[points]]];
     If[AllTrue[orthogonal,Last[#]===0&],Throw[{},pbCornerStep]];
     With[{o=#/Last[#]&@SelectFirst[orthogonal,Last[#]=!=0&]},
-      Throw[If[Together[Sum[f[[2]] (o.First[pbExponents[f[[1]],vars]]),{f,factors}]+Total[Most[o]]-target]===0,
+      Throw[If[equal[Sum[f[[2]] (o.First[pbExponents[f[[1]],vars]]),{f,factors}]+Total[Most[o]]],
         {Append[chart,"Factors"->({Expand[#[[1]]/.v->1],#[[2]]}&/@chart["Factors"])]},{}],pbCornerStep]]];
   Do[If[Last[r]>0,With[{n=r/Last[r]},
-      If[Together[Sum[f[[2]] pbInitial[f[[1]],vars,n][[1]],{f,factors}]+Total[Most[n]]-target]===0,
+      If[equal[Sum[f[[2]] pbInitial[f[[1]],vars,n][[1]],{f,factors}]+Total[Most[n]]],
         AppendTo[regions,Append[chart,"Factors"->Map[Function[f,With[{lead=Expand[pbInitial[f[[1]],vars,n][[2]]/.v->1]},
           (* a facet polynomial keeps one sign *)
           With[{signs=DeleteDuplicates[pbSign[#,conditions]&/@If[chart["Variables"]==={},{lead},
@@ -474,4 +541,16 @@ parametricCornerConstant[charts_List,corner_Association,potential_List,invariant
       If[step===None,Throw[None,parametricCornerConstant],step]]&,terms],1],{i,Length[corner["Variables"]]}];
   values=Map[#["Constant"] pbFacetValue[#["Factors"],#["Variables"]]&,terms];
   If[!FreeQ[values,None],Throw[None,parametricCornerConstant]];
-  Together[Total[values]/(potential[[2]]/.Thread[corner["Variables"]->1])]],parametricCornerConstant];
+  values=pbAuxiliaryLimit[Total[values],Union@@(Lookup[#,"Auxiliary",{}]&/@charts)];
+  If[values===None,Throw[None,parametricCornerConstant]];
+  Together[values/(potential[[2]]/.Thread[corner["Variables"]->1])]],parametricCornerConstant];
+
+(* The value at auxiliary exponents zero: the Laurent coefficients of
+   negative order must vanish identically, else None. *)
+pbAuxiliaryLimit[value_,{}] := value;
+pbAuxiliaryLimit[value_,{delta_}] := Module[{series=Series[value,{delta,0,0}]},
+  Which[FreeQ[series,delta],series,
+    Head[series]=!=SeriesData,None,
+    AllTrue[Range[series[[4]],-1],TrueQ[Simplify[FunctionExpand[SeriesCoefficient[series,#]]]===0]&],
+      Simplify[FunctionExpand[SeriesCoefficient[series,0]]],
+    True,None]];

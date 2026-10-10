@@ -26,15 +26,7 @@
   {"Mathematics", "Asymptotics", "LightConeComponents.wl"},
   {"Mathematics", "Asymptotics", "ParametricBoundaries.wl"},
   {"Mathematics", "IBP", "DifferentialBoundaries.wl"},
-
-  (* Analytic master evaluation and assembly of completed values. *)
-  {"AnalyticMasters", "common", "SpecialFunctions.wl"},
-  {"AnalyticMasters", "common", "FamilyGeometry.wl"},
-  {"AnalyticMasters", "symbolic", "FamilyIntegration.wl"},
-  {"AnalyticMasters", "symbolic", "Symbolic.wl"},
-  {"AnalyticMasters", "symbolic", "MasterEvaluation.wl"},
-  {"AnalyticMasters", "common", "Assembly.wl"},
-  {"AnalyticMasters", "symbolic", "SourceEvaluation.wl"},
+  {"Mathematics", "IBP", "FamilyScaling.wl"},
 
   (* Outer integrals of evaluated masters (stage 06). *)
   {"Mathematics", "OuterIntegrals", "Support.wl"},
@@ -47,11 +39,13 @@
   {"Integration", "IBP", "FamilyInventory.wl"},
   {"Integration", "IBP", "SourceCoefficients.wl"},
   {"Integration", "IBP", "SourceBackMap.wl"},
+  {"Integration", "IBP", "MasterEvaluation.wl"},
+  {"Integration", "IBP", "SourceAssembly.wl"},
+  {"Integration", "IBP", "SourceMasterEvaluation.wl"},
   {"Execution", "ExternalProcesses.wl"},
   {"Backends", "IBP", "Input.wl"},
   {"Backends", "IBP", "Kira.wl"},
   {"Backends", "IBP", "Dispatch.wl"},
-  {"Backends", "WolframAnalytic.wl"},
 
   (* Admission, module registration, execution and collection scheduling. *)
   {"Integration", "Admission.wl"},
