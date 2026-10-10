@@ -299,10 +299,14 @@ ibpNativeDenominators[components_List,cuts_List,symbolic_List,loops_List,coordin
   z=Table[executionSymbol["denominator"],Length[records]];
   rules=(First[#]->Last[#][[3]] z[[Last[#][[1]]]]^Last[#][[2]]&/@rules);
   cutFactor=Times@@(1/(Abs[#[[2]]] z[[#[[1]]]])&/@cutCoordinates);
-  formalScalars=(Refine[cutFactor,coordinates["Assumptions"]] ibpNativeToCoordinates[#/.rules,coordinates]&/@expressions);
-  If[vectorIntegralContainsQ[formalScalars,loops]||
-    AnyTrue[formalScalars,!PolynomialQ[Numerator[Together[#]],Join[u,z]]||
-      !PolynomialQ[Denominator[Together[#]],Join[u,z]]&],Return[None]];
+  (* Components share few distinct loop integrands; each becomes a formal
+     scalar once. *)
+  formalScalars=With[{factor=Refine[cutFactor,coordinates["Assumptions"]]},
+    AssociationMap[factor ibpNativeToCoordinates[#/.rules,coordinates]&,DeleteDuplicates[expressions]]];
+  If[vectorIntegralContainsQ[Values[formalScalars],loops]||
+    AnyTrue[Values[formalScalars],With[{rational=Together[#]},
+      !PolynomialQ[Numerator[rational],Join[u,z]]||!PolynomialQ[Denominator[rational],Join[u,z]]]&],Return[None]];
+  formalScalars=formalScalars[#]&/@expressions;
   <|"Records"->records,"FormalScalars"->formalScalars,"DenominatorVariables"->z,"SymbolicRecords"->symbolicRecords|>
 ];
 ibpNativeParameterDimensions[parameters_List,input_Association] := Association@Map[
@@ -352,15 +356,15 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
     Join[cutMomenta,Lookup[input["Geometry"],"FutureDirections",{}]],Keys[input["Geometry"]["Vectors"]]]];
   lifted=ibpNativeProjectWeights[input,loops,coordinates,shells,regulator];If[!AssociationQ[lifted],Return[lifted]];
   factorComponents=ibpNativeComponents[lifted["Expression"],loops,Lookup[lifted["Symbolic"],"Marker",{}]];
-  componentExternalFactors=vectorIntegralNormalize[#/.Lookup[input["Geometry"],"VectorDefinitions",{}]/.planeRules]&/@
-    Lookup[factorComponents,"ExternalFactor"];
+  componentExternalFactors=With[{factors=Lookup[factorComponents,"ExternalFactor"]},
+    With[{normal=AssociationMap[vectorIntegralNormalize[#/.Lookup[input["Geometry"],"VectorDefinitions",{}]/.planeRules]&,
+        DeleteDuplicates[factors]]},normal[#]&/@factors]];
   componentMarkers=Table[executionSymbol["component"],Length[factorComponents]];
   parameterBindings=ConstantArray[scalarMergeBindings[chart["Binding"],lifted["Binding"]],Length[factorComponents]];
   extraParameterDimensions=lifted["ParameterDimensions"];extraAssumptions=lifted["Assumptions"];
   denominators=ibpNativeDenominators[factorComponents,lifted["Cuts"],lifted["Symbolic"],loops,coordinates];
   If[!AssociationQ[denominators],Return[denominators]];denominatorRecords=denominators["Records"];
-  decompositionData=ibpFamilyDecomposeDenominators[MapThread[Times,
-    {componentMarkers,denominators["FormalScalars"]}],uVariables,denominatorRecords,
+  decompositionData=ibpFamilyDecomposeDenominators[denominators["FormalScalars"],uVariables,denominatorRecords,
     Join[coordinates,<|"DenominatorVariables"->denominators["DenominatorVariables"],
       "ComponentMarkers"->componentMarkers,"SymbolicRecords"->denominators["SymbolicRecords"]|>]];
   If[decompositionData===None||FailureQ[decompositionData],Return[decompositionData]];

@@ -8,7 +8,6 @@ ClearAll[
   ibpFamilyDenominatorKey,
   ibpFamilyUnitNumerator,
   ibpFamilyRestoreNumerator,
-  ibpFamilySplitComponentTerms,
   ibpFamilyDecomposeLaurentTerm,
   ibpFamilyDecomposeLaurentTerms,
   ibpFamilyIndependentDenominatorSetQ,
@@ -80,16 +79,13 @@ ibpFamilyPartialFractionRelation[dependency_Association] := Module[
   normalized
 ];
 
-(* Terms are combined per monomial and per component marker: markers are
-   independent symbols, so coefficients of different markers never cancel
-   and need no common denominator. *)
-ibpFamilyCombineLaurentTerms[terms_List, markers_List:{}] := Module[{groups, combined, markerSet},
-  markerSet = AssociationThread[markers, True];
-  groups = GatherBy[
-    terms,
-    Append[Lookup[#, {"UPowers", "DenominatorPowers"}],
-      Union@Cases[#["Coefficient"], m_Symbol /; KeyExistsQ[markerSet, m], {0, Infinity}, Heads -> True]] &
-  ];
+(* Terms are combined per monomial and per component: coefficients of
+   different components never cancel and need no common denominator. The
+   component of a term is its ComponentMarker field (the index of its scalar
+   while scalars are decomposed), None for the unit numerators of a
+   denominator decomposition. *)
+ibpFamilyCombineLaurentTerms[terms_List] := Module[{groups, combined},
+  groups = GatherBy[terms, Lookup[#, {"UPowers", "DenominatorPowers", "ComponentMarker"}, None] &];
   combined = Map[
     Function[group,
       Join[
@@ -102,11 +98,12 @@ ibpFamilyCombineLaurentTerms[terms_List, markers_List:{}] := Module[{groups, com
   Select[combined, ! ibpFamilyExactZeroQ[#["Coefficient"]] &]
 ];
 
-(* Denominator decomposition is linear in the numerator monomial and in every
-   component marker. Terms with the same integer denominator powers share one
-   denominator decomposition. Derive it
-   with unit coefficient and unit numerator, then restore the numerator of
-   each source term without repeating the recursive partial-fraction tree. *)
+(* Denominator decomposition is linear in the numerator monomial. Terms with
+   the same integer denominator powers share one denominator decomposition.
+   Derive it with unit coefficient and unit numerator, then restore the
+   numerator of each source term without repeating the recursive
+   partial-fraction tree. A restored coefficient is a plain product: the
+   combination of terms brings every sum to canonical rational form once. *)
 ibpFamilyDenominatorKey[term_Association] := term["DenominatorPowers"];
 
 ibpFamilyUnitNumerator[term_Association] := <|
@@ -122,27 +119,12 @@ ibpFamilyRestoreNumerator[
   apply[denominatorTerm_Association] := Join[
     term,
     KeyDrop[denominatorTerm, {"Coefficient", "UPowers"}],
-    <|"Coefficient" -> Cancel@Together[
-      term["Coefficient"] denominatorTerm["Coefficient"]
-    ]|>
+    <|"Coefficient" -> term["Coefficient"] denominatorTerm["Coefficient"]|>
   ];
   Join[result, <|
     "Terms" -> (apply /@ result["Terms"])
   |>]
 ];
-
-(* Every coefficient is linear in the markers; only the markers it contains
-   are extracted. *)
-ibpFamilySplitComponentTerms[
-  terms_List,
-  componentMarkers_List
-] := With[{markerSet = AssociationThread[componentMarkers, True]},
-  Flatten[Map[Function[term, With[{expanded = Expand[term["Coefficient"]]},
-      Cases[{#, Coefficient[expanded, #]} & /@
-          Union@Cases[expanded, m_Symbol /; KeyExistsQ[markerSet, m], {0, Infinity}, Heads -> True],
-        {marker_, coefficient_} /; coefficient =!= 0 :>
-          Join[term, <|"Coefficient" -> coefficient, "ComponentMarker" -> marker|>]]]],
-    terms], 1]];
 
 ibpFamilyDecomposeLaurentTerm[
   term_Association,
@@ -404,15 +386,20 @@ ibpFamilyFlipRecords[records_List,flips_List] := MapAt[
 ibpFamilyDecomposeDenominators[
   scalarInputs_List,uVariables_List,denominatorRecords_List,coordinates_Association
 ] := Module[
-  {formalDenominators=coordinates["DenominatorVariables"],formalScalars=scalarInputs,
+  {formalDenominators=coordinates["DenominatorVariables"],formalScalars,
    componentMarkers=coordinates["ComponentMarkers"],
    loopSymbolSpec=coordinates["LoopSymbols"],
    externalRecords=(<|"BackendMomentum"->#|>&/@coordinates["ExternalMomenta"]),
    scalarRules=coordinates["ScalarRules"],symbolic=Lookup[coordinates,"SymbolicRecords",{}],
-   laurents,parsedTerms,failure,termDecompositions,
+   distinct,laurents,parsedTerms,failure,termDecompositions,scalarTerms,
    finalTerms,groups,subfamilies,branchConditions,uCount=Length[uVariables],records=denominatorRecords,
    denominatorCount=Length[denominatorRecords]},
-  formalScalars=ibpFamilyCancelUnprescribedFactors[#,uVariables,denominatorRecords,formalDenominators]&/@formalScalars;
+  (* A component's terms are the decomposition of its scalar alone, and
+     components share few distinct scalars: each distinct scalar is
+     decomposed once, its index standing for the component until the terms
+     are given to the components in order. *)
+  distinct=DeleteDuplicates[scalarInputs];
+  formalScalars=ibpFamilyCancelUnprescribedFactors[#,uVariables,denominatorRecords,formalDenominators]&/@distinct;
   failure=SelectFirst[formalScalars,FailureQ,None];If[FailureQ[failure],Return[failure]];
   laurents = Map[
     polynomialLaurentDecomposition[
@@ -422,33 +409,39 @@ ibpFamilyDecomposeDenominators[
   ];
   failure = SelectFirst[laurents, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
-  parsedTerms = Map[
-    Function[item,
-      With[
-        {uPowers = Take[item[[1]], uCount],
-         denominatorPowers = Take[
-           item[[1]], {uCount + 1, uCount + denominatorCount}
-         ]},
-        If[
-          AnyTrue[uPowers, # < 0 &],
-          Return[None,Module],
-          <|
-            "Coefficient" -> item[[2]],
-            "UPowers" -> uPowers,
-            "DenominatorPowers" -> denominatorPowers
-          |>
+  (* Every term keeps the scalar it belongs to as a field. *)
+  parsedTerms = Flatten[MapThread[
+    Function[{laurent, scalar}, Map[
+      Function[item,
+        With[
+          {uPowers = Take[item[[1]], uCount],
+           denominatorPowers = Take[
+             item[[1]], {uCount + 1, uCount + denominatorCount}
+           ]},
+          If[
+            AnyTrue[uPowers, # < 0 &],
+            Return[None,Module],
+            <|
+              "Coefficient" -> item[[2]],
+              "UPowers" -> uPowers,
+              "DenominatorPowers" -> denominatorPowers,
+              "ComponentMarker" -> scalar
+            |>
+          ]
         ]
-      ]
-    ],
-    Flatten[Lookup[laurents, "Terms"], 1]
-  ];
+      ],
+      laurent["Terms"]]],
+    {laurents, Range[Length[distinct]]}], 1];
   termDecompositions = ibpFamilyDecomposeLaurentTerms[
     parsedTerms, records, uVariables
   ];
   If[termDecompositions === None || FailureQ[termDecompositions], Return[termDecompositions, Module]];
-  finalTerms = ibpFamilyCombineLaurentTerms[
-    Flatten[(#["Terms"] &) /@ termDecompositions, 1], componentMarkers
-  ];
+  scalarTerms = GroupBy[ibpFamilyCombineLaurentTerms[
+    Flatten[(#["Terms"] &) /@ termDecompositions, 1]
+  ], #["ComponentMarker"] &];
+  finalTerms = Flatten[MapThread[
+    Function[{marker, index}, Append[#, "ComponentMarker" -> marker] & /@ Lookup[scalarTerms, index, {}]],
+    {componentMarkers, With[{index = PositionIndex[distinct]}, First[index[#]] & /@ scalarInputs]}], 1];
   groups = ibpFamilyGroupIndependentTerms[
     finalTerms, records, uVariables
   ];
@@ -462,11 +455,14 @@ ibpFamilyDecomposeDenominators[
         If[resolved === None, Return[None, Module]];
         lines = resolved["Lines"];
         lineRecords = ibpFamilyFlipRecords[records, resolved["Flips"]];
-        componentTerms = ibpFamilySplitComponentTerms[
-          Map[Append[#, "Coefficient" -> Cancel[Together[
-              (-1)^Total[#["DenominatorPowers"][[resolved["Flips"]]]] #["Coefficient"] /. resolved["Values"]]]] &,
-            group["Terms"]], componentMarkers
-        ];
+        (* A combined coefficient is already canonical; only one that carries
+           a resolved symbolic power is brought to canonical form again. *)
+        componentTerms = Select[Map[
+          Function[term, With[{sign = (-1)^Total[term["DenominatorPowers"][[resolved["Flips"]]]],
+              coefficient = term["Coefficient"]},
+            Append[term, "Coefficient" -> Expand[If[FreeQ[coefficient, Alternatives @@ Keys[resolved["Values"]]],
+              sign coefficient, Cancel[Together[sign coefficient /. resolved["Values"]]]]]]]],
+          group["Terms"]], #["Coefficient"] =!= 0 &];
         basis = ibpFamilyMonomialBasis[componentTerms, uVariables, lineRecords];
         familyData = ibpFamilyCompleteCoordinates[
           lineRecords[[lines]], loopSymbolSpec, externalRecords, uVariables, scalarRules
