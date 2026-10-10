@@ -158,7 +158,7 @@ integralConditionClauses[_] := {};
 integralSupportCells[support_List,variables_List,initialDomains_List,conditions_] :=
  Block[{$Assumptions=True},Module[
   {arguments=support,domains=initialDomains,previous,scope,independent,coordinate,
-   candidates,intervals,interval,guard,extra,curvature,center,height,argument,changed=True,endpoints},
+   candidates,intervals,interval,guard,extra,curvature,center,height,changed=True,endpoints},
   While[changed,
     previous={arguments,domains};
     scope=conditions&&Element[variables,Reals]&&And@@MapThread[

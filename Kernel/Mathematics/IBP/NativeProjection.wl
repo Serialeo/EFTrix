@@ -43,7 +43,7 @@ ibpNativeFixedSignBoundaries[expression_,future_List,vectors_List] := expression
 ibpNativeCoordinates[input_Association,loops_List] := Module[
   {g=First[input["Integration"]["Variables"]]["Metric"],vectors,available,external={},scale,scales,
    loopSymbols,externalSymbols,u,externalRules={},invariants={},scalarRules={},value,
-   invariant,forward={},problemBasis,i,j,l=Length[loops],e,conditions={},definitions,rows,
+   invariant,forward={},problemBasis,l=Length[loops],e,conditions={},definitions,rows,
    coefficients,quad,linearRules,gram,bases,decided,basis},
   vectors=Keys[input["Geometry"]["Vectors"]];
   definitions=Lookup[input["Geometry"],"VectorDefinitions",{}];

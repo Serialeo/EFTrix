@@ -2,7 +2,6 @@ ClearAll[
   bulkRuleData,
   compileBranchConjugationMap,
   compileModelDataQ,
-  compileEFTPowerQ,
   compileRuleEFTPower,
   validateBulkRulePowers,
   compileIndexKey,
@@ -57,7 +56,6 @@ compileModelDataQ[data_Association] := Module[{required},
     ListQ[data["SourceEmissionRules"]]
 ];
 
-compileEFTPowerQ[value_] := NumberQ[value];
 
 compileRuleEFTPower[
   rule : ((KeyValuePattern[{"RuleID" -> _, "Propagator" -> data_Association}]?(RecordQ["BulkPropagatorRule"])) |
@@ -68,7 +66,7 @@ validateBulkRulePowers[rules_List] := Module[
   {missingPower},
   missingPower = Select[
     rules,
-    ! compileEFTPowerQ[compileRuleEFTPower[#]] &
+    ! NumberQ[compileRuleEFTPower[#]] &
   ];
   If[
     missingPower =!= {},

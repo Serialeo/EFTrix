@@ -476,10 +476,6 @@ momentumSourceRouting[
   SourceMomentumRouting[
     "PositionSpace",
     <|
-      "TransferMomentum" -> transfer,
-      "TPosition" -> tPosition,
-      "AntiTPosition" -> antiTPosition,
-      "Displacement" -> displacement,
       "FourierPhase" -> Inactive[Exp][Inactive[Apply][Times, {
           (modeData["FourierSign"] I),
           <|"Metric" -> modeData["MomentumSpace"], "LeftVector" -> transfer, "RightVector" -> displacement|>
@@ -493,8 +489,7 @@ momentumSourceRouting[
   contractData_Association,
   cutMomenta_List
 ] := Module[
-  {transfer, difference},
-  transfer = Inactive[Total][cutMomenta];
+  {difference},
   difference = Inactive[Total][Join[
     {modeData["Momentum"]},
     momentumNegativeCutSum[cutMomenta]
@@ -502,8 +497,6 @@ momentumSourceRouting[
   SourceMomentumRouting[
     "FixedTransfer",
     <|
-      "TransferMomentum" -> transfer,
-      "DeclaredMomentum" -> modeData["Momentum"],
       "MomentumConstraint" -> Inactive[DiracDelta][<|"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference}, "Properties" -> <|"MomentumSpace" -> modeData["MomentumSpace"]|>|>]
     |>
   ]

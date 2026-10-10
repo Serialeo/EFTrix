@@ -57,7 +57,6 @@ algebraMapChildren[f_, (KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> body
 algebraMapChildren[f_, (KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] :=
   <|"MatrixSpace" -> space, "Indices" -> indices, "Matrix" -> f[body]|>;
 algebraMapChildren[_, e_?AtomQ] := e;
-algebraMapChildren[f_, e_Association] := Map[f, e];
 algebraMapChildren[f_, e_] := Map[f, e];
 
 (* Indices occurring in the expression, not copies in tensor definitions or

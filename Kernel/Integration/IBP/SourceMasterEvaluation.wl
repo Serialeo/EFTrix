@@ -110,7 +110,7 @@ ibpSourceMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks
    solved it; only an earlier item still being solved can delay it. New
    work is appended, so item indices remain stable throughout the graph. *)
 ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := integralWithEvaluationScope[Module[
-  {context=initial,plan=initial["Plan"],inputs={},add,key,members,member,i,k,id,prepared,selection,waiting,
+  {context=initial,plan=initial["Plan"],inputs={},add,key,members,i,k,id,prepared,selection,waiting,
    required,keys,values,value,symbols,ready},
   add[input_,metadata_] := (AppendTo[inputs,input];
     context["Tasks"]=Append[context["Tasks"],metadata];Length[context["Tasks"]]);
@@ -167,7 +167,7 @@ ibpSourceMasterAssemblyData[context_Association,results_Association,members_List
 ];
 
 ibpSourceMasterAssembleSource[data_Association,{prepared_Association}] := Module[
-  {reductions,values,requirements=prepared["Requirements"],member,pidx,problem,red,result,mapped,
+  {reductions,values,requirements=prepared["Requirements"],member,pidx,red,result,mapped,
    projection,known,masterResults,remaining,ev,newData,back},
   reductions=ConstantArray[None,Length[prepared["Reductions"]]];values=reductions;
   back=Function[{e,entry},ibpFamilySourceBackMap[e,entry["Member"],entry]/.data["InverseRules"]];

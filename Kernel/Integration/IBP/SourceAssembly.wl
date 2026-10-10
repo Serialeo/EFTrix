@@ -12,18 +12,11 @@
 ClearAll[
   ibpMasterMonomialTerms,
   ibpSourceEvaluationIntegral,
-  ibpSourceAnalyticCondition,
-  ibpSourceAnalyticExpression,
   ibpSourceComponentsExpression,
   ibpSourceEvaluationData,
   ibpSourceEvaluationContextAdditions,
   ibpFinishSourceEvaluation
 ];
-
-(* The mathematical result stays in native arithmetic. Invariant and vector
-   component substitutions are ordinary, binding-aware mathematical maps. *)
-ibpSourceAnalyticExpression[expression_,rules_List] := scalarSubstituteCoordinates[expression,rules];
-ibpSourceAnalyticCondition[expression_,rules_List] := scalarSubstituteCoordinates[expression,rules];
 
 (* The terms of a combination as master exponents -> coefficient. Only the
    products with masters are expanded; the coefficients stay as they are
@@ -42,7 +35,7 @@ ibpSourceComponentsExpression[components_List,masterRules_List,outerRules_List] 
   parts=Map[Function[component,Module[{terms,binding,factors,inside,outside},
     terms=If[masters==={},{{}->component["IntegralCombination"]},
       ibpMasterMonomialTerms[component["IntegralCombination"],masters]];
-    terms=(First[#]->ibpSourceAnalyticExpression[Last[#],outerRules]&)/@terms;
+    terms=(First[#]->scalarSubstituteCoordinates[Last[#],outerRules]&)/@terms;
     binding=component["ParameterIntegral"];
     factors=If[Head[component["ExternalFactor"]]===Times,
       List@@component["ExternalFactor"],{component["ExternalFactor"]}];
@@ -79,12 +72,12 @@ ibpSourceEvaluationData[
   (* Master values already belong to the mapped source basis. Carry their
      actual conditions into the outer integral; their master functions are
      declared once beside it. *)
-  masterRules=(#[[2,"Integral"]]->ibpSourceAnalyticExpression[
+  masterRules=(#[[2,"Integral"]]->scalarSubstituteCoordinates[
       ConditionalExpression[#[[2,"Expression"]],And@@#[[2,"KinematicConditions"]]],outerRules]&)/@selected;
   sourceExpression=ibpSourceComponentsExpression[components,masterRules,outerRules];
   domains=Map[Function[value,<|
-    "ConvergenceDomain"->ibpSourceAnalyticCondition[value[[2,"ConvergenceDomain"]],outerRules],
-    "KinematicConditions"->ibpSourceAnalyticCondition[value[[2,"KinematicConditions"]],outerRules],
+    "ConvergenceDomain"->scalarSubstituteCoordinates[value[[2,"ConvergenceDomain"]],outerRules],
+    "KinematicConditions"->scalarSubstituteCoordinates[value[[2,"KinematicConditions"]],outerRules],
     "AnalyticContinuation"->value[[2,"AnalyticContinuation"]]|>],selected];
   functions=Association@DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Definitions",{}]&/@selected],First];
   <|"SourceIntegratedExpression"->sourceExpression,"AnalyticDomain"->DeleteDuplicates[domains],"Functions"->functions|>
@@ -139,7 +132,7 @@ ClearAll[ibpMapKnownEvaluations];
    basis members already determined by these equations become new values. *)
 ibpMapKnownEvaluations[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPReductionResult"]),
     evaluations_List,requirements_Association] := Module[
-  {masters=reduction[[2,"Masters"]],known,index,eqs,vars,solution,values={},expr,conditions,definitions,domain,master,value},
+  {masters=reduction[[2,"Masters"]],known,index,eqs,vars,solution,values={},expr,conditions,definitions,domain},
   If[evaluations==={},Return[{}]];
   known=DeleteDuplicatesBy[evaluations,#[[2,"Integral"]]&];
   If[ContainsAll[reduction[[2,"Masters"]],ibpMasterEvaluationIntegral/@known],

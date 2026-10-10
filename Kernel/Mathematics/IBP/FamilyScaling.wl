@@ -7,7 +7,7 @@ ClearAll[ibpFamilyVariables,ibpFamilyWeights,ibpFamilyScaling,ibpFamilyBoundaryP
 
 ibpFamilyWeights[problem_?(RecordQ["IBPProblem"]),parameters_List] := Module[
   {data=problem[[2]],momenta,declared,unknown,weights,degrees,all,eqs={},euler,coefficientEquations,
-   solution,values,rule,i},
+   solution,values},
   momenta=Join[data["LoopMomenta"],data["ExternalMomenta"]];
   declared=Association[Normal[Lookup[data,"KinematicInvariantDimensions",<||>]]];
   declared=Join[AssociationThread[data["LoopMomenta"],ConstantArray[1,Length[data["LoopMomenta"]]]],declared];
@@ -51,7 +51,7 @@ ibpFamilyVariables[problem_?(RecordQ["IBPProblem"])] := Module[
    signed powers. The boundary remains the original integral at unit scale. *)
 ibpFamilyScaling[problem_?(RecordQ["IBPProblem"]),masters_List,conditions_] := Module[
   {data=problem[[2]],kinematics,parameters,dimensions,candidates,scale,sign,w,momenta,
-   scalarRules,weights,degrees={},degree,polynomial,ratios,ratioSymbols,restore,boundaryRules,powers,p},
+   scalarRules,weights,degrees={},degree,polynomial,ratios,ratioSymbols,restore,boundaryRules,powers},
   kinematics=ibpFamilyVariables[problem];parameters=kinematics["Parameters"];
   dimensions=kinematics["MassDimensions"];
   If[!ContainsAll[Keys[dimensions],parameters],Return[None]];

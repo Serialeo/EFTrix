@@ -184,7 +184,6 @@ physicalVectorLower[(KeyValuePattern[{"ExternalVector" -> id_, "VectorSpace" -> 
 physicalVectorLower[Inactive[Total][x_List]] := Total[physicalVectorLower/@x];
 physicalVectorLower[Inactive[Apply][Times, x_List]] := Times@@(physicalVectorLower/@x);
 physicalVectorLower[(KeyValuePattern[{"LeftPosition" -> left_, "RightPosition" -> right_}]?(RecordQ["PositionDifference"]))] := physicalVectorLower[left]-physicalVectorLower[right];
-physicalVectorLower[(x_?ordinaryCoefficientQ)] := physicalScalarLower[x];
 physicalVectorLower[x_] := physicalScalarLower[x];
 physicalScalarLower[Inactive[Total][x_List]] := Total[physicalScalarLower/@x];
 physicalScalarLower[Inactive[Apply][Times, x_List]] := Times@@(physicalScalarLower/@x);

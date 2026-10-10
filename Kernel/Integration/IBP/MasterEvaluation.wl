@@ -131,7 +131,7 @@ ibpMapCanonicalEvaluation[value_?(RecordQ["FamilyIntegralEvaluation"]),from_List
    item order, that solves it. *)
 ibpMasterEvaluationBase[originalItems_List] := Module[
   {items,scaled,scalings,masters,forms=<||>,classes=<||>,classValues=<||>,key,form,
-   member,i,master,value},
+   member},
   scaled=ibpMasterScaleInput/@originalItems;
   If[AnyTrue[scaled,FailureQ],Return[SelectFirst[scaled,FailureQ]]];
   items=#["Item"]&/@scaled;scalings=#["Scaling"]&/@scaled;
@@ -188,7 +188,7 @@ ibpMasterEvaluationItemInputs[item_Association] := Module[{solved},
 ];
 
 ibpMasterEvaluationValues[initial_Association] := Module[
-  {plan=initial,items=initial["Items"],evaluations=initial["Evaluations"],member,key,value,i,master},
+  {plan=initial,items=initial["Items"],evaluations=initial["Evaluations"],member,key,value},
   Do[Do[If[MemberQ[ibpMasterEvaluationIntegral/@evaluations[[i]],master],Continue[]];
       member=plan["Forms"][{i,master}];key=member["Key"];
       If[!KeyExistsQ[plan["ClassValues"],key],Continue[]];

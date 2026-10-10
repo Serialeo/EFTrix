@@ -177,7 +177,7 @@ integralExecutionRegister[state_,entry_Association,index_Integer,binding_List] :
   integralExecutionPlan[state,entry,{index}]
 );
 
-integralExecutionComplete[state_,indices_List,value_] := Module[{ready={},next,index,recorded},
+integralExecutionComplete[state_,indices_List,value_] := Module[{ready={},next,recorded},
   KeyDropFrom[state[["PendingEvaluations"]],indices];
   If[AssociationQ[value] && Sort[Keys[value]]==={"Continuation","ReductionPath","UnresolvedWork"},
     next=integralExecutionPlan[state,value["Continuation"],indices,value["ReductionPath"],value["UnresolvedWork"]];
