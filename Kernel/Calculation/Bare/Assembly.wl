@@ -5,7 +5,7 @@
    integrals of every later stage. *)
 ClearAll[bareSourceCollectionData];
 
-bareSourceCollectionData[tasks_List] := <|"SourceBindings"->(<|"ID"->#[[1]]|>&/@tasks)|>;
+bareSourceCollectionData[tasks_List] := <|"SourceBindings"->(<|"ID"->ObjectPart[#, 1]|>&/@tasks)|>;
 
 (* Cut preparation and mathematical source production *)
 (* Physical source production of stage 02: one cut is one item. Its
@@ -16,7 +16,7 @@ bareSourceCollectionData[tasks_List] := <|"SourceBindings"->(<|"ID"->#[[1]]|>&/@
    MathematicalIntegral. Request scheduling belongs to Requests.wl. *)
 ClearAll[bareSourcePrepareCut,bareSourceCutWork,barePrepareSourceRequest];
 
-bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
+bareSourcePrepareCut[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   {routing,measurement,kinematics,context,regions},
   routing=RouteCutGraphMomenta[cut,shared["SourceContract"]];If[FailureQ[routing],Return[routing]];
   measurement=measurementCompileForCut[shared["Measurement"],cut,routing];
@@ -34,19 +34,19 @@ bareSourcePrepareCut[cut_CutGraphIR,shared_Association] := Module[
    phase-space integrand is accumulated into the class of its exact fixed
    context under its realization number; classes keep the order of their
    first realization. An identically zero sum is not an integral. *)
-bareSourceCutWork[cut_CutGraphIR,shared_Association] := Module[
+bareSourceCutWork[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   {context,groups=<||>,regions={},bare,materialized,region,separated,fixed,tasks},
   context=bareSourcePrepareCut[cut,shared];
   If[FailureQ[context],Return[Failure["BareAssemblyPrepareFailed",<|"Cause"->context|>]]];
   Do[
-    bare=assemblyBareIntegrandAt[context["CutGraph"][[1]],context,i];
+    bare=assemblyBareIntegrandAt[ObjectPart[context["CutGraph"], 1],context,i];
     materialized=If[FailureQ[bare],bare,rapidityMaterializeCutPhaseSpaceIntegrand[bare,shared["RapidityContext"]]];
     region=If[FailureQ[materialized],materialized,CutIntegrandRegionTerms[materialized,context["RegionContext"]]];
     separated=If[FailureQ[region],region,calculationSeparateCutPhaseSpace/@region["Integrands"]];
     If[!FreeQ[separated,_Failure|$Failed|$Aborted],Return[
       Failure["BareAssemblyRealizationFailed",<|"RealizationIndex"->i,"Cause"->separated|>],Module]];
     regions=Join[regions,region["Records"]];
-    Do[fixed=calculationPhaseSpaceAggregationContext[source[[2]]]["Fixed"];
+    Do[fixed=calculationPhaseSpaceAggregationContext[ObjectPart[source, 2]]["Fixed"];
       groups[fixed]=calculationPhaseSpaceAccumulateMember[
         Lookup[groups,Key[fixed],<|"Fixed"->fixed,"Members"-><||>|>],i,
         calculationPhaseSpaceAggregationMember[source]],
@@ -56,19 +56,19 @@ bareSourceCutWork[cut_CutGraphIR,shared_Association] := Module[
   If[AnyTrue[tasks,FailureQ],Return[SelectFirst[tasks,FailureQ]]];
   tasks=integralTaskFromContract[#,shared["ProblemID"],shared["RequestContract"]]&/@tasks;
   If[AnyTrue[tasks,FailureQ],Return[SelectFirst[tasks,FailureQ]]];
-  <|"Tasks"->Select[tasks,#[[2,"Expression"]]=!=0&],
+  <|"Tasks"->Select[tasks,ObjectPart[#, 2, "Expression"]=!=0&],
     "Regions"->KeyValueMap[Append[#1,"Count"->#2]&,Counts[regions]]|>
 ];
 
-barePrepareSourceRequest[result_GraphGenerationResult,cliffordBackend_] := Module[
+barePrepareSourceRequest[result_?(RecordQ["GraphStage"]),cliffordBackend_] := Module[
   {data,problem,contract,cuts,rapidity},
-  data=result[[1]];problem=data["Problem"];
-  contract=KeyTake[problem[[2,"CalculationSpecification",2]],resolveCalculationRequiredRequestKeys[]];
+  data=result;problem=graphGenerationCompiledInput[result];
+  contract=KeyTake[ObjectPart[problem, 2, "CalculationSpecification", 2],resolveCalculationRequiredRequestKeys[]];
   cuts=graphGenerationResolveCuts[result];
-  rapidity=rapidityContext[problem[[2]]];
+  rapidity=rapidityContext[ObjectPart[problem, 2]];
   <|"Cuts"->cuts,"SourceContext"-><|
     "RequestContract"->contract,"RapidityContext"->rapidity,"Problem"->problem,
-    "SourceContract"->problem[[2,"SourceContract"]],"Measurement"->data["Measurement"],
+    "SourceContract"->ObjectPart[problem, 2, "SourceContract"],"Measurement"->data["Measurement"],
     "CutStateKinematics"->data["CutStateKinematics"],"CliffordBackend"->cliffordBackend|>|>
 ];
 
@@ -80,53 +80,52 @@ barePrepareSourceRequest[result_GraphGenerationResult,cliffordBackend_] := Modul
 ClearAll[bareOrderedLimitLower];
 bareOrderedLimitLower[step_Association] := Join[KeyTake[step,{"Operation"}],
   Map[physicalScalarLower,KeyTake[step,{"Parameter","Point","Relation"}]],
-  If[KeyExistsQ[step,"Coordinate"],<|"Coordinate"->physicalScalarLower[IRScalarParameterExpression[step["Coordinate"]]]|>,<||>],
+  If[KeyExistsQ[step,"Coordinate"],<|"Coordinate"->physicalScalarLower[ScalarParameterExpression[step["Coordinate"]]]|>,<||>],
   KeyTake[step,{"Order"}]];
 
 ClearAll[bareIntegralAssemblyResult];
-bareIntegralAssemblyResult[graphs_GraphGenerationResult,cuts_List,completed_Association,
+bareIntegralAssemblyResult[graphs_?(RecordQ["GraphStage"]),cuts_List,completed_Association,
     context_Association] := Module[
   {problem,spec,positions,cutCounts=<||>,contributions,diagrams,number,indices,topology,
     presentation,classification,tasks,c=0},
-  problem=graphs[[1,"Problem"]];spec=problem[[2,"CalculationSpecification",2]];
+  problem=graphGenerationCompiledInput[graphs];spec=ObjectPart[problem, 2, "CalculationSpecification", 2];
   tasks=Flatten[Lookup[Values[KeySort[completed]],"Tasks"],1];
   presentation=physicalMathematicalPresentation[reportDeclarations[problem]];
-  positions=GroupBy[Range[Length[tasks]],tasks[[#,2,"Origin","CutGraphSignature"]]&];
+  positions=GroupBy[Range[Length[tasks]],ObjectPart[tasks, #, 2, "Origin", "CutGraphSignature"]&];
   diagrams=Map[Function[graph,Module[{geometry=forwardGraphGeometry[graph]},
-    <|"DiagramNumber"->graph[[1,2]],"Topology"-><|
+    <|"DiagramNumber"->ObjectPart[graph, 1, 2],"Topology"-><|
       "Vertices"->(KeyTake[#,{"VertexNumber"}]&/@geometry["Vertices"]),
       "Edges"->(KeyTake[#,{"EdgeNumber","SourceVertex","SourceLeg",
         "TargetVertex","TargetLeg","Field"}]&/@geometry["Edges"])|>|>
-  ]],graphs[[1,"ForwardGraphs"]]];
+  ]],ObjectPart[graphs, "ForwardGraphs"]];
   contributions=Map[Function[cut,
-    c++;number=cut[[1,1,2]];
+    c++;number=ObjectPart[cut, 1, 1, 2];
     AssociateTo[cutCounts,number->(Lookup[cutCounts,number,0]+1)];
-    indices=Lookup[positions,Hash[cut[[1]],"SHA256"],{}];
+    indices=Lookup[positions,Hash[ObjectPart[cut, 1],"SHA256"],{}];
     topology=<|"CutEdges"->Cases[cutGraphRawCutEdgeMarks[cut],
-      CutEdgeMark[edge_,_]:><|"EdgeNumber"->edge|>]|>;
+      (KeyValuePattern[{"Edge" -> edge_, "Direction" -> _}]?(RecordQ["CutEdgeMark"])):><|"EdgeNumber"->edge|>]|>;
     <|"DiagramNumber"->number,"CutNumber"->cutCounts[number],
-      "CutGraphSignature"->Hash[cut[[1]],"SHA256"],"TaskNumbers"->indices,
+      "CutGraphSignature"->Hash[ObjectPart[cut, 1],"SHA256"],"TaskNumbers"->indices,
       "Topology"->topology,"Particles"->(KeyTake[#,{"Field"}]&/@
         cutParticleDescriptors[cut]),
-      "WeightFactors"->cut[[2,"WeightFactors"]],
-      "BranchLoopOrders"->cut[[2,"ContributionMetadata"]]["BranchLoopOrders"],
+      "WeightFactors"->ObjectPart[cut, 2, "WeightFactors"],
+      "BranchLoopOrders"->ObjectPart[cut, 2, "ContributionMetadata"]["BranchLoopOrders"],
       "Regions"->completed[c]["Regions"]|>],cuts];
   (* A cut whose integrands vanish identically has no task and no region
      decision, and is not a contribution. *)
   contributions=Select[contributions,#["TaskNumbers"]=!={} || #["Regions"]=!={}&];
-  classification=graphs[[1,"Classification"]];
+  classification=ObjectPart[graphs, "Classification"];
   If[AssociationQ[classification],classification=<|
     "Born"->KeyTake[classification["Born"],{"DiagramCount","CutParticleMultiplicity"}],
     "Contributions"->(KeyTake[#,{"CutGraphSignature","WholeContributionClass"}]&/@
       classification["Contributions"])|>];
-  BareIntegralAssemblyResult[<|
-    "Request"->Join[KeyTake[spec,{"LoopOrder","Goal"}],
-      <|"Regulators"->(physicalScalarLower[IRScalarParameterExpression[#]]&/@spec["Regulators"])|>,
+  <|"Request"->Join[KeyTake[spec,{"LoopOrder","Goal"}],
+      <|"Regulators"->(physicalScalarLower[ScalarParameterExpression[#]]&/@spec["Regulators"])|>,
       If[KeyExistsQ[spec,"OrderedLimits"],<|"OrderedLimits"->(bareOrderedLimitLower/@spec["OrderedLimits"])|>,<||>]],
     "IntegralTasks"->tasks,"IntegrationContext"->bareMathematicalContext[context],
-    "Declarations"-><|"Parameters"->integralMergeData[#[[2,"Parameters"]]&/@tasks],
-      "Geometry"->integralMergeData[Prepend[#[[2,"Geometry"]]&/@tasks,
+    "Declarations"-><|"Parameters"->integralMergeData[ObjectPart[#, 2, "Parameters"]&/@tasks],
+      "Geometry"->integralMergeData[Prepend[ObjectPart[#, 2, "Geometry"]&/@tasks,
         <|"Vectors"-><||>,"Metrics"-><||>|>]]|>,"Diagrams"->diagrams,
     "Contributions"->contributions,"Presentation"->presentation,
-    "Classification"->classification|>]
+    "Classification"->classification|>
 ];

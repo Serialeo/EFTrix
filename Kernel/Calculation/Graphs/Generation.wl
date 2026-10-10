@@ -4,25 +4,28 @@
 (* Graph/cut topology and optional Born-relative classification are available
    before any integrand is assembled. *)
 ClearAll[GenerateMatrixElementGraphs,graphGenerationClassification,
-  graphGenerationCompactCut,graphGenerationCompactForwardGraph];
-graphGenerationCompactCut[CutGraphIR[id_,data_Association]] :=
-  CutGraphIR[id,Join[
+  graphGenerationCompactCut,graphGenerationCompactForwardGraph,graphGenerationCompiledInput];
+graphGenerationCompiledInput[(data_Association?(RecordQ["GraphStage"]))] :=
+  <|"CalculationID" -> data["ID"], "Declarations" -> KeyTake[data,
+    {"Model","LightConeBasis","RuleDatabase","CalculationSpecification","SourceContract",
+      "RapidityRegulatorContext","SourceVertexCatalog","ParameterDeclarations"}]|>;
+graphGenerationCompactCut[(KeyValuePattern[{"CutID" -> id_, "Selection" -> data_Association}]?(RecordQ["CutGraph"]))] :=
+  <|"CutID" -> id, "Selection" -> Join[
     KeyDrop[data,{"ForwardGraph","CutSchemeID","MomentumSpace","CanonicalContent"}],
     <|"WeightFactors"->KeyDrop[data["WeightFactors"],"DiagramCombinatorialFactor"],
-      "CutParticles"->(CutParticleIR[#[[1]],
-        KeyDrop[#[[2]],"MomentumPlaceholder"]]&/@data["CutParticles"])|>
-  ]];
-graphGenerationCompactForwardGraph[ForwardGraphIR[id_,data_Association]] :=
-  ForwardGraphIR[id,Join[KeyDrop[data,"CanonicalContent"],<|
-    "Vertices"->(GraphVertexIR[#[[1]],KeyDrop[#[[2]],
-      {"CanonicalColor","CompiledVertexID","TopologyKey","EFTPower"}]]&/@data["Vertices"]),
-    "Edges"->(GraphEdgeIR[#[[1]],KeyDrop[#[[2]],
+      "CutParticles"->(<|"ParticleID" -> ObjectPart[#, 1], "State" -> KeyDrop[ObjectPart[#, 2],"MomentumPlaceholder"]|>&/@data["CutParticles"])|>
+  ]|>;
+graphGenerationCompactForwardGraph[(KeyValuePattern[{"DiagramID" -> id_, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))] :=
+  <|"DiagramID" -> id, "Topology" -> Join[KeyDrop[data,"CanonicalContent"],<|
+    "Vertices"->(<|"VertexID" -> ObjectPart[#, 1], "Properties" -> KeyDrop[ObjectPart[#, 2],
+      {"CanonicalColor","CompiledVertexID","TopologyKey","EFTPower"}]|>&/@data["Vertices"]),
+    "Edges"->(<|"EdgeID" -> ObjectPart[#, 1], "Properties" -> KeyDrop[ObjectPart[#, 2],
       {"CanonicalColor","DualSector","Spin","SpinRepresentation",
-        "PropagatorTopologyID"}]]&/@data["Edges"])
-  |>]];
+        "PropagatorTopologyID"}]|>&/@data["Edges"])
+  |>]|>;
 graphGenerationClassification[_,None] := None;
-graphGenerationClassification[data_Association,born_GraphGenerationResult] :=
-  ClassifyCutContributions[GraphGenerationResult[Append[data, "Classification" -> None]], born];
+graphGenerationClassification[data_Association,born_?(RecordQ["GraphStage"])] :=
+  ClassifyCutContributions[(Append[data, "Classification" -> None]), born];
 graphGenerationClassification[___] := Failure["ExplicitBornGraphResultRequired",<||>];
 Options[GenerateMatrixElementGraphs]={"BornReference"->None};
 
@@ -36,24 +39,26 @@ GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPa
   problem=check[CompileMatrixElementProblem[declaration["Model"],
     declaration["SourceContract"],declaration["Request"]],"Compile"];
   parameters=check[measurementValidateDeclaration[declaration["Measurement"],
-    problem[[2,"ParameterDeclarations"]]],"MeasurementDeclaration"];
-  problem=CompiledMatrixElementProblem[problem[[1]],Append[problem[[2]],"ParameterDeclarations"->
-    DeleteDuplicatesBy[Join[problem[[2,"ParameterDeclarations"]],parameters],irParameterDeclarationKey]]];
-  job=check[CompileQGRAF4Job[problem[[1]],problem,qgraf],"GraphJob"];
+    ObjectPart[problem, 2, "ParameterDeclarations"]],"MeasurementDeclaration"];
+  problem=<|"CalculationID" -> ObjectPart[problem, 1], "Declarations" -> Append[ObjectPart[problem, 2],"ParameterDeclarations"->
+    DeleteDuplicatesBy[Join[ObjectPart[problem, 2, "ParameterDeclarations"],parameters],irParameterDeclarationKey]]|>;
+  job=check[CompileQGRAF4Job[ObjectPart[problem, 1],problem,qgraf],"GraphJob"];
   records=check[RunQGRAF4[job],"GraphExecutionParsingAndCleanup"];
   graphs=check[BuildForwardGraphIRFromQGRAF[
-    {problem[[1]],#[[1,2]]},problem,#],"ForwardGraph"]&/@records;
+    {ObjectPart[problem, 1],ObjectPart[#, 1, 2]},problem,#],"ForwardGraph"]&/@records;
   cuts=check[Flatten[BuildCutGraphRecords[problem,#,declaration["CutScheme"]]&/@graphs,1],"PhysicalCuts"];
-  contributingIDs=AssociationMap[True&,DeleteDuplicates[#[[1,1]]&/@cuts]];
-  graphs=Select[graphs,KeyExistsQ[contributingIDs,#[[1]]]&];
+  contributingIDs=AssociationMap[True&,DeleteDuplicates[ObjectPart[#, 1, 1]&/@cuts]];
+  graphs=Select[graphs,KeyExistsQ[contributingIDs,ObjectPart[#, 1]]&];
   cuts=graphGenerationCompactCut/@cuts;
-  data=<|"Problem"->problem,
+  data=Join[<|"ID"->ObjectPart[problem, 1]|>,ObjectPart[problem, 2],<|
     "Measurement"->declaration["Measurement"],"CutStateKinematics"->declaration["CutStateKinematics"],
-    "CutScheme"->declaration["CutScheme"],"ForwardGraphs"->graphs,"CutGraphs"->cuts|>;
+    "CutScheme"->declaration["CutScheme"],"SpaceDefinitions"->KeyTake[$algebraSpaceDeclarations,
+      DeleteDuplicates@Cases[problem,(KeyValuePattern[{"SpaceName"->name_String}]?(RecordQ["AlgebraSpace"])):>name,{0,Infinity}]],
+    "ForwardGraphs"->graphs,"CutGraphs"->cuts|>];
   classification=check[graphGenerationClassification[data,OptionValue["BornReference"]],"BornClassification"];
-  GraphGenerationResult[Join[data,<|
+  (Join[data,<|
     "ForwardGraphs"->(graphGenerationCompactForwardGraph/@graphs),
-    "Classification"->classification|>]]
+    "Classification"->classification|>])
 ],graphGenerationTag];
 GenerateMatrixElementGraphs[___] := Failure["PhysicalDeclarationAndExplicitGraphBackendRequired",<||>];
 
@@ -62,17 +67,17 @@ GenerateMatrixElementGraphs[___] := Failure["PhysicalDeclarationAndExplicitGraph
    The graph stage owns this relationship; consumers use it as produced. *)
 ClearAll[graphGenerationResolveCuts];
 
-graphGenerationResolveCuts[GraphGenerationResult[data_Association]] := Module[
+graphGenerationResolveCuts[(data_Association?(RecordQ["GraphStage"]))] := Module[
   {byID,scheme},
-  byID=AssociationThread[First/@data["ForwardGraphs"],data["ForwardGraphs"]];
+  byID=AssociationThread[FirstArgument/@data["ForwardGraphs"],data["ForwardGraphs"]];
   scheme=data["CutScheme"];
   Map[Function[cut,Module[{forward},
-    forward=Lookup[byID,Key[cut[[1,1]]]];
-    CutGraphIR[cut[[1]],Join[cut[[2]],<|
+    forward=Lookup[byID,Key[ObjectPart[cut, 1, 1]]];
+    <|"CutID" -> ObjectPart[cut, 1], "Selection" -> Join[ObjectPart[cut, 2],<|
       "ForwardGraph"->forward,
-      "CutSchemeID"->scheme[[1]],
-      "MomentumSpace"->scheme[[2,"MomentumSpace"]],
-      "WeightFactors"->Append[cut[[2,"WeightFactors"]],
-        "DiagramCombinatorialFactor"->forward[[2,"CombinatorialFactor"]]]
-    |>]]]],data["CutGraphs"]]
+      "CutSchemeID"->ObjectPart[scheme, 1],
+      "MomentumSpace"->ObjectPart[scheme, 2, "MomentumSpace"],
+      "WeightFactors"->Append[ObjectPart[cut, 2, "WeightFactors"],
+        "DiagramCombinatorialFactor"->ObjectPart[forward, 2, "CombinatorialFactor"]]
+    |>]|>]],data["CutGraphs"]]
 ];

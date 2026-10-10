@@ -37,21 +37,21 @@ regionModeWeights[definition_Association, basis_Association, mode_] := Module[
 
 (* Per cut: the parent-mode lines in the routing names and the declared
    relative weights. *)
-CutRegionContext[problem_, CutGraphIR[_, cutData_Association], MomentumRoutingIR[_, routingData_Association]] := Module[
+CutRegionContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), MomentumRoutingIR[_, routingData_Association]] := Module[
   {specification, definition, basis, relative, indexed, fields, edges, lines},
-  specification = problem[[2, "CalculationSpecification", 2]];
-  definition = specification["PowerCounting"][[2, "Definition"]];
-  basis = problem[[2, "LightConeBasis"]];
+  specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
+  definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
+  basis = ObjectPart[problem, 2, "LightConeBasis"];
   relative = Association@KeyValueMap[Function[{parent, limit},
     With[{p = regionModeWeights[definition, basis, parent], l = regionModeWeights[definition, basis, limit]},
       parent -> If[FailureQ[p], p, If[FailureQ[l], l, l - p]]]], Lookup[definition, "ZeroBins", <||>]];
   If[AnyTrue[relative, FailureQ], Return[SelectFirst[Values[relative], FailureQ]]];
   indexed = assemblyIndexedCutData[cutData];
   fields = Association[Cases[assemblyForwardData[cutData["ForwardGraph"]]["Edges"],
-    GraphEdgeIR[id_, data_Association] :>
+    (KeyValuePattern[{"EdgeID" -> id_, "Properties" -> data_Association}]?(RecordQ["GraphEdge"])) :>
       (compileIndexKey[assemblyCanonicalLabel[indexed["AssemblyEdgeLabels"], id]] -> data["Field"])]];
   (* Lines are named by their edge in the forward graph, as in the reports. *)
-  edges = Association[cutData["ForwardEdgeLabels"] /. CanonicalGraphLabel[id_, label_] :> (compileIndexKey[label] -> id)];
+  edges = Association[cutData["ForwardEdgeLabels"] /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (compileIndexKey[label] -> id)];
   lines = Cases[routingData["EdgeMomentumMap"], EdgeMomentumAssignment[label_, assignment_Association] :>
     With[{field = fields[compileIndexKey[label]]},
       <|"Label" -> label, "Edge" -> edges[compileIndexKey[label]], "Field" -> field,
@@ -105,9 +105,9 @@ regionFlagBasis[chain_List, m_Integer] := Module[{rows = {}, modes = {}, dims = 
 
 (* The decision on one leading-power region term; Records are returned when
    the term is kept for a longer chain. *)
-regionDecision[records_List, matrix_?MatrixQ, weights_List, context_Association] := Module[
+regionDecision[records_List, matrix_?MatrixQ, weights_List, context_Association, lead_] := Module[
   {dT=context["TransverseDimension"],full,scaling},
-  full=lcRegionLeading[records,matrix,weights,dT];
+  full=lcRegionLeading[records,matrix,weights,dT,lead];
   If[FailureQ[full] || full["Outcome"]==="EmptySupport",Return[full]];
   scaling=lcHomogeneousScaling[lcChangeBasis[full["Records"],matrix],Length[matrix],dT];
   If[scaling===None,
@@ -122,12 +122,12 @@ regionDecision[records_List, matrix_?MatrixQ, weights_List, context_Association]
 
 (* The term of one chain, applied step by step in the chain's flag basis.
    A step that is not kept makes the whole chain zero with that outcome. *)
-regionChainTerm[records_List, chain_List, context_Association] := Module[
+regionChainTerm[records_List, chain_List, context_Association, decide_] := Module[
   {m = Length[context["Momenta"]], flag, current = records, decision, weights},
   flag = regionFlagBasis[chain, m];
   Do[
-    weights = Table[If[l <= flag["Dimensions"][[i]], context["Relative"][flag["Modes"][[l]]], {0, 0, 0}], {l, m}];
-    decision = regionDecision[current, flag["Matrix"], weights, context];
+    weights = Table[If[l <= ObjectPart[flag["Dimensions"], i], context["Relative"][ObjectPart[flag["Modes"], l]], {0, 0, 0}], {l, m}];
+    decision = decide[current, flag["Matrix"], weights];
     If[FailureQ[decision] || ! KeyExistsQ[decision, "Records"], Return[decision, Module]];
     current = decision["Records"], {i, Length[chain]}];
   decision
@@ -137,8 +137,9 @@ regionChainTerm[records_List, chain_List, context_Association] := Module[
    records of every decision. *)
 CutIntegrandRegionTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Association], cutContext_Association] := Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
-   regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges},
-  If[data["Expression"] === IRScalar[0], Return[<|"Integrands" -> {integrand}, "Records" -> {}|>]];
+   regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
+   leadingRecords = <||>, decisions = <||>, lead, decide},
+  If[data["Expression"] === (0), Return[<|"Integrands" -> {integrand}, "Records" -> {}|>]];
   dT = cutContext["TransverseDimension"];
   sys = lcSystem[data["LightConeBasis"], momenta, dT];
   context = Join[cutContext, <|"Momenta" -> momenta, "Normalization" -> sys["N"],
@@ -154,12 +155,20 @@ CutIntegrandRegionTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Associati
   edges = Association[Cases[Join @@ Lookup[data, {"CutMomentumBasis", "TLoopMomentumBasis", "AntiTLoopMomentumBasis"}],
     MomentumBasisElement[label_, momentum_] :> (momentum -> cutContext["Edges"][compileIndexKey[label]])]];
   Do[AppendTo[records, Which[
-      scalings[[i]] === None, <|"Chain" -> {}, "Outcome" -> "Retained"|>,
-      KeyExistsQ[scalings[[i]], "Momenta"], <|"Chain" -> {}, "Outcome" -> "Scaleless",
-        "Subintegral" -> Lookup[edges, momenta[[scalings[[i]]["Momenta"]]]]|>,
-      True, <|"Chain" -> {}, "Outcome" -> "Scaleless", "Degree" -> scalings[[i]]["Degree"],
+      ObjectPart[scalings, i] === None, <|"Chain" -> {}, "Outcome" -> "Retained"|>,
+      KeyExistsQ[ObjectPart[scalings, i], "Momenta"], <|"Chain" -> {}, "Outcome" -> "Scaleless",
+        "Subintegral" -> Lookup[edges, ObjectPart[momenta, ObjectPart[scalings, i]["Momenta"]]]|>,
+      True, <|"Chain" -> {}, "Outcome" -> "Scaleless", "Degree" -> ObjectPart[scalings, i]["Degree"],
         "Scaling" -> Association[DeleteCases[MapThread[Lookup[edges, #1, #1] -> #2 &,
-          {momenta, scalings[[i]]["Weights"]}], _ -> {0, 0, 0}]]|>]], {i, Length[originals]}];
+          {momenta, ObjectPart[scalings, i]["Weights"]}], _ -> {0, 0, 0}]]|>]], {i, Length[originals]}];
+  (* Terms share factors and chains share steps: each leading record under
+     one scaling, and each decision, is computed once for this integrand. *)
+  lead[record_, rules_, maps_, d_] := With[{key = {record, maps}},
+    If[KeyExistsQ[leadingRecords, key], leadingRecords[key],
+      leadingRecords[key] = lcLeadingRecord[record, rules, maps, d]]];
+  decide[current_, matrix_, weights_] := With[{key = {current, matrix, weights}},
+    If[KeyExistsQ[decisions, key], decisions[key],
+      decisions[key] = regionDecision[current, matrix, weights, context, lead]]];
   lines = regionLines[cutContext, data, sys];
   regions = regionList[lines, cutContext["Relative"], Length[momenta]];
   (* Chains grow only through steps that are not zero by their own region. *)
@@ -167,14 +176,14 @@ CutIntegrandRegionTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Associati
     next = If[chain === {}, regions, Select[regions, regionLess[Last[chain], #] &]];
     Do[
       extended = Append[chain, region];
-      decision = regionChainTerm[originals[[term]], extended, context];
+      decision = regionChainTerm[ObjectPart[originals, term], extended, context, decide];
       If[FailureQ[decision], failure = decision; Return[Null, Module]];
       AppendTo[records, Join[<|"Chain" -> Lookup[extended, "Label"], "Outcome" -> decision["Outcome"]|>,
         KeyTake[decision, {"Degree"}],
         If[KeyExistsQ[decision, "Scaling"], <|"Scaling" -> Replace[decision["Scaling"], Except["Subintegral"] -> "Other"]|>, <||>]]];
       If[decision["Outcome"] === "Retained",
         survivors[Lookup[extended, "Label"]] = Append[Lookup[survivors, Key[Lookup[extended, "Label"]], {}],
-          lcTermIR[sys, originals[[term]], decision["Records"], (-1)^Length[extended]]]];
+          lcTermIR[sys, ObjectPart[originals, term], decision["Records"], (-1)^Length[extended]]]];
       If[MemberQ[{"Retained", "Scaleless"}, decision["Outcome"]],
         visit[term, extended]];
       If[failure =!= None, Return[Null, Module]],
@@ -187,9 +196,9 @@ CutIntegrandRegionTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Associati
   Which[
     Length[kept] === Length[factors], AppendTo[integrands, integrand],
     kept =!= {}, AppendTo[integrands, CutPhaseSpaceIntegrandIR[id, Append[data,
-      "Expression" -> canonicalizeIR[IRSum[IRProduct /@ kept]]]]]];
+      "Expression" -> canonicalizeIR[Inactive[Total][(Inactive[Apply][Times,#]& /@ kept)]]]]]];
   KeyValueMap[Function[{chain, terms}, AppendTo[integrands, CutPhaseSpaceIntegrandIR[{id, "ZeroBin", chain},
-    Join[data, <|"Expression" -> canonicalizeIR[IRSum[terms]],
+    Join[data, <|"Expression" -> canonicalizeIR[Inactive[Total][terms]],
       "ContributionMetadata" -> Append[data["ContributionMetadata"], "ZeroBin" -> chain]|>]]]], survivors];
   <|"Integrands" -> integrands, "Records" -> records|>
 ];

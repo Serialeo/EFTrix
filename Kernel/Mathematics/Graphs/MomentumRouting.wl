@@ -32,16 +32,16 @@ ClearAll[
   momentumSourceRouting
 ];
 
-momentumForwardData[ForwardGraphIR[_, data_Association]] := data;
+momentumForwardData[(KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))] := data;
 
-momentumCanonicalLabel[labels_List, rawObjectID_] := First@Cases[
+momentumCanonicalLabel[labels_List, rawObjectID_] := FirstArgument@Cases[
   labels,
-  CanonicalGraphLabel[rawObjectID, label_] :> label
+  (KeyValuePattern[{"CanonicalLabel" -> rawObjectID, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> label
 ];
 
-momentumRawObjectID[labels_List, canonicalLabel_] := First@Cases[
+momentumRawObjectID[labels_List, canonicalLabel_] := FirstArgument@Cases[
   labels,
-  CanonicalGraphLabel[rawObjectID_, canonicalLabel] :> rawObjectID
+  (KeyValuePattern[{"CanonicalLabel" -> rawObjectID_, "Permutation" -> canonicalLabel}]?(RecordQ["CanonicalGraphLabel"])) :> rawObjectID
 ];
 
 momentumRawVertices[
@@ -52,9 +52,9 @@ momentumRawVertices[
   Function[canonicalLabel,
     Module[{rawID},
       rawID = momentumRawObjectID[vertexLabels, canonicalLabel];
-      First@Cases[
+      FirstArgument@Cases[
         forwardVertices,
-        vertex : GraphVertexIR[rawID, _Association] :> vertex
+        vertex : (KeyValuePattern[{"VertexID" -> rawID, "Properties" -> _Association}]?(RecordQ["GraphVertex"])) :> vertex
       ]
     ]
   ],
@@ -69,22 +69,22 @@ momentumRawEdges[
   Function[canonicalLabel,
     Module[{rawID},
       rawID = momentumRawObjectID[edgeLabels, canonicalLabel];
-      First@Cases[
+      FirstArgument@Cases[
         forwardEdges,
-        edge : GraphEdgeIR[rawID, _Association] :> edge
+        edge : (KeyValuePattern[{"EdgeID" -> rawID, "Properties" -> _Association}]?(RecordQ["GraphEdge"])) :> edge
       ]
     ]
   ],
   canonicalLabels
 ];
 
-momentumEdgeData[GraphEdgeIR[_, data_Association]] := data;
+momentumEdgeData[(KeyValuePattern[{"EdgeID" -> _, "Properties" -> data_Association}]?(RecordQ["GraphEdge"]))] := data;
 
-momentumEdgeLabel[edgeLabels_List, GraphEdgeIR[edgeID_, _Association]] :=
+momentumEdgeLabel[edgeLabels_List, (KeyValuePattern[{"EdgeID" -> edgeID_, "Properties" -> _Association}]?(RecordQ["GraphEdge"]))] :=
   momentumCanonicalLabel[edgeLabels, edgeID];
 
 momentumComponentPosition[components_List, vertexID_] :=
-  First@FirstPosition[components, component_ /; MemberQ[component, vertexID]];
+  FirstArgument@FirstPosition[components, component_ /; MemberQ[component, vertexID]];
 
 momentumMergeComponents[
   components_List,
@@ -93,14 +93,14 @@ momentumMergeComponents[
 ] := Join[
   Delete[components, {{leftPosition}, {rightPosition}}],
   {SortBy[
-    Join[components[[leftPosition]], components[[rightPosition]]],
+    Join[ObjectPart[components, leftPosition], ObjectPart[components, rightPosition]],
     graphIRStableKey
   ]}
 ];
 
 momentumTreeStep[
   momentumTreeState[components_List, selectedEdges_List],
-  edge_GraphEdgeIR
+  edge_?(RecordQ["GraphEdge"])
 ] := Module[
   {data, sourcePosition, targetPosition},
   data = momentumEdgeData[edge];
@@ -131,7 +131,7 @@ momentumSpanningTree[
   orderedEdges_List
 ] := Last@Fold[
   momentumTreeStep,
-  momentumTreeState[({#[[1]]} &) /@ vertices, {}],
+  momentumTreeState[({ObjectPart[#, 1]} &) /@ vertices, {}],
   orderedEdges
 ];
 
@@ -142,7 +142,7 @@ momentumNonTreeEdges[orderedEdges_List, treeEdges_List] := Select[
 
 momentumCutEndpoint[
   cutData_Association,
-  edge_GraphEdgeIR,
+  edge_?(RecordQ["GraphEdge"]),
   branch_
 ] := Module[
   {data, sourceLabel, sourceBranch},
@@ -182,7 +182,7 @@ momentumEndpointForBranches["AntiT", "T", source_, target_] := target;
 
 momentumIncidenceCoefficient[
   vertexID_,
-  edge_GraphEdgeIR
+  edge_?(RecordQ["GraphEdge"])
 ] := Boole[momentumEdgeData[edge]["Source"] === vertexID] -
   Boole[momentumEdgeData[edge]["Target"] === vertexID];
 
@@ -191,7 +191,7 @@ momentumBoundaryCoefficient[
   vertexID_,
   sourceID_,
   cutData_Association,
-  cutEdge_GraphEdgeIR
+  cutEdge_?(RecordQ["GraphEdge"])
 ] := Boole[vertexID === sourceID] -
   Boole[vertexID === momentumCutEndpoint[cutData, cutEdge, "T"]];
 
@@ -200,7 +200,7 @@ momentumBoundaryCoefficient[
   vertexID_,
   sourceID_,
   cutData_Association,
-  cutEdge_GraphEdgeIR
+  cutEdge_?(RecordQ["GraphEdge"])
 ] := -Boole[vertexID === sourceID] +
   Boole[
     vertexID === momentumCutEndpoint[cutData, cutEdge, "AntiT"]
@@ -215,7 +215,7 @@ momentumBoundaryMatrix[
 ] := Table[
   momentumBoundaryCoefficient[
     branch,
-    vertex[[1]],
+    ObjectPart[vertex, 1],
     sourceID,
     cutData,
     cutEdge
@@ -256,7 +256,7 @@ momentumLoopContribution[
 ] := Module[
   {incidence, coefficients},
   incidence = Table[
-    momentumIncidenceCoefficient[vertex[[1]], edge],
+    momentumIncidenceCoefficient[ObjectPart[vertex, 1], edge],
     {vertex, vertices},
     {edge, nonTreeEdges}
   ];
@@ -273,7 +273,7 @@ momentumDeleteRootRow[
   rootID_
 ] := Delete[
   matrix,
-  momentumComponentPosition[({#[[1]]} &) /@ vertices, rootID]
+  momentumComponentPosition[({ObjectPart[#, 1]} &) /@ vertices, rootID]
 ];
 
 momentumTreeCoefficientMatrix[
@@ -291,7 +291,7 @@ momentumTreeCoefficientMatrix[
 ] := Module[
   {incidence, reducedIncidence, reducedRightHandSide},
   incidence = Table[
-    momentumIncidenceCoefficient[vertex[[1]], edge],
+    momentumIncidenceCoefficient[ObjectPart[vertex, 1], edge],
     {vertex, vertices},
     {edge, treeEdges}
   ];
@@ -310,15 +310,15 @@ momentumTreeCoefficientMatrix[
 
 momentumTerm[0, _] := Nothing;
 momentumTerm[1, momentum_] := momentum;
-momentumTerm[coefficient_, momentum_] := IRProduct[{
-  IRScalar[coefficient],
+momentumTerm[coefficient_, momentum_] := Inactive[Apply][Times, {
+  (coefficient),
   momentum
 }];
 
 momentumLinearExpression[
   coefficients_List,
   basis_List
-] := IRSum[MapThread[momentumTerm, {coefficients, basis}]];
+] := Inactive[Total][MapThread[momentumTerm, {coefficients, basis}]];
 
 momentumEdgeAssignments[
   vertexLabels_List,
@@ -353,11 +353,11 @@ momentumEdgeAssignments[
 momentumBranchSourceID[vertices_List, branch_] := Module[{matches},
   matches = Cases[
     vertices,
-    GraphVertexIR[vertexID_, data_Association] /;
-      data["Kind"] === "Source" &&
-      Lookup[data, "ContourBranch", None] === branch :> vertexID
+    vertex:(KeyValuePattern[{"VertexID" -> vertexID_, "Properties" -> data_Association}]?(RecordQ["GraphVertex"])) /;
+      vertex["Properties"]["Kind"] === "Source" &&
+      Lookup[vertex["Properties"], "ContourBranch", None] === branch :> vertexID
   ];
-  First[matches]
+  FirstArgument[matches]
 ];
 
 momentumBranchRouting[
@@ -390,13 +390,8 @@ momentumBranchRouting[
     treeEdges
   ];
   loopMomenta = MapIndexed[
-    IRMomentum[
-      IRDummyMomentum[
-        If[branch === "T", "lT", "lA"] <>
-          ToString[First[#2]]
-      ],
-      momentumSpace
-    ] &,
+    <|"VectorLabel" -> <|"DummyMomentum" -> If[branch === "T", "lT", "lA"] <>
+          ToString[FirstArgument[#2]]|>, "VectorSpace" -> momentumSpace|> &,
     nonTreeEdges
   ];
   basis = Join[cutMomenta, loopMomenta];
@@ -457,17 +452,17 @@ momentumBranchRouting[
 ];
 
 momentumInsertionPosition[
-  OperatorInsertion[_, data_Association]
+  (KeyValuePattern[{"InsertionID" -> _, "Insertion" -> data_Association}]?(RecordQ["OperatorInsertion"]))
 ] := data["Position"];
 
 
 momentumNegativeCutSum[cutMomenta_List] := Map[
-  IRProduct[{IRScalar[-1], #}] &,
+  Inactive[Apply][Times, {(-1), #}] &,
   cutMomenta
 ];
 
 momentumSourceRouting[
-  SourceMomentumMode["PositionSpace", modeData_Association],
+  (KeyValuePattern[{"RoutingID" -> "PositionSpace", "Convention" -> modeData_Association}]?(RecordQ["SourceMomentumMode"])),
   contractData_Association,
   cutMomenta_List
 ] := Module[
@@ -476,8 +471,8 @@ momentumSourceRouting[
   antiTPosition = momentumInsertionPosition[
     contractData["AntiTInsertion"]
   ];
-  transfer = IRSum[cutMomenta];
-  displacement = IRPositionDifference[antiTPosition, tPosition];
+  transfer = Inactive[Total][cutMomenta];
+  displacement = <|"LeftPosition" -> antiTPosition, "RightPosition" -> tPosition|>;
   SourceMomentumRouting[
     "PositionSpace",
     <|
@@ -485,51 +480,38 @@ momentumSourceRouting[
       "TPosition" -> tPosition,
       "AntiTPosition" -> antiTPosition,
       "Displacement" -> displacement,
-      "FourierPhase" -> IRExp[
-        IRProduct[{
-          IRScalar[modeData["FourierSign"] I],
-          IRScalarProduct[
-            modeData["MomentumSpace"],
-            transfer,
-            displacement
-          ]
-        }]
-      ]
+      "FourierPhase" -> Inactive[Exp][Inactive[Apply][Times, {
+          (modeData["FourierSign"] I),
+          <|"Metric" -> modeData["MomentumSpace"], "LeftVector" -> transfer, "RightVector" -> displacement|>
+        }]]
     |>
   ]
 ];
 
 momentumSourceRouting[
-  SourceMomentumMode["FixedTransfer", modeData_Association],
+  (KeyValuePattern[{"RoutingID" -> "FixedTransfer", "Convention" -> modeData_Association}]?(RecordQ["SourceMomentumMode"])),
   contractData_Association,
   cutMomenta_List
 ] := Module[
   {transfer, difference},
-  transfer = IRSum[cutMomenta];
-  difference = IRSum@Join[
+  transfer = Inactive[Total][cutMomenta];
+  difference = Inactive[Total][Join[
     {modeData["Momentum"]},
     momentumNegativeCutSum[cutMomenta]
-  ];
+  ]];
   SourceMomentumRouting[
     "FixedTransfer",
     <|
       "TransferMomentum" -> transfer,
       "DeclaredMomentum" -> modeData["Momentum"],
-      "MomentumConstraint" -> IRDelta[
-        IRTensor[
-          "MomentumConstraint",
-          {},
-          {difference},
-          <|"MomentumSpace" -> modeData["MomentumSpace"]|>
-        ]
-      ]
+      "MomentumConstraint" -> Inactive[DiracDelta][<|"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference}, "Properties" -> <|"MomentumSpace" -> modeData["MomentumSpace"]|>|>]
     |>
   ]
 ];
 
 RouteCutGraphMomenta[
-  cutGraph : CutGraphIR[cutGraphID_, cutData_Association],
-  SourceContract[contractID_, contractData_Association]
+  cutGraph : (KeyValuePattern[{"CutID" -> cutGraphID_, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
+  (KeyValuePattern[{"ContractID" -> contractID_, "Insertions" -> contractData_Association}]?(RecordQ["SourceContract"]))
 ] := Module[
   {
     forwardGraph,
@@ -560,10 +542,7 @@ RouteCutGraphMomenta[
     cutEdgeLabels
   ];
   cutMomenta = MapIndexed[
-    IRMomentum[
-      IRDummyMomentum["k" <> ToString[First[#2]]],
-      cutData["MomentumSpace"]
-    ] &,
+    <|"VectorLabel" -> <|"DummyMomentum" -> "k" <> ToString[FirstArgument[#2]]|>, "VectorSpace" -> cutData["MomentumSpace"]|> &,
     cutEdges
   ];
   cutBasis = MapThread[
@@ -635,7 +614,7 @@ RouteCutGraphMomenta[
         "LoopMomentumBasis"
       ],
       "EdgeMomentumMap" -> SortBy[Join[cutEdgeAssignments,
-        tRouting["EdgeMomentumAssignments"], antiTRouting["EdgeMomentumAssignments"]], #[[1]] &],
+        tRouting["EdgeMomentumAssignments"], antiTRouting["EdgeMomentumAssignments"]], ObjectPart[#, 1] &],
       "SourceMomentumMap" -> sourceRouting
     |>
   ]

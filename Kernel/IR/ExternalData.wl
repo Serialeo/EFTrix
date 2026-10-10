@@ -27,9 +27,9 @@ ClearAll[
   irMissingRequiredKeys,
   irScalarParameterValidation,
   irExternalVectorValidation,
-  ValidateIRScalarParameter,
-  ValidateIRExternalVector,
-  IRScalarParameterExpression,
+  ValidateScalarParameter,
+  ValidateExternalVector,
+  ScalarParameterExpression,
   irExplicitValueQ,irParameterDeclarations,irValidateParameterDeclarations,
   irParameterDeclarationKey,irParameterDeclarationFacts,irParameterDeclarationsAgree
 ];
@@ -37,9 +37,9 @@ ClearAll[
 irExplicitValueQ[value_] := FreeQ[value,
   _Failure|_Missing|$Failed|$Aborted|Indeterminate|_DirectedInfinity];
 irParameterDeclarations[values_] := DeleteDuplicates@Cases[values,
-  _IRScalarParameter|_IRExternalVector,{0,Infinity}];
-irParameterDeclarationKey[p_IRScalarParameter] := {IRScalarParameter,p[[2,"Expression"]]};
-irParameterDeclarationKey[v_IRExternalVector] := {IRExternalVector,v[[1]],v[[2]]};
+  (_?(RecordQ["ScalarParameter"]))|(_?(RecordQ["ExternalVector"])),{0,Infinity}];
+irParameterDeclarationKey[p_?(RecordQ["ScalarParameter"])] := {"ScalarParameter",ObjectPart[p, 2, "Expression"]};
+irParameterDeclarationKey[v_?(RecordQ["ExternalVector"])] := {"ExternalVector",ObjectPart[v, 1],ObjectPart[v, 2]};
 irParameterDeclarationFacts[p_] := KeySort@KeyTake[Last[p],
   {"Domain","Assumptions","MassDimension"}];
 
@@ -47,14 +47,14 @@ irParameterDeclarationFacts[p_] := KeySort@KeyTake[Last[p],
    the same invocation reuse the declarations already accepted at its boundary. *)
 irValidateParameterDeclarations[values_,known_List:{}] := Module[{declarations,checked,failure},
   declarations=irParameterDeclarations[values];
-  checked=Map[If[Head[#]===IRScalarParameter,ValidateIRScalarParameter[#],ValidateIRExternalVector[#]]&,
+  checked=Map[If[ExpressionForm[#]==="ScalarParameter",ValidateScalarParameter[#],ValidateExternalVector[#]]&,
     Select[declarations,!MemberQ[known,#]&]];
   failure=SelectFirst[checked,FailureQ,None];
   If[FailureQ[failure],failure,declarations]
 ];
 irParameterDeclarationsAgree[declarations_List] := Module[{groups,conflicts},
   groups=Join[GatherBy[declarations,irParameterDeclarationKey],
-    GatherBy[declarations,{Head[#],First[#]}&]];
+    GatherBy[declarations,{Head[#],FirstArgument[#]}&]];
   conflicts=Select[groups,Length[DeleteDuplicates[
     {irParameterDeclarationKey[#],irParameterDeclarationFacts[#]}&/@#]]>1&];
   If[conflicts==={},True,Failure["ConflictingParameterDeclarations",<|"Declarations"->conflicts|>]]
@@ -76,7 +76,7 @@ irScalarParameterValidation[data_Association] := Module[{missing},
       Failure["InvalidDeclaredPresentation",<||>],
     missing =!= {},
       Failure["IncompleteIRScalarParameter", <|"MissingKeys" -> missing|>],
-    ! MatchQ[data["Expression"], IRScalar[_]] || !irExplicitValueQ[data["Expression"]],
+    ! MatchQ[data["Expression"], (_?ordinaryCoefficientQ)] || !irExplicitValueQ[data["Expression"]],
       Failure[
         "InvalidIRScalarParameterExpression",
         <|"Expression" -> data["Expression"]|>
@@ -93,22 +93,22 @@ irScalarParameterValidation[data_Association] := Module[{missing},
   ]
 ];
 
-ValidateIRScalarParameter[
-  parameter : IRScalarParameter[_, data_Association]
+ValidateScalarParameter[
+  parameter : (KeyValuePattern[{"ParameterID" -> _, "Declaration" -> data_Association}]?(RecordQ["ScalarParameter"]))
 ] := Module[{valid},
   valid = irScalarParameterValidation[data];
   If[FailureQ[valid], valid, parameter]
 ];
 
-ValidateIRScalarParameter[parameter_] := Failure[
+ValidateScalarParameter[parameter_] := Failure[
   "InvalidIRScalarParameter",
   <|"Parameter" -> HoldForm[parameter]|>
 ];
 
 (* Declarations are validated once where the user supplies them. *)
-IRScalarParameterExpression[IRScalarParameter[_, data_Association]] := data["Expression"];
+ScalarParameterExpression[(KeyValuePattern[{"ParameterID" -> _, "Declaration" -> data_Association}]?(RecordQ["ScalarParameter"]))] := data["Expression"];
 
-IRScalarParameterExpression[parameter_] := Failure[
+ScalarParameterExpression[parameter_] := Failure[
   "InvalidIRScalarParameter",
   <|"Parameter" -> HoldForm[parameter]|>
 ];
@@ -122,7 +122,7 @@ irExternalVectorValidation[space_, data_Association] := Module[{missing},
     KeyExistsQ[data,"Presentation"] && (!irPresentationQ[data["Presentation"]] ||
       !ContainsAll[Keys[data["Presentation"]],{"TeX","Name"}]),
       Failure["InvalidDeclaredPresentation",<||>],
-    ! MatchQ[space, IRAlgebraSpace[_String]],
+    ! MatchQ[space, (KeyValuePattern[{"SpaceName" -> _String}]?(RecordQ["AlgebraSpace"]))],
       Failure["InvalidIRExternalVectorSpace", <|"Space" -> space|>],
     missing =!= {},
       Failure["IncompleteIRExternalVector", <|"MissingKeys" -> missing|>],
@@ -133,14 +133,14 @@ irExternalVectorValidation[space_, data_Association] := Module[{missing},
   ]
 ];
 
-ValidateIRExternalVector[
-  vector : IRExternalVector[_, space_, data_Association]
+ValidateExternalVector[
+  vector : (KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> space_, "Declaration" -> data_Association}]?(RecordQ["ExternalVector"]))
 ] := Module[{valid},
   valid = irExternalVectorValidation[space, data];
   If[FailureQ[valid], valid, vector]
 ];
 
-ValidateIRExternalVector[vector_] := Failure[
+ValidateExternalVector[vector_] := Failure[
   "InvalidIRExternalVector",
   <|"Vector" -> HoldForm[vector]|>
 ];

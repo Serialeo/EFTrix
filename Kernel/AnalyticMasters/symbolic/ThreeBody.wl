@@ -21,7 +21,7 @@ ibpThreeBodyShape[data_Association] := Module[{cut,energy,loops},
     MatrixRank[Table[Coefficient[energy[[i]],l],{i,cut},{l,loops}]]===2
 ];
 
-ibpThreeBodyChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpThreeBodyChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],loops,external,cut,powers,energy,matrix,chosen,inverse,shift,
    k,xi,replacements,propagators,total,s,scalar,dot,restGram,cutScales,loop,
    constant,directions,cross,diagonal,center,remainder,factors={},weights,

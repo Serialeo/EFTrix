@@ -6,19 +6,19 @@
 
 ClearAll[coefficientDomainToOrdinary];
 
-coefficientDomainToOrdinary[IRScalar[value_]] := value;
+coefficientDomainToOrdinary[(value_?ordinaryCoefficientQ)] := value;
 
-coefficientDomainToOrdinary[IRSum[terms_List]] := Module[{converted},
+coefficientDomainToOrdinary[Inactive[Total][terms_List]] := Module[{converted},
   converted = coefficientDomainToOrdinary /@ terms;
   If[AnyTrue[converted, MissingQ], Missing["Unsupported"], Total[converted]]
 ];
 
-coefficientDomainToOrdinary[IRProduct[factors_List]] := Module[{converted},
+coefficientDomainToOrdinary[Inactive[Apply][Times, factors_List]] := Module[{converted},
   converted = coefficientDomainToOrdinary /@ factors;
   If[AnyTrue[converted, MissingQ], Missing["Unsupported"], Times @@ converted]
 ];
 
-coefficientDomainToOrdinary[IRPower[base_, exponent_]] := Module[
+coefficientDomainToOrdinary[Inactive[Power][base_, exponent_]] := Module[
   {convertedBase, convertedExponent},
   convertedBase = coefficientDomainToOrdinary[base];
   convertedExponent = coefficientDomainToOrdinary[exponent];
@@ -35,19 +35,19 @@ coefficientDomainToOrdinary[IRPower[base_, exponent_]] := Module[
 ];
 
 coefficientDomainToOrdinary[value_Plus] := Module[{converted},
-  converted = coefficientDomainToOrdinary /@ (List @@ value);
+  converted = coefficientDomainToOrdinary /@ (ExpressionArguments[value]);
   If[AnyTrue[converted, MissingQ], Missing["Unsupported"], Total[converted]]
 ];
 
 coefficientDomainToOrdinary[value_Times] := Module[{converted},
-  converted = coefficientDomainToOrdinary /@ (List @@ value);
+  converted = coefficientDomainToOrdinary /@ (ExpressionArguments[value]);
   If[AnyTrue[converted, MissingQ], Missing["Unsupported"], Times @@ converted]
 ];
 
 coefficientDomainToOrdinary[value_Power] := Module[
   {convertedBase, convertedExponent},
-  convertedBase = coefficientDomainToOrdinary[value[[1]]];
-  convertedExponent = coefficientDomainToOrdinary[value[[2]]];
+  convertedBase = coefficientDomainToOrdinary[ObjectPart[value, 1]];
+  convertedExponent = coefficientDomainToOrdinary[ObjectPart[value, 2]];
   If[
     MissingQ[convertedBase] || MissingQ[convertedExponent],
     Missing["Unsupported"],
@@ -71,9 +71,9 @@ coefficientDomainToOrdinary[_] := Missing["Unsupported"];
 ClearAll[physicalCombineVectorTerms, physicalVectorTerms];
 
 physicalCombineVectorTerms[terms_List] := Module[{groups},
-  groups = GatherBy[terms, First];
+  groups = GatherBy[terms, FirstArgument];
   DeleteCases[
-    ({#[[1, 1]], Expand[Total[#[[All, 2]]]]} &) /@ groups,
+    ({ObjectPart[#, 1, 1], Expand[Total[ObjectPart[#, All, 2]]]} &) /@ groups,
     {_, 0}
   ]
 ];
@@ -81,23 +81,24 @@ physicalCombineVectorTerms[terms_List] := Module[{groups},
 physicalVectorTerms[expression_, loop_] := Module[
   {factors, vectorPositions, scalar, converted, nested},
   Which[
-    SameQ[expression, IRScalar[0]], {},
-    MatchQ[expression, _IRMomentum | _IRExternalVector], {{expression, 1}},
-    MatchQ[expression, IRSum[_List]],
-      nested = physicalVectorTerms[#, loop] & /@ expression[[1]];
+    SameQ[expression, (0)], {},
+    MatchQ[expression, (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"]))], {{expression, 1}},
+    MatchQ[expression, Inactive[Total][_List]],
+      nested = physicalVectorTerms[#, loop] & /@ ObjectPart[expression, 1];
       If[AnyTrue[nested, FailureQ], SelectFirst[nested, FailureQ],
         physicalCombineVectorTerms[Flatten[nested, 1]]],
-    MatchQ[expression, IRProduct[_List]],
-      factors = expression[[1]];
-      vectorPositions = Select[Range[Length[factors]], ! FreeQ[factors[[#]], _IRMomentum | _IRExternalVector] &];
+    MatchQ[expression, Inactive[Apply][Times, _List]],
+      factors = ObjectPart[expression, 1];
+      vectorPositions = Select[Range[Length[factors]], ! FreeQ[ObjectPart[factors, #], (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"]))] &];
       If[Length[vectorPositions] =!= 1,
         Return[Failure[
           "IBPProjectionNonlinearMomentumExpression",
           <|"Expression" -> HoldForm[expression]|>
         ]]
       ];
-      scalar = canonicalizeIRProduct[Delete[factors, First[vectorPositions]]];
-      scalar = Quiet@Check[ReduceAlgebraIR[scalar], scalar];
+      scalar = canonicalizeIRProduct[Delete[factors, FirstArgument[vectorPositions]]];
+      scalar = ReduceAlgebraIR[scalar];
+      If[FailureQ[scalar], Return[scalar]];
       converted = coefficientDomainToOrdinary[scalar];
       If[MissingQ[converted],
         Return[Failure[
@@ -105,9 +106,9 @@ physicalVectorTerms[expression_, loop_] := Module[
           <|"Coefficient" -> scalar|>
         ]]
       ];
-      nested = physicalVectorTerms[factors[[First[vectorPositions]]], loop];
+      nested = physicalVectorTerms[ObjectPart[factors, FirstArgument[vectorPositions]], loop];
       If[FailureQ[nested], nested,
-        physicalCombineVectorTerms[({#[[1]], Expand[converted #[[2]]]} &) /@ nested]],
+        physicalCombineVectorTerms[({ObjectPart[#, 1], Expand[converted ObjectPart[#, 2]]} &) /@ nested]],
     True,
       Failure[
         "IBPProjectionLinearMomentumExpressionRequired",
@@ -123,7 +124,7 @@ ClearAll[physicalParameterDeclarations,physicalParameterAssumptions];
 
 physicalParameterDeclarations[source_Association] := DeleteDuplicates@Cases[
   source["Parameters"],
-  parameter_IRScalarParameter :> parameter,
+  parameter_?(RecordQ["ScalarParameter"]) :> parameter,
   Infinity
 ];
 
@@ -133,7 +134,7 @@ physicalParameterAssumptions[source_Association] := Module[
   declarations = physicalParameterDeclarations[source];
   assumptions = Flatten@Map[
     Function[parameter,
-      With[{data = parameter[[2]], scalar = parameter[[2, "Expression", 1]]},
+      With[{data = ObjectPart[parameter, 2], scalar = ObjectPart[parameter, 2, "Expression"]},
         Join[
           Lookup[data, "Assumptions", {}],
           If[SameQ[Lookup[data, "Domain", Missing["NotSpecified"]], Reals],
@@ -153,15 +154,15 @@ physicalParameterAssumptions[source_Association] := Module[
     ]
   ];
   binding = Lookup[Lookup[source, "Regulators", <||>], "Binding", None];
-  If[MatchQ[binding, RapidityRegulatorBinding[_, _Association]],
+  If[MatchQ[binding, (KeyValuePattern[{"BindingID" -> _, "Binding" -> _Association}]?(RecordQ["RapidityRegulatorBinding"]))],
     bindingAssumptions = Join[
-      {Element[binding[[2, "Scale"]], binding[[2, "ScaleDomain"]]]},
-      binding[[2, "ScaleAssumptions"]]
+      {Element[ObjectPart[binding, 2, "Scale"], ObjectPart[binding, 2, "ScaleDomain"]]},
+      ObjectPart[binding, 2, "ScaleAssumptions"]
     ]
   ];
   assumptions = Join[assumptions, bindingAssumptions];
   assumptions = FixedPoint[
-    Flatten[Replace[#, condition_And :> List @@ condition, {1}], 1] &,
+    Flatten[Replace[#, condition_And :> ExpressionArguments[condition], {1}], 1] &,
     assumptions
   ];
   assumptions = DeleteDuplicates[assumptions];
@@ -174,129 +175,127 @@ physicalParameterAssumptions[source_Association] := Module[
 ClearAll[physicalScalarLower,physicalVectorLower,physicalMetricLower,
   physicalConstraintLower,physicalMomentumConstraintLower,physicalGeometryData,
   physicalCompileIntegral,physicalParameterData];
-physicalMetricLower[space_IRAlgebraSpace] :=
+physicalMetricLower[space_?(RecordQ["AlgebraSpace"])] :=
   Symbol["EFTrix`Mathematics`Metrics`g"<>IntegerString[Hash[space,"SHA256"],36]];
-physicalVectorLower[v_IRMomentum] :=
+physicalVectorLower[v_?(RecordQ["Momentum"])] :=
   Symbol["EFTrix`Mathematics`Vectors`v"<>IntegerString[Hash[v,"SHA256"],36]];
-physicalVectorLower[IRExternalVector[id_,space_,_Association]] :=
-  Symbol["EFTrix`Mathematics`Vectors`v"<>IntegerString[Hash[{IRExternalVector,id,space},"SHA256"],36]];
-physicalVectorLower[IRSum[x_List]] := Total[physicalVectorLower/@x];
-physicalVectorLower[IRProduct[x_List]] := Times@@(physicalVectorLower/@x);
-physicalVectorLower[IRPositionDifference[left_,right_]] := physicalVectorLower[left]-physicalVectorLower[right];
-physicalVectorLower[IRScalar[x_]] := physicalScalarLower[x];
+physicalVectorLower[(KeyValuePattern[{"ExternalVector" -> id_, "VectorSpace" -> space_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"]))] :=
+  Symbol["EFTrix`Mathematics`Vectors`v"<>IntegerString[Hash[{"ExternalVector",id,space},"SHA256"],36]];
+physicalVectorLower[Inactive[Total][x_List]] := Total[physicalVectorLower/@x];
+physicalVectorLower[Inactive[Apply][Times, x_List]] := Times@@(physicalVectorLower/@x);
+physicalVectorLower[(KeyValuePattern[{"LeftPosition" -> left_, "RightPosition" -> right_}]?(RecordQ["PositionDifference"]))] := physicalVectorLower[left]-physicalVectorLower[right];
+physicalVectorLower[(x_?ordinaryCoefficientQ)] := physicalScalarLower[x];
 physicalVectorLower[x_] := physicalScalarLower[x];
-physicalScalarLower[IRScalar[x_]] := physicalScalarLower[x];
-physicalScalarLower[IRSum[x_List]] := Total[physicalScalarLower/@x];
-physicalScalarLower[IRProduct[x_List]] := Times@@(physicalScalarLower/@x);
-physicalScalarLower[IRPower[x_,n_]] := physicalScalarLower[x]^physicalScalarLower[n];
-physicalScalarLower[IRAbs[x_]] := Abs[physicalScalarLower[x]];
-physicalScalarLower[IRExp[x_]] := Exp[physicalScalarLower[x]];
-physicalScalarLower[IRLog[x_]] := Log[physicalScalarLower[x]];
-physicalScalarLower[IRGamma[x_]] := Gamma[physicalScalarLower[x]];
-physicalScalarLower[IRBesselJ[n_,x_]] := BesselJ[physicalScalarLower[n],physicalScalarLower[x]];
-physicalScalarLower[IRBesselK[n_,x_]] := BesselK[physicalScalarLower[n],physicalScalarLower[x]];
-physicalScalarLower[IRTheta[x_]] := HeavisideTheta[physicalScalarLower[x]];
-physicalScalarLower[IRDelta[x_]] := DiracDelta[physicalScalarLower[x]];
-physicalScalarLower[IRDelta[IRTensor["MomentumConstraint",{},{difference_},d_Association]]] :=
-  VectorDelta[physicalVectorLower[difference],
-    physicalScalarLower[algebraSpaceData[d["MomentumSpace"]]["Dimension"]]];
-physicalScalarLower[IRScalarParameter[_,d_Association]] := physicalScalarLower[d["Expression"]];
-physicalScalarLower[v:(_IRMomentum|_IRExternalVector)] := physicalVectorLower[v];
-physicalScalarLower[v_IRPositionDifference] := physicalVectorLower[v];
-physicalScalarLower[g_IRAlgebraSpace] := physicalMetricLower[g];
-physicalScalarLower[IRScalarProduct[g_,p_,q_]] :=
+physicalScalarLower[Inactive[Total][x_List]] := Total[physicalScalarLower/@x];
+physicalScalarLower[Inactive[Apply][Times, x_List]] := Times@@(physicalScalarLower/@x);
+physicalScalarLower[Inactive[Power][x_, n_]] := physicalScalarLower[x]^physicalScalarLower[n];
+physicalScalarLower[Inactive[Abs][x_]] := Abs[physicalScalarLower[x]];
+physicalScalarLower[Inactive[Exp][x_]] := Exp[physicalScalarLower[x]];
+physicalScalarLower[Inactive[Log][x_]] := Log[physicalScalarLower[x]];
+physicalScalarLower[Inactive[Gamma][x_]] := Gamma[physicalScalarLower[x]];
+physicalScalarLower[Inactive[BesselJ][n_, x_]] := BesselJ[physicalScalarLower[n],physicalScalarLower[x]];
+physicalScalarLower[Inactive[BesselK][n_, x_]] := BesselK[physicalScalarLower[n],physicalScalarLower[x]];
+physicalScalarLower[Inactive[HeavisideTheta][x_]] := HeavisideTheta[physicalScalarLower[x]];
+physicalScalarLower[Inactive[DiracDelta][x_]] := DiracDelta[physicalScalarLower[x]];
+physicalScalarLower[Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference_}, "Properties" -> d_Association}]?(RecordQ["Tensor"]))]] :=
+  Inactive[DiracDelta][<|"Vector"->physicalVectorLower[difference],
+    "Dimension"->physicalScalarLower[algebraSpaceData[d["MomentumSpace"]]["Dimension"]]|>];
+physicalScalarLower[(KeyValuePattern[{"ParameterID" -> _, "Declaration" -> d_Association}]?(RecordQ["ScalarParameter"]))] := physicalScalarLower[d["Expression"]];
+physicalScalarLower[v:((_?(RecordQ["Momentum"]))|(_?(RecordQ["ExternalVector"])))] := physicalVectorLower[v];
+physicalScalarLower[v_?(RecordQ["PositionDifference"])] := physicalVectorLower[v];
+physicalScalarLower[g_?(RecordQ["AlgebraSpace"])] := physicalMetricLower[g];
+physicalScalarLower[(KeyValuePattern[{"Metric" -> g_, "LeftVector" -> p_, "RightVector" -> q_}]?(RecordQ["ScalarProduct"]))] :=
   Dot[physicalVectorLower[p],physicalMetricLower[g],physicalVectorLower[q]];
-physicalScalarLower[IRPositiveEnergyTheta[p_]] := HeavisideTheta[Indexed[physicalVectorLower[p],1]];
-physicalScalarLower[IRScalarPropagatorDenominator[b_,n_,IRPolePrescription[s_]]] :=
+physicalScalarLower[(KeyValuePattern[{"PositiveEnergyVector" -> p_}]?(RecordQ["PositiveEnergyTheta"]))] := HeavisideTheta[Indexed[physicalVectorLower[p],1]];
+physicalScalarLower[(KeyValuePattern[{"Base" -> b_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["ScalarPropagatorDenominator"]))] :=
   BoundaryValuePower[physicalScalarLower[b],-physicalScalarLower[n],s,1];
-physicalScalarLower[IRPropagatorDenominator[p_,m_,n_,IRPolePrescription[s_]]] := With[
-  {g=First@DeleteDuplicates@Cases[p,IRMomentum[_,g_]|IRExternalVector[_,g_,_Association]:>g,{0,Infinity}]},
-  BoundaryValuePower[physicalScalarLower[IRScalarProduct[g,p,p]]-physicalScalarLower[m]^2,-physicalScalarLower[n],s,1]];
-physicalScalarLower[IRTensor[_,{},a_List,d_Association]] /;
-    MemberQ[{"LinearDenominator","ScalarDenominator"},Lookup[d,"AlgebraRole",None]] :=
-  With[{b=If[d["AlgebraRole"]==="LinearDenominator",IRScalarProduct[d["TensorSpace"],a[[1]],a[[2]]],First[a]]},
-    BoundaryValuePower[physicalScalarLower[b],1,Last[a][[1]],physicalScalarLower[Lookup[d,"BoundaryWidthWeight",1]]]];
+physicalScalarLower[(KeyValuePattern[{"Momentum" -> p_, "Mass" -> m_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["PropagatorDenominator"]))] := With[
+  {g=FirstArgument@DeleteDuplicates@Cases[p,(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> g_}]?(RecordQ["Momentum"]))|(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> g_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"])):>g,{0,Infinity}]},
+  BoundaryValuePower[physicalScalarLower[<|"Metric" -> g, "LeftVector" -> p, "RightVector" -> p|>]-physicalScalarLower[m]^2,-physicalScalarLower[n],s,1]];
+physicalScalarLower[tensor:(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> a_List, "Properties" -> d_Association}]?(RecordQ["Tensor"]))] /;
+    MemberQ[{"LinearDenominator","ScalarDenominator"},Lookup[tensor["Properties"],"AlgebraRole",None]] :=
+  With[{b=If[d["AlgebraRole"]==="LinearDenominator",<|"Metric" -> d["TensorSpace"], "LeftVector" -> ObjectPart[a, 1], "RightVector" -> ObjectPart[a, 2]|>,FirstArgument[a]]},
+    BoundaryValuePower[physicalScalarLower[b],1,ObjectPart[Last[a], 1],physicalScalarLower[Lookup[d,"BoundaryWidthWeight",1]]]];
 (* The differential is recorded in Integration.Variables; its 2 Pi factors
    already occur in the scalar density and are preserved there exactly once. *)
-physicalScalarLower[IRTensor[_,{},{_},KeyValuePattern["AlgebraRole"->"MomentumMeasure"]]] := 1;
-physicalScalarLower[IROnShellDelta[p_,m_]] := With[
-  {g=First@DeleteDuplicates@Cases[p,IRMomentum[_,g_]|IRExternalVector[_,g_,_Association]:>g,{0,Infinity}]},
-  DiracDelta[physicalScalarLower[IRScalarProduct[g,p,p]]-physicalScalarLower[m]^2]];
-physicalScalarLower[c_IRCutStateConstraintDelta] := physicalConstraintLower[c]["Distribution"];
+physicalScalarLower[(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> {_}, "Properties" -> KeyValuePattern["AlgebraRole"->"MomentumMeasure"]}]?(RecordQ["Tensor"]))] := 1;
+physicalScalarLower[(KeyValuePattern[{"OnShellMomentum" -> p_, "Mass" -> m_}]?(RecordQ["OnShellDelta"]))] := With[
+  {g=FirstArgument@DeleteDuplicates@Cases[p,(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> g_}]?(RecordQ["Momentum"]))|(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> g_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"])):>g,{0,Infinity}]},
+  DiracDelta[physicalScalarLower[<|"Metric" -> g, "LeftVector" -> p, "RightVector" -> p|>]-physicalScalarLower[m]^2]];
+physicalScalarLower[c_?(RecordQ["CutStateConstraintDelta"])] := physicalConstraintLower[c]["Distribution"];
 physicalScalarLower[x_?AtomQ] /; !AssociationQ[x] := x;
 physicalScalarLower[x_Association] := Association@KeyValueMap[physicalScalarLower[#1]->physicalScalarLower[#2]&,x];
 physicalScalarLower[x_] := Map[physicalScalarLower,x];
 
-physicalConstraintLower[IRCutStateConstraintDelta[_,CutStateLightConeProjection[n_],t_,momenta_List]] :=
- Module[{v=physicalVectorLower/@momenta,g=physicalMetricLower[n[[2]]],direction=physicalVectorLower[n],a},
+physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"ProjectionDirection" -> n_}]?(RecordQ["CutStateLightConeProjection"])), "Target" -> t_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))] :=
+ Module[{v=physicalVectorLower/@momenta,g=physicalMetricLower[ObjectPart[n, 2]],direction=physicalVectorLower[n],a},
   a=Dot[direction,g,Total[v]];If[t=!=0,a=physicalScalarLower[t]-a];
   <|"Distribution"->DiracDelta[a],"Variables"->v,"Target"->physicalScalarLower[t],
     "Projection"-><|"Kind"->"LinearFunctional","Vector"->direction,"Metric"->g,"Dimension"->1|>|>];
-physicalConstraintLower[IRCutStateConstraintDelta[_,CutStateTransverseProjection[space_],t_,momenta_List]] :=
+physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> space_}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> t_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))] :=
  Module[{d=algebraSpaceData[space],g,basis,gram,inverse,projector,v,a},
   g=physicalMetricLower[d["ParentSpace"]];
-  basis=physicalVectorLower[IRMomentum[#,d["ParentSpace"]]]&/@d["OrthogonalTo"];
-  gram=Table[physicalScalarLower@ReduceLorentzAlgebraIR[IRScalarProduct[d["ParentSpace"],
-    IRMomentum[a,d["ParentSpace"]],IRMomentum[b,d["ParentSpace"]]]],{a,d["OrthogonalTo"]},{b,d["OrthogonalTo"]}];
+  basis=physicalVectorLower[<|"VectorLabel" -> #, "VectorSpace" -> d["ParentSpace"]|>]&/@d["OrthogonalTo"];
+  gram=Table[physicalScalarLower@ReduceLorentzAlgebraIR[<|"Metric" -> d["ParentSpace"], "LeftVector" -> <|"VectorLabel" -> a, "VectorSpace" -> d["ParentSpace"]|>, "RightVector" -> <|"VectorLabel" -> b, "VectorSpace" -> d["ParentSpace"]|>|>],{a,d["OrthogonalTo"]},{b,d["OrthogonalTo"]}];
   inverse=Inverse[gram];
   projector=Inactive[IdentityMatrix][physicalScalarLower[algebraSpaceData[d["ParentSpace"]]["Dimension"]]]-
-    Sum[inverse[[i,j]] Dot[Inactive[TensorProduct][basis[[i]],basis[[j]]],g],
+    Sum[ObjectPart[inverse, i, j] Dot[Inactive[TensorProduct][ObjectPart[basis, i],ObjectPart[basis, j]],g],
       {i,Length[basis]},{j,Length[basis]}];
   v=physicalVectorLower/@momenta;a=Dot[projector,Total[v]];If[t=!=0,a=physicalScalarLower[t]-a];
-  <|"Distribution"->VectorDelta[a,physicalScalarLower[d["Dimension"]]],"Variables"->v,"Target"->physicalScalarLower[t],
+  <|"Distribution"->Inactive[DiracDelta][<|"Vector"->a,"Dimension"->physicalScalarLower[d["Dimension"]]|>],"Variables"->v,"Target"->physicalScalarLower[t],
     "Projection"-><|"Kind"->"OrthogonalProjection","Matrix"->projector,"Metric"->g,
       "KernelBasis"->basis,"KernelGram"->gram,
       "Dimension"->physicalScalarLower[d["Dimension"]]|>|>];
 
 physicalMomentumConstraintLower[
-  IRDelta[IRTensor["MomentumConstraint",{},{difference_},d_Association]],variables_List] := With[
+  Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference_}, "Properties" -> d_Association}]?(RecordQ["Tensor"]))],variables_List] := With[
   {dimension=physicalScalarLower[algebraSpaceData[d["MomentumSpace"]]["Dimension"]],
    metric=physicalMetricLower[d["MomentumSpace"]],vector=physicalVectorLower[difference]},
-  <|"Distribution"->VectorDelta[vector,dimension],
+  <|"Distribution"->Inactive[DiracDelta][<|"Vector"->vector,"Dimension"->dimension|>],
     "Variables"->Select[variables,!FreeQ[vector,#]&],"Target"->0,
     "Projection"-><|"Kind"->"Identity","Matrix"->Inactive[IdentityMatrix][dimension],
       "Metric"->metric,"Dimension"->dimension|>|>
 ];
 physicalParameterData[parameters_List] := Association@Map[
-  physicalScalarLower[#[[2,"Expression"]]]->physicalScalarLower@KeyTake[#[[2]],
+  physicalScalarLower[ObjectPart[#, 2, "Expression"]]->physicalScalarLower@KeyTake[ObjectPart[#, 2],
     {"Domain","Assumptions","MassDimension"}]&,parameters];
 
 physicalGeometryData[source_Association] := Module[{spaces,vectors,metrics,vectorData,directions,d},
-  spaces=DeleteDuplicates@Cases[source,_IRAlgebraSpace,{0,Infinity}];
-  spaces=FixedPoint[Union[#,Cases[algebraSpaceData/@#,_IRAlgebraSpace,Infinity]]&,spaces];
+  spaces=DeleteDuplicates@Cases[source,(_?(RecordQ["AlgebraSpace"])),{0,Infinity}];
+  spaces=FixedPoint[Union[#,Cases[algebraSpaceData/@#,(_?(RecordQ["AlgebraSpace"])),Infinity]]&,spaces];
   spaces=Select[spaces,Lookup[algebraSpaceData[#],"AlgebraKind",None]==="Bilinear"&];
-  vectors=DeleteDuplicates@Cases[source,_IRMomentum|_IRExternalVector,{0,Infinity}];
-  vectors=Union[vectors,Flatten[Function[space,IRMomentum[#,space]&/@DeleteDuplicates@Flatten[
+  vectors=DeleteDuplicates@Cases[source,(_?(RecordQ["Momentum"]))|(_?(RecordQ["ExternalVector"])),{0,Infinity}];
+  vectors=Union[vectors,Flatten[Function[space,<|"VectorLabel" -> #, "VectorSpace" -> space|>&/@DeleteDuplicates@Flatten[
     Take[#,2]&/@Lookup[algebraSpaceData[space],"BasisScalarProducts",{}],1]]/@spaces,1]];
   metrics=Association@Map[Function[space,d=algebraSpaceData[space];physicalMetricLower[space]->Join[
     physicalScalarLower@KeyTake[d,{"Dimension","Symmetric","Signature","ParentSpace","EuclideanNormFactor"}],
-    <|"OrthogonalTo"->(physicalVectorLower[IRMomentum[#,Lookup[d,"ParentSpace",space]]]&/@Lookup[d,"OrthogonalTo",{}]),
-      "GramRules"->Map[Function[row,Dot[physicalVectorLower[IRMomentum[row[[1]],space]],
-        physicalMetricLower[space],physicalVectorLower[IRMomentum[row[[2]],space]]]->physicalScalarLower[row[[3]]]],
+    <|"OrthogonalTo"->(physicalVectorLower[<|"VectorLabel" -> #, "VectorSpace" -> Lookup[d,"ParentSpace",space]|>]&/@Lookup[d,"OrthogonalTo",{}]),
+      "GramRules"->Map[Function[row,Dot[physicalVectorLower[<|"VectorLabel" -> ObjectPart[row, 1], "VectorSpace" -> space|>],
+        physicalMetricLower[space],physicalVectorLower[<|"VectorLabel" -> ObjectPart[row, 2], "VectorSpace" -> space|>]]->physicalScalarLower[ObjectPart[row, 3]]],
         Lookup[d,"BasisScalarProducts",{}]]|>]],spaces];
   directions=Lookup[source["ConstraintReduction"],"PositiveEnergyProjectionDirections",{}];
   vectorData=Association@Map[Function[v,physicalVectorLower[v]->Join[
-    <|"Metric"->physicalMetricLower[v[[2]]],"Domain"->Reals,
-      "MassDimension"->If[Head[v]===IRExternalVector,v[[3,"MassDimension"]],If[MatchQ[v[[1]],_IRLightConeDirection],0,1]]|>,
-    If[Head[v]===IRExternalVector,KeyTake[v[[3]],{"Domain"}],<||>]]],vectors];
+    <|"Metric"->physicalMetricLower[ObjectPart[v, 2]],"Domain"->Reals,
+      "MassDimension"->If[ExpressionForm[v]==="ExternalVector",ObjectPart[v, 3, "MassDimension"],If[MatchQ[ObjectPart[v, 1],(_?(RecordQ["LightConeDirection"]))],0,1]]|>,
+    If[ExpressionForm[v]==="ExternalVector",KeyTake[ObjectPart[v, 3],{"Domain"}],<||>]]],vectors];
   <|"Metrics"->metrics,"Vectors"->vectorData,"FutureDirections"->(physicalVectorLower/@directions)|>];
 
 physicalCompileIntegral[data_Association,request_Association] := Module[
   {g,p,v,c,e,a,parameters,regulators,identity,residual,momentumConstraints,momentumData},
   g=physicalGeometryData[data];
   parameters={request["Parameters"],request["Regulators"],data["Parameters"]};
-  p=physicalParameterData[DeleteDuplicates@Cases[parameters,_IRScalarParameter,Infinity]];
-  v=Map[Function[r,<|"Variable"->physicalVectorLower[r[[1]]],
-    "Dimension"->physicalScalarLower[r[[2]]],"Metric"->physicalMetricLower[r[[1,2]]],
+  p=physicalParameterData[DeleteDuplicates@Cases[parameters,(_?(RecordQ["ScalarParameter"])),Infinity]];
+  v=Map[Function[r,<|"Variable"->physicalVectorLower[ObjectPart[r, 1]],
+    "Dimension"->physicalScalarLower[ObjectPart[r, 2]],"Metric"->physicalMetricLower[ObjectPart[r, 1, 2]],
     "Domain"->Reals,"Measure"->"Lebesgue"|>],data["IntegrationVariables"]];
   residual=data["ConstraintReduction"]["ResidualConstraints"];
   c=physicalConstraintLower/@residual;
   momentumConstraints=DeleteDuplicates@Cases[data["Expression"],
-    delta:IRDelta[IRTensor["MomentumConstraint",{},{_},_Association]]:>delta,{0,Infinity}];
+    delta:Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {_}, "Properties" -> _Association}]?(RecordQ["Tensor"]))]:>delta,{0,Infinity}];
   momentumData=physicalMomentumConstraintLower[#,Lookup[v,"Variable",{}]]&/@momentumConstraints;
-  e=physicalScalarLower[data["Expression"]/.Join[
-    Thread[residual->Lookup[c,"Distribution",{}]],
-    Thread[momentumConstraints->Lookup[momentumData,"Distribution",{}]]]];
+  (* Each constraint distribution of the expression is lowered once, by the
+     same rules as its constraint record. *)
+  e=physicalScalarLower[data["Expression"]];
   c=Join[c,momentumData];
   regulators=<|"Binding"->data["Provenance"]["RapidityRegulatorBinding"]|>;
   a=physicalScalarLower[physicalParameterAssumptions[<|"Parameters"->parameters,"Regulators"->regulators|>]];
@@ -314,19 +313,19 @@ physicalCompileIntegral[data_Association,request_Association] := Module[
 physicalMathematicalPresentation[declarations_Association] := Module[
   {spaces=declarations["Spaces"],parameters,symbols,metrics,geometry},
   parameters=Map[Function[p,Join[
-    <|"Expression"->physicalScalarLower[If[Head[p]===IRScalarParameter,p[[2,"Expression"]],p]]|>,
+    <|"Expression"->physicalScalarLower[If[ExpressionForm[p]==="ScalarParameter",ObjectPart[p, 2, "Expression"],p]]|>,
     physicalScalarLower@KeyTake[Last[p],{"Domain","Assumptions","MassDimension","Presentation"}]]],declarations["Parameters"]];
-  symbols=Map[Function[s,Append[s,"Expression"->If[MatchQ[s["Expression"],_IRLightConeDirection],
+  symbols=Map[Function[s,Append[s,"Expression"->If[MatchQ[s["Expression"],(_?(RecordQ["LightConeDirection"]))],
     With[{space=SelectFirst[spaces,!FreeQ[algebraSpaceData[#],s["Expression"]]&]},
-      physicalVectorLower[IRMomentum[s["Expression"],space]]],physicalScalarLower[s["Expression"]]]]],declarations["Symbols"]];
+      physicalVectorLower[<|"VectorLabel" -> s["Expression"], "VectorSpace" -> space|>]],physicalScalarLower[s["Expression"]]]]],declarations["Symbols"]];
   (* A space's own symbol list is lowered once, with the other symbols above. *)
   metrics=Map[Function[g,Join[<|"Expression"->physicalMetricLower[g]|>,
     KeyDrop[reportPresentation[g],"Symbols"]]],spaces];
   geometry=Map[Function[space,With[{d=algebraSpaceData[space]},
-    <|"GramRules"->Map[Function[row,Dot[physicalVectorLower[IRMomentum[row[[1]],space]],
-      physicalMetricLower[space],physicalVectorLower[IRMomentum[row[[2]],space]]]->physicalScalarLower[row[[3]]]],
+    <|"GramRules"->Map[Function[row,Dot[physicalVectorLower[<|"VectorLabel" -> ObjectPart[row, 1], "VectorSpace" -> space|>],
+      physicalMetricLower[space],physicalVectorLower[<|"VectorLabel" -> ObjectPart[row, 2], "VectorSpace" -> space|>]]->physicalScalarLower[ObjectPart[row, 3]]],
       Lookup[d,"BasisScalarProducts",{}]],
-      "OrthogonalTo"->(physicalVectorLower[IRMomentum[#,Lookup[d,"ParentSpace",space]]]&/@Lookup[d,"OrthogonalTo",{}]),
+      "OrthogonalTo"->(physicalVectorLower[<|"VectorLabel" -> #, "VectorSpace" -> Lookup[d,"ParentSpace",space]|>]&/@Lookup[d,"OrthogonalTo",{}]),
       "EuclideanNormFactor"->physicalScalarLower[Lookup[d,"EuclideanNormFactor",1]]|>]],spaces];
   Join[declarations,<|"Parameters"->parameters,"Symbols"->Join[symbols,metrics],
     "Positions"->physicalScalarLower[declarations["Positions"]],"Spaces"->geometry|>]
@@ -336,4 +335,4 @@ physicalMathematicalPresentation[declarations_Association] := Module[
 (* The single physical-to-mathematical boundary, at the end of 02. *)
 ClearAll[integralTaskFromContract];
 integralTaskFromContract[OnShellPhaseSpaceIR[id_,data_Association],problemID_,request_Association] :=
-  MathematicalIntegral[{"MathematicalIntegral",Hash[{problemID,id},"SHA256"]},physicalCompileIntegral[data,request]];
+  <|"IntegralID"->{"MathematicalIntegral",Hash[{problemID,id},"SHA256"]},"Integral"->physicalCompileIntegral[data,request]|>;

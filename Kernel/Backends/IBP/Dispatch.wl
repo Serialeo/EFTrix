@@ -1,40 +1,15 @@
-(* Select among explicitly configured capabilities by their actual input
-   representations. Preparation does no external execution. Only None means
-   incompatible; configuration, construction and execution errors propagate.
-   List order breaks ties between overlapping compatible capabilities. *)
-ClearAll[ibpBackendAcceptsQ,ibpBackendContext,ibpBackendPrepare,ibpCompileReductionJob,ibpRunReductionJob];
+(* The configured IBP capability and its actual input representation.
+   Preparation does no external execution. Only None means incompatible;
+   configuration, construction and execution errors propagate. *)
+ClearAll[ibpBackendAcceptsQ,ibpBackendContext,ibpCompileReductionJob,ibpRunReductionJob];
 ibpBackendContext[backend_KiraBackend] := kiraBackendValidation[backend];
-ibpBackendContext[backend_BladeBackend] := bladeBackendValidation[backend];
-ibpBackendContext[backend_NeatIBPBackend] := neatIBPBackendValidation[backend];
-ibpBackendContext[backends_List] := Module[{values},
-  If[!MatchQ[backends,{(_KiraBackend|_BladeBackend|_NeatIBPBackend)..}],
-    Return[Failure["FlatNonemptyIBPBackendCapabilitiesRequired",<||>]]];
-  values=ibpBackendContext /@ backends;
-  If[AnyTrue[values,FailureQ],SelectFirst[values,FailureQ],DeleteDuplicates[values]]
-];
 ibpBackendContext[backend_] := Failure["IBPBackendRequired",<|"Backend"->HoldForm[backend]|>];
 
-ibpBackendAcceptsQ[problem_IBPProblem,_KiraBackend] := kiraReductionInput[problem] =!= None;
-ibpBackendAcceptsQ[problem_IBPProblem,_BladeBackend] := bladeIBPInputQ[problem];
-ibpBackendAcceptsQ[problem_IBPProblem,_NeatIBPBackend] := neatIBPInputQ[problem];
+ibpBackendAcceptsQ[problem_?(RecordQ["IBPProblem"]),_KiraBackend] := kiraReductionInput[problem] =!= None;
 
-ibpBackendPrepare[problem_IBPProblem,backend_KiraBackend] := kiraReductionContext[problem,backend];
-ibpBackendPrepare[problem_IBPProblem,backend_BladeBackend] := bladeReductionContext[problem,backend];
-ibpBackendPrepare[problem_IBPProblem,backend_NeatIBPBackend] := neatIBPReductionContext[problem,backend];
-
-ibpCompileReductionJob[workID_,problem_IBPProblem,capabilities_] := Module[
-  {backends,context,head},
-  backends=If[ListQ[capabilities],capabilities,{capabilities}];
-  Do[
-    context=ibpBackendPrepare[problem,backend];
-    If[FailureQ[context],Return[context,Module]];
-    If[context===None,Continue[]];
-    head=Switch[Head[backend],KiraBackend,KiraReductionJob,
-      BladeBackend,BladeReductionJob,NeatIBPBackend,NeatIBPReductionJob];
-    Return[head[workID,context],Module],
-    {backend,backends}];
-  Failure["IBPBackendRepresentationRequired",<|"Problem"->problem|>]
-];
+ibpCompileReductionJob[workID_,problem_?(RecordQ["IBPProblem"]),backend_KiraBackend] := With[
+  {context=kiraReductionContext[problem,backend]},
+  Which[FailureQ[context],context,
+    context===None,Failure["IBPBackendRepresentationRequired",<|"Problem"->problem|>],
+    True,KiraReductionJob[workID,context]]];
 ibpRunReductionJob[job_KiraReductionJob] := RunKiraReduction[job];
-ibpRunReductionJob[job_BladeReductionJob] := RunBladeReduction[job];
-ibpRunReductionJob[job_NeatIBPReductionJob] := RunNeatIBPReduction[job];

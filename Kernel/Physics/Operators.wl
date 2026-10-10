@@ -1,6 +1,6 @@
-ClearAll[scetIIWilsonEmissionRule, SCETIISemiInfiniteWilsonEmissionRule];
+ClearAll[wilsonEmissionRule, SemiInfiniteWilsonEmissionRule];
 
-scetIIWilsonEmissionRule[
+wilsonEmissionRule[
   ruleID_,
   lineID_,
   gaugeField_,
@@ -9,58 +9,47 @@ scetIIWilsonEmissionRule[
   couplingSign_,
   ordering_
 ] := Module[{multiplicity, emissionIndex},
-  multiplicity = EmissionParameter[{lineID, "Multiplicity"}];
+  multiplicity = Indexed[Parameters`n, {{lineID, "Multiplicity"}}];
   emissionIndex = {lineID, "EmissionIndex"};
-  SourceEmissionRule[
-    ruleID,
-    <|
+  <|"RuleID" -> ruleID, "Emission" -> <|
       "LineID" -> lineID,
       "Multiplicity" -> multiplicity,
       "PerturbativeOrderName" -> "StrongCoupling",
       "PerturbativeOrderPerEmission" -> 1,
-      "RaySlots" -> EmissionList[
-        emissionIndex,
-        {1, multiplicity},
-        SourceRaySlot[
-          {
+      "RaySlots" -> <|"ListIndex" -> emissionIndex, "IndexRange" -> {1, multiplicity}, "Body" -> <|"SlotID" -> {
             lineID,
             "GaugeEmission",
-            EmissionIndex[emissionIndex]
-          },
-          gaugeField,
-          <|
+            Indexed[Indices`i, {emissionIndex}]
+          }, "Field" -> gaugeField, "Slot" -> <|
             "Orientation" -> "Outgoing",
             "Indices" -> {
               WilsonEmissionLorentzIndex[
                 lineID,
-                EmissionIndex[emissionIndex],
-                SCETIILorentzSpace
+                Indexed[Indices`i, {emissionIndex}],
+                LorentzSpace
               ],
               WilsonEmissionAdjointIndex[
                 lineID,
-                EmissionIndex[emissionIndex],
-                SCETIIColorAdjointSpace
+                Indexed[Indices`i, {emissionIndex}],
+                ColorAdjointSpace
               ]
             }
-          |>
-        ]
-      ],
+          |>|>|>,
       "Kernel" -> BuildFundamentalWilsonEmissionKernel[
         lineID,
         direction,
         poleSign,
-        couplingSign SCETIIStrongCoupling,
+        couplingSign StrongCoupling,
         multiplicity,
-        $scetIIFundamentalOperatorFlow,
-        SCETIILorentzSpace,
-        SCETIIColorAdjointSpace,
+        $fundamentalOperatorFlow,
+        LorentzSpace,
+        ColorAdjointSpace,
         "GeneratorOrdering" -> ordering
       ],
       "IndexBindings" -> {},
       "PerturbativeOrder" -> <|"StrongCoupling" -> multiplicity|>,
       "EFTPowerShift" -> 0
-    |>
-  ]
+    |>|>
 ];
 
 
@@ -70,13 +59,13 @@ scetIIWilsonEmissionRule[
    integration simplex to positive gaps derives both i0 and generator order;
    taking the adjoint reverses the chain and the sign of the coupling, not
    the support of the path. All emission multiplicities use the same kernel. *)
-SCETIISemiInfiniteWilsonEmissionRule[ruleID_, lineID_, gaugeField_, direction_,
+SemiInfiniteWilsonEmissionRule[ruleID_, lineID_, gaugeField_, direction_,
     path : ("Future" | "Past"), adjoint : (True | False)] := Module[
   {sign, pole, ordering},
   sign = If[path === "Future", -1, 1] If[adjoint, -1, 1];
   pole = If[path === "Future", -1, 1];
   ordering = If[Xor[path === "Past", adjoint], "Reverse", "Forward"];
-  scetIIWilsonEmissionRule[ruleID, lineID, gaugeField, direction, pole, sign,
+  wilsonEmissionRule[ruleID, lineID, gaugeField, direction, pole, sign,
     ordering]
 ];
-SCETIISemiInfiniteWilsonEmissionRule[___] := Failure["ExplicitWilsonPathAndAdjointRequired", <||>];
+SemiInfiniteWilsonEmissionRule[___] := Failure["ExplicitWilsonPathAndAdjointRequired", <||>];

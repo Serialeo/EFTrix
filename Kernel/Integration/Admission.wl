@@ -3,7 +3,7 @@
    structural keys; the candidates in priority order take the first integral
    of their form. An integral no method accepts is the actual remainder of its
    source. Execution never backtracks. *)
-ClearAll[integralIndexReduction,integralMethodKeys,integralSelectMethod,
+ClearAll[integralIndexReduction,integralSelectMethod,
   integralAdmitSource,integralMethodCandidates,integralContextFieldFailure,integralPrepareContext];
 $integralMethodIndex=<||>;
 $integralMethodCandidates=<||>;
@@ -45,8 +45,8 @@ integralPrepareContext[context_Association] := Module[{unknown,result=<||>,value
 
 (* Priority orders overlapping methods; each admission decides whether the
    integral is of its form. *)
-integralIndexReduction[name_String,head_Symbol,key_,priority_Integer] := Module[
-  {bucket={head,key},entries},
+integralIndexReduction[name_String,form_,key_,priority_Integer] := Module[
+  {bucket={form,key},entries},
   entries=Lookup[$integralMethodIndex,Key[bucket],<||>];
   AssociateTo[entries,name-><|"Name"->name,"Order"->{priority,name},
     "Admission"->integralModuleAdmission[name]|>];
@@ -55,8 +55,8 @@ integralIndexReduction[name_String,head_Symbol,key_,priority_Integer] := Module[
   Null
 ];
 
-integralMethodCandidates[head_Symbol,keys_List] := Module[{key,buckets,entries},
-  buckets=Select[{head,#}&/@keys,KeyExistsQ[$integralMethodIndex,#]&];
+integralMethodCandidates[form_,keys_List] := Module[{key,buckets,entries},
+  buckets=Select[{form,#}&/@keys,KeyExistsQ[$integralMethodIndex,#]&];
   If[buckets==={},Return[{}]];
   (* Cache only combinations of declared buckets, never unmatched input keys. *)
   key=Sort[buckets];
@@ -65,27 +65,27 @@ integralMethodCandidates[head_Symbol,keys_List] := Module[{key,buckets,entries},
   entries=DeleteDuplicatesBy[SortBy[entries,#["Order"]&],#["Name"]&];
   AssociateTo[$integralMethodCandidates,key->entries];entries
 ];
-integralSelectMethod[input_,target_Symbol,context_Association,origin_Association] := Module[
+integralSelectMethod[input_,context_Association,origin_Association] := Module[
   {keys,candidates,result,state},
-  state=IntegralReductionState[input,target,origin];
+  state=IntegralReductionState[input,origin];
   If[AnyTrue[$integralSelectionPath,SameQ[#,state]&],
-    Return[Failure["IntegralReductionCycle",<|"Stage"->"Preparation","InputHead"->Head[input]|>]]];
+    Return[Failure["IntegralReductionCycle",<|"Stage"->"Preparation","InputForm"->integralInputForm[input]|>]]];
   Block[{$integralSelectionPath=Append[$integralSelectionPath,state]},
   keys=integralMethodKeys[input];
   If[FailureQ[keys],Return[keys]];
-  candidates=integralMethodCandidates[Head[input],keys];
+  candidates=integralMethodCandidates[integralInputForm[input],keys];
   Do[
-    result=method["Admission"][input,context,origin,target];
+    result=method["Admission"][input,context,origin];
     If[result=!=None,Return[result,Module]],
     {method,candidates}];
   None
   ]
 ];
 
-integralAdmitSource[input_,context_Association,target_Symbol] := Module[
+integralAdmitSource[input_,context_Association] := Module[
   {plan,integral,origin},
-  {integral,origin}=If[MatchQ[input,_IntegralReductionInput],List@@input,
+  {integral,origin}=If[RecordQ["IntegralReductionInput"][input],{input["Input"],input["Origin"]},
     {input,integralReductionOrigin[input]}];
-  plan=integralSelectMethod[integral,target,context,origin];
+  plan=integralSelectMethod[integral,context,origin];
   If[plan===None,integralReductionOutcomePlan[IntegralReductionRemainder[integral],origin,None],plan]
 ];

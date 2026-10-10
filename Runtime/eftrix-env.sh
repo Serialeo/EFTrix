@@ -29,9 +29,6 @@ unset _eftrix_project_root
 if [[ -n "${EFTRIX_FERMAT:-}" ]]; then
     export FERMATPATH="$EFTRIX_FERMAT"
 fi
-if [[ -n "${EFTRIX_SINGULAR_LIBRARY_ROOT:-}" ]]; then
-    export SINGULARPATH="$EFTRIX_SINGULAR_LIBRARY_ROOT"
-fi
 case ":${PATH:-}:" in
     *":$EFTRIX_SOURCE_ROOT/Runtime:"*) ;;
     *) export PATH="$EFTRIX_SOURCE_ROOT/Runtime${PATH:+:$PATH}" ;;

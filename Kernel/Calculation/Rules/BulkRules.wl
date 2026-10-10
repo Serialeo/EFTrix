@@ -25,33 +25,33 @@ bulkSymmetrizeKernel[kernel_, bindings_List, slots_List, positions_List] := Modu
   If[! DuplicateFreeQ[positions] ||
       ! AllTrue[positions, IntegerQ[#] && 1 <= # <= Length[slots] &],
     Return[Failure["InvalidBulkSymmetricSlots", <|"Positions" -> positions|>]]];
-  group = slots[[positions]];
-  signatures = {#["Field"], #["Orientation"], {#[[2]], #[[3]]} & /@ #["Indices"]} & /@ group;
+  group = ObjectPart[slots, positions];
+  signatures = {#["Field"], #["Orientation"], {ObjectPart[#, 2], ObjectPart[#, 3]} & /@ #["Indices"]} & /@ group;
   If[Length[DeleteDuplicates[signatures]] > 1,
     Return[Failure["NonidenticalBulkSymmetricSlots", <|"Slots" -> group|>]]];
   terms = Map[Function[permuted,
     rules = Join[
-      MapThread[IRRayMomentum[#1["SlotID"]] -> IRRayMomentum[#2["SlotID"]] &,
+      MapThread[(KeyValuePattern[{"Ray" -> #1["SlotID"]}]?(RecordQ["RayMomentum"])) -> <|"Ray" -> #2["SlotID"]|> &,
         {group, permuted}],
       Flatten[MapThread[Thread[#1["Indices"] -> #2["Indices"]] &, {group, permuted}], 1]
     ];
     If[bindings === {}, kernel /. rules,
-      IRBoundExpression[kernel, bindings] /. rules]
+      <|"Expression" -> kernel, "Bindings" -> bindings|> /. rules]
   ], Permutations[group]];
-  If[Length[terms] === 1, First[terms], IRSum[terms]]
+  If[Length[terms] === 1, FirstArgument[terms], Inactive[Total][terms]]
 ];
 
 instantiateBulkVertexFamily[
-  BulkVertexFamily[id_, data_Association], count_Integer, target_Association
+  (KeyValuePattern[{"FamilyID" -> id_, "Expansion" -> data_Association}]?(RecordQ["BulkVertexFamily"])), count_Integer, target_Association
 ] := Module[{template, parameter, slots, range, kernel, grade, order},
   parameter = Lookup[data, "MultiplicityParameter", None];
   template = Lookup[data, "RuleTemplate", None];
-  If[! MatchQ[parameter, EmissionParameter[_]] || ! AssociationQ[template],
+  If[! MatchQ[parameter, Indexed[Parameters`n, {_}]] || ! AssociationQ[template],
     Return[Failure["InvalidBulkVertexFamilyTemplate", <|"FamilyID" -> id|>]]];
   If[! AllTrue[{"Slots", "Kernel", "IndexBindings", "SymmetricSlotRange",
         "EFTPower", "TopologyRole"}, KeyExistsQ[template, #] &],
     Return[Failure["IncompleteBulkVertexFamilyTemplate", <|"FamilyID" -> id|>]]];
-  template = instantiateEmissionTemplate[template, parameter[[1]], count];
+  template = instantiateEmissionTemplate[template, ObjectPart[parameter, 1], count];
   If[! compileEFTPowerQ[template["EFTPower"]],
     Return[Failure["InvalidBulkRuleEFTPower", <|"FamilyID" -> id,
       "EFTPower" -> template["EFTPower"]|>]]];
@@ -61,30 +61,30 @@ instantiateBulkVertexFamily[
         AllTrue[{"SlotID", "Field", "Orientation", "Indices"}, KeyExistsQ[slot, #] &]]],
     Return[Failure["InvalidBulkVertexFamilySlots", <|"FamilyID" -> id|>]]];
   If[! DuplicateFreeQ[Lookup[slots, "SlotID"]] ||
-      ! AllTrue[slots, MatchQ[#["Indices"], {___IRIndex}] &] ||
+      ! AllTrue[slots, MatchQ[#["Indices"], {(___?(RecordQ["Index"]))}] &] ||
       ! MatchQ[range, {_Integer, _Integer}] || ! ListQ[template["IndexBindings"]],
     Return[Failure["InvalidBulkVertexFamilySlots", <|"FamilyID" -> id|>]]];
-  If[! FreeQ[{slots, template["Kernel"], template["IndexBindings"]}, _EmissionParameter | _EmissionIndex | _EmissionList |
-        _EmissionSum | _EmissionProduct | _Failure | _Missing],
+  If[! FreeQ[{slots, template["Kernel"], template["IndexBindings"]}, (_?(RecordQ["ExpansionParameter"])) | (_?(RecordQ["ExpansionIndex"])) | (_?(RecordQ["EmissionList"])) |
+        (_?(RecordQ["EmissionSum"])) | (_?(RecordQ["EmissionProduct"])) | _Failure | _Missing],
     Return[Failure["UnresolvedBulkVertexFamily", <|"FamilyID" -> id, "Multiplicity" -> count|>]]];
   kernel = bulkSymmetrizeKernel[template["Kernel"], template["IndexBindings"],
     slots, Range @@ range];
   If[FailureQ[kernel], Return[kernel]];
   grade = data["PerturbativeOrderPerMultiplicity"];
   order = AssociationMap[count Lookup[grade, #, 0] &, Keys[target]];
-  BulkVertexRule[{id, count}, Join[KeyDrop[template, {"SymmetricSlotRange"}], <|
+  <|"RuleID" -> {id, count}, "Interaction" -> Join[KeyDrop[template, {"SymmetricSlotRange"}], <|
     "Slots" -> slots, "SlotSymmetry" -> {Range[Length[slots]]},
     "Kernel" -> kernel, "IndexBindings" -> {}, "PerturbativeOrder" -> order
-  |>]]
+  |>]|>
 ];
 
 compileBulkVertexFamilies[families_, target_Association] := Module[
   {rules, counts, failure},
-  If[! MatchQ[families, {___BulkVertexFamily}] ||
-      ! AllTrue[families, MatchQ[#, BulkVertexFamily[_, _Association]] &] ||
-      ! DuplicateFreeQ[First /@ families],
+  If[! MatchQ[families, {(___?(RecordQ["BulkVertexFamily"]))}] ||
+      ! AllTrue[families, MatchQ[#, (KeyValuePattern[{"FamilyID" -> _, "Expansion" -> _Association}]?(RecordQ["BulkVertexFamily"]))] &] ||
+      ! DuplicateFreeQ[FirstArgument /@ families],
     Return[Failure["InvalidBulkVertexFamilies", <||>]]];
-  counts = bulkFamilyMultiplicities[#[[1]], #[[2]], target] & /@ families;
+  counts = bulkFamilyMultiplicities[ObjectPart[#, 1], ObjectPart[#, 2], target] & /@ families;
   failure = SelectFirst[counts, FailureQ, None];
   If[FailureQ[failure], Return[failure]];
   rules = Flatten[MapThread[Function[{family, multiplicities},

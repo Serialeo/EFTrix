@@ -236,7 +236,7 @@
     }
   }
 
-  window.EFTrixReport = {start, failed};
+  window.MathReport = {start, failed};
   window.MathJax = {
     tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']]},
     svg: {fontCache: 'global'},

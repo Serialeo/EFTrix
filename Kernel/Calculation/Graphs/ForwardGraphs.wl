@@ -12,9 +12,9 @@ ClearAll[
 forwardGraphFieldData[
   fields_List,
   fieldID_
-] := First@Cases[
+] := FirstArgument@Cases[
   fields,
-  _[fieldID, fieldData_Association] :> fieldData
+  (KeyValuePattern[{"FieldID" -> fieldID, "Definition" -> fieldData_Association}]?(RecordQ["Field"])) :> fieldData
 ];
 
 forwardGraphVertexKind["Bulk"] := "Bulk";
@@ -66,13 +66,10 @@ forwardGraphBuildVertex[
     "MemberRuleIDs" -> compiledData["MemberRuleIDs"],
     "SourceVertexIDs" -> compiledData["SourceVertexIDs"]
   |>;
-  GraphVertexIR[
-    vertexNumber,
-    Join[
+  <|"VertexID" -> vertexNumber, "Properties" -> Join[
       vertexData,
       <|"CanonicalColor" -> forwardGraphVertexCanonicalColor[vertexData]|>
-    ]
-  ]
+    ]|>
 ];
 
 forwardGraphBuildEdge[
@@ -106,32 +103,29 @@ forwardGraphBuildEdge[
     "PropagatorTopologyID" -> projectionPropagator["ID"],
     "MemberRuleIDs" -> projectionPropagator["Data"]["MemberRuleIDs"]
   |>;
-  GraphEdgeIR[
-    propagatorNumber,
-    Join[
+  <|"EdgeID" -> propagatorNumber, "Properties" -> Join[
       edgeData,
       <|"CanonicalColor" -> forwardGraphEdgeCanonicalColor[edgeData]|>
-    ]
-  ]
+    ]|>
 ];
 
 forwardGraphPerturbativeOrder[vertices_List] := KeySort@Merge[
-  (#[[2]]["PerturbativeOrder"] &) /@ vertices,
+  (ObjectPart[#, 2]["PerturbativeOrder"] &) /@ vertices,
   Total
 ];
 
 BuildForwardGraphIRFromQGRAF[
   forwardGraphID_,
-  CompiledMatrixElementProblem[_, problemData_Association],
+  (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
   QGRAFDiagramRecord[_, diagramData_Association]
 ] := Module[
   {fields, vertices, edges, topology, graphData, graphIR},
-  fields = problemData["RuleDatabase"][[2,"Fields"]];
+  fields = ObjectPart[problemData["RuleDatabase"], 2, "Fields"];
   vertices = forwardGraphBuildVertex /@ diagramData["Vertices"];
   edges = forwardGraphBuildEdge[fields, #] & /@
     diagramData["Propagators"];
-  topology = graphTopologyFromIncidence[First /@ vertices,
-    (Lookup[#[[2]], {"Source", "Target"}] &) /@ edges];
+  topology = graphTopologyFromIncidence[FirstArgument /@ vertices,
+    (Lookup[ObjectPart[#, 2], {"Source", "Target"}] &) /@ edges];
   graphData = <|
       "Vertices" -> vertices,
       "Edges" -> edges,
@@ -140,12 +134,9 @@ BuildForwardGraphIRFromQGRAF[
       "PerturbativeOrder" -> forwardGraphPerturbativeOrder[vertices],
       "CombinatorialFactor" -> diagramData["CombinatorialFactor"]
     |>;
-  graphIR = ForwardGraphIR[forwardGraphID, graphData];
-  ForwardGraphIR[
-    forwardGraphID,
-    Join[
+  graphIR = <|"DiagramID" -> forwardGraphID, "Topology" -> graphData|>;
+  <|"DiagramID" -> forwardGraphID, "Topology" -> Join[
       graphData,
       <|"CanonicalContent" -> graphIRCanonicalIncidenceContent[graphIR]|>
-    ]
-  ]
+    ]|>
 ];

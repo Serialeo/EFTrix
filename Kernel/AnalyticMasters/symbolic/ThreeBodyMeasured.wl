@@ -81,7 +81,7 @@ ibpThreeBodyMeasuredCoordinates[data_Association] := Module[
 
 ibpThreeBodyMeasuredShape[data_Association] := AssociationQ[ibpThreeBodyMeasuredCoordinates[data]];
 
-ibpThreeBodyMeasuredChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpThreeBodyMeasuredChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],coordinates,cut,physical,measurement,loops,external,energy,powers,
    matrix,measured,chosen,pair,outerDirections,shift,k,replacements,propagators,total,scalar,dot,
    cutScales,loop,constant,directions,linear,n,a,w,b,s,B,wProjection,W,rhoSquared,threshold,

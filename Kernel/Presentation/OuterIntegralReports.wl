@@ -27,11 +27,11 @@ outerIntegralReportLead[data_Association,dataFile_String] := Catch[
     "<p><a href='"<>graphReportEscape[dataFile]<>"' download>Download the complete analytic integral representation</a>.</p>",reportTag];
 
 Options[WriteBareOuterIntegralReport]={"InputReport"->None,"OverviewReport"->None};
-WriteBareOuterIntegralReport[path_String,result_BareOuterIntegralResult,OptionsPattern[]] := Module[
+WriteBareOuterIntegralReport[path_String,result_?(RecordQ["OuterStage"]),OptionsPattern[]] := Module[
   {lead,report},
   If[FileExistsQ[ExpandFileName[path]],
     Return[Failure["StageOutputAlreadyExists",<|"Path"->ExpandFileName[path]|>]]];
-  lead=outerIntegralReportLead[result[[1]],FileBaseName[path]<>".wxf"];If[FailureQ[lead],Return[lead]];
+  lead=outerIntegralReportLead[result,FileBaseName[path]<>".wxf"];If[FailureQ[lead],Return[lead]];
   report=reductionReportHTML[result,"Outer integral groups",OptionValue["InputReport"],
     OptionValue["OverviewReport"],FileBaseName[path]<>"-coefficients.wxf",lead];
   If[FailureQ[report],report,stageWriteFile[path,report["HTML"],"Text"]]
@@ -71,7 +71,7 @@ orderedExpansionReportNode[node_] := Which[
 orderedExpansionReportLead[data_Association,dataFile_String] := Catch[Module[{expansion},
   reportInitialize[data["Presentation"]];
   expansion=Which[
-    !KeyExistsQ[data,"OrderedExpansion"],
+    data["OrderedExpansion"]===None,
       "<p>Some outer integrals are not completed; the ordered expansion needs the complete value.</p>",
     FailureQ[data["OrderedExpansion"]],
       "<p>The ordered expansion failed: "<>graphReportEscape[data["OrderedExpansion"][[1]]]<>".</p>",
@@ -89,12 +89,12 @@ orderedExpansionReportLead[data_Association,dataFile_String] := Catch[Module[{ex
     expansion<>"</section>"],reportTag];
 
 Options[WriteBareOrderedExpansionReport]={"InputReport"->None,"OverviewReport"->None};
-WriteBareOrderedExpansionReport[path_String,result_BareOrderedExpansionResult,OptionsPattern[]] := Module[
+WriteBareOrderedExpansionReport[path_String,result_?(RecordQ["ExpansionStage"]),OptionsPattern[]] := Module[
   {lead,report},
   If[FileExistsQ[ExpandFileName[path]],
     Return[Failure["StageOutputAlreadyExists",<|"Path"->ExpandFileName[path]|>]]];
   lead=Block[{$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},
-    orderedExpansionReportLead[result[[1]],FileBaseName[path]<>".wxf"]];
+    orderedExpansionReportLead[result,FileBaseName[path]<>".wxf"]];
   If[FailureQ[lead],Return[lead]];
   report=reductionReportHTML[result,"Outer integrals and ordered expansion",OptionValue["InputReport"],
     OptionValue["OverviewReport"],FileBaseName[path]<>"-coefficients.wxf",lead];

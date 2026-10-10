@@ -9,9 +9,9 @@ ClearAll[ibpWithPositiveCutGeometry,ibpPositiveCutGeometry,ibpPositiveCutCoordin
 (* Geometry depends on the active propagators and the actual anchor, not on
    their powers. The callback is local to one family operation and never
    escapes in prepared data, an IR, or a worker record. *)
-ibpWithPositiveCutGeometry[problem_IBPProblem, body_Function] := Module[
+ibpWithPositiveCutGeometry[problem_?(RecordQ["IBPProblem"]), body_Function] := Module[
   {cache=<||>, coordinates, cut=Flatten@Position[problem[[2,"Cut"]],1]},
-  coordinates[integral_FamilyIntegral, replacements_List:{}] := Module[
+  coordinates[integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])], replacements_List:{}] := Module[
     {powers=ibpIntegralEffectivePowers[integral,problem[[2]]], active, key, geometry},
     If[!AllTrue[powers[[cut]],IntegerQ[#] && #>0&],Return[None]];
     active=Select[Complement[Range[Length[powers]],cut],powers[[#]]=!=0&];
@@ -30,7 +30,7 @@ ibpPositiveCutCoordinateData[geometry_Association,powers_List] := Join[
     "UncutFactors"->Transpose[{geometry["UncutPolynomials"],powers[[geometry["NoncutIndices"]]]}]|>
 ];
 
-ibpPositiveCutGeometry[problem_IBPProblem, noncut_List,
+ibpPositiveCutGeometry[problem_?(RecordQ["IBPProblem"]), noncut_List,
     replacements_List] := Module[
   {data = problem[[2]], cut, loops, external, loop, q, total, scale,
    shift, s, scalar, gram, polynomials, coefficient, masses, cutScale, virtual,

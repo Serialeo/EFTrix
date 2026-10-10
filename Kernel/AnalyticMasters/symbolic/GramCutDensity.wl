@@ -15,7 +15,7 @@ ClearAll[ibpGramScalarPolynomial,ibpGramCutChart,ibpGramCutCoordinateChart,ibpGr
    loop coordinates. Use it as a loop coordinate before classifying its
    Gram fibre. Each real affine basis change carries its D-dimensional
    Jacobian; it changes no propagator, mass shell, or prescription. *)
-ibpGramCutChart[problem_IBPProblem,integral_FamilyIntegral,
+ibpGramCutChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],
     assumptions_:True] := Module[
   {chart,data=problem[[2]],loops,energies,candidates,matrix,shift,rules,changed,mb},
   chart=ibpGramCutCoordinateChart[problem,integral,assumptions];
@@ -32,9 +32,9 @@ ibpGramCutChart[problem_IBPProblem,integral_FamilyIntegral,
     If[!FreeQ[shift,Alternatives@@loops],Continue[]];
     rules=Thread[loops->(Together/@LinearSolve[matrix,loops-shift])];
     If[AllTrue[rules,First[#]===Last[#]&],Continue[]];
-    changed=IBPProblem[problem[[1]],Join[data,<|
+    changed=<|"ProblemID"->problem[[1]],"Specification"->Join[data,<|
       "Propagators"->(Expand/@(data["Propagators"]/.rules)),
-      "CutEnergyMomenta"->(Expand/@(data["CutEnergyMomenta"]/.rules))|>]];
+      "CutEnergyMomenta"->(Expand/@(data["CutEnergyMomenta"]/.rules))|>]|>;
     chart=ibpGramCutCoordinateChart[changed,integral,assumptions];
     If[FailureQ[chart],Return[chart,Module]];
     If[AssociationQ[chart],
@@ -61,7 +61,7 @@ ibpGramScalarPolynomial[expression_,momenta_List,pairs_List,coordinates_List,
   Expand[Total[terms]]
 ];
 
-ibpGramCutCoordinateChart[problem_IBPProblem,integral_FamilyIntegral,
+ibpGramCutCoordinateChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],
     assumptions_:True] := Module[
   {data=problem[[2]],loops,external,momenta,L,externalCount,m,pairs,u,polynomials,
    cut,physical,energy,powers,rows,constants,pivots,free,z,solution,rules,

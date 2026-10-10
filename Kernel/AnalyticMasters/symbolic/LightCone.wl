@@ -81,7 +81,7 @@ ibpLightConeFormSign[form_Association, gram_, assumptions_] := Module[
 ];
 
 (* Frame data common to all sectors, or None. *)
-ibpLightConeFrame[problem_IBPProblem, integral_FamilyIntegral, choice_Integer : 1] := Module[
+ibpLightConeFrame[problem_?(RecordQ["IBPProblem"]), integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])], choice_Integer : 1] := Module[
   {data = problem[[2]], powers, cut, active, loops, external, products, dot, energy, quadratic,
    linearIndices, linear, nullCuts, otherCuts, nb, n, alpha, transverseGram, basis, transverse,
    nComponents, vectors, cutMatrix, shifts, subsets, chosen, dependent, inverse, aSymbols,
@@ -362,7 +362,7 @@ ibpLightConeSector[frame_Association, orientation_Integer, alphaSign_Integer, co
    the full joint boundary gives projection deltas and a normalized power cone. *)
 ClearAll[ibpLightConeNullProjectionCutChart,ibpLightConeNullProjectionCutInput];
 
-ibpLightConeNullProjectionCutChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpLightConeNullProjectionCutChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],powers,cut,energy,physical,loops,external,matrix,shifts,q,replacement,
    propagators,scalar,dot,scales,linear={},mixed={},p,coefficients,constant,position,direction,
    null,transverse,n,pivot,nullMatrix,b,cross,s,contacts,normalization,conditions,i},

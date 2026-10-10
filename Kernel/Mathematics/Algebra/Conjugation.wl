@@ -3,8 +3,8 @@
    Tensor entries may be a target ID or an association with TensorID,
    IndexPermutation, ArgumentPermutation and ReverseListArguments. Permutations
    act after recursive conjugation. Missing declarations fail explicitly.
-   Momentum maps are IRMomentumMap["Identity"] or IRMomentumMap[association]
-   with exact, explicitly declared momentum images. *)
+   Momentum maps contain MomentumMapping -> "Identity" or an association
+   of exact, explicitly declared momentum images. *)
 
 ClearAll[
   ConjugateAlgebraIR, conjugationFail, conjugationLookup, conjugationScalar,
@@ -33,7 +33,7 @@ conjugationValidateMap[data_Association] := Module[{categories, missing},
   If[missing =!= {}, conjugationFail["InvalidConjugationMap",
     <|"InvalidCategories" -> missing|>]];
   If[! MatchQ[Lookup[data, "MomentumMap", None],
-      IRMomentumMap["Identity"] | IRMomentumMap[_Association]],
+      (KeyValuePattern[{"MomentumMapping" -> "Identity"}]?(RecordQ["MomentumMap"])) | (KeyValuePattern[{"MomentumMapping" -> _Association}]?(RecordQ["MomentumMap"]))],
     conjugationFail["InvalidConjugationMomentumMap",
       <|"MomentumMap" -> Lookup[data, "MomentumMap", None]|>]
   ];
@@ -49,9 +49,9 @@ conjugationScalar[value_, data_Association] := Module[{table = data["Scalars"]},
   Which[
     KeyExistsQ[table, value], table[value],
     NumberQ[value], Conjugate[value],
-    Head[value] === Conjugate, First[value],
+    Head[value] === Conjugate, FirstArgument[value],
     Head[value] === Power,
-      If[! IntegerQ[value[[2]]] && ! conjugationBranchSafeBaseQ[value[[1]]],
+      If[! IntegerQ[ObjectPart[value, 2]] && ! conjugationBranchSafeBaseQ[ObjectPart[value, 1]],
         conjugationFail["BranchSensitiveScalarPowerConjugation",
           <|"Power" -> HoldForm[value]|>]];
       Map[conjugationScalar[#, data] &, value],
@@ -63,14 +63,14 @@ conjugationScalar[value_, data_Association] := Module[{table = data["Scalars"]},
 
 conjugationMomentum[momentum_, data_Association] := Module[{map, image},
   map = data["MomentumMap"];
-  image = If[map === IRMomentumMap["Identity"], momentum,
-    If[! KeyExistsQ[map[[1]], momentum],
+  image = If[map === <|"MomentumMapping" -> "Identity"|>, momentum,
+    If[! KeyExistsQ[ObjectPart[map, 1], momentum],
       conjugationFail["UndeclaredMomentumConjugation",
         <|"Momentum" -> momentum|>]];
-    map[[1]][momentum]
+    ObjectPart[map, 1][momentum]
   ];
-  image /. IRMomentum[label_, space_IRAlgebraSpace] :>
-    IRMomentum[label, conjugationLookup[data, "AlgebraSpaces", space]]
+  image /. (KeyValuePattern[{"VectorLabel" -> label_, "VectorSpace" -> space_?(RecordQ["AlgebraSpace"])}]?(RecordQ["Momentum"])) :>
+    <|"VectorLabel" -> label, "VectorSpace" -> conjugationLookup[data, "AlgebraSpaces", space]|>
 ];
 
 (* Association keys describe semantics. IDs, ordering labels and backend maps
@@ -80,17 +80,17 @@ conjugationMetadataValue[key_, value_, data_Association] := Which[
     conjugationLookup[data, "Fields", value],
   key === "Representation", conjugationLookup[data, "Representations", value],
   MemberQ[{"Space", "TensorSpace", "DiracSpace", "VectorSpace",
-      "RepresentationSpace", "AdjointSpace", "MomentumSpace"}, key],
+      "RepresentationSpace", "AdjointSpace", "MomentumSpace", "AlgebraSpace"}, key],
     conjugationLookup[data, "AlgebraSpaces", value],
   key === "Variance", conjugationLookup[data, "Variances", value],
   key === "Orientation", conjugationLookup[data, "Orientations", value],
   MemberQ[{"Definition", "Expression", "Kernel", "Indices", "IndexBindings",
       "OpenIndices", "Slots", "RaySlots", "PolePrescription", "Momentum"}, key],
     conjugationIR[value, data],
-  AssociationQ[value], conjugationMetadata[value, data],
-  MatchQ[value, _IRIndex | _IRIndexBinding | _IRAlgebraSpace | _IRMomentum |
-      _IRExternalVector | _IRScalar | _IRPolePrescription],
+  MatchQ[value, (_?(RecordQ["Index"])) | (_?(RecordQ["IndexBinding"])) | (_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Momentum"])) |
+      (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["Scalar"])) | (_?(RecordQ["PolePrescription"]))],
     conjugationIR[value, data],
+  AssociationQ[value], conjugationMetadata[value, data],
   True, value
 ];
 
@@ -103,11 +103,11 @@ conjugationPermutation[values_List, permutation_, field_String, tensorID_] := (
       <|"TensorID" -> tensorID, "Field" -> field,
         "Permutation" -> permutation, "Length" -> Length[values]|>]
   ];
-  values[[permutation]]
+  ObjectPart[values, permutation]
 );
 
 conjugationTensor[
-  IRTensor[id_, indices_List, arguments_List, properties_Association],
+  (KeyValuePattern[{"Tensor" -> id_, "Indices" -> indices_List, "Arguments" -> arguments_List, "Properties" -> properties_Association}]?(RecordQ["Tensor"])),
   data_Association
 ] := Module[{entry, specification, target, newIndices, newArguments, reversed},
   entry = conjugationLookup[data, "Tensors", id];
@@ -126,27 +126,25 @@ conjugationTensor[
   reversed = Lookup[specification, "ReverseListArguments", {}];
   If[! ListQ[reversed] || ! DuplicateFreeQ[reversed] ||
       ! AllTrue[reversed, IntegerQ[#] && 1 <= # <= Length[newArguments] &&
-        ListQ[newArguments[[#]]] &],
+        ListQ[ObjectPart[newArguments, #]] &],
     conjugationFail["InvalidTensorConjugationListReversal",
       <|"TensorID" -> id, "Positions" -> reversed|>]];
-  Do[newArguments[[position]] = Reverse[newArguments[[position]]],
+  Do[ObjectPart[newArguments, position] = Reverse[ObjectPart[newArguments, position]],
     {position, reversed}];
-  IRTensor[target, newIndices, newArguments,
-    conjugationMetadata[properties, data]]
+  <|"Tensor" -> target, "Indices" -> newIndices, "Arguments" -> newArguments, "Properties" -> conjugationMetadata[properties, data]|>
 ];
 
-conjugationIR[IRScalar[value_], data_Association] :=
-  IRScalar[conjugationScalar[value, data]];
-conjugationIR[space_IRAlgebraSpace, data_Association] :=
+conjugationIR[(value_?ordinaryCoefficientQ), data_Association] :=
+  (conjugationScalar[value, data]);
+conjugationIR[space_?(RecordQ["AlgebraSpace"]), data_Association] :=
   conjugationLookup[data, "AlgebraSpaces", space];
-conjugationIR[IRIndex[id_, space_, variance_, owner_], data_Association] :=
-  IRIndex[id, conjugationLookup[data, "IndexSpaces", space],
-    conjugationLookup[data, "Variances", variance], owner];
-conjugationIR[IRPolePrescription[sign_], data_Association] :=
-  IRPolePrescription[conjugationLookup[data, "PolePrescriptions", sign]];
-conjugationIR[momentum_IRMomentum, data_Association] :=
+conjugationIR[(KeyValuePattern[{"IndexLabel" -> id_, "IndexSpace" -> space_, "Variance" -> variance_, "Scope" -> owner_}]?(RecordQ["Index"])), data_Association] :=
+  <|"IndexLabel" -> id, "IndexSpace" -> conjugationLookup[data, "IndexSpaces", space], "Variance" -> conjugationLookup[data, "Variances", variance], "Scope" -> owner|>;
+conjugationIR[(KeyValuePattern[{"BoundarySign" -> sign_}]?(RecordQ["PolePrescription"])), data_Association] :=
+  <|"BoundarySign" -> conjugationLookup[data, "PolePrescriptions", sign]|>;
+conjugationIR[momentum_?(RecordQ["Momentum"]), data_Association] :=
   conjugationMomentum[momentum, data];
-conjugationIR[momentum_IRRayMomentum, data_Association] := Module[{sign, image},
+conjugationIR[momentum_?(RecordQ["RayMomentum"]), data_Association] := Module[{sign, image},
   (* A model may conjugate all-incoming Fourier-space rules. Their formal ray
      variables reverse under conjugation; already routed real momenta do not.
      This distinction is explicit in the map, never inferred from a field. *)
@@ -154,27 +152,24 @@ conjugationIR[momentum_IRRayMomentum, data_Association] := Module[{sign, image},
   If[! MemberQ[{-1, 1}, sign],
     conjugationFail["InvalidRayMomentumConjugationSign", <|"Sign" -> sign|>]];
   image = conjugationMomentum[momentum, data];
-  If[sign === 1, image, IRProduct[{IRScalar[-1], image}]]
+  If[sign === 1, image, Inactive[Apply][Times, {(-1), image}]]
 ];
-conjugationIR[IRExternalVector[id_, space_, properties_Association], data_Association] :=
-  IRExternalVector[id, conjugationLookup[data, "AlgebraSpaces", space],
-    conjugationMetadata[properties, data]];
-conjugationIR[IRField[id_], data_Association] :=
-  IRField[conjugationLookup[data, "Fields", id]];
-conjugationIR[IRRepresentation[id_], data_Association] :=
-  IRRepresentation[conjugationLookup[data, "Representations", id]];
-conjugationIR[IRSum[terms_List], data_Association] :=
-  canonicalizeIR[IRSum[conjugationIR[#, data] & /@ terms]];
-conjugationIR[IRProduct[factors_List], data_Association] :=
-  canonicalizeIR[IRProduct[conjugationIR[#, data] & /@ factors]];
-conjugationIR[IRNCProduct[space_, factors_List], data_Association] :=
-  IRNCProduct[conjugationLookup[data, "AlgebraSpaces", space],
-    Reverse[conjugationIR[#, data] & /@ factors]];
-conjugationIR[IRTrace[space_, expression_], data_Association] :=
-  IRTrace[conjugationLookup[data, "AlgebraSpaces", space],
-    conjugationIR[expression, data]];
+conjugationIR[(KeyValuePattern[{"ExternalVector" -> id_, "VectorSpace" -> space_, "Declaration" -> properties_Association}]?(RecordQ["ExternalVector"])), data_Association] :=
+  <|"ExternalVector" -> id, "VectorSpace" -> conjugationLookup[data, "AlgebraSpaces", space], "Declaration" -> conjugationMetadata[properties, data]|>;
+conjugationIR[(KeyValuePattern[{"Field" -> id_}]?(RecordQ["FieldReference"])), data_Association] :=
+  <|"Field" -> conjugationLookup[data, "Fields", id]|>;
+conjugationIR[(KeyValuePattern[{"Representation" -> id_}]?(RecordQ["Representation"])), data_Association] :=
+  <|"Representation" -> conjugationLookup[data, "Representations", id]|>;
+conjugationIR[Inactive[Total][terms_List], data_Association] :=
+  canonicalizeIR[Inactive[Total][conjugationIR[#, data] & /@ terms]];
+conjugationIR[Inactive[Apply][Times, factors_List], data_Association] :=
+  canonicalizeIR[Inactive[Apply][Times, conjugationIR[#, data] & /@ factors]];
+conjugationIR[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"])), data_Association] :=
+  <|"AlgebraSpace" -> conjugationLookup[data, "AlgebraSpaces", space], "OrderedFactors" -> Reverse[conjugationIR[#, data] & /@ factors]|>;
+conjugationIR[(KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> expression_}]?(RecordQ["Trace"])), data_Association] :=
+  <|"TraceSpace" -> conjugationLookup[data, "AlgebraSpaces", space], "Trace" -> conjugationIR[expression, data]|>;
 conjugationIR[
-  IRMatrixElement[space_, indices_List, expression_],
+  (KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> indices_List, "Matrix" -> expression_}]?(RecordQ["MatrixElement"])),
   data_Association
 ] := Module[{mappedIndices},
   If[Length[indices] =!= 2,
@@ -184,47 +179,48 @@ conjugationIR[
     ]
   ];
   mappedIndices = conjugationIR[indices, data];
-  IRMatrixElement[
-    conjugationLookup[data, "AlgebraSpaces", space],
-    Reverse[mappedIndices],
-    conjugationIR[expression, data]
-  ]
+  <|"MatrixSpace" -> conjugationLookup[data, "AlgebraSpaces", space], "Indices" -> Reverse[mappedIndices], "Matrix" -> conjugationIR[expression, data]|>
 ];
-conjugationIR[IRPower[base_, exponent_], data_Association] := Module[
-  {value = Replace[exponent, IRScalar[n_] :> n]},
+conjugationIR[Inactive[Power][base_, exponent_], data_Association] := Module[
+  {value = Replace[exponent, (n_?ordinaryCoefficientQ) :> n]},
   If[! IntegerQ[value] &&
-      ! MatchQ[base, IRScalar[n_ /; conjugationBranchSafeBaseQ[n]]],
+      ! MatchQ[base, ((n_ /; conjugationBranchSafeBaseQ[n])?ordinaryCoefficientQ)],
     conjugationFail["BranchSensitiveIRPowerConjugation",
       <|"Base" -> HoldForm[base], "Exponent" -> HoldForm[exponent]|>]];
-  IRPower[conjugationIR[base, data],
-    If[MatchQ[exponent, _IRScalar], conjugationIR[exponent, data],
+  Inactive[Power][conjugationIR[base, data], If[MatchQ[exponent, (_?(RecordQ["Scalar"]))], conjugationIR[exponent, data],
       conjugationScalar[exponent, data]]]
 ];
-conjugationIR[IRLog[argument_], data_Association] := (
-  If[! MatchQ[argument, IRScalar[n_ /; conjugationBranchSafeBaseQ[n]]],
+conjugationIR[Inactive[Log][argument_], data_Association] := (
+  If[! MatchQ[argument, ((n_ /; conjugationBranchSafeBaseQ[n])?ordinaryCoefficientQ)],
     conjugationFail["BranchSensitiveIRLogConjugation",
       <|"Argument" -> HoldForm[argument]|>]];
-  IRLog[conjugationIR[argument, data]]
+  Inactive[Log][conjugationIR[argument, data]]
 );
-conjugationIR[tensor_IRTensor, data_Association] := conjugationTensor[tensor, data];
-conjugationIR[expression_Association, data_Association] :=
-  conjugationMetadata[expression, data];
+conjugationIR[tensor_?(RecordQ["Tensor"]), data_Association] := conjugationTensor[tensor, data];
+(* A record whose values are all algebra is conjugated value by value; any
+   other association is metadata. *)
+conjugationIR[expression_Association, data_Association] := Switch[ExpressionForm[expression],
+  "BoundExpression" | "IndexBinding" | "PositiveEnergyTheta" | "OnShellDelta" |
+    "PositionDifference" | "ScalarProduct" | "PropagatorDenominator" |
+    "ScalarPropagatorDenominator", Map[conjugationIR[#,data]&,expression],
+  "CutPhaseSpaceFactor", <|"PrescriptionID" -> expression["PrescriptionID"],
+    "Factor" -> conjugationIR[expression["Factor"],data]|>,
+  "IntegrationVariable", <|"Variable" -> conjugationIR[expression["Variable"],data],
+    "VariableSpace" -> conjugationIR[expression["VariableSpace"],data], "Domain" -> expression["Domain"]|>,
+  _, conjugationMetadata[expression,data]];
 conjugationIR[expression_List, data_Association] :=
   conjugationIR[#, data] & /@ expression;
 conjugationIR[expression_?AtomQ, _Association] := expression;
 conjugationIR[expression_, data_Association] /; MemberQ[
-  {IRBoundExpression, IRIndexBinding, IRScalarProduct,
-    IRPropagatorDenominator, IRScalarPropagatorDenominator, IRAbs, IRExp,
-    IRBesselJ, IRBesselK, IRGamma,
-    IRDelta, IRTheta, IRPositiveEnergyTheta, IROnShellDelta,
-    IRPositionDifference,
-    IRCutPhaseSpaceFactor, IRIntegrationVariable}, Head[expression]
-] := Map[conjugationIR[#, data] &, expression];
+  {"BoundExpression", "IndexBinding", "Abs", "Exp", "BesselJ", "BesselK", "Gamma",
+    "Delta", "Theta", "PositiveEnergyTheta", "OnShellDelta", "PositionDifference",
+    "CutPhaseSpaceFactor", "IntegrationVariable"}, ExpressionForm[expression]
+] := algebraMapChildren[conjugationIR[#,data]&,expression];
 conjugationIR[expression_, _Association] :=
   conjugationFail["UnsupportedAlgebraConjugation",
     <|"Expression" -> expression, "Head" -> Head[expression]|>];
 
-ConjugateAlgebraIR[expression_, IRConjugationMap[_, data_Association]] := Catch[
+ConjugateAlgebraIR[expression_, (KeyValuePattern[{"MapID" -> _, "Conjugation" -> data_Association}]?(RecordQ["ConjugationMap"]))] := Catch[
   conjugationValidateMap[data];
   If[! FreeQ[expression, _Failure | $Failed],
     conjugationFail["InvalidConjugationExpression", <|"Expression" -> expression|>]];

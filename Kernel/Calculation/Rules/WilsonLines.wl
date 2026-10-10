@@ -12,23 +12,13 @@ WilsonEmissionLorentzIndex[
   lineID_,
   emission_,
   lorentzSpace_
-] := IRIndex[
-  {lineID, "EmissionLorentz", emission},
-  lorentzSpace,
-  "Up",
-  IRLocalIndexOwner[{"WilsonEmission", lineID, emission}]
-];
+] := <|"IndexLabel" -> {lineID, "EmissionLorentz", emission}, "IndexSpace" -> lorentzSpace, "Variance" -> "Up", "Scope" -> <|"LocalScope" -> {"WilsonEmission", lineID, emission}|>|>;
 
 WilsonEmissionAdjointIndex[
   lineID_,
   emission_,
   adjointSpace_
-] := IRIndex[
-  {lineID, "EmissionAdjoint", emission},
-  adjointSpace,
-  "Up",
-  IRLocalIndexOwner[{"WilsonEmission", lineID, emission}]
-];
+] := <|"IndexLabel" -> {lineID, "EmissionAdjoint", emission}, "IndexSpace" -> adjointSpace, "Variance" -> "Up", "Scope" -> <|"LocalScope" -> {"WilsonEmission", lineID, emission}|>|>;
 
 Options[BuildFundamentalWilsonEmissionKernel] = {"GeneratorOrdering" -> "Forward"};
 
@@ -48,83 +38,49 @@ BuildFundamentalWilsonEmissionKernel[
     Return[Failure["InvalidWilsonGeneratorOrdering", <|"Ordering" -> ordering|>]]];
   emissionIndex = {lineID, "EmissionIndex"};
   cumulativeIndex = {lineID, "CumulativeIndex"};
-  IRProduct[{
-    IRPower[IRScalar[couplingSign], multiplicity],
-    IRTensor[
-      "OrderedFundamentalGenerators",
-      {
+  Inactive[Apply][Times, {
+    Inactive[Power][(couplingSign), multiplicity],
+    <|"Tensor" -> "OrderedFundamentalGenerators", "Indices" -> {
         WilsonEndpointIndex[lineID, flow, "Left"],
         WilsonEndpointIndex[lineID, flow, "Right"]
-      },
-      {
-        EmissionList[
-          emissionIndex,
-          {1, multiplicity},
-          WilsonEmissionAdjointIndex[
+      }, "Arguments" -> {
+        <|"ListIndex" -> emissionIndex, "IndexRange" -> {1, multiplicity}, "Body" -> WilsonEmissionAdjointIndex[
             lineID,
-            If[ordering === "Forward", EmissionIndex[emissionIndex],
-              multiplicity + 1 - EmissionIndex[emissionIndex]],
+            If[ordering === "Forward", Indexed[Indices`i, {emissionIndex}],
+              multiplicity + 1 - Indexed[Indices`i, {emissionIndex}]],
             adjointSpace
-          ]
-        ]
-      },
-      <|
+          ]|>
+      }, "Properties" -> <|
         "AlgebraRole" -> "LieGeneratorChain",
         "AlgebraSpace" -> flow["Space"],
         "AdjointSpace" -> adjointSpace,
         "MatrixSlots" -> {1, 2},
         "GeneratorIndicesArgument" -> 1
-      |>
-    ],
-    EmissionProduct[
-      emissionIndex,
-      {1, multiplicity},
-      IRTensor[
-        "WilsonDirectionVector",
-        {
+      |>|>,
+    <|"ProductIndex" -> emissionIndex, "IndexRange" -> {1, multiplicity}, "Body" -> <|"Tensor" -> "WilsonDirectionVector", "Indices" -> {
           WilsonEmissionLorentzIndex[
             lineID,
-            EmissionIndex[emissionIndex],
+            Indexed[Indices`i, {emissionIndex}],
             lorentzSpace
           ]
-        },
-        {direction},
-        <|"AlgebraRole" -> "VectorComponent",
-          "TensorSpace" -> lorentzSpace|>
-      ]
-    ],
-    EmissionProduct[
-      emissionIndex,
-      {1, multiplicity},
-      IRPower[
-        IRTensor[
-          "EikonalLinearDenominator",
-          {},
-          {
+        }, "Arguments" -> {direction}, "Properties" -> <|"AlgebraRole" -> "VectorComponent",
+          "TensorSpace" -> lorentzSpace|>|>|>,
+    <|"ProductIndex" -> emissionIndex, "IndexRange" -> {1, multiplicity}, "Body" -> Inactive[Power][<|"Tensor" -> "EikonalLinearDenominator", "Indices" -> {}, "Arguments" -> {
             direction,
-            EmissionSum[
-              cumulativeIndex,
-              {1, EmissionIndex[emissionIndex]},
-              IRRayMomentum[{
+            <|"SumIndex" -> cumulativeIndex, "IndexRange" -> {1, Indexed[Indices`i, {emissionIndex}]}, "Body" -> <|"Ray" -> {
                 lineID,
                 "GaugeEmission",
-                EmissionIndex[cumulativeIndex]
-              }]
-            ],
-            IRPolePrescription[poleSign]
-          },
-          <|
+                Indexed[Indices`i, {cumulativeIndex}]
+              }|>|>,
+            <|"BoundarySign" -> poleSign|>
+          }, "Properties" -> <|
             "AlgebraRole" -> "LinearDenominator",
             "TensorSpace" -> lorentzSpace,
             (* With exp(-delta s) on each ordered emission, changing to
                positive path gaps gives j delta on the j-emission sum.
                The coefficient is irrelevant away from a pole, but must be
                retained when a routed cumulative momentum vanishes. *)
-            "BoundaryWidthWeight" -> EmissionIndex[emissionIndex]
-          |>
-        ],
-        -1
-      ]
-    ]
+            "BoundaryWidthWeight" -> Indexed[Indices`i, {emissionIndex}]
+          |>|>, -1]|>
   }]
 ];

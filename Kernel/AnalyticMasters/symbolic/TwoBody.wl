@@ -20,7 +20,7 @@ ibpTwoBodyShape[data_Association] := Module[{cut,energy,loop,scales},
     {energy[[cut]],data["Propagators"][[cut]],scales}]
 ];
 
-ibpTwoBodyChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpTwoBodyChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],loop,external,cut,energy,powers,k,coefficient,offset,
    replacement,propagators,total,s,scalar,dot,cutScales,prefactor,active,
    constant,direction,diagonal,remainder,center,factors={},gramMatrix,

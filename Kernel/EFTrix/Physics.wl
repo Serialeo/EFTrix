@@ -1,0 +1,47 @@
+BeginPackage["EFTrix`Physics`", {"EFTrix`"}];
+
+ReferenceModel::usage = "ReferenceModel declares gauge fields, momentum-mode scalings, interactions, geometry and prescriptions.";
+WithCutPolarizationReference::usage = "WithCutPolarizationReference[model, reference] rebuilds all physical gluon cut-state projectors from a single explicit reference vector, preserving their support and regulator factors and leaving internal propagators unchanged. The reference must be nonsingular on the chosen cut domain.";
+PhysicalCutScheme::usage = "PhysicalCutScheme[id,ruleIDs] declares a physical cut scheme over the given cut rules: Lorentz momentum space, connected branches, amputated massless cut legs (unit LSZ residue in dimensional regularization), and vanishing scaleless virtual subgraphs attached to a single source point.";
+SemiInfiniteWilsonEmissionRule::usage = "SemiInfiniteWilsonEmissionRule[id,line,field,direction,path,adjoint] derives the eikonal signs and generator ordering of W=P exp[-i g0 Integral v.A] on Future (0,Infinity) or Past (-Infinity,0). adjoint must be True or False. Fourier convention is exp(-ip.x).";
+LorentzSpace::usage = "LorentzSpace declares the D-dimensional symmetric Lorentz bilinear form, signature and null basis products.";
+TransverseSpace::usage = "TransverseSpace declares the bilinear form orthogonal to the two null basis directions.";
+ColorFundamentalSpace::usage = "ColorFundamentalSpace declares the fundamental color representation and its invariants.";
+ColorAdjointSpace::usage = "ColorAdjointSpace declares the adjoint color representation and its invariants.";
+DiracSpace::usage = "DiracSpace declares the Clifford algebra over the Lorentz space.";
+ColorCount::usage = "ColorCount is the symbolic fundamental color dimension.";
+FundamentalCasimir::usage = "FundamentalCasimir is the symbolic fundamental quadratic Casimir.";
+NVector::usage = "NVector is the n null basis direction.";
+NBarVector::usage = "NBarVector is the nbar null basis direction.";
+LightConeBasis::usage = "LightConeBasis declares the model light-cone geometry and positive-energy projection directions independently of power counting.";
+ModePowerCounting::usage = "ModePowerCounting explicitly declares momentum-component scaling, field modes and zero-bin overlaps.";
+SpacetimeDimension::usage = "SpacetimeDimension is the symbolic spacetime dimension, presented as D.";
+StrongCoupling::usage = "StrongCoupling is the symbolic bare strong coupling used by interaction-order metadata.";
+QuarkElectricCharge::usage = "QuarkElectricCharge is the symbolic electric charge of the reference quark flavor.";
+QuarkFlavorCharge::usage = "QuarkFlavorCharge is the symbolic additive flavor charge of the reference quark.";
+RapidityScale::usage = "RapidityScale is the symbolic rapidity-regulator scale.";
+AnalyticExponent::usage = "AnalyticExponent is the symbolic analytic rapidity-regulator exponent.";
+BecherBellAnalyticPrescription::usage = "BecherBellAnalyticPrescription declares the Becher-Bell analytic rapidity prescription.";
+BecherBellAnalyticBinding::usage = "BecherBellAnalyticBinding binds the analytic rapidity prescription to its scale and exponent.";
+Begin["`Private`"];
+
+$physicsDirectory = FileNameJoin[{
+  DirectoryName[DirectoryName[$InputFileName]],
+  "Physics"
+}];
+
+Scan[
+  Get[FileNameJoin[{$physicsDirectory, #}]] &,
+  {
+    "Declarations.wl",
+    "Tensors.wl",
+    "RapidityRegulator.wl",
+    "Interactions.wl",
+    "Operators.wl",
+    "Cuts.wl",
+    "Model.wl"
+  }
+];
+
+End[];
+EndPackage[];

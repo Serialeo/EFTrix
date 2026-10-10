@@ -2,7 +2,7 @@
    invariants. No tensor ID, model name or graph identity participates. *)
 
 ClearAll[
-  ReduceColorAlgebraIR, colorTensorQ, colorGeneratorData, colorGeneratorTensor,
+  colorTensorQ, colorGeneratorData, colorGeneratorTensor,
   colorExpandGeneratorChain, colorValidateTensor, colorReducePrepared,
   colorPrepareExpression, colorIdentityStep,
   colorGeneratorPairStep, colorStructureConstantPairStep,
@@ -11,7 +11,7 @@ ClearAll[
   colorReduceMonomial, colorReduceExpression
 ];
 
-colorTensorQ[t_IRTensor] := Module[{role = algebraTensorRole[t], space},
+colorTensorQ[t_?(RecordQ["Tensor"])] := Module[{role = algebraTensorRole[t], space},
   If[! MemberQ[{"IdentityTensor", "LieGenerator", "LieGeneratorChain",
       "StructureConstant"}, role], Return[False]];
   space = algebraTensorSpace[t];
@@ -21,71 +21,68 @@ colorTensorQ[t_IRTensor] := Module[{role = algebraTensorRole[t], space},
 ];
 colorTensorQ[_] := False;
 
-colorGeneratorData[t_IRTensor] := Module[{data, indices, slots, adjointSlot, space, adjointSpace},
-  data = t[[4]]; indices = t[[2]];
+colorGeneratorData[t_?(RecordQ["Tensor"])] := Module[{data, indices, slots, adjointSlot, space, adjointSpace},
+  data = ObjectPart[t, 4]; indices = ObjectPart[t, 2];
   slots = Lookup[data, "MatrixSlots", None];
   adjointSlot = Lookup[data, "GeneratorSlot", None];
   space = algebraTensorSpace[t];
   adjointSpace = Lookup[data, "AdjointSpace", None];
   If[! MatchQ[slots, {_Integer, _Integer}] || ! IntegerQ[adjointSlot] ||
       Sort[Join[slots, {adjointSlot}]] =!= {1, 2, 3} ||
-      ! MatchQ[indices, {_IRIndex, _IRIndex, _IRIndex}] ||
+      ! MatchQ[indices, {(_?(RecordQ["Index"])), (_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
       algebraSpaceKind[space] =!= "LieColor" ||
       algebraSpaceKind[adjointSpace] =!= "LieColor",
     algebraFail["InvalidLieGenerator", <|"Tensor" -> t|>]];
-  If[! AllTrue[indices[[slots]], SameQ[#[[2]], space] &] ||
-      ! SameQ[indices[[adjointSlot, 2]], adjointSpace],
+  If[! AllTrue[ObjectPart[indices, slots], SameQ[ObjectPart[#, 2], space] &] ||
+      ! SameQ[ObjectPart[indices, adjointSlot, 2], adjointSpace],
     algebraFail["LieGeneratorIndexSpaceMismatch", <|"Tensor" -> t|>]];
   <|"Space" -> space, "AdjointSpace" -> adjointSpace,
-    "Adjoint" -> indices[[adjointSlot]],
-    "Left" -> indices[[slots[[1]]]], "Right" -> indices[[slots[[2]]]]|>
+    "Adjoint" -> ObjectPart[indices, adjointSlot],
+    "Left" -> ObjectPart[indices, ObjectPart[slots, 1]], "Right" -> ObjectPart[indices, ObjectPart[slots, 2]]|>
 ];
 
-colorGeneratorTensor[space_, adjointSpace_, adjoint_, left_, right_] := IRTensor[
-  "LieGenerator", {adjoint, left, right}, {},
-  <|"AlgebraRole" -> "LieGenerator", "AlgebraSpace" -> space,
-    "AdjointSpace" -> adjointSpace, "GeneratorSlot" -> 1, "MatrixSlots" -> {2, 3}|>
-];
+colorGeneratorTensor[space_, adjointSpace_, adjoint_, left_, right_] := <|"Tensor" -> "LieGenerator", "Indices" -> {adjoint, left, right}, "Arguments" -> {}, "Properties" -> <|"AlgebraRole" -> "LieGenerator", "AlgebraSpace" -> space,
+    "AdjointSpace" -> adjointSpace, "GeneratorSlot" -> 1, "MatrixSlots" -> {2, 3}|>|>;
 
-colorExpandGeneratorChain[t_IRTensor] := Module[
+colorExpandGeneratorChain[t_?(RecordQ["Tensor"])] := Module[
   {data, space, adjointSpace, slots, argument, generators, ends, innerUp, innerDown, owner, count},
-  data = t[[4]]; space = algebraTensorSpace[t];
+  data = ObjectPart[t, 4]; space = algebraTensorSpace[t];
   adjointSpace = Lookup[data, "AdjointSpace", None];
   slots = Lookup[data, "MatrixSlots", None];
   argument = Lookup[data, "GeneratorIndicesArgument", None];
   If[! MatchQ[slots, {_Integer, _Integer}] || Sort[slots] =!= {1, 2} ||
-      ! MatchQ[t[[2]], {_IRIndex, _IRIndex}] || ! IntegerQ[argument] ||
-      ! TrueQ[1 <= argument <= Length[t[[3]]]] ||
+      ! MatchQ[ObjectPart[t, 2], {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] || ! IntegerQ[argument] ||
+      ! TrueQ[1 <= argument <= Length[ObjectPart[t, 3]]] ||
       algebraSpaceKind[adjointSpace] =!= "LieColor",
     algebraFail["InvalidLieGeneratorChain", <|"Tensor" -> t|>]];
-  generators = t[[3, argument]]; ends = t[[2, slots]];
-  If[! ListQ[generators] || ! AllTrue[generators, MatchQ[#, _IRIndex] &&
-      SameQ[#[[2]], adjointSpace] &] ||
-      ! AllTrue[ends, SameQ[#[[2]], space] &],
+  generators = ObjectPart[t, 3, argument]; ends = ObjectPart[t, 2, slots];
+  If[! ListQ[generators] || ! AllTrue[generators, MatchQ[#, (_?(RecordQ["Index"]))] &&
+      SameQ[ObjectPart[#, 2], adjointSpace] &] ||
+      ! AllTrue[ends, SameQ[ObjectPart[#, 2], space] &],
     algebraFail["LieGeneratorChainIndexSpaceMismatch", <|"Tensor" -> t|>]];
   count = Length[generators];
-  If[count === 0, Return[algebraIdentityTensor[space, ends[[1]], ends[[2]]]]];
-  owner = IRLocalIndexOwner[executionSymbol["LieChain",{}]];
-  innerUp = Table[IRIndex[position, space, "Up", owner], {position, count - 1}];
-  innerDown = innerUp /. IRIndex[id_, s_, _, o_] :> IRIndex[id, s, "Down", o];
-  IRProduct@Table[colorGeneratorTensor[space, adjointSpace, generators[[position]],
-    If[position === 1, ends[[1]], innerUp[[position - 1]]],
-    If[position === count, ends[[2]], innerDown[[position]]]], {position, count}]
+  If[count === 0, Return[algebraIdentityTensor[space, ObjectPart[ends, 1], ObjectPart[ends, 2]]]];
+  owner = <|"LocalScope" -> executionSymbol["LieChain",{}]|>;
+  innerUp = Table[<|"IndexLabel" -> position, "IndexSpace" -> space, "Variance" -> "Up", "Scope" -> owner|>, {position, count - 1}];
+  innerDown = innerUp /. (KeyValuePattern[{"IndexLabel" -> id_, "IndexSpace" -> s_, "Variance" -> _, "Scope" -> o_}]?(RecordQ["Index"])) :> <|"IndexLabel" -> id, "IndexSpace" -> s, "Variance" -> "Down", "Scope" -> o|>;
+  Inactive[Apply][Times, Table[colorGeneratorTensor[space, adjointSpace, ObjectPart[generators, position],
+    If[position === 1, ObjectPart[ends, 1], ObjectPart[innerUp, position - 1]],
+    If[position === count, ObjectPart[ends, 2], ObjectPart[innerDown, position]]], {position, count}]]
 ];
 
-colorValidateTensor[t_IRTensor] := Module[{space, slots},
+colorValidateTensor[t_?(RecordQ["Tensor"])] := Module[{space, slots},
   If[! colorTensorQ[t], Return[True]];
   space = algebraTensorSpace[t];
   Switch[algebraTensorRole[t],
     "LieGenerator", colorGeneratorData[t],
     "IdentityTensor",
-      If[! MatchQ[t[[2]], {_IRIndex, _IRIndex}] ||
-          ! AllTrue[t[[2]], SameQ[#[[2]], space] &],
+      If[! MatchQ[ObjectPart[t, 2], {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
+          ! AllTrue[ObjectPart[t, 2], SameQ[ObjectPart[#, 2], space] &],
         algebraFail["ColorIdentityIndexSpaceMismatch", <|"Tensor" -> t|>]],
     "StructureConstant",
-      slots = Lookup[t[[4]], "AlternatingSlots", None];
-      If[slots =!= {1, 2, 3} || ! MatchQ[t[[2]], {_IRIndex, _IRIndex, _IRIndex}] ||
-          ! AllTrue[t[[2]], SameQ[#[[2]], space] &],
+      slots = Lookup[ObjectPart[t, 4], "AlternatingSlots", None];
+      If[slots =!= {1, 2, 3} || ! MatchQ[ObjectPart[t, 2], {(_?(RecordQ["Index"])), (_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
+          ! AllTrue[ObjectPart[t, 2], SameQ[ObjectPart[#, 2], space] &],
         algebraFail["InvalidStructureConstant", <|"Tensor" -> t|>]],
     _, Null
   ];
@@ -93,7 +90,7 @@ colorValidateTensor[t_IRTensor] := Module[{space, slots},
 ];
 colorValidateTensor[_] := True;
 
-colorPrepareExpression[t_IRTensor] := If[
+colorPrepareExpression[t_?(RecordQ["Tensor"])] := If[
   algebraTensorRole[t] === "LieGeneratorChain",
   colorPrepareExpression[colorExpandGeneratorChain[t]],
   algebraMapChildren[colorPrepareExpression, t]
@@ -101,9 +98,9 @@ colorPrepareExpression[t_IRTensor] := If[
 colorPrepareExpression[e_] := algebraMapChildren[colorPrepareExpression, e];
 
 colorIdentityStep[factors_List] := Catch[Module[{space, next},
-  Do[If[colorTensorQ[factors[[position]]] &&
-      algebraTensorRole[factors[[position]]] === "IdentityTensor",
-    space = algebraTensorSpace[factors[[position]]];
+  Do[If[colorTensorQ[ObjectPart[factors, position]] &&
+      algebraTensorRole[ObjectPart[factors, position]] === "IdentityTensor",
+    space = algebraTensorSpace[ObjectPart[factors, position]];
     next = algebraContractTwoIndexTensor[factors, position, space,
       Lookup[algebraSpaceData[space], "Dimension", Missing["NotDeclared"]]];
     If[! SameQ[next, factors], Throw[next, colorStepTag]]], {position, Length[factors]}];
@@ -113,10 +110,10 @@ colorIdentityStep[factors_List] := Catch[Module[{space, next},
 colorGeneratorPairStep[factors_List] := Catch[Module[
   {positions, left, right, casimir, remaining},
   positions = Select[Range[Length[factors]],
-    algebraTensorRole[factors[[#]]] === "LieGenerator" &];
+    algebraTensorRole[ObjectPart[factors, #]] === "LieGenerator" &];
   Do[If[first === second, Continue[]];
-    left = colorGeneratorData[factors[[first]]];
-    right = colorGeneratorData[factors[[second]]];
+    left = colorGeneratorData[ObjectPart[factors, first]];
+    right = colorGeneratorData[ObjectPart[factors, second]];
     If[! SameQ[left["Space"], right["Space"]] ||
         ! SameQ[left["AdjointSpace"], right["AdjointSpace"]] ||
         ! algebraSameIndexQ[left["Adjoint"], right["Adjoint"]] ||
@@ -124,15 +121,15 @@ colorGeneratorPairStep[factors_List] := Catch[Module[
     If[algebraIndexCount[factors, left["Adjoint"]] =!= 2 ||
         algebraIndexCount[factors, left["Right"]] =!= 2,
       algebraFail["AmbiguousLieGeneratorContraction",
-        <|"Generators" -> factors[[{first, second}]]|>]];
+        <|"Generators" -> ObjectPart[factors, {first, second}]|>]];
     If[! algebraIndexPairQ[left["Adjoint"], right["Adjoint"]] ||
         ! algebraIndexPairQ[left["Right"], right["Left"]],
       algebraFail["LieGeneratorVarianceMismatch",
-        <|"Generators" -> factors[[{first, second}]]|>]];
+        <|"Generators" -> ObjectPart[factors, {first, second}]|>]];
     casimir = Lookup[algebraSpaceData[left["Space"]], "QuadraticCasimir", Missing["NotDeclared"]];
     If[MissingQ[casimir], algebraFail["QuadraticCasimirRequired", <|"Space" -> left["Space"]|>]];
     remaining = Delete[factors, List /@ Sort[{first, second}]];
-    Throw[Join[remaining, {If[MatchQ[casimir, _IRScalar], casimir, IRScalar[casimir]],
+    Throw[Join[remaining, {casimir,
       algebraIdentityTensor[left["Space"], left["Left"], right["Right"]]}], colorStepTag],
     {first, positions}, {second, positions}];
   factors
@@ -149,16 +146,16 @@ colorStructureConstantPairStep[factors_List] := Catch[Module[
    leftOrder, rightOrder, sign, casimir, scalar, remaining},
   positions = Select[
     Range[Length[factors]],
-    MatchQ[factors[[#]], _IRTensor] &&
-      algebraTensorRole[factors[[#]]] === "StructureConstant" &
+    MatchQ[ObjectPart[factors, #], (_?(RecordQ["Tensor"]))] &&
+      algebraTensorRole[ObjectPart[factors, #]] === "StructureConstant" &
   ];
   Do[
     If[first >= second, Continue[]];
-    left = factors[[first]];
-    right = factors[[second]];
+    left = ObjectPart[factors, first];
+    right = ObjectPart[factors, second];
     If[! SameQ[algebraTensorSpace[left], algebraTensorSpace[right]], Continue[]];
-    leftIndices = left[[2]];
-    rightIndices = right[[2]];
+    leftIndices = ObjectPart[left, 2];
+    rightIndices = ObjectPart[right, 2];
     If[Length[leftIndices] =!= 3 || Length[rightIndices] =!= 3, Continue[]];
     leftKeys = algebraIndexKey /@ leftIndices;
     rightKeys = algebraIndexKey /@ rightIndices;
@@ -205,7 +202,7 @@ colorStructureConstantPairStep[factors_List] := Catch[Module[
     rightOrder = FirstPosition[rightKeys, #, Missing["NotFound"]] & /@
       Join[sharedKeys, {algebraIndexKey[rightRemaining]}];
     If[AnyTrue[Join[leftOrder, rightOrder], MissingQ], Continue[]];
-    sign = Signature[First /@ leftOrder] Signature[First /@ rightOrder];
+    sign = Signature[FirstArgument /@ leftOrder] Signature[FirstArgument /@ rightOrder];
     casimir = Lookup[
       algebraSpaceData[algebraTensorSpace[left]],
       "QuadraticCasimir",
@@ -217,11 +214,7 @@ colorStructureConstantPairStep[factors_List] := Catch[Module[
         <|"Space" -> algebraTensorSpace[left]|>
       ]
     ];
-    scalar = If[
-      MatchQ[casimir, IRScalar[_]],
-      IRScalar[sign casimir[[1]]],
-      IRScalar[sign casimir]
-    ];
+    scalar = sign casimir;
     remaining = Delete[factors, List /@ Sort[{first, second}]];
     Throw[
       Join[
@@ -251,14 +244,14 @@ colorStructureGeneratorStep[factors_List] := Catch[Module[
   {structures, generators, tensor, keys, left, right, a, b, c, order,
    coefficient, casimir, consumed, remaining, scalar},
   structures = Select[Range[Length[factors]],
-    algebraTensorRole[factors[[#]]] === "StructureConstant" &];
+    algebraTensorRole[ObjectPart[factors, #]] === "StructureConstant" &];
   generators = Select[Range[Length[factors]],
-    algebraTensorRole[factors[[#]]] === "LieGenerator" &];
+    algebraTensorRole[ObjectPart[factors, #]] === "LieGenerator" &];
   Do[
     If[first === second, Continue[]];
-    tensor = factors[[f]]; keys = algebraIndexKey /@ tensor[[2]];
-    left = colorGeneratorData[factors[[first]]];
-    right = colorGeneratorData[factors[[second]]];
+    tensor = ObjectPart[factors, f]; keys = algebraIndexKey /@ ObjectPart[tensor, 2];
+    left = colorGeneratorData[ObjectPart[factors, first]];
+    right = colorGeneratorData[ObjectPart[factors, second]];
     If[left["Space"] =!= right["Space"] ||
         left["AdjointSpace"] =!= right["AdjointSpace"] ||
         left["AdjointSpace"] =!= algebraTensorSpace[tensor] ||
@@ -266,13 +259,13 @@ colorStructureGeneratorStep[factors_List] := Catch[Module[
     a = FirstPosition[keys, algebraIndexKey[left["Adjoint"]], None];
     b = FirstPosition[keys, algebraIndexKey[right["Adjoint"]], None];
     If[a === None || b === None || a === b, Continue[]];
-    a = First[a]; b = First[b]; c = First[Complement[Range[3], {a, b}]];
+    a = FirstArgument[a]; b = FirstArgument[b]; c = FirstArgument[Complement[Range[3], {a, b}]];
     consumed = {left["Adjoint"], right["Adjoint"], left["Right"]};
     If[! AllTrue[consumed, algebraIndexCount[factors, #] === 2 &] ||
-        ! algebraIndexPairQ[tensor[[2, a]], left["Adjoint"]] ||
-        ! algebraIndexPairQ[tensor[[2, b]], right["Adjoint"]] ||
+        ! algebraIndexPairQ[ObjectPart[tensor, 2, a], left["Adjoint"]] ||
+        ! algebraIndexPairQ[ObjectPart[tensor, 2, b], right["Adjoint"]] ||
         ! algebraIndexPairQ[left["Right"], right["Left"]],
-      algebraFail["InvalidStructureGeneratorContraction", <|"Factors" -> factors[[{f, first, second}]]|>]];
+      algebraFail["InvalidStructureGeneratorContraction", <|"Factors" -> ObjectPart[factors, {f, first, second}]|>]];
     coefficient = Lookup[algebraSpaceData[left["Space"]],
       "GeneratorCommutatorCoefficient", Missing["NotDeclared"]];
     casimir = Lookup[algebraSpaceData[left["AdjointSpace"]],
@@ -280,12 +273,12 @@ colorStructureGeneratorStep[factors_List] := Catch[Module[
     If[MissingQ[coefficient] || MissingQ[casimir],
       algebraFail["LieCommutatorAndAdjointCasimirRequired", <|"Space" -> left["Space"]|>]];
     order = Signature[{a, b, c}];
-    scalar = canonicalizeIRProduct[{IRScalar[order/2],
-      If[MatchQ[coefficient, _IRScalar], coefficient, IRScalar[coefficient]],
-      If[MatchQ[casimir, _IRScalar], casimir, IRScalar[casimir]]}];
+    scalar = canonicalizeIRProduct[{(order/2),
+      coefficient,
+      casimir}];
     remaining = Delete[factors, List /@ Sort[{f, first, second}]];
     Throw[Join[remaining, {scalar,
-      colorGeneratorTensor[left["Space"], left["AdjointSpace"], tensor[[2, c]],
+      colorGeneratorTensor[left["Space"], left["AdjointSpace"], ObjectPart[tensor, 2, c],
         left["Left"], right["Right"]]}], colorStepTag],
     {f, structures}, {first, generators}, {second, generators}];
   factors
@@ -297,12 +290,12 @@ colorStructureGeneratorStep[factors_List] := Catch[Module[
 colorGeneratorSandwichStep[factors_List] := Catch[Module[
   {positions, left, middle, right, consumed, coefficient, casimir, adjointCasimir, scalar},
   positions = Select[Range[Length[factors]],
-    algebraTensorRole[factors[[#]]] === "LieGenerator" &];
+    algebraTensorRole[ObjectPart[factors, #]] === "LieGenerator" &];
   Do[
     If[! DuplicateFreeQ[{first, second, third}], Continue[]];
-    left = colorGeneratorData[factors[[first]]];
-    middle = colorGeneratorData[factors[[second]]];
-    right = colorGeneratorData[factors[[third]]];
+    left = colorGeneratorData[ObjectPart[factors, first]];
+    middle = colorGeneratorData[ObjectPart[factors, second]];
+    right = colorGeneratorData[ObjectPart[factors, third]];
     If[Length[DeleteDuplicates[Lookup[{left, middle, right}, "Space"]]] =!= 1 ||
         Length[DeleteDuplicates[Lookup[{left, middle, right}, "AdjointSpace"]]] =!= 1 ||
         ! algebraSameIndexQ[left["Adjoint"], right["Adjoint"]] ||
@@ -313,7 +306,7 @@ colorGeneratorSandwichStep[factors_List] := Catch[Module[
         ! algebraIndexPairQ[left["Adjoint"], right["Adjoint"]] ||
         ! algebraIndexPairQ[left["Right"], middle["Left"]] ||
         ! algebraIndexPairQ[middle["Right"], right["Left"]],
-      algebraFail["InvalidLieGeneratorSandwich", <|"Generators" -> factors[[{first, second, third}]]|>]];
+      algebraFail["InvalidLieGeneratorSandwich", <|"Generators" -> ObjectPart[factors, {first, second, third}]|>]];
     coefficient = Lookup[algebraSpaceData[left["Space"]],
       "GeneratorCommutatorCoefficient", Missing["NotDeclared"]];
     casimir = Lookup[algebraSpaceData[left["Space"]], "QuadraticCasimir", Missing["NotDeclared"]];
@@ -321,8 +314,8 @@ colorGeneratorSandwichStep[factors_List] := Catch[Module[
     If[AnyTrue[{coefficient, casimir, adjointCasimir}, MissingQ],
       algebraFail["LieCommutatorAndCasimirsRequired", <|"Space" -> left["Space"]|>]];
     {coefficient, casimir, adjointCasimir} =
-      Replace[{coefficient, casimir, adjointCasimir}, IRScalar[x_] :> x, {1}];
-    scalar = IRScalar[casimir + coefficient^2 adjointCasimir/2];
+      Replace[{coefficient, casimir, adjointCasimir}, (x_?ordinaryCoefficientQ) :> x, {1}];
+    scalar = (casimir + coefficient^2 adjointCasimir/2);
     Throw[Join[Delete[factors, List /@ Sort[{first, second, third}]],
       {scalar, colorGeneratorTensor[left["Space"], left["AdjointSpace"],
         middle["Adjoint"], left["Left"], right["Right"]]}], colorStepTag],
@@ -335,11 +328,11 @@ colorGeneratorSandwichStep[factors_List] := Catch[Module[
 colorGeneratorTraceStep[factors_List] := Catch[Module[
   {positions, left, right, normalization},
   positions = Select[Range[Length[factors]],
-    algebraTensorRole[factors[[#]]] === "LieGenerator" &];
+    algebraTensorRole[ObjectPart[factors, #]] === "LieGenerator" &];
   Do[
     If[first >= second, Continue[]];
-    left = colorGeneratorData[factors[[first]]];
-    right = colorGeneratorData[factors[[second]]];
+    left = colorGeneratorData[ObjectPart[factors, first]];
+    right = colorGeneratorData[ObjectPart[factors, second]];
     If[left["Space"] =!= right["Space"] ||
         left["AdjointSpace"] =!= right["AdjointSpace"] ||
         ! algebraSameIndexQ[left["Right"], right["Left"]] ||
@@ -347,13 +340,13 @@ colorGeneratorTraceStep[factors_List] := Catch[Module[
     If[! AllTrue[{left["Right"], left["Left"]}, algebraIndexCount[factors, #] === 2 &] ||
         ! algebraIndexPairQ[left["Right"], right["Left"]] ||
         ! algebraIndexPairQ[right["Right"], left["Left"]],
-      algebraFail["InvalidLieGeneratorTrace", <|"Generators" -> factors[[{first, second}]]|>]];
+      algebraFail["InvalidLieGeneratorTrace", <|"Generators" -> ObjectPart[factors, {first, second}]|>]];
     normalization = Lookup[algebraSpaceData[left["Space"]],
       "GeneratorTraceNormalization", Missing["NotDeclared"]];
     If[MissingQ[normalization], algebraFail["LieGeneratorTraceNormalizationRequired",
       <|"Space" -> left["Space"]|>]];
     Throw[Join[Delete[factors, List /@ {first, second}],
-      {If[MatchQ[normalization, _IRScalar], normalization, IRScalar[normalization]],
+      {normalization,
        algebraIdentityTensor[left["AdjointSpace"], left["Adjoint"], right["Adjoint"]]}], colorStepTag],
     {first, positions}, {second, positions}];
   factors
@@ -362,11 +355,11 @@ colorGeneratorTraceStep[factors_List] := Catch[Module[
 colorAlgebraRelevantQ[expression_] :=
   AnyTrue[
     algebraIndices[expression],
-    algebraSpaceKind[#[[2]]] === "LieColor" &
+    algebraSpaceKind[ObjectPart[#, 2]] === "LieColor" &
   ] ||
   ! FreeQ[
     expression,
-    tensor_IRTensor /; MemberQ[
+    tensor_?(RecordQ["Tensor"]) /; MemberQ[
       {"IdentityTensor", "LieGenerator", "LieGeneratorChain", "StructureConstant"},
       algebraTensorRole[tensor]
     ]
@@ -376,15 +369,15 @@ colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator}
   current = flattenIRProductFactors[factors];
   While[True,
     repeated = Select[current, algebraTensorRole[#] === "StructureConstant" &&
-      ! DuplicateFreeQ[algebraIndexKey /@ #[[2]]] &];
-    If[repeated =!= {}, current = {IRScalar[0]}; Break[]];
+      ! DuplicateFreeQ[algebraIndexKey /@ ObjectPart[#, 2]] &];
+    If[repeated =!= {}, current = {(0)}; Break[]];
     repeated = Select[current, Function[t,
       If[algebraTensorRole[t] =!= "LieGenerator", False,
         generator = colorGeneratorData[t];
         algebraIndexPairQ[generator["Left"], generator["Right"]] &&
           TrueQ[Lookup[algebraSpaceData[generator["Space"]], "GeneratorsTraceless", False]]]
     ]];
-    If[repeated =!= {}, current = {IRScalar[0]}; Break[]];
+    If[repeated =!= {}, current = {(0)}; Break[]];
     next = colorIdentityStep[current];
     If[SameQ[next, current], next = colorStructureConstantPairStep[current]];
     If[SameQ[next, current], next = colorStructureGeneratorStep[current]];
@@ -397,14 +390,14 @@ colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator}
   canonicalizeIRProduct[current]
 ];
 
-colorReduceExpression[IRProduct[factors_List]] := canonicalizeIRSum[
+colorReduceExpression[Inactive[Apply][Times, factors_List]] := canonicalizeIRSum[
   colorReduceMonomial /@ algebraProductTermsSelective[
     flattenIRProductFactors[factors],
     colorAlgebraRelevantQ
   ]
 ];
-colorReduceExpression[IRSum[terms_List]] := canonicalizeIRSum[colorReduceExpression /@ terms];
-colorReduceExpression[t_IRTensor] := Which[
+colorReduceExpression[Inactive[Total][terms_List]] := canonicalizeIRSum[colorReduceExpression /@ terms];
+colorReduceExpression[t_?(RecordQ["Tensor"])] := Which[
   ! colorTensorQ[t], algebraMapChildren[colorReduceExpression, t],
   algebraTensorRole[t] === "LieGeneratorChain",
     colorReduceExpression[colorExpandGeneratorChain[t]],
@@ -415,9 +408,3 @@ colorReduceExpression[e_] := algebraMapChildren[colorReduceExpression, e];
 colorReducePrepared[expression_] :=
   canonicalizeIR[colorReduceExpression[colorPrepareExpression[expression]]];
 
-ReduceColorAlgebraIR[expression_] := Catch[Module[{prepared},
-  prepared=algebraCheck[resolveAlgebraIRBindings[expression]];
-  Scan[colorValidateTensor,Cases[prepared,_IRTensor,{0,Infinity}]];
-  algebraIndexSignature[prepared];
-  colorReducePrepared[prepared]
-],algebraFailureTag];

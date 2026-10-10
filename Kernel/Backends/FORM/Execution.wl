@@ -74,8 +74,7 @@ formBackendValidation[backend_] := formBackendFailure[
    an expression, graph label, previous failure or saved result. FORM measures
    MaxTermSize in native words and may enlarge dependent sorting buffers. *)
 formBackendSetup[FORMBackend[_, data_Association]] :=
-  If[KeyExistsQ[data, "MaxTermSize"],
-    "#: MaxTermSize " <> ToString[data["MaxTermSize"], InputForm] <> "\n", ""];
+  "#: MaxTermSize " <> ToString[Lookup[data, "MaxTermSize", 1000000], InputForm] <> "\n";
 
 (* Process execution and result framing *)
 (* FORM result framing and process protocol, shared by exact algebra and Clifford evaluation. *)

@@ -50,7 +50,7 @@ ibpPropagatorCoordinates[propagators_List,loops_List,externals_List,scalarRules_
 
 (* Derivatives of every propagator with respect to every invariant, in the
    propagator symbols. *)
-ibpDifferentialData[problem_IBPProblem,invariants_List] := Module[
+ibpDifferentialData[problem_?(RecordQ["IBPProblem"]),invariants_List] := Module[
   {data=problem[[2]],coordinates,operators,derivatives,external},
   coordinates=ibpPropagatorCoordinates[data["Propagators"],data["LoopMomenta"],
     data["ExternalMomenta"],data["ScalarProducts"]];
@@ -68,12 +68,12 @@ ibpDifferentialData[problem_IBPProblem,invariants_List] := Module[
 
 (* d(prod D_m^-a_m)/ds = -sum_m a_m (dD_m/ds) D_m^-1 prod D_m^-a_m, as
    {coefficient, shifted integer powers}. *)
-ibpDerivativeTerms[problem_IBPProblem,integral_FamilyIntegral,derivatives_List,symbols_List] := Module[
+ibpDerivativeTerms[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],derivatives_List,symbols_List] := Module[
   {data=problem[[2]],effective,expression,rules},
   effective=ibpIntegralEffectivePowers[integral,data];
   expression=Expand[Total[MapThread[-#1 #2/#3&,{effective,derivatives,symbols}]]];
   rules=CoefficientRules[Expand[expression Times@@symbols],symbols];
-  Select[{#[[2]],integral[[2]]-(#[[1]]-1)}&/@rules,
+  Select[{#[[2]],integral[[1,"Powers"]]-(#[[1]]-1)}&/@rules,
     And@@MapThread[#1===0 || #2>0&,{data["Cut"],#[[2]]}]&]
 ];
 
@@ -87,7 +87,7 @@ ibpDerivativeTerms[problem_IBPProblem,integral_FamilyIntegral,derivatives_List,s
    without a complete basis or derivative operator, or whose basis does not
    close, is not of this form (None); backend failures propagate. *)
 $ibpDifferentialClosureRounds=4;
-ibpFamilyDifferentialSystem[problem_IBPProblem,reduction_IBPReductionResult,invariants_List,backend_] := Module[
+ibpFamilyDifferentialSystem[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPReductionResult"]),invariants_List,backend_] := Module[
   {data=problem[[2]],requested=reduction[[2,"Masters"]],basis,differential,terms,targets,job,result,index,
    newMasters,bridge,inverse,rows,matrices,closed=False},
   basis=requested;
@@ -98,9 +98,9 @@ ibpFamilyDifferentialSystem[problem_IBPProblem,reduction_IBPReductionResult,inva
   Do[
     terms=Table[ibpDerivativeTerms[problem,m,differential["Derivatives"][[r]],differential["PropagatorSymbols"]],
       {r,Length[invariants]},{m,basis}];
-    targets=DeleteDuplicates@Join[requested,basis,FamilyIntegral[data["Family"],#[[2]]]&/@Flatten[terms,2]];
+    targets=DeleteDuplicates@Join[requested,basis,Inactive[Integrate][<|"Family"->data["Family"],"Powers"->#[[2]]|>]&/@Flatten[terms,2]];
     job=ibpCompileReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]],"Differential",round}],"-"],
-      IBPProblem[{problem[[1]],"Differential"},Append[data,"Targets"->targets]],backend];
+      <|"ProblemID"->{problem[[1]],"Differential"},"Specification"->Append[data,"Targets"->targets]|>,backend];
     If[FailureQ[job],Return[job,Module]];
     result=ibpRunReductionJob[job];
     If[FailureQ[result],Return[result,Module]];
@@ -114,7 +114,7 @@ ibpFamilyDifferentialSystem[problem_IBPProblem,reduction_IBPReductionResult,inva
   If[FailureQ[bridge] || TrueQ[Det[bridge]==0],Return[None]];
   inverse=Inverse[bridge];
   matrices=Table[
-    rows=ibpDifferentialRows[Total[#[[1]] Lookup[index,FamilyIntegral[data["Family"],#[[2]]]]&/@#]&/@terms[[r]],
+    rows=ibpDifferentialRows[Total[#[[1]] Lookup[index,Inactive[Integrate][<|"Family"->data["Family"],"Powers"->#[[2]]|>]]&/@#]&/@terms[[r]],
       newMasters];
     If[FailureQ[rows],Return[None,Module]];
     invariants[[r]]->Map[Together,rows.inverse,{2}],{r,Length[invariants]}];

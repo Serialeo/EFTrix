@@ -14,45 +14,45 @@ ClearAll[bareContinueReductions,
   bareMasterCombinationConstantQ,bareMasterCombinationValue,bareCompleteMasterReduction,
   bareReduceRound,bareCollectionSourceIDs,bareCollectionStage,bareProjectFamilies];
 
-bareMasterCombinationOutcome[outcome_IntegralReductionOutcome] := If[outcome[[2,"Kind"]]==="Value",
-  IntegralReductionOutcome[outcome[[1]],Join[KeyDrop[outcome[[2]],{"Kind","Expression"}],
-    <|"Kind"->"MasterCombination","Combination"->MasterIntegralCombination[
-      {Lookup[outcome[[2,"Sources"]],"ID"],"MasterCombination"},
-      KeyTake[outcome[[2]],{"Expression"}]]|>]],outcome];
+bareMasterCombinationOutcome[outcome_?(RecordQ["IntegralReductionOutcome"])] := If[outcome[[2,"Kind"]]==="Value",
+  <|"Method"->outcome[[1]],"Outcome"->Join[KeyDrop[outcome[[2]],{"Kind","Expression"}],
+    <|"Kind"->"MasterCombination","Combination"-><|
+      "CombinationID"->{Lookup[outcome[[2,"Sources"]],"ID"],"MasterCombination"},
+      "Combination"->KeyTake[outcome[[2]],{"Expression"}]|>|>]|>,outcome];
 
-bareMasterCombinationConstantQ[outcome_IntegralReductionOutcome] :=
+bareMasterCombinationConstantQ[outcome_?(RecordQ["IntegralReductionOutcome"])] :=
   outcome[[2,"Kind"]]==="MasterCombination" && KeyExistsQ[outcome[[2,"Combination",2]],"Expression"];
-bareMasterCombinationValue[outcome_IntegralReductionOutcome] :=
-  IntegralReductionOutcome[outcome[[1]],Join[KeyDrop[outcome[[2]],{"Kind","Combination"}],
-    outcome[[2,"Combination",2]],<|"Kind"->"Value"|>]];
+bareMasterCombinationValue[outcome_?(RecordQ["IntegralReductionOutcome"])] :=
+  <|"Method"->outcome[[1]],"Outcome"->Join[KeyDrop[outcome[[2]],{"Kind","Combination"}],
+    outcome[[2,"Combination",2]],<|"Kind"->"Value"|>]|>;
 
 (* An absent source outcome is zero. An identically zero value, constant
    combination or integrand is known at the operation that produced it and
    is not recorded, so no later stage or report carries it. *)
-bareZeroOutcomeQ[IntegralReductionOutcome[_,data_Association]] := Switch[data["Kind"],
+bareZeroOutcomeQ[outcome_?(RecordQ["IntegralReductionOutcome"])] := With[{data=outcome["Outcome"]},Switch[data["Kind"],
   "Value",data["Expression"]===0,
   "MasterCombination",Lookup[data["Combination"][[2]],"Expression",None]===0,
-  "Remainder",AssociationQ[data["Integral"]] && data["Integral"]["Expression"]===0,
-  _,False];
+  "Remainder",integralPlainQ[data["Integral"]] && data["Integral"]["Expression"]===0,
+  _,False]];
 
 (* The stage an unfinished outcome waits for: reduction of a source integral,
    evaluation of its masters, or the outer grouping of a source integral
    whose masters are evaluated (it carries their analytic domain). *)
-bareOutcomeStage[IntegralReductionOutcome[_,data_Association]] := Which[
+bareOutcomeStage[outcome_?(RecordQ["IntegralReductionOutcome"])] := With[{data=outcome["Outcome"]},Which[
   data["Kind"]==="MasterCombination" ||
-    (data["Kind"]==="Remainder" && !AssociationQ[data["Integral"]]),"Masters",
+    (data["Kind"]==="Remainder" && !integralPlainQ[data["Integral"]]),"Masters",
   data["Kind"]==="Remainder" && KeyExistsQ[data["Integral"],"AnalyticDomain"],"Outer",
   data["Kind"]==="Remainder","Reduction",
-  True,None];
+  True,None]];
 
 bareReductionResult[metadata_Association,sourceData_Association,outcomes_List,collections_List:{}] := With[
   {nonzero=Select[outcomes,!bareZeroOutcomeQ[#]&]},
-  BareIntegralReductionResult[Join[KeyDrop[metadata,"MasterCatalog"],<|
+  Join[KeyDrop[metadata,"MasterCatalog"],<|
     "IntegrationContext"->bareMathematicalContext[metadata["IntegrationContext"]],
     "SourceBindings"->sourceData["SourceBindings"],
     "Outcomes"->
       If[metadata["Request"]["Goal"]==="IBPMasterCombination",bareMasterCombinationOutcome/@nonzero,nonzero]|>,
-    If[collections==={},<||>,<|"Collections"->collections|>]]]];
+    If[collections==={},<||>,<|"Collections"->collections|>]]];
 
 (* The members a carried collection has not completed. *)
 bareCollectionSourceIDs[record_Association] := integralSourceIDs[record["MemberSources"][[
@@ -67,32 +67,32 @@ bareCollectionStage[record_Association,remaining_List,stage_] := Which[
 
 (* Every target in these net projections is an ACTUAL returned master. The
    inventory classifies that basis once; no native reduction is repeated. *)
-bareCompleteMasterReduction[result_BareIntegralReductionResult] := Module[
-  {data=result[[1]],indices,projections,invariants,inventory},
-  If[KeyExistsQ[data,"MasterCatalog"],Return[result]];
+bareCompleteMasterReduction[data_?(RecordQ["ReductionStage"])] := Module[
+  {indices,projections,invariants,inventory},
+  If[KeyExistsQ[data,"MasterCatalog"],Return[data]];
   indices=Select[Range[Length[data["Outcomes"]]],
     KeyExistsQ[data["Outcomes"][[#,2,"Combination",2]],"Projection"]&];
   projections=data["Outcomes"][[#,2,"Combination",2,"Projection"]]&/@indices;
   invariants=ibpCommonFamilyInvariants[projections];
   inventory=BuildIBPFamilyInventory[invariants["Projections"]];
-  BareIntegralReductionResult[Append[data,"MasterCatalog"-><|
+  Append[data,"MasterCatalog"-><|
     "Families"->Map[Function[class,<|"Problem"->class["MergedProblem"],
       "Masters"->class["MergedProblem"][[2,"Targets"]],
       "RepresentativeCore"->class["RepresentativeCore"],"Members"->class["Members"]|>],
       inventory[[2,"Classes"]]],
-    "SourceOutcomeIndices"->indices,"InverseInvariantRules"->invariants["InverseRules"]|>]]
+    "SourceOutcomeIndices"->indices,"InverseInvariantRules"->invariants["InverseRules"]|>]
 ];
 
 (* The family stage executes items with isolation. A source whose item
    failed keeps its own integral, as a remainder no method has produced, for
    a later invocation. FamilyProgress of an assembly stage holds the sources
    an interrupted family stage completed; they are not executed again. *)
-bareProjectFamilies[assembly_BareIntegralAssemblyResult,workers_Integer,context_Association,
-    run_Association] := Module[{data=assembly[[1]],sourceData,inputs,progress,paused,outcomes},
+bareProjectFamilies[data_?(RecordQ["AssemblyStage"]),workers_Integer,context_Association,
+    run_Association] := Module[{sourceData,inputs,progress,paused,outcomes},
   sourceData=bareSourceCollectionData[data["IntegralTasks"]];
   inputs=MapThread[integralTaskInput,{data["IntegralTasks"],sourceData["SourceBindings"]}];
   progress=Lookup[data,"FamilyProgress",<||>];
-  paused=integralExecuteCollection[inputs,context,workers,IntegralReductionOutcome,True,
+  paused=integralExecuteCollection[inputs,context,workers,True,
     <|"Isolate"->True,"ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity],
       "Completed"->Lookup[progress,"Completed",{}]|>];
   If[FailureQ[paused],Return[paused]];
@@ -100,12 +100,12 @@ bareProjectFamilies[assembly_BareIntegralAssemblyResult,workers_Integer,context_
     {#1}->integralReductionOutcome[IntegralReductionRemainder[#2],integralReductionOrigin[#2],None]&,
     paused["FailedInputs"]]];
   If[AnyTrue[outcomes,FailureQ],Return[SelectFirst[outcomes,FailureQ]]];
-  <|"Result"->BareIntegralFamilyInventoryResult[Join[
+  <|"Result"->Join[
       KeyTake[data,{"Request","Presentation","Declarations"}],
       <|"IntegrationContext"->bareMathematicalContext[data["IntegrationContext"]],
         "SourceBindings"->sourceData["SourceBindings"],
         "Bindings"->paused["Bindings"],"Outcomes"->KeySort@Select[outcomes,!bareZeroOutcomeQ[#]&],
-        "Collections"->paused["Collections"]|>]],
+        "Collections"->paused["Collections"]|>],
     "Failures"->paused["Failures"],"Used"->{}|>
 ];
 
@@ -115,10 +115,10 @@ bareProjectFamilies[assembly_BareIntegralAssemblyResult,workers_Integer,context_
    invocation no longer executes; ItemTimeSeconds bounds one item;
    ItemResults offers recorded collection item results, and the identities
    used are returned. *)
-bareReduceFamilies[inventory_BareIntegralFamilyInventoryResult,workers_Integer,context_Association,
-    run_Association] := Module[{data=inventory[[1]],outcomes},
+bareReduceFamilies[data_?(RecordQ["FamilyStage"]),workers_Integer,context_Association,
+    run_Association] := Module[{outcomes},
   outcomes=integralResumeCollections[<|"Bindings"->data["Bindings"],"Evaluations"->data["Outcomes"],
-    "Collections"->data["Collections"]|>,context,workers,IntegralReductionOutcome,
+    "Collections"->data["Collections"]|>,context,workers,
     <|"Isolate"->True,"ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity],
       "ItemResults"->Lookup[run,"ItemResults",<||>]|>];
   If[FailureQ[outcomes],Return[outcomes]];
@@ -131,9 +131,9 @@ bareReduceFamilies[inventory_BareIntegralFamilyInventoryResult,workers_Integer,c
 (* A stage acts only on the outcomes and carried collections waiting for it;
    every other unfinished outcome is carried unchanged to the stage it waits
    for. *)
-bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,context_Association,
+bareContinueReductions[data_?(RecordQ["ReductionStage"]),workers_Integer,context_Association,
     stage_,run_Association] := Module[
-  {data=reduction[[1]],complete,pending,remaining,held,inputs,outcomes,analytic,exclude,
+  {complete,pending,remaining,held,inputs,outcomes,analytic,exclude,
    excludedQ,waitingQ,collections,restoredQ,restored,kept,failed,carried,outcomeIDs,waitingIDs,progress,resuming},
   analytic=MemberQ[{"OuterIntegrals","OrderedExpansion"},data["Request"]["Goal"]];
   progress=Lookup[data,"ReductionProgress",<||>];
@@ -158,11 +158,11 @@ bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,con
     !IntersectingQ[Complement[bareCollectionSourceIDs[record],waitingIDs],outcomeIDs];
   restored=Select[collections,restoredQ];
   kept=Select[collections,!restoredQ[#]&];
-  inputs=IntegralReductionInput[If[#[[2,"Kind"]]==="MasterCombination",#[[2,"Combination"]],#[[2,"Integral"]]],KeyTake[#[[2]],
-    {"Sources","AnalyticContext"}]]&/@remaining;
+  inputs=<|"Input"->If[#[[2,"Kind"]]==="MasterCombination",#[[2,"Combination"]],#[[2,"Integral"]]],
+    "Origin"->KeyTake[#[[2]],{"Sources","AnalyticContext"}]|>&/@remaining;
   outcomes=If[inputs==={} && restored==={},
     <|"Evaluations"-><||>,"Failures"->{},"FailedIndices"->{},"Collections"->{},"UsedItemResults"->{}|>,
-    integralExecuteCollection[inputs,context,workers,IntegralReductionOutcome,False,<|"Isolate"->True,
+    integralExecuteCollection[inputs,context,workers,False,<|"Isolate"->True,
       "Restored"->restored,"ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity],
       "ItemResults"->Lookup[run,"ItemResults",<||>]|>]];
   If[FailureQ[outcomes],Return[outcomes]];
@@ -174,20 +174,14 @@ bareContinueReductions[reduction_BareIntegralReductionResult,workers_Integer,con
     "Failures"->outcomes["Failures"],"Used"->outcomes["UsedItemResults"]|>
 ];
 
-bareReduceRound[input_,workers_Integer,context_Association,stage_,run_Association] := Switch[Head[input],
-  BareIntegralAssemblyResult,bareProjectFamilies[input,workers,context,run],
-  BareIntegralFamilyInventoryResult,bareReduceFamilies[input,workers,context,run],
-  BareOuterIntegralResult,bareIntegrateOuterRound[input,workers,context,run],
-  _,bareContinueReductions[input,workers,context,stage,run]];
+bareReduceRound[input_,workers_Integer,context_Association,stage_,run_Association] := Switch[ExpressionForm[input],
+  "AssemblyStage",bareProjectFamilies[input,workers,context,run],
+  "FamilyStage",bareReduceFamilies[input,workers,context,run],
+  "OuterStage",bareIntegrateOuterRound[input,workers,context,run],
+  "ReductionStage",bareContinueReductions[input,workers,context,stage,run]];
 
-(* Accessors of the reduction stage. The stage is consumed as produced. *)
-ClearAll[bareReductionSourceData,BareIntegralReductionOutcomes,BareIntegralMasterCatalog];
+ClearAll[bareReductionSourceData];
 bareReductionSourceData[data_Association] := KeyTake[data,{"SourceBindings"}];
-BareIntegralReductionOutcomes[BareIntegralReductionResult[data_Association]] := data["Outcomes"];
-BareIntegralReductionOutcomes[___] := Failure["BareIntegralReductionResultRequired",<||>];
-BareIntegralMasterCatalog[BareIntegralReductionResult[data_Association]] :=
-  Lookup[data,"MasterCatalog",Failure["CompletedMasterReductionRequired",<||>]];
-BareIntegralMasterCatalog[___] := Failure["BareIntegralReductionResultRequired",<||>];
 
 (* Linear grouping of the outer integrals *)
 (* Stage 05 ends after grouping the outer integrals of evaluated masters.
@@ -200,14 +194,14 @@ BareIntegralMasterCatalog[___] := Failure["BareIntegralReductionResultRequired",
 ClearAll[bareOuterGroup,bareOuterIntegralResult];
 bareOuterGroup[outcomes_List] := Module[{integral},
   integral=integralLinearJoin[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outcomes];
-  IntegralReductionOutcome["LinearGrouping",<|
+  <|"Method"->"LinearGrouping","Outcome"-><|
     "Sources"->Join@@(#[[2,"Sources"]]&/@outcomes),"AnalyticContext"->integral["AnalyticContext"],
-    "Kind"->"Remainder","Integral"->KeyDrop[integral,"AnalyticContext"]|>]
+    "Kind"->"Remainder","Integral"->KeyDrop[integral,"AnalyticContext"]|>|>
 ];
 
 (* All normalization factors already occur in the source expressions. *)
-bareOuterIntegralResult[reduction_BareIntegralReductionResult] := Module[
-  {data=reduction[[1]],outer,groups,outcomes,inputs,mathematics},
+bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
+  {outer,groups,outcomes,inputs,mathematics},
   outer=Select[data["Outcomes"],bareOutcomeStage[#]==="Outer"&];
   groups=bareOuterGroup[outer[[#]]]&/@
     integralLinearGroups[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outer];
@@ -217,11 +211,11 @@ bareOuterIntegralResult[reduction_BareIntegralReductionResult] := Module[
       <|"Integration"-><|"Variables"->{}|>,"Constraints"->{},"Assumptions"->True|>],
     Append[outcome[[2,"Integral"]],"AnalyticContext"->outcome[[2,"AnalyticContext"]]]]],outcomes];
   mathematics=integralRepresentationData[inputs,data["Declarations"]];
-  outcomes=MapThread[Function[{outcome,input},IntegralReductionOutcome[outcome[[1]],
+  outcomes=MapThread[Function[{outcome,input},<|"Method"->outcome[[1]],"Outcome"->
     Join[outcome[[2]],<|"AnalyticContext"->input["AnalyticContext"]|>,
       If[outcome[[2,"Kind"]]==="Value",KeyTake[input,{"Expression"}],
-        <|"Integral"->KeyDrop[input,"AnalyticContext"]|>]]]],{outcomes,mathematics["Inputs"]}];
-  BareOuterIntegralResult[Join[KeyDrop[data,{"ReductionProgress","ItemResults","Declarations"}],
+        <|"Integral"->KeyDrop[input,"AnalyticContext"]|>]]|>],{outcomes,mathematics["Inputs"]}];
+  Join[KeyDrop[data,{"ReductionProgress","ItemResults","Declarations"}],
     KeyDrop[mathematics,"Inputs"],<|
     "Outcomes"->outcomes,"Normalization"->1,
     "Request"->KeyDrop[data["Request"],"Regulators"],"Regulators"->data["Request"]["Regulators"],
@@ -229,7 +223,7 @@ bareOuterIntegralResult[reduction_BareIntegralReductionResult] := Module[
     "FunctionDefinitions"->integralRepresentationFunctions[integralRepresentationExpression/@mathematics["Inputs"]],
     "Presentation"->Append[data["Presentation"],"Symbols"->Join[data["Presentation"]["Symbols"],
       MapIndexed[<|"Expression"->First[#1],"TeX"->("u_{"<>ToString[First[#2]]<>"}"),
-        "Name"->"Scalar invariant"|>&,mathematics["Definitions"]]]]|>]]
+        "Name"->"Scalar invariant"|>&,mathematics["Definitions"]]]]|>]
 ];
 
 (* Outer integration and ordered expansion *)
@@ -241,8 +235,8 @@ bareOuterIntegralResult[reduction_BareIntegralReductionResult] := Module[
    integral left, the declared ordered limits act on it; an expansion that
    fails is returned in place of the tree. *)
 ClearAll[bareIntegrateOuterRound,bareOrderedExpansionResult];
-bareIntegrateOuterRound[outer_BareOuterIntegralResult,workers_Integer,context_Association,run_Association] := Module[
-  {data=outer[[1]],completed,done,recorded,waitingQ,pending,held,inputs,executed,failed},
+bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_Association,run_Association] := Module[
+  {completed,done,recorded,waitingQ,pending,held,inputs,executed,failed},
   (* Completed groups are recorded again in this invocation's round. *)
   completed=Lookup[Lookup[data,"OuterProgress",<||>],"Completed",{}];
   done=integralSourceIDs[Lookup[completed,"Replaces",{}]];
@@ -252,10 +246,10 @@ bareIntegrateOuterRound[outer_BareOuterIntegralResult,workers_Integer,context_As
     !IntersectingQ[Lookup[outcome[[2,"Sources"]],"ID"],Join[done,Lookup[run,"Exclude",{}]]];
   pending=Select[data["Outcomes"],waitingQ];
   held=Select[data["Outcomes"],!waitingQ[#] && !SubsetQ[done,Lookup[#[[2,"Sources"]],"ID"]]&];
-  inputs=IntegralReductionInput[OuterIntegration[<|"Integral"->#[[2,"Integral"]],
-    "AnalyticContext"->#[[2,"AnalyticContext"]]|>],KeyTake[#[[2]],{"Sources","AnalyticContext"}]]&/@pending;
+  inputs=<|"Input"-><|"OuterIntegral"->#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]|>,
+    "Origin"->KeyTake[#[[2]],{"Sources","AnalyticContext"}]|>&/@pending;
   executed=If[inputs==={},<|"Evaluations"-><||>,"Failures"->{},"FailedIndices"->{}|>,
-    integralExecuteCollection[inputs,context,workers,IntegralReductionOutcome,False,<|"Isolate"->True,
+    integralExecuteCollection[inputs,context,workers,False,<|"Isolate"->True,
       "ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity]|>]];
   If[FailureQ[executed],Return[executed]];
   failed=pending[[Select[executed["FailedIndices"],#<=Length[pending]&]]];
@@ -273,6 +267,6 @@ bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expr
     "BranchConventions"->Join[data["BranchConventions"],<|
       "OuterIntegrals"->"The value of each integrated outer integral group is the meromorphic continuation from the ConvergenceDomain stated in the BranchConventions of its AnalyticContext.",
       "OrderedLimits"->"The steps of Request.OrderedLimits act in order. Laurent: the series in its coordinate about its point up to its order, all other parameters fixed. PrincipalParts: the principal parts at the poles in the parameter that coincide with its point when every later Laurent coordinate is at its point. Limit: the parameter at its point in the remainder of its principal parts."|>]|>];
-  If[!FreeQ[expression,_ScalarIntegral],Return[BareOrderedExpansionResult[result]]];
-  BareOrderedExpansionResult[Append[result,"OrderedExpansion"->orderedLimitExpansion[expression,data["Request"]["OrderedLimits"]]]]
+  Append[result,"OrderedExpansion"->If[FreeQ[expression,_ScalarIntegral],
+    orderedLimitExpansion[expression,data["Request"]["OrderedLimits"]],None]]
 ];

@@ -6,7 +6,7 @@
    lowers word length or its inversion count. No persistent memoization. *)
 
 ClearAll[
-  ReduceDiracAlgebraIR, cliffordSpaceData, cliffordGamma, cliffordSlash,
+  cliffordSpaceData, cliffordGamma, cliffordSlash,
   cliffordPair, cliffordContainsQ, cliffordPolynomial, cliffordCollect,
   cliffordMultiply, cliffordScale, cliffordTensorPolynomial,
   cliffordNormalWord, cliffordNormalPolynomial, cliffordWordExpression,
@@ -30,76 +30,74 @@ cliffordSpaceData[space_] := Module[{data},
   data
 ];
 
-cliffordGamma[space_, index_] := IRTensor["CliffordGamma", {index}, {},
-  <|"AlgebraRole" -> "Gamma", "AlgebraSpace" -> space, "VectorIndexSlot" -> 1|>];
-cliffordSlash[space_, vector_] := IRTensor["CliffordSlash", {}, {vector},
-  <|"AlgebraRole" -> "Slash", "AlgebraSpace" -> space, "VectorArgument" -> 1|>];
+cliffordGamma[space_, index_] := <|"Tensor" -> "CliffordGamma", "Indices" -> {index}, "Arguments" -> {}, "Properties" -> <|"AlgebraRole" -> "Gamma", "AlgebraSpace" -> space, "VectorIndexSlot" -> 1|>|>;
+cliffordSlash[space_, vector_] := <|"Tensor" -> "CliffordSlash", "Indices" -> {}, "Arguments" -> {vector}, "Properties" -> <|"AlgebraRole" -> "Slash", "AlgebraSpace" -> space, "VectorArgument" -> 1|>|>;
 
-cliffordPair[space_, left_IRIndex, right_IRIndex] :=
+cliffordPair[space_, left_?(RecordQ["Index"]), right_?(RecordQ["Index"])] :=
   algebraMetricTensor[cliffordSpaceData[space]["VectorSpace"], left, right];
-cliffordPair[space_, left_IRIndex, right_] :=
+cliffordPair[space_, left_?(RecordQ["Index"]), right_] :=
   algebraVectorTensor[cliffordSpaceData[space]["VectorSpace"], right, left];
-cliffordPair[space_, left_, right_IRIndex] := cliffordPair[space, right, left];
+cliffordPair[space_, left_, right_?(RecordQ["Index"])] := cliffordPair[space, right, left];
 cliffordPair[space_, left_, right_] :=
   lorentzScalarProduct[cliffordSpaceData[space]["VectorSpace"], left, right];
 
-cliffordContainsQ[t_IRTensor, space_] := SameQ[algebraTensorSpace[t], space];
-cliffordContainsQ[IRNCProduct[space_, _List], space_] := True;
-cliffordContainsQ[IRMatrixElement[space_, _List, _], space_] := True;
-cliffordContainsQ[_IRTrace | _IRScalar | _IRScalarProduct | _IRAlgebraSpace |
-  _IRIndex | _IRMomentum | _IRExternalVector, _] := False;
+cliffordContainsQ[t_?(RecordQ["Tensor"]), space_] := SameQ[algebraTensorSpace[t], space];
+cliffordContainsQ[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> _List}]?(RecordQ["NCProduct"])), space_] := True;
+cliffordContainsQ[(KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> _List, "Matrix" -> _}]?(RecordQ["MatrixElement"])), space_] := True;
+cliffordContainsQ[(_?(RecordQ["Trace"])) | (_?(RecordQ["Scalar"])) | (_?(RecordQ["ScalarProduct"])) | (_?(RecordQ["AlgebraSpace"])) |
+  (_?(RecordQ["Index"])) | (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])), _] := False;
 cliffordContainsQ[e_?AtomQ, _] := False;
-cliffordContainsQ[e_, space_] := AnyTrue[List @@ e, cliffordContainsQ[#, space] &];
+cliffordContainsQ[e_, space_] := AnyTrue[ExpressionArguments[e], cliffordContainsQ[#, space] &];
 
 cliffordCollect[terms_List] := Module[{result},
-  result = Map[{canonicalizeIRSum[#[[All, 1]]], #[[1, 2]]} &, GatherBy[terms, Last]];
-  Select[result, #[[1]] =!= IRScalar[0] &]
+  result = Map[{canonicalizeIRSum[ObjectPart[#, All, 1]], ObjectPart[#, 1, 2]} &, GatherBy[terms, Last]];
+  Select[result, ObjectPart[#, 1] =!= (0) &]
 ];
 cliffordScale[coefficient_, terms_List] :=
-  {canonicalizeIRProduct[{coefficient, #[[1]]}], #[[2]]} & /@ terms;
+  {canonicalizeIRProduct[{coefficient, ObjectPart[#, 1]}], ObjectPart[#, 2]} & /@ terms;
 cliffordMultiply[left_List, right_List] := cliffordCollect[Flatten[Table[
-  {canonicalizeIRProduct[{l[[1]], r[[1]]}], Join[l[[2]], r[[2]]]},
+  {canonicalizeIRProduct[{ObjectPart[l, 1], ObjectPart[r, 1]}], Join[ObjectPart[l, 2], ObjectPart[r, 2]]},
   {l, left}, {r, right}], 1]];
 
-cliffordTensorPolynomial[t_IRTensor, space_] := Module[{data, vectorSpace, position, token, terms},
-  data = t[[4]]; vectorSpace = cliffordSpaceData[space]["VectorSpace"];
+cliffordTensorPolynomial[t_?(RecordQ["Tensor"]), space_] := Module[{data, vectorSpace, position, token, terms},
+  data = ObjectPart[t, 4]; vectorSpace = cliffordSpaceData[space]["VectorSpace"];
   If[KeyExistsQ[data, "MatrixSlots"],
     algebraFail["IndexedCliffordTensorInWord", <|"Tensor" -> t|>]];
   Switch[algebraTensorRole[t],
     "Gamma",
       position = Lookup[data, "VectorIndexSlot", None];
-      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[t[[2]]]],
+      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[ObjectPart[t, 2]]],
         algebraFail["InvalidGammaIndexSlot", <|"Tensor" -> t|>]];
-      token = t[[2, position]];
-      If[! MatchQ[token, _IRIndex] || ! SameQ[token[[2]], vectorSpace],
+      token = ObjectPart[t, 2, position];
+      If[! MatchQ[token, (_?(RecordQ["Index"]))] || ! SameQ[ObjectPart[token, 2], vectorSpace],
         algebraFail["GammaVectorSpaceMismatch", <|"Tensor" -> t|>]];
-      {{IRScalar[1], {token}}},
+      {{(1), {token}}},
     "Slash",
       position = Lookup[data, "VectorArgument", None];
-      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[t[[3]]]],
+      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[ObjectPart[t, 3]]],
         algebraFail["InvalidSlashVectorArgument", <|"Tensor" -> t|>]];
-      terms = lorentzVectorTerms[t[[3, position]], vectorSpace];
+      terms = lorentzVectorTerms[ObjectPart[t, 3, position], vectorSpace];
       If[TrueQ[$cliffordPreserveSlashSums],
-        If[terms === {}, {}, {{IRScalar[1], {t[[3, position]]}}}],
-        {#[[1]], {#[[2]]}} & /@ terms
+        If[terms === {}, {}, {{(1), {ObjectPart[t, 3, position]}}}],
+        {ObjectPart[#, 1], {ObjectPart[#, 2]}} & /@ terms
       ],
     _, algebraFail["UnsupportedCliffordElement", <|"Tensor" -> t|>]
   ]
 ];
 
-cliffordPolynomial[IRSum[terms_List], space_] :=
+cliffordPolynomial[Inactive[Total][terms_List], space_] :=
   cliffordCollect[Flatten[cliffordPolynomial[#, space] & /@ terms, 1]];
-cliffordPolynomial[IRNCProduct[space_, factors_List], space_] :=
-  Fold[cliffordMultiply, {{IRScalar[1], {}}}, cliffordPolynomial[#, space] & /@ factors];
-cliffordPolynomial[IRProduct[factors_List], space_] := Module[{elements, coefficients},
+cliffordPolynomial[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"])), space_] :=
+  Fold[cliffordMultiply, {{(1), {}}}, cliffordPolynomial[#, space] & /@ factors];
+cliffordPolynomial[Inactive[Apply][Times, factors_List], space_] := Module[{elements, coefficients},
   elements = Select[factors, cliffordContainsQ[#, space] &];
   coefficients = Select[factors, ! cliffordContainsQ[#, space] &];
   If[Length[elements] > 1,
     algebraFail["UnorderedCliffordProduct", <|"Factors" -> factors, "Space" -> space|>]];
   If[elements === {}, {{canonicalizeIRProduct[coefficients], {}}},
-    cliffordScale[canonicalizeIRProduct[coefficients], cliffordPolynomial[First[elements], space]]]
+    cliffordScale[canonicalizeIRProduct[coefficients], cliffordPolynomial[FirstArgument[elements], space]]]
 ];
-cliffordPolynomial[t_IRTensor, space_] /; SameQ[algebraTensorSpace[t], space] :=
+cliffordPolynomial[t_?(RecordQ["Tensor"]), space_] /; SameQ[algebraTensorSpace[t], space] :=
   cliffordTensorPolynomial[t, space];
 cliffordPolynomial[e_, space_] := If[cliffordContainsQ[e, space],
   algebraFail["UnsupportedCliffordWord", <|"Expression" -> e, "Space" -> space|>],
@@ -108,28 +106,27 @@ cliffordPolynomial[e_, space_] := If[cliffordContainsQ[e, space],
 
 cliffordNormalWord[space_, word_List] := Module[{position, left, right, rest, swapped, pair},
   position = SelectFirst[Range[Length[word] - 1],
-    SameQ[word[[#]], word[[# + 1]]] ||
-      (MatchQ[word[[#]], _IRIndex] && MatchQ[word[[# + 1]], _IRIndex] &&
-        algebraIndexPairQ[word[[#]], word[[# + 1]]]) ||
-      ! OrderedQ[{word[[#]], word[[# + 1]]}] &, None];
-  If[position === None, Return[{{IRScalar[1], word}}]];
-  left = word[[position]]; right = word[[position + 1]];
+    SameQ[ObjectPart[word, #], ObjectPart[word, # + 1]] ||
+      (MatchQ[ObjectPart[word, #], (_?(RecordQ["Index"]))] && MatchQ[ObjectPart[word, # + 1], (_?(RecordQ["Index"]))] &&
+        algebraIndexPairQ[ObjectPart[word, #], ObjectPart[word, # + 1]]) ||
+      ! OrderedQ[{ObjectPart[word, #], ObjectPart[word, # + 1]}] &, None];
+  If[position === None, Return[{{(1), word}}]];
+  left = ObjectPart[word, position]; right = ObjectPart[word, position + 1];
   rest = Delete[word, {{position}, {position + 1}}];
   pair = cliffordPair[space, left, right];
-  If[SameQ[left, right] || (MatchQ[left, _IRIndex] && MatchQ[right, _IRIndex] &&
+  If[SameQ[left, right] || (MatchQ[left, (_?(RecordQ["Index"]))] && MatchQ[right, (_?(RecordQ["Index"]))] &&
       algebraIndexPairQ[left, right]),
     Return[cliffordScale[pair, cliffordNormalWord[space, rest]]]];
-  swapped = ReplacePart[word, {position -> right, position + 1 -> left}];
+  swapped = ReplaceObjectPart[word, {position -> right, position + 1 -> left}];
   cliffordCollect[Join[
-    cliffordScale[IRScalar[-1], cliffordNormalWord[space, swapped]],
-    cliffordScale[canonicalizeIRProduct[{IRScalar[2], pair}], cliffordNormalWord[space, rest]]]]
+    cliffordScale[(-1), cliffordNormalWord[space, swapped]],
+    cliffordScale[canonicalizeIRProduct[{(2), pair}], cliffordNormalWord[space, rest]]]]
 ];
 cliffordNormalPolynomial[terms_List, space_] := cliffordCollect[Flatten[
-  cliffordScale[#[[1]], cliffordNormalWord[space, #[[2]]]] & /@ terms, 1]];
-cliffordWordExpression[space_, word_List] := IRNCProduct[space,
-  If[MatchQ[#, _IRIndex], cliffordGamma[space, #], cliffordSlash[space, #]] & /@ word];
+  cliffordScale[ObjectPart[#, 1], cliffordNormalWord[space, ObjectPart[#, 2]]] & /@ terms, 1]];
+cliffordWordExpression[space_, word_List] := <|"AlgebraSpace" -> space, "OrderedFactors" -> (If[MatchQ[#, (_?(RecordQ["Index"]))], cliffordGamma[space, #], cliffordSlash[space, #]] & /@ word)|>;
 cliffordPolynomialExpression[terms_List, space_] := canonicalizeIRSum[
-  canonicalizeIRProduct[{#[[1]], cliffordWordExpression[space, #[[2]]]}] & /@ terms];
+  canonicalizeIRProduct[{ObjectPart[#, 1], cliffordWordExpression[space, ObjectPart[#, 2]]}] & /@ terms];
 
 (* tr(gamma_1 ... gamma_2m) = sum_j (-1)^j (1.j) tr(rest).
    The unit trace is representation metadata, not a dimensional guess. *)
@@ -144,12 +141,12 @@ Clear[$cliffordTraceCache, $cliffordPreserveSlashSums];
    dimension and index convention come from the declared vector space. *)
 cliffordTraceRepeatedPair[word_List, blockedKeys_List] := Module[
   {pairs, n = Length[word], kind},
-  pairs = Reap[Do[
+  pairs = ObjectPart[Reap[Do[
     kind = Which[
-      algebraIndexPairQ[word[[i]], word[[j]]] &&
-        ! MemberQ[blockedKeys, algebraIndexKey[word[[i]]]] &&
-        algebraIndexCount[word, word[[i]]] === 2, "Index",
-      ! MatchQ[word[[i]], _IRIndex] && SameQ[word[[i]], word[[j]]], "Vector",
+      algebraIndexPairQ[ObjectPart[word, i], ObjectPart[word, j]] &&
+        ! MemberQ[blockedKeys, algebraIndexKey[ObjectPart[word, i]]] &&
+        algebraIndexCount[word, ObjectPart[word, i]] === 2, "Index",
+      ! MatchQ[ObjectPart[word, i], (_?(RecordQ["Index"]))] && SameQ[ObjectPart[word, i], ObjectPart[word, j]], "Vector",
       True, None
     ];
     If[kind =!= None,
@@ -159,12 +156,12 @@ cliffordTraceRepeatedPair[word_List, blockedKeys_List] := Module[
       ]
     ],
     {i, n - 1}, {j, i + 1, n}
-  ]][[2]];
-  If[pairs === {}, None, First@SortBy[First[pairs], First]]
+  ]], 2];
+  If[pairs === {}, None, FirstArgument@SortBy[FirstArgument[pairs], FirstArgument]]
 ];
 
 cliffordTraceScaledWord[space_, coefficient_, word_List, blockedKeys_List] :=
-  If[coefficient === IRScalar[0], IRScalar[0],
+  If[coefficient === (0), (0),
     canonicalizeIRProduct[{coefficient, cliffordTraceWord[space, word,
       Union[blockedKeys, algebraIndexKey /@ algebraIndices[coefficient]]]}]
   ];
@@ -172,44 +169,44 @@ cliffordTraceScaledWord[space_, coefficient_, word_List, blockedKeys_List] :=
 cliffordTraceEvaluateWord[space_, word_List, blockedKeys_List] := Module[
   {pair, rotated, middle, tail, k, token, square, terms, dimension},
   If[word === {}, Return[With[{v = cliffordSpaceData[space]["TraceIdentity"]},
-    If[MatchQ[v, _IRScalar], v, IRScalar[v]]], Module]];
-  If[OddQ[Length[word]], Return[IRScalar[0], Module]];
+    v], Module]];
+  If[OddQ[Length[word]], Return[(0), Module]];
   pair = cliffordTraceRepeatedPair[word, blockedKeys];
   If[pair =!= None,
-    rotated = RotateLeft[word, pair[[2]] - 1];
-    k = pair[[1]]; token = First[rotated];
+    rotated = RotateLeft[word, ObjectPart[pair, 2] - 1];
+    k = ObjectPart[pair, 1]; token = FirstArgument[rotated];
     middle = Take[Rest[rotated], k];
-    tail = Drop[rotated, pair[[3]]];
-    If[pair[[4]] === "Index",
+    tail = Drop[rotated, ObjectPart[pair, 3]];
+    If[ObjectPart[pair, 4] === "Index",
       dimension = Lookup[algebraSpaceData[cliffordSpaceData[space]["VectorSpace"]],
         "Dimension", Missing["NotDeclared"]];
       If[MissingQ[dimension], algebraFail["AlgebraTraceDimensionRequired", <|"Space" -> space|>]];
-      square = If[MatchQ[dimension, _IRScalar], dimension, IRScalar[dimension]];
+      square = dimension;
       (* gamma_mu A1...Ak gamma^mu = (-1)^k D A1...Ak
          + 2 Sum_j (-1)^(j-1) A1...omit(Aj)...Ak Aj. *)
       terms = Prepend[Table[
-        {IRScalar[2 (-1)^(j - 1)], Join[Delete[middle, j], {middle[[j]]}, tail]},
-        {j, k}], {canonicalizeIRProduct[{IRScalar[(-1)^k], square}], Join[middle, tail]}],
+        {(2 (-1)^(j - 1)), Join[Delete[middle, j], {ObjectPart[middle, j]}, tail]},
+        {j, k}], {canonicalizeIRProduct[{((-1)^k), square}], Join[middle, tail]}],
       square = cliffordPair[space, token, token];
       (* The same anticommutator for repeated slashes keeps each scalar
          product factored, including an exactly null vector's zero square. *)
       terms = Prepend[Table[
-        {canonicalizeIRProduct[{IRScalar[2 (-1)^(j - 1)],
-            cliffordPair[space, token, middle[[j]]]}],
+        {canonicalizeIRProduct[{(2 (-1)^(j - 1)),
+            cliffordPair[space, token, ObjectPart[middle, j]]}],
           Join[Delete[middle, j], {token}, tail]}, {j, k}],
-        {canonicalizeIRProduct[{IRScalar[(-1)^k], square}], Join[middle, tail]}]
+        {canonicalizeIRProduct[{((-1)^k), square}], Join[middle, tail]}]
     ];
     terms = cliffordCollect[terms];
     Return[canonicalizeIRSum[
-      cliffordTraceScaledWord[space, #[[1]], #[[2]], blockedKeys] & /@ terms
+      cliffordTraceScaledWord[space, ObjectPart[#, 1], ObjectPart[#, 2], blockedKeys] & /@ terms
     ], Module]
   ];
   (* Only irreducible words reach the general trace recurrence. Each edge
      lowers the word length by two; the call-local cache shares subwords. *)
   canonicalizeIRSum[Table[
     cliffordTraceScaledWord[space,
-      canonicalizeIRProduct[{IRScalar[(-1)^position],
-        cliffordPair[space, First[word], word[[position]]]}],
+      canonicalizeIRProduct[{((-1)^position),
+        cliffordPair[space, FirstArgument[word], ObjectPart[word, position]]}],
       Delete[word, {{1}, {position}}], blockedKeys],
     {position, 2, Length[word]}]]
 ];
@@ -230,65 +227,65 @@ cliffordTrace[space_, body_, spectators_List : {}] := Module[{key, value, blocke
   cliffordSpaceData[space];
   terms = Block[{$cliffordPreserveSlashSums = True}, cliffordPolynomial[body, space]];
   value = canonicalizeIRSum[
-    cliffordTraceScaledWord[space, #[[1]], #[[2]], blockedKeys] & /@ terms];
+    cliffordTraceScaledWord[space, ObjectPart[#, 1], ObjectPart[#, 2], blockedKeys] & /@ terms];
   If[AssociationQ[$cliffordTraceCache], AssociateTo[$cliffordTraceCache, key -> value]];
   value
 ];
 
-diracMatrixEndpoints[t_IRTensor, space_] := Module[{slots, indices},
-  slots = Lookup[t[[4]], "MatrixSlots", {}];
+diracMatrixEndpoints[t_?(RecordQ["Tensor"]), space_] := Module[{slots, indices},
+  slots = Lookup[ObjectPart[t, 4], "MatrixSlots", {}];
   If[slots === {}, Return[{}]];
   If[! MatchQ[slots, {_Integer, _Integer}] || ! DuplicateFreeQ[slots] ||
-      ! AllTrue[slots, 1 <= # <= Length[t[[2]]] &],
+      ! AllTrue[slots, 1 <= # <= Length[ObjectPart[t, 2]] &],
     algebraFail["InvalidCliffordMatrixSlots", <|"Tensor" -> t|>]];
-  indices = t[[2, slots]];
-  If[! MatchQ[indices, {_IRIndex, _IRIndex}] || ! AllTrue[indices, SameQ[#[[2]], space] &],
+  indices = ObjectPart[t, 2, slots];
+  If[! MatchQ[indices, {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] || ! AllTrue[indices, SameQ[ObjectPart[#, 2], space] &],
     algebraFail["CliffordMatrixSpaceMismatch", <|"Tensor" -> t|>]];
   indices
 ];
 
-diracPrepareTensor[t_IRTensor, ancestors_List] := Module[{space, role, ends, body, position},
+diracPrepareTensor[t_?(RecordQ["Tensor"]), ancestors_List] := Module[{space, role, ends, body, position},
   space = algebraTensorSpace[t]; role = algebraTensorRole[t];
   If[algebraSpaceKind[space] =!= "Clifford", Return[algebraMapChildren[
     diracPrepareExpression[#, ancestors] &, t]]];
   cliffordSpaceData[space]; ends = diracMatrixEndpoints[t, space];
   body = Switch[role,
     "DefinedAlgebraElement",
-      If[MemberQ[ancestors, t] || ! KeyExistsQ[t[[4]], "Definition"],
+      If[MemberQ[ancestors, t] || ! KeyExistsQ[ObjectPart[t, 4], "Definition"],
         algebraFail["InvalidRecursiveCliffordDefinition", <|"Tensor" -> t|>]];
-      diracPrepareExpression[t[[4, "Definition"]], Append[ancestors, t]],
+      diracPrepareExpression[ObjectPart[t, 4, "Definition"], Append[ancestors, t]],
     "Gamma",
-      position = Lookup[t[[4]], "VectorIndexSlot", None];
-      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[t[[2]]]],
+      position = Lookup[ObjectPart[t, 4], "VectorIndexSlot", None];
+      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[ObjectPart[t, 2]]],
         algebraFail["InvalidGammaIndexSlot", <|"Tensor" -> t|>]];
-      cliffordGamma[space, t[[2, position]]],
+      cliffordGamma[space, ObjectPart[t, 2, position]],
     "Slash",
-      position = Lookup[t[[4]], "VectorArgument", None];
-      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[t[[3]]]],
+      position = Lookup[ObjectPart[t, 4], "VectorArgument", None];
+      If[! IntegerQ[position] || ! TrueQ[1 <= position <= Length[ObjectPart[t, 3]]],
         algebraFail["InvalidSlashVectorArgument", <|"Tensor" -> t|>]];
-      cliffordSlash[space, t[[3, position]]],
-    "IdentityTensor", IRNCProduct[space, {}],
+      cliffordSlash[space, ObjectPart[t, 3, position]],
+    "IdentityTensor", <|"AlgebraSpace" -> space, "OrderedFactors" -> {}|>,
     _, algebraFail["UnsupportedCliffordTensor", <|"Tensor" -> t|>]
   ];
-  If[ends === {}, body, IRMatrixElement[space, ends, body]]
+  If[ends === {}, body, <|"MatrixSpace" -> space, "Indices" -> ends, "Matrix" -> body|>]
 ];
 diracValidateMatrixElement[space_, indices_] := (
   cliffordSpaceData[space];
-  If[! MatchQ[indices, {_IRIndex, _IRIndex}] ||
-      ! AllTrue[indices, SameQ[#[[2]], space] &],
+  If[! MatchQ[indices, {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
+      ! AllTrue[indices, SameQ[ObjectPart[#, 2], space] &],
     algebraFail["InvalidCliffordMatrixElement", <|"Space" -> space, "Indices" -> indices|>]];
   True
 );
 
 (* Explicit matrix elements and tensors compiled into matrix elements obey
    the same endpoint contract before any connectivity step reads their slots. *)
-diracPrepareExpression[IRMatrixElement[space_, indices_, body_], ancestors_List : {}] := (
+diracPrepareExpression[(KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> indices_, "Matrix" -> body_}]?(RecordQ["MatrixElement"])), ancestors_List : {}] := (
   diracValidateMatrixElement[space, indices];
-  IRMatrixElement[space, indices, diracPrepareExpression[body, ancestors]]
+  <|"MatrixSpace" -> space, "Indices" -> indices, "Matrix" -> diracPrepareExpression[body, ancestors]|>
 );
-diracPrepareExpression[element_IRMatrixElement, ancestors_List : {}] :=
+diracPrepareExpression[element_?(RecordQ["MatrixElement"]), ancestors_List : {}] :=
   algebraFail["InvalidCliffordMatrixElement", <|"Element" -> element|>];
-diracPrepareExpression[t_IRTensor, ancestors_List : {}] := diracPrepareTensor[t, ancestors];
+diracPrepareExpression[t_?(RecordQ["Tensor"]), ancestors_List : {}] := diracPrepareTensor[t, ancestors];
 diracPrepareExpression[e_, ancestors_List : {}] :=
   algebraMapChildren[diracPrepareExpression[#, ancestors] &, e];
 
@@ -296,16 +293,16 @@ diracPrepareExpression[e_, ancestors_List : {}] :=
    endpoint incidence explicit in every monomial before joining the matrices. *)
 diracMatrixElement[space_, indices_List, body_] := Module[{terms},
   terms = cliffordNormalPolynomial[cliffordPolynomial[body, space], space];
-  canonicalizeIRSum[canonicalizeIRProduct[{#[[1]],
-    IRMatrixElement[space, indices, cliffordWordExpression[space, #[[2]]]]}] & /@ terms]
+  canonicalizeIRSum[canonicalizeIRProduct[{ObjectPart[#, 1],
+    <|"MatrixSpace" -> space, "Indices" -> indices, "Matrix" -> cliffordWordExpression[space, ObjectPart[#, 2]]|>}] & /@ terms]
 ];
 
 diracEarlyMetricStep[factors_List] := Catch[Module[{tensor, indices, rest, space, next},
   Do[
-    tensor = factors[[position]];
+    tensor = ObjectPart[factors, position];
     If[algebraTensorRole[tensor] =!= "Metric", Continue[]];
-    indices = tensor[[2]]; space = algebraTensorSpace[tensor];
-    If[! MatchQ[indices, {_IRIndex, _IRIndex}] ||
+    indices = ObjectPart[tensor, 2]; space = algebraTensorSpace[tensor];
+    If[! MatchQ[indices, {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
         algebraSpaceKind[space] =!= "Bilinear", Continue[]];
     rest = Delete[factors, position];
     (* An index repeated across alternatives in an unexpanded matrix body
@@ -322,25 +319,24 @@ diracEarlyMetricStep[factors_List] := Catch[Module[{tensor, indices, rest, space
 (* Closing endpoint-connected matrices is independent of the trace engine.
    In particular it must not expand an open partial word or distribute sums. *)
 diracCloseMatrixStep[factors_List] := Catch[Module[{positions, left, right, replacement},
-  positions = Select[Range[Length[factors]], MatchQ[factors[[#]], _IRMatrixElement] &];
+  positions = Select[Range[Length[factors]], MatchQ[ObjectPart[factors, #], (_?(RecordQ["MatrixElement"]))] &];
   Do[
-    left = factors[[first]];
-    If[algebraIndexPairQ[left[[2, 1]], left[[2, 2]]],
-      replacement = IRTrace[left[[1]], left[[3]]];
+    left = ObjectPart[factors, first];
+    If[algebraIndexPairQ[ObjectPart[left, 2, 1], ObjectPart[left, 2, 2]],
+      replacement = <|"TraceSpace" -> ObjectPart[left, 1], "Trace" -> ObjectPart[left, 3]|>;
       Throw[Append[Delete[factors, first], replacement], diracStepTag]];
-    Do[If[first === second, Continue[]]; right = factors[[second]];
-      If[SameQ[left[[1]], right[[1]]] && algebraIndexPairQ[left[[2, 2]], right[[2, 1]]],
-        replacement = IRMatrixElement[left[[1]], {left[[2, 1]], right[[2, 2]]},
-          IRNCProduct[left[[1]], {left[[3]], right[[3]]}]];
+    Do[If[first === second, Continue[]]; right = ObjectPart[factors, second];
+      If[SameQ[ObjectPart[left, 1], ObjectPart[right, 1]] && algebraIndexPairQ[ObjectPart[left, 2, 2], ObjectPart[right, 2, 1]],
+        replacement = <|"MatrixSpace" -> ObjectPart[left, 1], "Indices" -> {ObjectPart[left, 2, 1], ObjectPart[right, 2, 2]}, "Matrix" -> <|"AlgebraSpace" -> ObjectPart[left, 1], "OrderedFactors" -> {ObjectPart[left, 3], ObjectPart[right, 3]}|>|>;
         Throw[Append[Delete[factors, List /@ Sort[{first, second}]], replacement], diracStepTag]],
       {second, positions}], {first, positions}];
   factors
 ], diracStepTag];
 
 diracJoinMatrixStep[factors_List] := Catch[Module[{trace, replacement},
-  Do[If[MatchQ[factors[[position]], _IRTrace],
-    trace = factors[[position]];
-    replacement = cliffordTrace[trace[[1]], trace[[2]], Delete[factors, position]];
+  Do[If[MatchQ[ObjectPart[factors, position], (_?(RecordQ["Trace"]))],
+    trace = ObjectPart[factors, position];
+    replacement = cliffordTrace[ObjectPart[trace, 1], ObjectPart[trace, 2], Delete[factors, position]];
     Throw[Append[Delete[factors, position], replacement], diracStepTag]
   ], {position, Length[factors]}];
   diracCloseMatrixStep[factors]
@@ -352,16 +348,16 @@ diracClosedMatrixNetwork[factors_List] := Module[{current, next},
     next = diracCloseMatrixStep[current];
     If[SameQ[next, current], Break[]]; current = next
   ];
-  If[! FreeQ[current, _IRMatrixElement],
+  If[! FreeQ[current, (_?(RecordQ["MatrixElement"]))],
     algebraFail["FORMCliffordMatrixNetworkNotClosed", <||>]];
-  IRProduct[current]
+  Inactive[Apply][Times, current]
 ];
 
 diracReduceFORMProductComponents[factors_List] := Module[{flat, components},
   flat = flattenIRProductFactors[factors];
   components = algebraProductIndexComponents[flat];
-  canonicalizeIRProduct[Map[Function[positions, With[{block = flat[[positions]]},
-    If[! FreeQ[block, _IRMatrixElement | _IRTrace],
+  canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
+    If[! FreeQ[block, (_?(RecordQ["MatrixElement"])) | (_?(RecordQ["Trace"]))],
       algebraCheck[formReduceClosedCliffordNetwork[
         diracClosedMatrixNetwork[block], $cliffordBackend]],
       canonicalizeIRProduct[diracReduceExpression /@ block]]
@@ -369,45 +365,45 @@ diracReduceFORMProductComponents[factors_List] := Module[{flat, components},
 ];
 
 (* Contract a vector component with a single gamma occurrence. Replacing only
-   the matching tensor, rather than its IRIndex, preserves the gamma schema. *)
+   the matching tensor, rather than its index, preserves the gamma schema. *)
 diracVectorGammaStep[factors_List] := Catch[Module[{vector, index, rest, matches, target, space},
-  Do[vector = factors[[position]];
+  Do[vector = ObjectPart[factors, position];
     If[algebraTensorRole[vector] =!= "VectorComponent", Continue[]];
-    If[! MatchQ[vector[[2]], {_IRIndex}] || Length[vector[[3]]] =!= 1,
+    If[! MatchQ[ObjectPart[vector, 2], {(_?(RecordQ["Index"]))}] || Length[ObjectPart[vector, 3]] =!= 1,
       algebraFail["InvalidVectorComponentTensor", <|"Tensor" -> vector|>]];
-    index = vector[[2, 1]]; rest = Delete[factors, position];
+    index = ObjectPart[vector, 2, 1]; rest = Delete[factors, position];
     matches = Cases[rest,
-      t_IRTensor /; algebraTensorRole[t] === "Gamma" &&
-        ! KeyExistsQ[t[[4]], "MatrixSlots"] &&
-        Length[t[[2]]] === 1 && algebraSameIndexQ[t[[2, 1]], index] :> t, Infinity];
+      t_?(RecordQ["Tensor"]) /; algebraTensorRole[t] === "Gamma" &&
+        ! KeyExistsQ[ObjectPart[t, 4], "MatrixSlots"] &&
+        Length[ObjectPart[t, 2]] === 1 && algebraSameIndexQ[ObjectPart[t, 2, 1], index] :> t, Infinity];
     If[Length[matches] =!= 1 || algebraIndexCount[rest, index] =!= 1, Continue[]];
-    target = First[matches]; space = algebraTensorSpace[target];
-    If[! algebraIndexPairQ[index, target[[2, 1]]] ||
+    target = FirstArgument[matches]; space = algebraTensorSpace[target];
+    If[! algebraIndexPairQ[index, ObjectPart[target, 2, 1]] ||
         ! SameQ[algebraTensorSpace[vector], cliffordSpaceData[space]["VectorSpace"]],
       algebraFail["GammaVectorContractionMismatch", <|"Tensors" -> {vector, target}|>]];
-    Throw[rest /. target -> cliffordSlash[space, vector[[3, 1]]], diracStepTag],
+    Throw[rest /. target -> cliffordSlash[space, ObjectPart[vector, 3, 1]], diracStepTag],
     {position, Length[factors]}];
   factors
 ], diracStepTag];
 
-diracAlgebraRelevantQ[t_IRTensor] :=
+diracAlgebraRelevantQ[t_?(RecordQ["Tensor"])] :=
   algebraSpaceKind[algebraTensorSpace[t]] === "Clifford" ||
     algebraTensorRole[t] === "VectorComponent" ||
-    AnyTrue[t[[3]], diracAlgebraRelevantQ];
-diracAlgebraRelevantQ[IRNCProduct[space_, factors_List]] :=
+    AnyTrue[ObjectPart[t, 3], diracAlgebraRelevantQ];
+diracAlgebraRelevantQ[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] :=
   algebraSpaceKind[space] === "Clifford" ||
     AnyTrue[factors, diracAlgebraRelevantQ];
-diracAlgebraRelevantQ[IRTrace[space_, body_]] :=
+diracAlgebraRelevantQ[(KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> body_}]?(RecordQ["Trace"]))] :=
   algebraSpaceKind[space] === "Clifford" || diracAlgebraRelevantQ[body];
-diracAlgebraRelevantQ[IRMatrixElement[space_, _List, body_]] :=
+diracAlgebraRelevantQ[(KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> _List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] :=
   algebraSpaceKind[space] === "Clifford" || diracAlgebraRelevantQ[body];
 diracAlgebraRelevantQ[
-  _IRAlgebraSpace | _IRIndex | _IRMomentum | _IRExternalVector |
-    _IRScalarParameter | _IRScalar | _IRPolePrescription
+  (_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Index"])) | (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) |
+    (_?(RecordQ["ScalarParameter"])) | (_?(RecordQ["Scalar"])) | (_?(RecordQ["PolePrescription"]))
 ] := False;
 diracAlgebraRelevantQ[e_Association] := AnyTrue[Values[e], diracAlgebraRelevantQ];
 diracAlgebraRelevantQ[e_?AtomQ] := False;
-diracAlgebraRelevantQ[e_] := AnyTrue[List @@ e, diracAlgebraRelevantQ];
+diracAlgebraRelevantQ[e_] := AnyTrue[ExpressionArguments[e], diracAlgebraRelevantQ];
 
 diracReduceMonomial[factors_List] := Module[{current, next, expanded},
   current = flattenIRProductFactors[factors];
@@ -426,7 +422,7 @@ diracReduceMonomial[factors_List] := Module[{current, next, expanded},
   (* Join endpoint-connected matrices before putting genuinely open words in
      PBW form. Closed chains should go directly to the trace recursion, rather
      than exponentially expanding each partial matrix product first. *)
-  current = Replace[current, IRMatrixElement[space_, indices_, body_] :>
+  current = Replace[current, (KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> indices_, "Matrix" -> body_}]?(RecordQ["MatrixElement"])) :>
     diracMatrixElement[space, indices, body], {1}];
   expanded = algebraProductTermsSelective[current, diracAlgebraRelevantQ];
   If[
@@ -436,27 +432,27 @@ diracReduceMonomial[factors_List] := Module[{current, next, expanded},
   ]
 ];
 
-diracReduceExpression[trace : IRTrace[space_, body_]] :=
+diracReduceExpression[trace : (KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> body_}]?(RecordQ["Trace"]))] :=
   If[MatchQ[$cliffordBackend, _FORMBackend],
     algebraCheck[formReduceClosedCliffordNetwork[trace, $cliffordBackend]],
     cliffordTrace[space, body]];
-diracReduceExpression[IRMatrixElement[space_, indices_List, body_]] :=
+diracReduceExpression[(KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] :=
   If[MatchQ[$cliffordBackend, _FORMBackend],
-    diracReduceFORMProductComponents[{IRMatrixElement[space, indices, body]}],
+    diracReduceFORMProductComponents[{<|"MatrixSpace" -> space, "Indices" -> indices, "Matrix" -> body|>}],
     diracMatrixElement[space, indices, body]];
-diracReduceExpression[IRNCProduct[space_, factors_List]] /;
-    algebraSpaceKind[space] === "Clifford" :=
+diracReduceExpression[word:(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] /;
+    algebraSpaceKind[word["AlgebraSpace"]] === "Clifford" :=
   cliffordPolynomialExpression[cliffordNormalPolynomial[
-    cliffordPolynomial[IRNCProduct[space, factors], space], space], space];
+    cliffordPolynomial[<|"AlgebraSpace" -> space, "OrderedFactors" -> factors|>, space], space], space];
 diracReduceProductComponents[factors_List] := Module[{flat, components, reduced},
   If[MatchQ[$cliffordBackend, _FORMBackend],
     Return[diracReduceFORMProductComponents[factors]]];
   flat = flattenIRProductFactors[factors];
   flat = flattenIRProductFactors[
-    (If[MatchQ[#, _IRMatrixElement | _IRTrace], #, diracReduceExpression[#]] &) /@ flat
+    (If[MatchQ[#, (_?(RecordQ["MatrixElement"])) | (_?(RecordQ["Trace"]))], #, diracReduceExpression[#]] &) /@ flat
   ];
   components = algebraProductIndexComponents[flat];
-  reduced = Map[Function[positions, With[{block = flat[[positions]]},
+  reduced = Map[Function[positions, With[{block = ObjectPart[flat, positions]},
     If[AnyTrue[block, diracAlgebraRelevantQ],
       (* Distribute and contract only this connected index network. Close
          its newly generated Lorentz contractions BEFORE restoring scalar
@@ -470,9 +466,9 @@ diracReduceProductComponents[factors_List] := Module[{flat, components, reduced}
   ]], components];
   canonicalizeIRProduct[reduced]
 ];
-diracReduceExpression[IRProduct[factors_List]] := diracReduceProductComponents[factors];
-diracReduceExpression[IRSum[terms_List]] := canonicalizeIRSum[diracReduceExpression /@ terms];
-diracReduceExpression[t_IRTensor] /; algebraSpaceKind[algebraTensorSpace[t]] === "Clifford" :=
+diracReduceExpression[Inactive[Apply][Times, factors_List]] := diracReduceProductComponents[factors];
+diracReduceExpression[Inactive[Total][terms_List]] := canonicalizeIRSum[diracReduceExpression /@ terms];
+diracReduceExpression[t_?(RecordQ["Tensor"])] /; algebraSpaceKind[algebraTensorSpace[t]] === "Clifford" :=
   cliffordPolynomialExpression[cliffordPolynomial[t, algebraTensorSpace[t]], algebraTensorSpace[t]];
 diracReduceExpression[e_] := algebraMapChildren[diracReduceExpression, e];
 
@@ -480,18 +476,9 @@ diracReducePrepared[prepared_,backend_] := Block[
  {$cliffordTraceCache=<||>,$cliffordBackend=backend},Module[{reduced},
   reduced=diracReduceExpression[prepared];
   (* Matrix words are already in normal form, with central coefficients outside. *)
-  If[MatchQ[reduced,_IRMatrixElement],
+  If[MatchQ[reduced,(_?(RecordQ["MatrixElement"]))],
     reduced=If[MatchQ[backend,_FORMBackend],
       diracReduceFORMProductComponents[{reduced}],diracReduceMonomial[{reduced}]]];
   canonicalizeIR[reduced]
 ]];
 
-Options[ReduceDiracAlgebraIR]={"CliffordBackend"->None};
-ReduceDiracAlgebraIR[expression_,OptionsPattern[]] := Catch[Module[
-  {prepared,backend=OptionValue["CliffordBackend"]},
-  If[backend=!=None,algebraCheck[formBackendValidation[backend]]];
-  prepared=diracPrepareExpression[algebraCheck[resolveAlgebraIRBindings[expression]]];
-  (* Check the external factored index type before splitting its networks. *)
-  algebraIndexSignature[prepared];
-  diracReducePrepared[prepared,backend]
-],algebraFailureTag];

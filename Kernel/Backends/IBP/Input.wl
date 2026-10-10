@@ -10,8 +10,6 @@ ClearAll[
   ibpInputScalarProductRulesQ,
   ibpInputNumericRulesQ,
   ibpBackendHeldOutputSafeQ,
-  neatIBPInputQ,
-  bladeIBPInputQ,
   ibpInputPolynomialFamilyQ,
   ibpInputStructureQ,
   kiraIBPDimensionParameters,
@@ -99,7 +97,7 @@ ibpInputNumericRulesQ[rules_List, parameters_List] := Module[{lhs},
 ];
 
 (* Routing predicates describe the representations consumed by each backend. *)
-ibpInputPolynomialFamilyQ[IBPProblem[_, data_Association]] := With[
+ibpInputPolynomialFamilyQ[(KeyValuePattern[{"Specification"->data_Association}]?(RecordQ["IBPProblem"]))] := With[
   {external=data["ExternalMomenta"], parameters=data["Parameters"],
    declarations=Join[data["LoopMomenta"],data["ExternalMomenta"],data["Parameters"]]},
   AllTrue[data["Propagators"],ibpInputPolynomialQ[#,declarations]&] &&
@@ -108,29 +106,16 @@ ibpInputPolynomialFamilyQ[IBPProblem[_, data_Association]] := With[
     ibpInputNumericRulesQ[data["NumericRules"],parameters]
 ];
 
-ibpInputStructureQ[problem:IBPProblem[_,data_Association]] :=
+ibpInputStructureQ[problem:(KeyValuePattern[{"Specification"->data_Association}]?(RecordQ["IBPProblem"]))] :=
   ibpInputPolynomialFamilyQ[problem] &&
     ibpInputRationalScalarQ[data["Dimension"],data["Parameters"]];
 
-bladeIBPInputQ[problem:IBPProblem[_,data_Association]] :=
-  data["SymbolicIBP"] === <||> && ibpInputStructureQ[problem];
-
-(* NeatIBP introduces its formal dimension d and substitutes the declared
-   dimension after parsing. It acts on a complete uncut scalar-product basis. *)
-neatIBPInputQ[problem:IBPProblem[_,data_Association]] := With[
-  {loops=Length[data["LoopMomenta"]], external=Length[data["ExternalMomenta"]]},
-  data["SymbolicIBP"] === <||> && FreeQ[data["Cut"],1] &&
-    data["MomentumConservation"] === {} &&
-    Length[data["Propagators"]] === loops (loops+1)/2+loops external &&
-    ibpInputPolynomialFamilyQ[problem]
-];
-
 kiraIBPDimensionParameters[
-  IBPProblem[_, data_Association]
+  (KeyValuePattern[{"Specification"->data_Association}]?(RecordQ["IBPProblem"]))
 ] := Select[data["Parameters"], ! FreeQ[data["Dimension"], #] &];
 
 kiraIBPKinematicParameters[
-  problem : IBPProblem[_, data_Association]
+  problem : (KeyValuePattern[{"Specification"->data_Association}]?(RecordQ["IBPProblem"]))
 ] := Module[{dimensionParameters},
   dimensionParameters = kiraIBPDimensionParameters[problem];
   Select[data["Parameters"], ! MemberQ[dimensionParameters, #] &]
@@ -197,7 +182,7 @@ ibpKiraPropagatorData[
   <|"Kind" -> "General", "Expression" -> denominator, "Factor" -> 1|>
 ];
 
-kiraIBPInputQ[problem:IBPProblem[_,data_Association]] := Module[
+kiraIBPInputQ[problem:(KeyValuePattern[{"Specification"->data_Association}]?(RecordQ["IBPProblem"]))] := Module[
   {uncutTop, dimensionParameters, kinematicParameters},
   If[data["MomentumConservation"] =!= {} || data["PreferredIntegrals"] =!= {} ||
       !ibpInputStructureQ[problem], Return[False]];
@@ -205,7 +190,7 @@ kiraIBPInputQ[problem:IBPProblem[_,data_Association]] := Module[
   If[!AllTrue[MapThread[List,{data["Cut"],data["TopSector"]}],
       #[[1]] === 0 || #[[2]] === 1 &] ||
       !AllTrue[data["Targets"],And@@MapThread[
-        If[#1===1,#2>0,True]&,{data["Cut"],#[[2]]}]&], Return[False]];
+        If[#1===1,#2>0,True]&,{data["Cut"],#[[1,"Powers"]]}]&], Return[False]];
   (* Cut shells and ISPs carry zero i0. IBP relations do not depend on the
      prescriptions of the uncut lines; mixed prescriptions only disable the
      symmetry maps that could exchange them (kiraRenderJobs). *)

@@ -27,16 +27,16 @@ ClearAll[
 ];
 
 bulkRuleData[
-  BulkPropagatorRule[_, data_Association]
+  (KeyValuePattern[{"RuleID" -> _, "Propagator" -> data_Association}]?(RecordQ["BulkPropagatorRule"]))
 ] := data;
 
 bulkRuleData[
-  BulkVertexRule[_, data_Association]
+  (KeyValuePattern[{"RuleID" -> _, "Interaction" -> data_Association}]?(RecordQ["BulkVertexRule"]))
 ] := data;
 
 compileBranchConjugationMap[
-  BranchConjugationMap[mapID_, data_Association]
-] := IRConjugationMap[mapID, data];
+  (KeyValuePattern[{"MapID" -> mapID_, "Adjoint" -> data_Association}]?(RecordQ["BranchConjugationMap"]))
+] := <|"MapID" -> mapID, "Conjugation" -> data|>;
 
 compileModelDataQ[data_Association] := Module[{required},
   required = {
@@ -52,15 +52,16 @@ compileModelDataQ[data_Association] := Module[{required},
     "PerturbativeOrderNames"
   };
   AllTrue[required, KeyExistsQ[data, #] &] &&
-    MatchQ[data["BulkPropagatorRules"], {BulkPropagatorRule[_, _Association] ...}] &&
-    MatchQ[data["BulkVertexRules"], {BulkVertexRule[_, _Association] ...}] &&
+    MatchQ[data["BulkPropagatorRules"], {(KeyValuePattern[{"RuleID" -> _, "Propagator" -> _Association}]?(RecordQ["BulkPropagatorRule"])) ...}] &&
+    MatchQ[data["BulkVertexRules"], {(KeyValuePattern[{"RuleID" -> _, "Interaction" -> _Association}]?(RecordQ["BulkVertexRule"])) ...}] &&
     ListQ[data["SourceEmissionRules"]]
 ];
 
 compileEFTPowerQ[value_] := NumberQ[value];
 
 compileRuleEFTPower[
-  rule : (BulkPropagatorRule | BulkVertexRule)[_, data_Association]
+  rule : ((KeyValuePattern[{"RuleID" -> _, "Propagator" -> data_Association}]?(RecordQ["BulkPropagatorRule"])) |
+    (KeyValuePattern[{"RuleID" -> _, "Interaction" -> data_Association}]?(RecordQ["BulkVertexRule"])))
 ] := Lookup[data, "EFTPower", Missing["NotSpecified"]];
 
 validateBulkRulePowers[rules_List] := Module[
@@ -73,7 +74,7 @@ validateBulkRulePowers[rules_List] := Module[
     missingPower =!= {},
     Return[Failure[
       "BulkRuleEFTPowerRequired",
-      <|"RuleIDs" -> (#[[1]] & /@ missingPower)|>
+      <|"RuleIDs" -> (ObjectPart[#, 1] & /@ missingPower)|>
     ]]
   ];
   rules
@@ -84,7 +85,7 @@ compileIndexKey[expr_] := HoldComplete[expr];
 compileBulkRuleIndex[propagatorRules_List, vertexRules_List] := Module[
   {rules, ids},
   rules = Join[propagatorRules, vertexRules];
-  ids = First /@ rules;
+  ids = FirstArgument /@ rules;
   If[! DuplicateFreeQ[ids],
     Return[Failure[
       "DuplicateCompiledBulkRuleID",
@@ -97,7 +98,7 @@ compileBulkRuleIndex[propagatorRules_List, vertexRules_List] := Module[
     ]]
   ];
   Association@Map[
-    Function[rule, compileIndexKey[rule[[1]]] -> rule],
+    Function[rule, compileIndexKey[ObjectPart[rule, 1]] -> rule],
     rules
   ]
 ];
@@ -142,7 +143,7 @@ compileBulkBranchOverrideIndex[
     ]]
   ];
   unknownRuleIDs = DeleteDuplicates@Select[
-    First /@ keys,
+    FirstArgument /@ keys,
     ! MemberQ[bulkRuleIDs, #] &
   ];
   If[unknownRuleIDs =!= {},
@@ -175,7 +176,7 @@ compileRapidityPrescriptionIndex[prescriptions_] := Module[
   ];
   invalid = Select[
     prescriptions,
-    ! MatchQ[#, RapidityRegulatorPrescription[_, _Association]] &
+    ! MatchQ[#, (KeyValuePattern[{"PrescriptionID" -> _, "Regulator" -> _Association}]?(RecordQ["RapidityRegulatorPrescription"]))] &
   ];
   If[invalid =!= {},
     Return[Failure[
@@ -185,7 +186,7 @@ compileRapidityPrescriptionIndex[prescriptions_] := Module[
   ];
   ids = Cases[
     prescriptions,
-    RapidityRegulatorPrescription[prescriptionID_, _Association] :>
+    (KeyValuePattern[{"PrescriptionID" -> prescriptionID_, "Regulator" -> _Association}]?(RecordQ["RapidityRegulatorPrescription"])) :>
       prescriptionID
   ];
   duplicateIDs = Select[
@@ -205,14 +206,14 @@ compileRapidityPrescriptionIndex[prescriptions_] := Module[
   ];
   Association@Map[
     Function[prescription,
-      compileIndexKey[prescription[[1]]] -> prescription
+      compileIndexKey[ObjectPart[prescription, 1]] -> prescription
     ],
     prescriptions
   ]
 ];
 
 compileRuleDatabaseFromContext[
-  model : _[modelID_, data_Association],
+  model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> data_Association}]?(RecordQ["Model"])),
   context_Association
 ] := Module[
   {
@@ -242,7 +243,7 @@ compileRuleDatabaseFromContext[
   vertexRules = Join[vertexRules, familyRules];
   bulkRuleIndex = compileBulkRuleIndex[propagatorRules, vertexRules];
   If[FailureQ[bulkRuleIndex], Return[bulkRuleIndex]];
-  bulkRuleIDs = First /@ Values[bulkRuleIndex];
+  bulkRuleIDs = FirstArgument /@ Values[bulkRuleIndex];
   branchOverrideIndex = compileBulkBranchOverrideIndex[
     data["BulkBranchOverrides"],
     bulkRuleIDs
@@ -254,9 +255,7 @@ compileRuleDatabaseFromContext[
   If[FailureQ[rapidityPrescriptionIndex], Return[rapidityPrescriptionIndex]];
   cutValidation=compileValidateCutRules[data["CutRules"]];
   If[FailureQ[cutValidation],Return[cutValidation]];
-  RuleDatabase[
-    modelID,
-    <|
+  <|"ModelID" -> modelID, "Rules" -> <|
       "Fields" -> data["Fields"],
       "BulkRuleIndex" -> bulkRuleIndex,
       "CutRules" -> data["CutRules"],
@@ -266,12 +265,11 @@ compileRuleDatabaseFromContext[
       "BulkBranchOverrideIndex" -> branchOverrideIndex,
       "RapidityPrescriptionIndex" -> rapidityPrescriptionIndex,
       "PerturbativeOrderNames" -> data["PerturbativeOrderNames"]
-    |>
-  ]
+    |>|>
 ];
 
 compileValidateSourceContract[
-  SourceContract[contractID_, contractData_Association]
+  (KeyValuePattern[{"ContractID" -> contractID_, "Insertions" -> contractData_Association}]?(RecordQ["SourceContract"]))
 ] := Module[
   {
     required,
@@ -300,10 +298,10 @@ compileValidateSourceContract[
   tInsertion = contractData["TInsertion"];
   antiTInsertion = contractData["AntiTInsertion"];
   If[
-    ! MatchQ[tInsertion, OperatorInsertion[_, _Association]] ||
-      ! MatchQ[antiTInsertion, OperatorInsertion[_, _Association]] ||
-      ! SameQ[Lookup[tInsertion[[2]], "Branch", Missing[]], "T"] ||
-      ! SameQ[Lookup[antiTInsertion[[2]], "Branch", Missing[]], "AntiT"],
+    ! MatchQ[tInsertion, (KeyValuePattern[{"InsertionID" -> _, "Insertion" -> _Association}]?(RecordQ["OperatorInsertion"]))] ||
+      ! MatchQ[antiTInsertion, (KeyValuePattern[{"InsertionID" -> _, "Insertion" -> _Association}]?(RecordQ["OperatorInsertion"]))] ||
+      ! SameQ[Lookup[ObjectPart[tInsertion, 2], "Branch", Missing[]], "T"] ||
+      ! SameQ[Lookup[ObjectPart[antiTInsertion, 2], "Branch", Missing[]], "AntiT"],
     Return[Failure[
       "InvalidSourceContractInsertions",
       <|
@@ -317,41 +315,38 @@ compileValidateSourceContract[
   If[
     ! MatchQ[
       sourceMomentumMode,
-      SourceMomentumMode["PositionSpace", _Association] |
-        SourceMomentumMode[
-          "FixedTransfer",
-          KeyValuePattern[{"Momentum" -> _}]
-        ]
+      (KeyValuePattern[{"RoutingID" -> "PositionSpace", "Convention" -> _Association}]?(RecordQ["SourceMomentumMode"])) |
+        (KeyValuePattern[{"RoutingID" -> "FixedTransfer", "Convention" -> KeyValuePattern[{"Momentum" -> _}]}]?(RecordQ["SourceMomentumMode"]))
     ],
     Return[Failure[
       "InvalidSourceMomentumMode",
       <|"ContractID" -> contractID, "SourceMomentumMode" -> sourceMomentumMode|>
     ]]
   ];
-  modeData=sourceMomentumMode[[2]];
+  modeData=ObjectPart[sourceMomentumMode, 2];
   momentumSpace=Lookup[modeData,"MomentumSpace",None];
-  If[!MatchQ[momentumSpace,IRAlgebraSpace[_String]],
+  If[!MatchQ[momentumSpace,(KeyValuePattern[{"SpaceName" -> _String}]?(RecordQ["AlgebraSpace"]))],
     Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
   spaceData=Catch[algebraSpaceData[momentumSpace],algebraFailureTag];
   If[FailureQ[spaceData] || Lookup[spaceData,"AlgebraKind",None]=!="Bilinear" ||
-      (sourceMomentumMode[[1]]==="PositionSpace" &&
+      (ObjectPart[sourceMomentumMode, 1]==="PositionSpace" &&
         !MemberQ[{-1,1},Lookup[modeData,"FourierSign",None]]),
     Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
-  compatibleQ[v_] := MemberQ[{0,IRScalar[0]},v] ||
+  compatibleQ[v_] := MemberQ[{0,(0)},v] ||
     (lorentzVectorQ[v] && lorentzVectorCompatibleQ[v,momentumSpace]);
-  If[sourceMomentumMode[[1]]==="FixedTransfer" && !compatibleQ[modeData["Momentum"]],
+  If[ObjectPart[sourceMomentumMode, 1]==="FixedTransfer" && !compatibleQ[modeData["Momentum"]],
     Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
   If[AnyTrue[{tInsertion,antiTInsertion},
-      !KeyExistsQ[#[[2]],"Position"] || !compatibleQ[#[[2,"Position"]]]&],
+      !KeyExistsQ[ObjectPart[#, 2],"Position"] || !compatibleQ[ObjectPart[#, 2, "Position"]]&],
     Return[Failure["InvalidSourceInsertionPosition",<|"ContractID"->contractID|>]]];
   statisticsConvention = contractData["StatisticsConvention"];
-  If[! MatchQ[statisticsConvention, StatisticsConvention[_, _Association]],
+  If[! MatchQ[statisticsConvention, (KeyValuePattern[{"ConventionID" -> _, "Signs" -> _Association}]?(RecordQ["StatisticsConvention"]))],
     Return[Failure[
       "InvalidStatisticsConvention",
       <|"ContractID" -> contractID, "StatisticsConvention" -> statisticsConvention|>
     ]]
   ];
-  statisticsData = statisticsConvention[[2]];
+  statisticsData = ObjectPart[statisticsConvention, 2];
   statisticsRequired = {
     "BranchOrder",
     "ExternalSourceOrder",
@@ -382,7 +377,7 @@ compileValidateSourceContract[
 
 compileParameterDeclarations[modelData_Association,contractData_Association,known_List] := Module[
   {parameters=Lookup[modelData,"Parameters",<||>],declarations,agreement},
-  If[!AssociationQ[parameters] || !AllTrue[Values[parameters],MatchQ[#,_IRScalarParameter|_IRExternalVector]&],
+  If[!AssociationQ[parameters] || !AllTrue[Values[parameters],MatchQ[#,(_?(RecordQ["ScalarParameter"]))|(_?(RecordQ["ExternalVector"]))]&],
     Return[Failure["ModelParameterDeclarationsRequired",<||>]]];
   declarations=irValidateParameterDeclarations[{modelData,contractData},known];
   If[FailureQ[declarations],Return[declarations]];
@@ -392,22 +387,22 @@ compileParameterDeclarations[modelData_Association,contractData_Association,know
 ];
 
 compileValidateCutRules[rules_] := Module[{data,kernel,factors,required},
-  If[!MatchQ[rules,{CutRule[_,_Association]...}],Return[Failure["CutRuleDeclarationsRequired",<||>]]];
-  If[!DuplicateFreeQ[First/@rules],
-    Return[Failure["DuplicateCutRuleIDs",<|"CutRuleIDs"->(First/@rules)|>]]];
+  If[!MatchQ[rules,{(KeyValuePattern[{"RuleID" -> _, "CutKernel" -> _Association}]?(RecordQ["CutRule"]))...}],Return[Failure["CutRuleDeclarationsRequired",<||>]]];
+  If[!DuplicateFreeQ[FirstArgument/@rules],
+    Return[Failure["DuplicateCutRuleIDs",<|"CutRuleIDs"->(FirstArgument/@rules)|>]]];
   required={"Mode","StateKernel","StateDomain","StateVariable","ParticleField",
     "Orientation","CutIndexSignature","OnShellKernel","IntegrationMeasure"};
   Do[
-    data=rule[[2]];
-    If[!ContainsAll[Keys[data],required],Return[Failure["IncompleteCutRuleDeclaration",<|"CutRuleID"->rule[[1]]|>],Module]];
+    data=ObjectPart[rule, 2];
+    If[!ContainsAll[Keys[data],required],Return[Failure["IncompleteCutRuleDeclaration",<|"CutRuleID"->ObjectPart[rule, 1]|>],Module]];
     kernel=data["StateKernel"];
-    If[!MatchQ[kernel,SummedStateKernel[_]|ResolvedStateKernel[_]] ||
-        (Head[kernel]===ResolvedStateKernel &&
+    If[!MatchQ[kernel,(KeyValuePattern[{"StateSum" -> _}]?(RecordQ["SummedStateKernel"]))|(KeyValuePattern[{"StateKernel" -> _}]?(RecordQ["StateKernel"]))] ||
+        (ExpressionForm[kernel]==="StateKernel" &&
           (!ListQ[data["StateDomain"]] || !irExplicitValueQ[data["StateDomain"]])),
-      Return[Failure["InvalidCutStateDeclaration",<|"CutRuleID"->rule[[1]]|>],Module]];
+      Return[Failure["InvalidCutStateDeclaration",<|"CutRuleID"->ObjectPart[rule, 1]|>],Module]];
     factors=Lookup[data,"PhaseSpaceFactors",{}];
-    If[!MatchQ[factors,{IRCutPhaseSpaceFactor[_,IRCutMomentum]...}] || !DuplicateFreeQ[factors],
-      Return[Failure["InvalidCutPhaseSpaceFactors",<|"CutRuleID"->rule[[1]]|>],Module]],{rule,rules}];
+    If[!MatchQ[factors,{(KeyValuePattern[{"PrescriptionID" -> _, "Factor" -> CutMomentum}]?(RecordQ["CutPhaseSpaceFactor"]))...}] || !DuplicateFreeQ[factors],
+      Return[Failure["InvalidCutPhaseSpaceFactors",<|"CutRuleID"->ObjectPart[rule, 1]|>],Module]],{rule,rules}];
   True
 ];
 
@@ -432,8 +427,8 @@ compileValidatePresentation[modelData_Association,contractData_Association] := M
   If[!ListQ[fields],
     Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"Fields"|>]]];
   invalidField=SelectFirst[fields,
-    !MatchQ[#,EFTField[_,_Association]] ||
-      !irPresentationQ[Lookup[#[[2]],"Presentation",<||>]]&,Missing["NotFound"]];
+    !MatchQ[#,(KeyValuePattern[{"FieldID" -> _, "Definition" -> _Association}]?(RecordQ["Field"]))] ||
+      !irPresentationQ[Lookup[ObjectPart[#, 2],"Presentation",<||>]]&,Missing["NotFound"]];
   If[!MissingQ[invalidField],
     Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"Field",
       "Object"->HoldForm[invalidField]|>]]];
@@ -441,7 +436,7 @@ compileValidatePresentation[modelData_Association,contractData_Association] := M
   If[!ListQ[spaces],
     Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"AlgebraSpaces"|>]]];
   invalidSpace=SelectFirst[spaces,
-    !MatchQ[#,IRAlgebraSpace[_String]] ||
+    !MatchQ[#,(KeyValuePattern[{"SpaceName" -> _String}]?(RecordQ["AlgebraSpace"]))] ||
       !irPresentationQ[Lookup[algebraSpaceData[#],"Presentation",<||>]]&,Missing["NotFound"]];
   If[!MissingQ[invalidSpace],
     Return[Failure["InvalidDeclaredPresentation",<|"Declaration"->"AlgebraSpace",
@@ -451,7 +446,7 @@ compileValidatePresentation[modelData_Association,contractData_Association] := M
 
 compileSourceEmissionRules[
   modelData_Association,
-  SourceContract[contractID_, contractData_Association],
+  (KeyValuePattern[{"ContractID" -> contractID_, "Insertions" -> contractData_Association}]?(RecordQ["SourceContract"])),
   targetPerturbativeOrder_Association
 ] := Module[
   {modelRules, contractRules, rules, validation, ids},
@@ -463,7 +458,7 @@ compileSourceEmissionRules[
   contractRules = Lookup[contractData, "SourceEmissionRules", {}];
   If[
     ! ListQ[modelRules] ||
-      ! AllTrue[modelRules, MatchQ[#, SourceEmissionRule[_, _Association]] &],
+      ! AllTrue[modelRules, MatchQ[#, (KeyValuePattern[{"RuleID" -> _, "Emission" -> _Association}]?(RecordQ["SourceEmissionRule"]))] &],
     Return[Failure[
       "InvalidModelSourceEmissionRules",
       <|"SourceEmissionRules" -> modelRules|>
@@ -471,14 +466,14 @@ compileSourceEmissionRules[
   ];
   If[
     ! ListQ[contractRules] ||
-      ! AllTrue[contractRules, MatchQ[#, SourceEmissionRule[_, _Association]] &],
+      ! AllTrue[contractRules, MatchQ[#, (KeyValuePattern[{"RuleID" -> _, "Emission" -> _Association}]?(RecordQ["SourceEmissionRule"]))] &],
     Return[Failure[
       "InvalidSourceContractEmissionRules",
       <|"ContractID" -> contractID, "SourceEmissionRules" -> contractRules|>
     ]]
   ];
   rules = Join[modelRules, contractRules];
-  ids = First /@ rules;
+  ids = FirstArgument /@ rules;
   If[! DuplicateFreeQ[ids],
     Return[Failure["DuplicateCompiledSourceEmissionRuleID", <|"RuleIDs" -> ids|>]]];
   validation = validateSourceEmissionRule[#, targetPerturbativeOrder] & /@ rules;
@@ -486,8 +481,8 @@ compileSourceEmissionRules[
 ];
 
 compileSourceRapidityBinding[
-  EFTModel[_, modelData_Association],
-  SourceContract[_, contractData_Association]
+  (KeyValuePattern[{"ModelID" -> _, "Definition" -> modelData_Association}]?(RecordQ["Model"])),
+  (KeyValuePattern[{"ContractID" -> _, "Insertions" -> contractData_Association}]?(RecordQ["SourceContract"]))
 ] := If[
   KeyExistsQ[contractData, "RapidityRegulatorBinding"],
   contractData["RapidityRegulatorBinding"],
@@ -495,7 +490,7 @@ compileSourceRapidityBinding[
 ];
 
 rapidityPrescriptionRecord[
-  RuleDatabase[_, data_Association],
+  (KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])),
   prescriptionID_
 ] := Module[{index},
   index = data["RapidityPrescriptionIndex"];
@@ -515,7 +510,7 @@ rapidityPrescriptionRecord[
 ];
 
 RapidityPrescriptionFor[
-  database : RuleDatabase[_, _Association],
+  database : (KeyValuePattern[{"ModelID" -> _, "Rules" -> _Association}]?(RecordQ["Rules"])),
   prescriptionID_
 ] := rapidityPrescriptionRecord[database, prescriptionID];
 
@@ -527,10 +522,10 @@ RapidityPrescriptionFor[database_, prescriptionID_] := Failure[
   |>
 ];
 
-compileRapidityContext[_RuleDatabase, None] := <|"Binding" -> None|>;
+compileRapidityContext[(_?(RecordQ["Rules"])), None] := <|"Binding" -> None|>;
 
 compileRapidityContext[
-  database_RuleDatabase,
+  database_?(RecordQ["Rules"]),
   binding_
 ] := Module[
   {
@@ -545,14 +540,14 @@ compileRapidityContext[
     materializedKernel
   },
   If[
-    ! MatchQ[binding, RapidityRegulatorBinding[_, _Association]],
+    ! MatchQ[binding, (KeyValuePattern[{"BindingID" -> _, "Binding" -> _Association}]?(RecordQ["RapidityRegulatorBinding"]))],
     Return[Failure[
       "InvalidRapidityRegulatorBinding",
       <|"Binding" -> binding|>
     ]]
   ];
-  bindingID = binding[[1]];
-  bindingData = binding[[2]];
+  bindingID = ObjectPart[binding, 1];
+  bindingData = ObjectPart[binding, 2];
   requiredBindingKeys = {"PrescriptionID", "Scale", "ScaleDomain", "ScaleAssumptions", "Exponent"};
   missingBindingKeys = Select[
     requiredBindingKeys,
@@ -577,7 +572,7 @@ compileRapidityContext[
     ! FreeQ[
       Lookup[bindingData, {"Scale", "Exponent"}],
       _Failure | _Missing | $Failed | Indeterminate | _DirectedInfinity |
-        IRRapidityScale | IRRapidityExponent
+        RegulatorScale | RegulatorExponent
     ],
     Return[Failure[
       "InvalidRapidityRegulatorBindingValues",
@@ -587,14 +582,14 @@ compileRapidityContext[
   prescriptionID = bindingData["PrescriptionID"];
   prescription = rapidityPrescriptionRecord[database, prescriptionID];
   If[FailureQ[prescription], Return[prescription]];
-  prescriptionData = prescription[[2]];
+  prescriptionData = ObjectPart[prescription, 2];
   phaseSpaceKernel = Lookup[
     prescriptionData,
     "PhaseSpaceKernel",
     Missing["NotSpecified"]
   ];
   If[! FreeQ[phaseSpaceKernel, _Failure | _Missing | $Failed | Indeterminate | _DirectedInfinity] ||
-      FreeQ[phaseSpaceKernel, IRCutMomentum],
+      FreeQ[phaseSpaceKernel, CutMomentum],
     Return[Failure[
       "InvalidRapidityPhaseSpaceKernel",
       <|
@@ -604,8 +599,8 @@ compileRapidityContext[
     ]]
   ];
   materializedKernel = phaseSpaceKernel /. {
-    IRRapidityScale -> bindingData["Scale"],
-    IRRapidityExponent -> bindingData["Exponent"]
+    RegulatorScale -> bindingData["Scale"],
+    RegulatorExponent -> bindingData["Exponent"]
   };
   <|
     "Binding" -> binding,
@@ -623,12 +618,12 @@ compileValidateRapidityRegulatorDeclaration[
   If[binding === None, Return[True]];
   requestContract = context["RequestContract"];
   regulators = requestContract["Regulators"];
-  bindingData = binding[[2]];
+  bindingData = ObjectPart[binding, 2];
   exponent = bindingData["Exponent"];
   matches = Select[
     regulators,
     SameQ[
-      coefficientDomainToOrdinary[IRScalarParameterExpression[#]],
+      coefficientDomainToOrdinary[ScalarParameterExpression[#]],
       exponent
     ] &
   ];
@@ -645,21 +640,21 @@ compileValidateRapidityRegulatorDeclaration[
     ]]
   ];
   If[
-    matches[[1, 2, "MassDimension"]] =!= 0 ||
-      matches[[1, 2, "Domain"]] =!= Reals,
+    ObjectPart[matches, 1, 2, "MassDimension"] =!= 0 ||
+      ObjectPart[matches, 1, 2, "Domain"] =!= Reals,
     Return[Failure[
       "DimensionlessRealRapidityExponentRegulatorRequired",
-      <|"Regulator" -> First[matches]|>
+      <|"Regulator" -> FirstArgument[matches]|>
     ]]
   ];
   True
 ];
 
 CompileMatrixElementProblem[
-  model : EFTModel[modelID_, modelData_Association],
-  contract : SourceContract[contractID_, _Association],
-  request_CalculationRequest
-] /; compileModelDataQ[modelData] := Module[
+  model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> modelData_Association}]?(RecordQ["Model"])),
+  contract : (KeyValuePattern[{"ContractID" -> contractID_, "Insertions" -> _Association}]?(RecordQ["SourceContract"])),
+  request_?(RecordQ["CalculationRequest"])
+] /; compileModelDataQ[model["Definition"]] := Module[
   {
     context,
     specification,
@@ -687,10 +682,10 @@ CompileMatrixElementProblem[
   specificationID = context["SpecificationID"];
   sourceContractValidation = compileValidateSourceContract[contract];
   If[FailureQ[sourceContractValidation], Return[sourceContractValidation]];
-  parameterDeclarations=compileParameterDeclarations[modelData,contract[[2]],
+  parameterDeclarations=compileParameterDeclarations[modelData,ObjectPart[contract, 2],
     Join[context["RequestContract"]["Parameters"],context["RequestContract"]["Regulators"]]];
   If[FailureQ[parameterDeclarations],Return[parameterDeclarations]];
-  presentationValidation = compileValidatePresentation[modelData,contract[[2]]];
+  presentationValidation = compileValidatePresentation[modelData,ObjectPart[contract, 2]];
   If[FailureQ[presentationValidation], Return[presentationValidation]];
   sourceEmissionRules = compileSourceEmissionRules[modelData, contract, context["PerturbativeOrder"]];
   If[FailureQ[sourceEmissionRules], Return[sourceEmissionRules]];
@@ -698,7 +693,7 @@ CompileMatrixElementProblem[
     modelData,
     <|"SourceEmissionRules" -> sourceEmissionRules|>
   ];
-  candidateModel = EFTModel[modelID, candidateModelData];
+  candidateModel = <|"ModelID" -> modelID, "Definition" -> candidateModelData|>;
   ruleDatabase = compileRuleDatabaseFromContext[candidateModel, context];
   If[FailureQ[ruleDatabase], Return[ruleDatabase]];
   targetPerturbativeOrder = context["PerturbativeOrder"];
@@ -712,8 +707,8 @@ CompileMatrixElementProblem[
   ];
   If[FailureQ[rapidityContext], Return[rapidityContext]];
   If[rapidityBinding=!=None,
-    scaleSymbols=analyticExpressionScalarSymbols[coefficientDomainToOrdinary[rapidityBinding[[2,"Scale"]]]];
-    declaredSymbols=Cases[parameterDeclarations,IRScalarParameter[_,d_Association]:>d["Expression"][[1]]];
+    scaleSymbols=analyticExpressionScalarSymbols[coefficientDomainToOrdinary[ObjectPart[rapidityBinding, 2, "Scale"]]];
+    declaredSymbols=Cases[parameterDeclarations,(KeyValuePattern[{"ParameterID" -> _, "Declaration" -> d_Association}]?(RecordQ["ScalarParameter"])):>d["Expression"]];
     If[!SubsetQ[declaredSymbols,scaleSymbols],
       Return[Failure["RapidityScaleParameterDeclarationRequired",<|"Symbols"->Complement[scaleSymbols,declaredSymbols]|>]]]];
   rapidityRegulatorValidation = compileValidateRapidityRegulatorDeclaration[
@@ -730,9 +725,7 @@ CompileMatrixElementProblem[
     specificationID
   ];
   If[FailureQ[sourceVertexCatalog], Return[sourceVertexCatalog]];
-  CompiledMatrixElementProblem[
-    {modelID, contractID, specificationID},
-    <|
+  <|"CalculationID" -> {modelID, contractID, specificationID}, "Declarations" -> <|
       "Model" -> candidateModel,
       "LightConeBasis" -> lightConeBasis,
       "RuleDatabase" -> ruleDatabase,
@@ -741,8 +734,7 @@ CompileMatrixElementProblem[
       "RapidityRegulatorContext" -> rapidityContext,
       "SourceVertexCatalog" -> sourceVertexCatalog,
       "ParameterDeclarations"->parameterDeclarations
-    |>
-  ]
+    |>|>
 ];
 
 CompileMatrixElementProblem[model_, sourceContract_, request_] := Failure[
@@ -752,30 +744,30 @@ CompileMatrixElementProblem[model_, sourceContract_, request_] := Failure[
     "SourceContractHead" -> Head[Unevaluated[sourceContract]],
     "CalculationRequestHead" -> Head[Unevaluated[request]],
     "MessageTemplate" ->
-      "CompileMatrixElementProblem expects an EFTModel, a SourceContract, and a CalculationRequest.",
+      "CompileMatrixElementProblem expects a model declaration, a source contract, and a calculation request.",
     "MessageParameters" -> {}
   |>
 ];
 
-bulkRuleRecords[RuleDatabase[_, data_Association]] := Values[data["BulkRuleIndex"]];
+bulkRuleRecords[(KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"]))] := Values[data["BulkRuleIndex"]];
 
-bulkPropagatorRuleRecords[database_RuleDatabase] :=
-  Cases[bulkRuleRecords[database], _BulkPropagatorRule];
+bulkPropagatorRuleRecords[database_?(RecordQ["Rules"])] :=
+  Cases[bulkRuleRecords[database], (_?(RecordQ["BulkPropagatorRule"]))];
 
-bulkVertexRuleRecords[database_RuleDatabase] :=
-  Cases[bulkRuleRecords[database], _BulkVertexRule];
+bulkVertexRuleRecords[database_?(RecordQ["Rules"])] :=
+  Cases[bulkRuleRecords[database], (_?(RecordQ["BulkVertexRule"]))];
 
-bulkRuleRecord[RuleDatabase[_, data_Association], ruleID_] :=
+bulkRuleRecord[(KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])), ruleID_] :=
   data["BulkRuleIndex"][compileIndexKey[ruleID]];
 
-branchOverrideKernel[RuleDatabase[_, data_Association], ruleID_, branch_] :=
+branchOverrideKernel[(KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])), ruleID_, branch_] :=
   Lookup[data["BulkBranchOverrideIndex"], compileIndexKey[{ruleID, branch}], Missing["NotFound"]];
 
-bulkRuleDataForBranch[database_RuleDatabase, ruleID_, "T"] :=
+bulkRuleDataForBranch[database_?(RecordQ["Rules"]), ruleID_, "T"] :=
   bulkRuleData[bulkRuleRecord[database, ruleID]];
 
 bulkRuleDataForBranch[
-  database : RuleDatabase[_, data_Association], ruleID_, "AntiT"
+  database : (KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])), ruleID_, "AntiT"
 ] := Module[{ruleData, overrideKernel, conjugated, count, updates, wickOrder},
   ruleData = bulkRuleDataForBranch[database, ruleID, "T"];
   overrideKernel = branchOverrideKernel[database, ruleID, "AntiT"];
@@ -784,8 +776,7 @@ bulkRuleDataForBranch[
     Return[Join[ruleData, <|"Kernel" -> overrideKernel|>]]
   ];
   conjugated = ConjugateAlgebraIR[
-    IRBoundExpression[{ruleData["Kernel"], ruleData["Slots"]},
-      ruleData["IndexBindings"]], data["BranchConjugation"]];
+    <|"Expression" -> {ruleData["Kernel"], ruleData["Slots"]}, "Bindings" -> ruleData["IndexBindings"]|>, data["BranchConjugation"]];
   If[FailureQ[conjugated],
     Return[Failure["BulkBranchConjugationFailed",
       <|"RuleID" -> ruleID, "Branch" -> "AntiT", "Cause" -> conjugated|>]]];
@@ -793,9 +784,9 @@ bulkRuleDataForBranch[
      as conjugating their fields/indices. Reordering only the matrix tensor
      leaves a wrong Grassmann sequence at an AntiT bulk vertex. Slot IDs keep
      the kernel/ray association intact under this simultaneous permutation. *)
-  count=Length[conjugated[[1,2]]];
-  updates=<|"Kernel" -> conjugated[[1,1]], "Slots" -> Reverse[conjugated[[1,2]]],
-    "IndexBindings" -> conjugated[[2]],
+  count=Length[ObjectPart[conjugated, 1, 2]];
+  updates=<|"Kernel" -> ObjectPart[conjugated, 1, 1], "Slots" -> Reverse[ObjectPart[conjugated, 1, 2]],
+    "IndexBindings" -> ObjectPart[conjugated, 2],
     "SlotSymmetry" -> ((count+1-Reverse[#]) & /@ ruleData["SlotSymmetry"])|>;
   wickOrder=Lookup[ruleData,"WickContractionOrder",None];
   If[wickOrder=!=None,

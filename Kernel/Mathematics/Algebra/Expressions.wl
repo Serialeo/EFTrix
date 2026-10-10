@@ -33,79 +33,70 @@ algebraCheck[expression_] := Module[{failure},
 $algebraSpaceDeclarations = <||>;
 DeclareAlgebraSpace[name_String, data_Association] := Which[
   ! KeyExistsQ[$algebraSpaceDeclarations, name],
-    AssociateTo[$algebraSpaceDeclarations, name -> data]; IRAlgebraSpace[name],
-  $algebraSpaceDeclarations[name] === data, IRAlgebraSpace[name],
+    AssociateTo[$algebraSpaceDeclarations, name -> data]; <|"SpaceName" -> name|>,
+  $algebraSpaceDeclarations[name] === data, <|"SpaceName" -> name|>,
   True, Failure["ConflictingAlgebraSpaceDeclaration", <|"Space" -> name|>]];
 DeclareAlgebraSpace[___] := Failure["AlgebraSpaceNameAndDeclarationRequired", <||>];
-algebraSpaceData[IRAlgebraSpace[name_String]] /; KeyExistsQ[$algebraSpaceDeclarations, name] :=
+algebraSpaceData[space:(KeyValuePattern[{"SpaceName" -> name_String}]?(RecordQ["AlgebraSpace"]))] /; KeyExistsQ[$algebraSpaceDeclarations, space["SpaceName"]] :=
   $algebraSpaceDeclarations[name];
 algebraSpaceData[space_] := algebraFail["UndeclaredAlgebraSpace", <|"Space" -> space|>];
-algebraSpaceKind[space_IRAlgebraSpace] := Lookup[algebraSpaceData[space], "AlgebraKind", None];
+algebraSpaceKind[space_?(RecordQ["AlgebraSpace"])] := Lookup[algebraSpaceData[space], "AlgebraKind", None];
 algebraSpaceKind[_] := None;
-algebraTensorRole[IRTensor[_, _List, _List, data_Association]] :=
+algebraTensorRole[(KeyValuePattern[{"Tensor" -> _, "Indices" -> _List, "Arguments" -> _List, "Properties" -> data_Association}]?(RecordQ["Tensor"]))] :=
   Lookup[data, "AlgebraRole", None];
 algebraTensorRole[_] := None;
-algebraTensorSpace[IRTensor[_, _List, _List, data_Association]] :=
+algebraTensorSpace[(KeyValuePattern[{"Tensor" -> _, "Indices" -> _List, "Arguments" -> _List, "Properties" -> data_Association}]?(RecordQ["Tensor"]))] :=
   Lookup[data, "AlgebraSpace", Lookup[data, "TensorSpace", None]];
 
-algebraMapChildren[_, e : (_IRAlgebraSpace | _IRIndex | _IRMomentum |
-    _IRExternalVector | _IRScalarParameter | _IRScalar | _IRPolePrescription)] := e;
-algebraMapChildren[f_, IRTensor[id_, indices_List, arguments_List, data_Association]] :=
-  IRTensor[id, indices, f /@ arguments, data];
-algebraMapChildren[f_, IRNCProduct[space_, factors_List]] := IRNCProduct[space, f /@ factors];
-algebraMapChildren[f_, IRTrace[space_, body_]] := IRTrace[space, f[body]];
-algebraMapChildren[f_, IRMatrixElement[space_, indices_List, body_]] :=
-  IRMatrixElement[space, indices, f[body]];
+algebraMapChildren[_, e : ((_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Index"])) | (_?(RecordQ["Momentum"])) |
+    (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["ScalarParameter"])) | (_?(RecordQ["Scalar"])) | (_?(RecordQ["PolePrescription"])))] := e;
+algebraMapChildren[f_, (KeyValuePattern[{"Tensor" -> id_, "Indices" -> indices_List, "Arguments" -> arguments_List, "Properties" -> data_Association}]?(RecordQ["Tensor"]))] :=
+  <|"Tensor" -> id, "Indices" -> indices, "Arguments" -> f /@ arguments, "Properties" -> data|>;
+algebraMapChildren[f_, (KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] := <|"AlgebraSpace" -> space, "OrderedFactors" -> f /@ factors|>;
+algebraMapChildren[f_, (KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> body_}]?(RecordQ["Trace"]))] := <|"TraceSpace" -> space, "Trace" -> f[body]|>;
+algebraMapChildren[f_, (KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] :=
+  <|"MatrixSpace" -> space, "Indices" -> indices, "Matrix" -> f[body]|>;
 algebraMapChildren[_, e_?AtomQ] := e;
 algebraMapChildren[f_, e_Association] := Map[f, e];
 algebraMapChildren[f_, e_] := Map[f, e];
 
 (* Indices occurring in the expression, not copies in tensor definitions or
    representation metadata. Variance remains separate from wire identity. *)
-algebraIndices[index_IRIndex] := {index};
-algebraIndices[_IRAlgebraSpace | _IRMomentum | _IRExternalVector |
-  _IRScalarParameter | _IRScalar | _IRPolePrescription] := {};
-algebraIndices[IRTensor[_, indices_List, arguments_List, _Association]] :=
+algebraIndices[index_?(RecordQ["Index"])] := {index};
+algebraIndices[(_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) |
+  (_?(RecordQ["ScalarParameter"])) | (_?(RecordQ["Scalar"])) | (_?(RecordQ["PolePrescription"]))] := {};
+algebraIndices[(KeyValuePattern[{"Tensor" -> _, "Indices" -> indices_List, "Arguments" -> arguments_List, "Properties" -> _Association}]?(RecordQ["Tensor"]))] :=
   Join[indices, Flatten[algebraIndices /@ arguments, 1]];
-algebraIndices[IRBoundExpression[body_, _List]] := algebraIndices[body];
-algebraIndices[IRNCProduct[_, factors_List]] := Flatten[algebraIndices /@ factors, 1];
-algebraIndices[IRTrace[_, body_]] := algebraIndices[body];
-algebraIndices[IRMatrixElement[_, indices_List, body_]] := Join[indices, algebraIndices[body]];
+algebraIndices[(KeyValuePattern[{"Expression" -> body_, "Bindings" -> _List}]?(RecordQ["BoundExpression"]))] := algebraIndices[body];
+algebraIndices[(KeyValuePattern[{"AlgebraSpace" -> _, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] := Flatten[algebraIndices /@ factors, 1];
+algebraIndices[(KeyValuePattern[{"TraceSpace" -> _, "Trace" -> body_}]?(RecordQ["Trace"]))] := algebraIndices[body];
+algebraIndices[(KeyValuePattern[{"MatrixSpace" -> _, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] := Join[indices, algebraIndices[body]];
 algebraIndices[e_?AtomQ] := {};
 algebraIndices[e_Association] := Flatten[algebraIndices /@ Values[e], 1];
-algebraIndices[e_] := Flatten[algebraIndices /@ (List @@ e), 1];
-algebraIndexKey[IRIndex[id_, space_, _, owner_]] := {id, space, owner};
-algebraSameIndexQ[a_IRIndex, b_IRIndex] := SameQ[algebraIndexKey[a], algebraIndexKey[b]];
+algebraIndices[e_] := Flatten[algebraIndices /@ (ExpressionArguments[e]), 1];
+algebraIndexKey[(KeyValuePattern[{"IndexLabel" -> id_, "IndexSpace" -> space_, "Variance" -> _, "Scope" -> owner_}]?(RecordQ["Index"]))] := {id, space, owner};
+algebraSameIndexQ[a_?(RecordQ["Index"]), b_?(RecordQ["Index"])] := SameQ[algebraIndexKey[a], algebraIndexKey[b]];
 algebraSameIndexQ[_, _] := False;
-algebraIndexPairQ[a_IRIndex, b_IRIndex] := algebraSameIndexQ[a, b] &&
-  (Lookup[algebraSpaceData[a[[2]]], "IndexConvention", "Variance"] === "ComponentLabels" ||
-    MemberQ[{{"Up", "Down"}, {"Down", "Up"}}, {a[[3]], b[[3]]}]);
+algebraIndexPairQ[a_?(RecordQ["Index"]), b_?(RecordQ["Index"])] := algebraSameIndexQ[a, b] &&
+  (Lookup[algebraSpaceData[ObjectPart[a, 2]], "IndexConvention", "Variance"] === "ComponentLabels" ||
+    MemberQ[{{"Up", "Down"}, {"Down", "Up"}}, {ObjectPart[a, 3], ObjectPart[b, 3]}]);
 algebraIndexPairQ[_, _] := False;
-algebraIndexCount[expression_, index_IRIndex] :=
-  Count[algebraIndices[expression], other_IRIndex /; algebraSameIndexQ[other, index]];
+algebraIndexCount[expression_, index_?(RecordQ["Index"])] :=
+  Count[algebraIndices[expression], other_?(RecordQ["Index"]) /; algebraSameIndexQ[other, index]];
 
-algebraIdentityTensor[space_, left_, right_] := IRTensor[
-  "IdentityTensor", {left, right}, {},
-  <|"AlgebraRole" -> "IdentityTensor", "AlgebraSpace" -> space,
-    "MatrixSlots" -> {1, 2}|>
-];
-algebraMetricTensor[space_, left_, right_] := IRTensor[
-  "MetricTensor", {left, right}, {},
-  <|"AlgebraRole" -> "Metric", "TensorSpace" -> space|>
-];
-algebraVectorTensor[space_, vector_, index_] := IRTensor[
-  "VectorComponent", {index}, {vector},
-  <|"AlgebraRole" -> "VectorComponent", "TensorSpace" -> space|>
-];
+algebraIdentityTensor[space_, left_, right_] := <|"Tensor" -> "IdentityTensor", "Indices" -> {left, right}, "Arguments" -> {}, "Properties" -> <|"AlgebraRole" -> "IdentityTensor", "AlgebraSpace" -> space,
+    "MatrixSlots" -> {1, 2}|>|>;
+algebraMetricTensor[space_, left_, right_] := <|"Tensor" -> "MetricTensor", "Indices" -> {left, right}, "Arguments" -> {}, "Properties" -> <|"AlgebraRole" -> "Metric", "TensorSpace" -> space|>|>;
+algebraVectorTensor[space_, vector_, index_] := <|"Tensor" -> "VectorComponent", "Indices" -> {index}, "Arguments" -> {vector}, "Properties" -> <|"AlgebraRole" -> "VectorComponent", "TensorSpace" -> space|>|>;
 
 (* Contract an explicitly declared metric/identity, rejecting ambiguous wires.
    Removing one tensor is the strictly decreasing measure of this step. *)
 algebraContractTwoIndexTensor[factors_List, position_Integer, space_, traceValue_] :=
  Module[{indices, rest, left, right, leftUses, rightUses, from, to, uses},
-  indices = factors[[position, 2]];
-  If[! MatchQ[indices, {_IRIndex, _IRIndex}] ||
-      ! AllTrue[indices, SameQ[#[[2]], space] &],
-    algebraFail["InvalidTwoIndexTensor", <|"Tensor" -> factors[[position]]|>]];
+  indices = ObjectPart[factors, position, 2];
+  If[! MatchQ[indices, {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
+      ! AllTrue[indices, SameQ[ObjectPart[#, 2], space] &],
+    algebraFail["InvalidTwoIndexTensor", <|"Tensor" -> ObjectPart[factors, position]|>]];
   {left, right} = indices;
   rest = Delete[factors, position];
   leftUses = Select[algebraIndices[rest], algebraSameIndexQ[#, left] &];
@@ -115,34 +106,34 @@ algebraContractTwoIndexTensor[factors_List, position_Integer, space_, traceValue
       algebraFail["InvalidIndexTrace", <|"Indices" -> indices|>]];
     If[MissingQ[traceValue],
       algebraFail["AlgebraTraceDimensionRequired", <|"Space" -> space|>]];
-    Return[Append[rest, If[MatchQ[traceValue, _IRScalar], traceValue, IRScalar[traceValue]]]]
+    Return[Append[rest, traceValue]]
   ];
   If[Length[leftUses] > 1 || Length[rightUses] > 1,
     algebraFail["AmbiguousIndexContraction", <|"Indices" -> indices,
       "OccurrenceCounts" -> {Length[leftUses] + 1, Length[rightUses] + 1}|>]];
   If[leftUses === {} && rightUses === {}, Return[factors]];
   {from, to, uses} = If[leftUses =!= {}, {left, right, leftUses}, {right, left, rightUses}];
-  If[! algebraIndexPairQ[from, First[uses]],
-    algebraFail["IndexVarianceMismatch", <|"Indices" -> {from, First[uses]}|>]];
+  If[! algebraIndexPairQ[from, FirstArgument[uses]],
+    algebraFail["IndexVarianceMismatch", <|"Indices" -> {from, FirstArgument[uses]}|>]];
   (* A metric/identity contraction is not a binding alias. The surviving
      occurrence inherits the other tensor leg's variance, e.g.
      g_(mu nu) gamma^mu = gamma_nu. Binding resolution separately preserves
      occurrence variance because it does not insert a metric. *)
-  rest /. index_IRIndex /; algebraSameIndexQ[index, from] :>
-    IRIndex[to[[1]], to[[2]], to[[3]], to[[4]]]
+  rest /. index_?(RecordQ["Index"]) /; algebraSameIndexQ[index, from] :>
+    <|"IndexLabel" -> ObjectPart[to, 1], "IndexSpace" -> ObjectPart[to, 2], "Variance" -> ObjectPart[to, 3], "Scope" -> ObjectPart[to, 4]|>
 ];
 
 flattenIRSumTerms[terms_List] := FixedPoint[
-  Flatten[Replace[#, IRSum[nested_List] :> nested, {1}], 1] &, terms];
+  Flatten[Replace[#, Inactive[Total][nested_List] :> nested, {1}], 1] &, terms];
 flattenIRProductFactors[factors_List] := FixedPoint[
-  Flatten[Replace[#, IRProduct[nested_List] :> nested, {1}], 1] &, factors];
+  Flatten[Replace[#, Inactive[Apply][Times, nested_List] :> nested, {1}], 1] &, factors];
 flattenIRNCFactors[space_, factors_List] := FixedPoint[
-  Flatten[Replace[#, IRNCProduct[space, nested_List] :> nested, {1}], 1] &, factors];
+  Flatten[Replace[#, (KeyValuePattern[{"AlgebraSpace" -> space, "OrderedFactors" -> nested_List}]?(RecordQ["NCProduct"])) :> nested, {1}], 1] &, factors];
 
-algebraTermData[IRScalar[value_]] := {value, IRScalar[1]};
-algebraTermData[IRProduct[factors_List]] := {
-  Times @@ Cases[factors, IRScalar[value_] :> value],
-  canonicalizeIRProduct[DeleteCases[factors, _IRScalar]]
+algebraTermData[(value_?ordinaryCoefficientQ)] := {value, (1)};
+algebraTermData[Inactive[Apply][Times, factors_List]] := {
+  Times @@ Cases[factors, (value_?ordinaryCoefficientQ) :> value],
+  canonicalizeIRProduct[DeleteCases[factors, (_?(RecordQ["Scalar"]))]]
 };
 algebraTermData[term_] := {1, term};
 
@@ -152,22 +143,22 @@ canonicalizeIRSum[terms_List] := Module[{data, combined},
   combined = Map[
     (* A singleton group is not an addition. Expanding its coefficient
        would undo selective distribution even in a color-free product. *)
-    canonicalizeIRProduct[{IRScalar[If[Length[#] === 1,
-      #[[1, 1]], Expand[Total[#[[All, 1]]]]]], #[[1, 2]]}] &,
+    canonicalizeIRProduct[{(If[Length[#] === 1,
+      ObjectPart[#, 1, 1], Expand[Total[ObjectPart[#, All, 1]]]]), ObjectPart[#, 1, 2]}] &,
     GatherBy[data, Last]];
-  combined = Sort[DeleteCases[combined, IRScalar[0]]];
-  Switch[Length[combined], 0, IRScalar[0], 1, First[combined], _, IRSum[combined]]
+  combined = Sort[DeleteCases[combined, 0]];
+  Switch[Length[combined], 0, (0), 1, FirstArgument[combined], _, Inactive[Total][combined]]
 ];
 
 (* Combine integer powers of scalar algebra only. Measures, distributions,
    indexed tensors and matrix factors must retain their occurrences. *)
-algebraMergeableScalarQ[_IRScalarProduct | _IRPropagatorDenominator |
-  _IRScalarPropagatorDenominator] := True;
-algebraMergeableScalarQ[t_IRTensor] :=
-  t[[2]] === {} && MemberQ[{"LinearDenominator", "ScalarDenominator"}, algebraTensorRole[t]];
+algebraMergeableScalarQ[(_?(RecordQ["ScalarProduct"])) | (_?(RecordQ["PropagatorDenominator"])) |
+  (_?(RecordQ["ScalarPropagatorDenominator"]))] := True;
+algebraMergeableScalarQ[t_?(RecordQ["Tensor"])] :=
+  ObjectPart[t, 2] === {} && MemberQ[{"LinearDenominator", "ScalarDenominator"}, algebraTensorRole[t]];
 algebraMergeableScalarQ[_] := False;
-algebraPowerData[IRPower[base_, exponent_]] := With[
-  {n = Replace[exponent, IRScalar[value_] :> value]},
+algebraPowerData[Inactive[Power][base_, exponent_]] := With[
+  {n = Replace[exponent, (value_?ordinaryCoefficientQ) :> value]},
   If[IntegerQ[n] && algebraMergeableScalarQ[base], {base, n}, None]
 ];
 algebraPowerData[base_] := If[algebraMergeableScalarQ[base], {base, 1}, None];
@@ -181,15 +172,15 @@ canonicalizeIRProductValue[factors_List] := Module[
   flat = flattenIRProductFactors[factors];
   (* Scalar exponentials commute. Combine the complete phase before any
      asymptotic operation, including phases from different physical factors. *)
-  exponentials = Cases[flat, _IRExp];
+  exponentials = Cases[flat, (_?(RecordQ["Exp"]))];
   If[Length[exponentials] > 1,
-    flat = Append[DeleteCases[flat, _IRExp],
-      canonicalizeIR[IRExp[canonicalizeIRSum[First /@ exponentials]]]]];
-  Scan[If[MatchQ[#, IRPower[IRScalar[0], _]],
-    canonicalizeIRPower[#[[1]], #[[2]]]] &, flat];
-  coefficient = Times @@ Cases[flat, IRScalar[value_] :> value];
-  If[coefficient === 0, Return[IRScalar[0]]];
-  others = DeleteCases[flat, _IRScalar];
+    flat = Append[DeleteCases[flat, (_?(RecordQ["Exp"]))],
+      canonicalizeIR[Inactive[Exp][canonicalizeIRSum[FirstArgument /@ exponentials]]]]];
+  Scan[If[MatchQ[#, Inactive[Power][0, _]],
+    canonicalizeIRPower[ObjectPart[#, 1], ObjectPart[#, 2]]] &, flat];
+  coefficient = Times @@ Cases[flat, (value_?ordinaryCoefficientQ) :> value];
+  If[coefficient === 0, Return[(0)]];
+  others = DeleteCases[flat, (_?(RecordQ["Scalar"]))];
   powers = DeleteCases[algebraPowerData /@ others, None];
   remaining = Select[others, algebraPowerData[#] === None &];
   (* A positive and a negative power may cancel only after the base has been
@@ -197,56 +188,56 @@ canonicalizeIRProductValue[factors_List] := Module[
      Lorentz reduction before its inverse can be diagnosed as undefined. *)
   combined = Join[remaining, Flatten[
     Function[group,
-      With[{base = group[[1, 1]], exponents = group[[All, 2]]},
+      With[{base = ObjectPart[group, 1, 1], exponents = ObjectPart[group, All, 2]},
         If[Min[exponents] < 0 && Max[exponents] > 0,
           {canonicalizeIRPower[base, Total[Select[exponents, # > 0 &]]],
             canonicalizeIRPower[base, Total[Select[exponents, # < 0 &]]]},
           {canonicalizeIRPower[base, Total[exponents]]}]
       ]
-    ] /@ GatherBy[powers, First], 1]];
-  combined = DeleteCases[combined, IRScalar[1]];
-  combined = Join[If[coefficient === 1, {}, {IRScalar[coefficient]}], Sort[combined]];
-  Switch[Length[combined], 0, IRScalar[1], 1, First[combined], _, IRProduct[combined]]
+    ] /@ GatherBy[powers, FirstArgument], 1]];
+  combined = DeleteCases[combined, 1];
+  combined = Join[If[coefficient === 1, {}, {(coefficient)}], Sort[combined]];
+  Switch[Length[combined], 0, (1), 1, FirstArgument[combined], _, Inactive[Apply][Times, combined]]
 ];
 
 canonicalizeIRPower[base_, exponent_] := Module[{n},
   algebraCheck[{base, exponent}];
-  n = Replace[exponent, IRScalar[value_] :> value];
+  n = Replace[exponent, (value_?ordinaryCoefficientQ) :> value];
   Which[
-    base === IRScalar[0] && NumberQ[n] && TrueQ[n <= 0],
+    base === (0) && NumberQ[n] && TrueQ[n <= 0],
       algebraFail["UndefinedIRPower", <|"Base" -> base, "Exponent" -> exponent|>],
-    n === 0, IRScalar[1],
+    n === 0, (1),
     n === 1, base,
-    MatchQ[base, IRScalar[_]] && (IntegerQ[n] || MatchQ[exponent, _IRScalar]),
-      IRScalar[base[[1]]^n],
-    True, IRPower[base, If[IntegerQ[n], n, exponent]]
+    MatchQ[base, (_?ordinaryCoefficientQ)] && (IntegerQ[n] || MatchQ[exponent, (_?(RecordQ["Scalar"]))]),
+      (base^n),
+    True, Inactive[Power][base, If[IntegerQ[n], n, exponent]]
   ]
 ];
 
 canonicalizeIRNCProduct[space_, factors_List] := Module[{flat, coefficient, word},
   algebraCheck[factors];
   flat = flattenIRNCFactors[space, factors];
-  coefficient = Times @@ Cases[flat, IRScalar[value_] :> value];
-  If[coefficient === 0, Return[IRScalar[0]]];
-  word = DeleteCases[flat, _IRScalar];
-  If[coefficient === 1, IRNCProduct[space, word],
-    canonicalizeIRProduct[{IRScalar[coefficient], IRNCProduct[space, word]}]]
+  coefficient = Times @@ Cases[flat, (value_?ordinaryCoefficientQ) :> value];
+  If[coefficient === 0, Return[(0)]];
+  word = DeleteCases[flat, (_?(RecordQ["Scalar"]))];
+  If[coefficient === 1, <|"AlgebraSpace" -> space, "OrderedFactors" -> word|>,
+    canonicalizeIRProduct[{(coefficient), <|"AlgebraSpace" -> space, "OrderedFactors" -> word|>}]]
 ];
 
-canonicalizeIR[IRSum[terms_List]] := canonicalizeIRSum[canonicalizeIR /@ terms];
-canonicalizeIR[IRProduct[factors_List]] := canonicalizeIRProduct[canonicalizeIR /@ factors];
-canonicalizeIR[IRNCProduct[space_, factors_List]] :=
+canonicalizeIR[Inactive[Total][terms_List]] := canonicalizeIRSum[canonicalizeIR /@ terms];
+canonicalizeIR[Inactive[Apply][Times, factors_List]] := canonicalizeIRProduct[canonicalizeIR /@ factors];
+canonicalizeIR[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] :=
   canonicalizeIRNCProduct[space, canonicalizeIR /@ factors];
-canonicalizeIR[IRPower[base_, exponent_]] :=
+canonicalizeIR[Inactive[Power][base_, exponent_]] :=
   canonicalizeIRPower[canonicalizeIR[base], canonicalizeIR[exponent]];
-canonicalizeIR[IRExp[argument_]] := With[{value = canonicalizeIR[argument]},
-  If[MatchQ[value, _IRScalar], IRScalar[Exp[value[[1]]]], IRExp[value]]];
-canonicalizeIR[IRScalar[value_]] := IRScalar[value];
-(* IRScalar[0] also stands for the zero vector (an empty momentum sum or a
+canonicalizeIR[Inactive[Exp][argument_]] := With[{value = canonicalizeIR[argument]},
+  If[MatchQ[value, (_?(RecordQ["Scalar"]))], (Exp[value]), Inactive[Exp][value]]];
+canonicalizeIR[(value_?ordinaryCoefficientQ)] := (value);
+(* The ordinary scalar 0 also stands for the zero vector (an empty momentum sum or a
    transverse component fixed to zero); a bilinear form vanishes on it. *)
-canonicalizeIR[IRScalarProduct[space_, left_, right_]] := With[
+canonicalizeIR[(KeyValuePattern[{"Metric" -> space_, "LeftVector" -> left_, "RightVector" -> right_}]?(RecordQ["ScalarProduct"]))] := With[
   {l = canonicalizeIR[left], r = canonicalizeIR[right]},
-  If[l === IRScalar[0] || r === IRScalar[0], IRScalar[0], IRScalarProduct[space, l, r]]];
+  If[l === (0) || r === (0), (0), <|"Metric" -> space, "LeftVector" -> l, "RightVector" -> r|>]];
 canonicalizeIR[e_] := algebraMapChildren[canonicalizeIR, e];
 
 (* Distribute only sums that can participate in the current algebraic
@@ -256,10 +247,10 @@ canonicalizeIR[e_] := algebraMapChildren[canonicalizeIR, e];
 algebraProductTermsSelective[factors_List, expandQ_] := Fold[
   Function[{prefixes, factor},
     If[
-      MatchQ[factor, IRSum[_List]] && TrueQ[expandQ[factor]],
+      MatchQ[factor, Inactive[Total][_List]] && TrueQ[expandQ[factor]],
       Flatten[
         Map[
-          Function[prefix, Append[prefix, #] & /@ factor[[1]]],
+          Function[prefix, Append[prefix, #] & /@ ObjectPart[factor, 1]],
           prefixes
         ],
         1
@@ -277,16 +268,16 @@ algebraProductTermsSelective[factors_List, expandQ_] := Fold[
 algebraProductIndexComponents[factors_List] := Module[{incidences, wires, edges},
   If[factors === {}, Return[{}, Module]];
   incidences = Flatten[MapIndexed[Function[{factor, position},
-    ({#, First[position]} &) /@
+    ({#, FirstArgument[position]} &) /@
       DeleteDuplicates[algebraIndexKey /@ algebraIndices[factor]]
   ], factors], 1];
-  wires = GatherBy[incidences, First];
+  wires = GatherBy[incidences, FirstArgument];
   edges = Flatten[Map[Function[wire,
     With[{positions = DeleteDuplicates[Last /@ wire]},
-      (UndirectedEdge[First[positions], #] &) /@ Rest[positions]
+      (UndirectedEdge[FirstArgument[positions], #] &) /@ Rest[positions]
     ]
   ], wires], 1];
-  SortBy[Sort /@ ConnectedComponents[Graph[Range[Length[factors]], edges]], First]
+  SortBy[Sort /@ ConnectedComponents[Graph[Range[Length[factors]], edges]], FirstArgument]
 ];
 
 (* A factored expression has a free-index type even when its alternatives
@@ -297,8 +288,8 @@ algebraProductIndexComponents[factors_List] := Module[{incidences, wires, edges}
    engine: such engines cannot diagnose a third or fourth use of a wire for us. *)
 algebraFreeIndexSignature[indices_List] := Sort[Map[Function[index,
   {algebraIndexKey[index], If[
-    Lookup[algebraSpaceData[index[[2]]], "IndexConvention", "Variance"] ===
-      "ComponentLabels", None, index[[3]]]}], indices]];
+    Lookup[algebraSpaceData[ObjectPart[index, 2]], "IndexConvention", "Variance"] ===
+      "ComponentLabels", None, ObjectPart[index, 3]]}], indices]];
 
 algebraIndexProductSignature[parts_List] := Module[
   {free, bound, groups, pairs, freeKeys},
@@ -311,47 +302,47 @@ algebraIndexProductSignature[parts_List] := Module[
   groups = GatherBy[free, algebraIndexKey];
   If[AnyTrue[groups, Length[#] > 2 &],
     algebraFail["AmbiguousFactoredIndexContraction", <|
-      "OccurrenceCounts" -> ({algebraIndexKey[First[#]], Length[#]} & /@ groups)|>]];
+      "OccurrenceCounts" -> ({algebraIndexKey[FirstArgument[#]], Length[#]} & /@ groups)|>]];
   pairs = Select[groups, Length[#] === 2 &];
-  If[! AllTrue[pairs, algebraIndexPairQ[#[[1]], #[[2]]] &],
+  If[! AllTrue[pairs, algebraIndexPairQ[ObjectPart[#, 1], ObjectPart[#, 2]] &],
     algebraFail["FactoredIndexVarianceMismatch", <|"Indices" -> pairs|>]];
   <|"Free" -> Flatten[Select[groups, Length[#] === 1 &], 1],
-    "Bound" -> Join[bound, algebraIndexKey[First[#]] & /@ pairs],
+    "Bound" -> Join[bound, algebraIndexKey[FirstArgument[#]] & /@ pairs],
     "Zero" -> AnyTrue[parts, TrueQ[#["Zero"]] &]|>
 ];
 
-algebraIndexSignature[index_IRIndex] :=
+algebraIndexSignature[index_?(RecordQ["Index"])] :=
   <|"Free" -> {index}, "Bound" -> {}, "Zero" -> False|>;
-algebraIndexSignature[IRScalar[value_]] :=
+algebraIndexSignature[(value_?ordinaryCoefficientQ)] :=
   <|"Free" -> {}, "Bound" -> {}, "Zero" -> SameQ[value, 0]|>;
-algebraIndexSignature[_IRAlgebraSpace | _IRMomentum | _IRExternalVector |
-    _IRScalarParameter | _IRPolePrescription] :=
+algebraIndexSignature[(_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) |
+    (_?(RecordQ["ScalarParameter"])) | (_?(RecordQ["PolePrescription"]))] :=
   <|"Free" -> {}, "Bound" -> {}, "Zero" -> False|>;
-algebraIndexSignature[IRSum[terms_List]] := Module[{parts, nonzero, signatures},
+algebraIndexSignature[Inactive[Total][terms_List]] := Module[{parts, nonzero, signatures},
   parts = algebraIndexSignature /@ terms;
   nonzero = Select[parts, ! TrueQ[#["Zero"]] &];
   signatures = DeleteDuplicates[algebraFreeIndexSignature[#["Free"]] & /@ nonzero];
   If[Length[signatures] > 1,
     algebraFail["InconsistentAdditiveIndexSignature", <|"Signatures" -> signatures|>]];
-  <|"Free" -> If[nonzero === {}, {}, First[nonzero]["Free"]],
+  <|"Free" -> If[nonzero === {}, {}, FirstArgument[nonzero]["Free"]],
     "Bound" -> DeleteDuplicates[Flatten[Lookup[parts, "Bound", {}], 1]],
     "Zero" -> (nonzero === {})|>
 ];
-algebraIndexSignature[IRProduct[factors_List]] :=
+algebraIndexSignature[Inactive[Apply][Times, factors_List]] :=
   algebraIndexProductSignature[algebraIndexSignature /@ factors];
-algebraIndexSignature[IRNCProduct[_, factors_List]] :=
+algebraIndexSignature[(KeyValuePattern[{"AlgebraSpace" -> _, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] :=
   algebraIndexProductSignature[algebraIndexSignature /@ factors];
-algebraIndexSignature[IRTrace[_, body_]] := algebraIndexSignature[body];
-algebraIndexSignature[IRMatrixElement[_, indices_List, body_]] :=
+algebraIndexSignature[(KeyValuePattern[{"TraceSpace" -> _, "Trace" -> body_}]?(RecordQ["Trace"]))] := algebraIndexSignature[body];
+algebraIndexSignature[(KeyValuePattern[{"MatrixSpace" -> _, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] :=
   algebraIndexProductSignature[algebraIndexSignature /@ Append[indices, body]];
-algebraIndexSignature[IRTensor[_, indices_List, arguments_List, _Association]] :=
+algebraIndexSignature[(KeyValuePattern[{"Tensor" -> _, "Indices" -> indices_List, "Arguments" -> arguments_List, "Properties" -> _Association}]?(RecordQ["Tensor"]))] :=
   algebraIndexProductSignature[algebraIndexSignature /@ Join[indices, arguments]];
-algebraIndexSignature[IRPower[base_, exponent_]] := Module[{signature},
+algebraIndexSignature[Inactive[Power][base_, exponent_]] := Module[{signature},
   signature = algebraIndexSignature[base];
   If[signature["Free"] =!= {} || signature["Bound"] =!= {},
     algebraFail["IndexedPowerRequiresExplicitScopes", <|"Base" -> base|>]];
   <|"Free" -> {}, "Bound" -> {}, "Zero" ->
-    (TrueQ[signature["Zero"]] && TrueQ[Replace[exponent, IRScalar[n_] :> n] > 0])|>
+    (TrueQ[signature["Zero"]] && TrueQ[Replace[exponent, (n_?ordinaryCoefficientQ) :> n] > 0])|>
 ];
 algebraIndexSignature[expression_] := Module[{indices},
   indices = algebraIndices[expression];
@@ -364,28 +355,28 @@ algebraIndexSignature[expression_] := Module[{indices},
    Preserve each occurrence's variance; an alias is not a metric contraction. *)
 algebraBindingRules[expression_] := Module[
   {groups, bindings, pairs, components, representatives, indices, key, representative},
-  groups = Cases[expression, IRBoundExpression[_, b_] :> b, {0, Infinity}];
+  groups = Cases[expression, (KeyValuePattern[{"Expression" -> _, "Bindings" -> b_}]?(RecordQ["BoundExpression"])) :> b, {0, Infinity}];
   If[! AllTrue[groups, ListQ], algebraFail["InvalidIndexBindings", <|"Bindings" -> groups|>]];
   bindings = Flatten[groups, 1];
-  If[! AllTrue[bindings, MatchQ[#, IRIndexBinding[_IRIndex, _IRIndex]] &],
+  If[! AllTrue[bindings, MatchQ[#, (KeyValuePattern[{"FromIndex" -> _?(RecordQ["Index"]), "ToIndex" -> _?(RecordQ["Index"])}]?(RecordQ["IndexBinding"]))] &],
     algebraFail["InvalidIndexBinding", <|"Bindings" -> bindings|>]];
-  pairs = bindings /. IRIndexBinding[left_, right_] :> {left, right};
-  If[! AllTrue[pairs, SameQ[#[[1, 2]], #[[2, 2]]] &],
+  pairs = bindings /. (KeyValuePattern[{"FromIndex" -> left_, "ToIndex" -> right_}]?(RecordQ["IndexBinding"])) :> {left, right};
+  If[! AllTrue[pairs, SameQ[ObjectPart[#, 1, 2], ObjectPart[#, 2, 2]] &],
     algebraFail["IndexBindingSpaceMismatch", <|"Pairs" -> pairs|>]];
   If[pairs === {}, Return[{}]];
   components = ConnectedComponents[Graph[
     UndirectedEdge @@@ Map[algebraIndexKey, pairs, {2}]]];
   representatives = Map[Function[component,
-    With[{chosen = First@SortBy[component,
-        If[MatchQ[#[[3]], _IRFreeIndexOwner], 0, 1] &]},
+    With[{chosen = FirstArgument@SortBy[component,
+        If[MatchQ[ObjectPart[#, 3], (_?(RecordQ["FreeIndexOwner"]))], 0, 1] &]},
       (# -> chosen) & /@ component]], components];
   representatives = Association[Flatten[representatives, 1]];
-  indices = DeleteDuplicates@Cases[expression, _IRIndex, {0, Infinity}];
+  indices = DeleteDuplicates@Cases[expression, (_?(RecordQ["Index"])), {0, Infinity}];
   Map[Function[index,
     key = algebraIndexKey[index];
     If[KeyExistsQ[representatives, key],
       representative = representatives[key];
-      index -> IRIndex[representative[[1]], index[[2]], index[[3]], representative[[3]]],
+      index -> <|"IndexLabel" -> ObjectPart[representative, 1], "IndexSpace" -> ObjectPart[index, 2], "Variance" -> ObjectPart[index, 3], "Scope" -> ObjectPart[representative, 3]|>,
       Nothing]], indices]
 ];
 
@@ -393,7 +384,7 @@ resolveAlgebraIRBindings[expression_] := Catch[Module[{rules, resolved},
   algebraCheck[expression];
   rules = algebraBindingRules[expression];
   resolved = expression /. rules;
-  resolved //. IRBoundExpression[body_, _List] :> body
+  resolved //. (KeyValuePattern[{"Expression" -> body_, "Bindings" -> _List}]?(RecordQ["BoundExpression"])) :> body
 ], algebraFailureTag];
 
 (* Rename a complete coupled scope, not its expression and measure separately.
@@ -401,21 +392,20 @@ resolveAlgebraIRBindings[expression_] := Catch[Module[{rules, resolved},
 alphaRenameAlgebraIR[expression_] := Module[
   {indices, keys, owners, momenta, keyMap, ownerMap, indexRules, momentumRules},
   indices = DeleteDuplicates@Cases[expression,
-    IRIndex[_, _, _, _IRLocalIndexOwner], {0, Infinity}];
+    (KeyValuePattern[{"IndexLabel" -> _, "IndexSpace" -> _, "Variance" -> _, "Scope" -> _?(RecordQ["LocalIndexOwner"])}]?(RecordQ["Index"])), {0, Infinity}];
   keys = DeleteDuplicates[algebraIndexKey /@ indices];
-  owners = DeleteDuplicates[#[[3]] & /@ keys];
-  keyMap = Association@MapIndexed[#1 -> First[#2] &, keys];
-  ownerMap = Association@MapIndexed[#1 -> IRLocalIndexOwner[First[#2]] &, owners];
+  owners = DeleteDuplicates[ObjectPart[#, 3] & /@ keys];
+  keyMap = Association@MapIndexed[#1 -> FirstArgument[#2] &, keys];
+  ownerMap = Association@MapIndexed[#1 -> <|"LocalScope" -> FirstArgument[#2]|> &, owners];
   momenta = DeleteDuplicates@Cases[expression,
-    IRMomentum[_IRDummyMomentum, _], {0, Infinity}];
+    (KeyValuePattern[{"VectorLabel" -> _?(RecordQ["DummyMomentum"]), "VectorSpace" -> _}]?(RecordQ["Momentum"])), {0, Infinity}];
   momentumRules = MapIndexed[
-    #1 -> IRMomentum[IRDummyMomentum[First[#2]], #1[[2]]] &, momenta];
+    #1 -> <|"VectorLabel" -> <|"DummyMomentum" -> FirstArgument[#2]|>, "VectorSpace" -> ObjectPart[#1, 2]|> &, momenta];
   (* Build concrete rules before traversing Associations. ReplaceAll may leave
      a delayed RHS unevaluated inside an Association value; such a RHS must not
      retain lookups into this Module's renaming tables. *)
   indexRules = Map[Function[index,
-    index -> IRIndex[keyMap[algebraIndexKey[index]], index[[2]], index[[3]],
-      ownerMap[index[[4]]]]], indices];
+    index -> <|"IndexLabel" -> keyMap[algebraIndexKey[index]], "IndexSpace" -> ObjectPart[index, 2], "Variance" -> ObjectPart[index, 3], "Scope" -> ownerMap[ObjectPart[index, 4]]|>], indices];
   expression /. Join[indexRules, momentumRules]
 ];
 
@@ -440,7 +430,7 @@ ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRPro
     {current, next, backend = OptionValue["CliffordBackend"]},
     If[backend =!= None, algebraCheck[formBackendValidation[backend]]];
     current=algebraCheck[resolveAlgebraIRBindings[expression]];
-    Scan[colorValidateTensor,Cases[current,_IRTensor,{0,Infinity}]];
+    Scan[colorValidateTensor,Cases[current,(_?(RecordQ["Tensor"])),{0,Infinity}]];
     current=diracPrepareExpression[colorPrepareExpression[current]];
     algebraIndexSignature[current];
     While[True,

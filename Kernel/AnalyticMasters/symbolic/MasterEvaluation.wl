@@ -34,24 +34,23 @@ ibpMasterScaleInput[item_Association] := Module[
   shapeParameters=DeleteDuplicates@Join[First/@scaling["RestoreRules"],
     Select[Keys[scaling["Variables"]["MassDimensions"]],
       scaling["Variables"]["MassDimensions"][#]===0&]];
-  unit=IBPProblem[unit[[1]],Join[data,<|
+  unit=<|"ProblemID"->unit[[1]],"Specification"->Join[data,<|
     "BranchConditions"->analyticConditionList[conditions],
     "KinematicInvariantDimensions"->AssociationThread[
-      shapeParameters,ConstantArray[0,Length[shapeParameters]]]|>]];
+      shapeParameters,ConstantArray[0,Length[shapeParameters]]]|>]|>;
   requirements=Append[item["Requirements"],"KinematicConditions"->analyticConditionList[conditions]];
   fields={"Expression","KinematicConditions","ConvergenceDomain","AnalyticContinuation"};
-  known=Map[Function[value,FamilyIntegralEvaluation[value[[1]],
-    Join[value[[2]],Map[integralRenameBound[#,rules]&,KeyTake[value[[2]],fields]]]]],item["Known"]];
+  known=Map[Function[value,<|"EvaluationID"->value[[1]],"Evaluation"->Join[value[[2]],Map[integralRenameBound[#,rules]&,KeyTake[value[[2]],fields]]]|>],item["Known"]];
   reduction=item["Reduction"];
-  reduction=IBPReductionResult[reduction[[1]],Append[reduction[[2]],
-    "Results"->(reduction[[2,"Results"]]/.rules)]];
+  reduction=<|"ReductionID"->reduction[[1]],"Reduction"->Append[reduction[[2]],
+    "Results"->(reduction[[2,"Results"]]/.rules)]|>;
   <|"Item"->Join[item,<|"Problem"->unit,"Reduction"->reduction,
       "Known"->known,"Requirements"->requirements|>],
     "Scaling"->Append[scaling,"MasterWeights"->AssociationThread[masters,scaling["Homogeneity"]]]|>
 ];
 
-ibpMasterScaleValue[value_FamilyIntegralEvaluation,item_Association,None] := value;
-ibpMasterScaleValue[value_FamilyIntegralEvaluation,item_Association,scaling_Association] := Module[
+ibpMasterScaleValue[value_?(RecordQ["FamilyIntegralEvaluation"]),item_Association,None] := value;
+ibpMasterScaleValue[value_?(RecordQ["FamilyIntegralEvaluation"]),item_Association,scaling_Association] := Module[
   {data=value[[2]],integral=ibpMasterEvaluationIntegral[value],rules,factor,expression,conditions,
    assumptions,external,positiveFactors},
   rules=Join[scaling["RestoreRules"],scaling["ExternalRestoreRules"]];
@@ -74,10 +73,10 @@ ibpMasterScaleValue[value_FamilyIntegralEvaluation,item_Association,scaling_Asso
   expression=Apply[Times,{factor,expression}];
   conditions=DeleteDuplicates@Join[item["Requirements"]["KinematicConditions"],
     data["KinematicConditions"]/.rules];
-  FamilyIntegralEvaluation[{item["Problem"][[1]],integral},Join[data,<|
+  <|"EvaluationID"->{item["Problem"][[1]],integral},"Evaluation"->Join[data,<|
     "ProblemID"->item["Problem"][[1]],"Expression"->expression,
     "KinematicConditions"->conditions,"ConvergenceDomain"->(data["ConvergenceDomain"]/.rules),
-    "AnalyticContinuation"->integralRenameBound[data["AnalyticContinuation"],rules]|>]]
+    "AnalyticContinuation"->integralRenameBound[data["AnalyticContinuation"],rules]|>]|>
 ];
 
 (* One analytic line: the original master is represented as a parameter/Euler
@@ -98,7 +97,7 @@ ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
   data=HoldComplete[arguments]/.{
     WolframAnalyticBackend[version_,configuration_Association]:>
       WolframAnalyticBackend[version,KeyDrop[configuration,"LogDirectory"]],
-    IBPReductionResult[_,reduction_Association]:>KeyTake[reduction,{"Results","Masters"}]};
+    (KeyValuePattern[{"Reduction"->reduction_Association}]?(RecordQ["IBPReductionResult"])):>KeyTake[reduction,{"Results","Masters"}]};
   (* Expose association keys syntactically, including inside held functions,
      without evaluating a method's body to obtain Keys. *)
   data=data/.Association->Inactive[Association];
@@ -122,17 +121,17 @@ SetAttributes[ibpMasterPlanLog,HoldRest];
 (* A value of the representative integral is a value of every member under
    the bijection of their canonical symbol lists. Conditions are expressed in
    the member's symbols and joined with the member's own requirements. *)
-ibpMapCanonicalEvaluation[value_FamilyIntegralEvaluation,from_List,to_List,
-    problem_IBPProblem,integral_FamilyIntegral,requirements_Association] := Module[
+ibpMapCanonicalEvaluation[value_?(RecordQ["FamilyIntegralEvaluation"]),from_List,to_List,
+    problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],requirements_Association] := Module[
   {rules=Thread[from->to],data},
   data=value[[2]];
-  FamilyIntegralEvaluation[{problem[[1]],integral},<|
+  <|"EvaluationID"->{problem[[1]],integral},"Evaluation"-><|
     "ProblemID"->problem[[1]],"Integral"->integral,
     "Expression"->(data["Expression"]/.rules),
     "KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],
       data["KinematicConditions"]/.rules],
     "ConvergenceDomain"->(data["ConvergenceDomain"]/.rules),
-    "AnalyticContinuation"->integralRenameBound[data["AnalyticContinuation"],rules]|>]
+    "AnalyticContinuation"->integralRenameBound[data["AnalyticContinuation"],rules]|>|>
 ];
 
 (* Representations are prepared before execution, in three steps: the shared
@@ -177,13 +176,16 @@ ibpMasterEvaluationInputItems[plan_Association] := Module[{integrals},
 (* Family names and problem IDs are local labels, not mathematical input.
    The controller retains the original integrals for selection and assembly;
    workers construct representations of one consistently named family. *)
-ibpMasterLocalIntegrals[expr_] := Activate[(expr/.Association->Inactive[Association])/.
-  FamilyIntegral[_,powers_]:>FamilyIntegral["master",powers],Association];
-ibpMasterLocalProblem[problem_IBPProblem,integrals_List] :=
-  IBPProblem["MasterInput",Join[ibpMasterLocalIntegrals[problem[[2]]],<|
-    "Family"->"master","Targets"->ibpMasterLocalIntegrals[integrals],"PreferredIntegrals"->{}|>]];
-ibpMasterLocalValue[value_FamilyIntegralEvaluation] := With[{integral=ibpMasterLocalIntegrals[value[[2,"Integral"]]]},
-  FamilyIntegralEvaluation[{"MasterInput",integral},Join[value[[2]],<|"ProblemID"->"MasterInput","Integral"->integral|>]]];
+ibpMasterLocalIntegrals[expr_] := expr/.{
+  Inactive[Integrate][integral_?(RecordQ["FamilyIntegral"])]:>
+    Inactive[Integrate][<|"Family"->"master","Powers"->integral["Powers"]|>],
+  data_Association:>With[{local=Association[KeyValueMap[
+    ibpMasterLocalIntegrals[#1]->ibpMasterLocalIntegrals[#2]&,data]]},local/;True]};
+ibpMasterLocalProblem[problem_?(RecordQ["IBPProblem"]),integrals_List] :=
+  <|"ProblemID"->"MasterInput","Specification"->Join[ibpMasterLocalIntegrals[problem[[2]]],<|
+    "Family"->"master","Targets"->ibpMasterLocalIntegrals[integrals],"PreferredIntegrals"->{}|>]|>;
+ibpMasterLocalValue[value_?(RecordQ["FamilyIntegralEvaluation"])] := With[{integral=ibpMasterLocalIntegrals[value[[2,"Integral"]]]},
+  <|"EvaluationID"->{"MasterInput",integral},"Evaluation"->Join[value[[2]],<|"ProblemID"->"MasterInput","Integral"->integral|>]|>];
 ibpMasterEvaluationInput[item_Association] := Join[KeyDrop[item,"Item"],<|
   "Problem"->ibpMasterLocalProblem[item["Problem"],item["Integrals"]],
   "Integrals"->ibpMasterLocalIntegrals[item["Integrals"]]|>];
@@ -238,7 +240,7 @@ ibpMasterEvaluationSolve[input_Association] /; KeyExistsQ[input,"Value"] := inpu
 ibpMasterEvaluationSolve[input_Association] := Module[{result,entry=input["Evaluation"],value},
   result=ibpMasterEvaluationJob[input];If[FailureQ[result],Return[result]];
   value=ibpFamilyIntegralValue[entry["Problem"],entry["Integral"],entry["Requirements"],entry["Prepared"],First[result["Values"]]];
-  If[FailureQ[value],value,If[MatchQ[value,_FamilyIntegralEvaluation],value,
+  If[FailureQ[value],value,If[MatchQ[value,_?(RecordQ["FamilyIntegralEvaluation"])],value,
     Failure["SymbolicMasterEvaluationIncomplete",<|"Integral"->entry["Integral"],"PreparedInput"->First[input["Inputs"]]|>]]]
 ];
 
@@ -265,11 +267,11 @@ ibpMasterEvaluationRestore[input_Association] := Module[{mapped,value},
 (* Reattach local item labels without traversing the analytic expressions. *)
 ibpMasterEvaluationItemResult[item_Association,masters_List,restored_List] := Module[
   {problem=item["Problem"],new,evaluations,remaining},
-  new=Map[Function[value,With[{integral=FamilyIntegral[problem[[2,"Family"]],value[[2,"Integral",2]]]},
-    FamilyIntegralEvaluation[{problem[[1]],integral},Join[value[[2]],<|"ProblemID"->problem[[1]],"Integral"->integral|>]]]],restored];
+  new=Map[Function[value,With[{integral=Inactive[Integrate][<|"Family"->problem[[2,"Family"]],"Powers"->value[[2,"Integral",1,"Powers"]]|>]},
+    <|"EvaluationID"->{problem[[1]],integral},"Evaluation"->Join[value[[2]],<|"ProblemID"->problem[[1]],"Integral"->integral|>]|>]],restored];
   evaluations=DeleteCases[ibpOrderMasterEvaluations[masters,Join[item["Known"],new]],_Missing];
   remaining=Complement[masters,ibpMasterEvaluationIntegral/@evaluations];
-  If[remaining==={},evaluations,MasterEvaluationRemainder[{problem[[1]],"IBPMasterEvaluationRemainder"},<|
+  If[remaining==={},evaluations,<|"RemainderID"->{problem[[1]],"IBPMasterEvaluationRemainder"},"Remainder"-><|
     "Problem"->problem,"Reduction"->item["Reduction"],"Evaluations"->evaluations,"RemainingMasters"->remaining,
-    Sequence@@Normal@KeyTake[item["Requirements"],{"KinematicConditions"}]|>]]
+    Sequence@@Normal@KeyTake[item["Requirements"],{"KinematicConditions"}]|>|>]
 ];

@@ -19,7 +19,7 @@ ibpRealVirtualCutRank[data_Association] := Module[{energy,physical},
   MatrixRank[Table[Coefficient[energy[[i]],l],{i,physical},{l,data["LoopMomenta"]}]]
 ];
 
-ibpRealVirtualSplit[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpRealVirtualSplit[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],loops,external,cut,physical,powers,energy,k,l,matrix,inverse,
    shift,replacements,propagators,monomials,coordinates,scalarRules,solution,
    onCut,dot,active,quadratic,linear,coefficients,directions,constants,eta,
@@ -139,13 +139,13 @@ ibpRealVirtualSplit[problem_IBPProblem,integral_FamilyIntegral] := Module[
       Times@@MapThread[#1^-#2&,{coefficients,powers[[quadratic]]}] *
       I eta Exp[-I eta Pi data["Dimension"]/2] Pi^(data["Dimension"]/2)/
         Times@@(Gamma/@powers[[quadratic]])|>;
-  realIntegral=FamilyIntegral[integral[[1]],powers[[cut]]];
+  realIntegral=Inactive[Integrate][<|"Family"->integral[[1,"Family"]],"Powers"->powers[[cut]]|>];
   realData=Join[data,<|"Propagators"->propagators[[cut]],"LoopMomenta"->{k},
     "Cut"->ConstantArray[1,Length[cut]],"Prescription"->ConstantArray[0,Length[cut]],
     "CutEnergyMomenta"->energy[[cut]],"TopSector"->ConstantArray[1,Length[cut]],
     "Targets"->{realIntegral}|>];
   If[Length[physical]===1,
-    Return[<|"Chart"->"NullPair","Problem"->IBPProblem[problem[[1]],realData],
+    Return[<|"Chart"->"NullPair","Problem"-><|"ProblemID"->problem[[1]],"Specification"->realData|>,
       "Integral"->realIntegral,"ValueConditions"->Element[Last/@valueScalarProducts,Reals],
       "Virtual"->Join[virtual,<|"LinearPowers"->powers[[linear]],
         "LinearParameters"->beta,"Polynomial"->polynomial,"Eta"->eta|>]|>,Module]];
@@ -158,7 +158,7 @@ ibpRealVirtualSplit[problem_IBPProblem,integral_FamilyIntegral] := Module[
       "CutNormalization"->Times@@(cutScales^-1),
       "ValueConditions"->Element[Last/@valueScalarProducts,Reals],
       "Support"->Apply[Times,{HeavisideTheta[Indexed[total,1]],HeavisideTheta[invariant]}]|>,Module]];
-  <|"Problem"->IBPProblem[problem[[1]],realData],"Integral"->realIntegral,
+  <|"Problem"-><|"ProblemID"->problem[[1]],"Specification"->realData|>,"Integral"->realIntegral,
     "Conditions"->{invariant>0},
     "ValueConditions"->Element[Last/@valueScalarProducts,Reals],
     "Virtual"->Append[virtual,"Prefactor"->virtual["GaussianPrefactor"] Gamma[omega]]|>,

@@ -16,7 +16,7 @@
    expanded in the declared ordered limits. *)
 
 Needs["EFTrix`"];
-Needs["EFTrix`Physics`SCETII`"];
+Needs["EFTrix`Physics`"];
 
 ClearAll[
   OPMCHardScale,
@@ -24,56 +24,39 @@ ClearAll[
   OPMCQuarkDGLAPDetector
 ];
 
-OPMCHardScale = IRScalarParameter[
-  "OPMC.Q",
-  <|
-    "Expression" -> IRScalar[Q],
+OPMCHardScale = <|"ParameterID" -> "OPMC.Q", "Declaration" -> <|
+    "Expression" -> (Q),
     "Domain" -> Reals,
     "Assumptions" -> {Q > 0},
     "MassDimension" -> 1,
     "Presentation" -> <|"TeX" -> "Q", "Name" -> "Hard scale"|>
-  |>
-];
+  |>|>;
 
-OPMCImpactParameter = ValidateIRExternalVector@IRExternalVector[
-  "OPMC.b",
-  SCETIITransverseSpace,
-  <|
+OPMCImpactParameter = ValidateExternalVector@<|"ExternalVector" -> "OPMC.b", "VectorSpace" -> TransverseSpace, "Declaration" -> <|
     "Domain" -> Reals,
     "MassDimension" -> -1,
     "Presentation" -> <|
       "TeX" -> "b_\\perp", "Name" -> "Transverse impact parameter"
     |>
-  |>
-];
+  |>|>;
 
 (* The Q-normalized detector sums xi^(2-D-JL) exp[-i b_E.q_E],
    xi=(n.p)/Q and q_E=Q p_E/(n.p). The inherited Lorentz transverse dot
    product is minus the Euclidean one, giving the +i phase below. *)
 OPMCQuarkDGLAPDetector[lorentzSpinParameter_] :=
-  MeasurementOperator["OPMC.QuarkDGLAP", <|
-    "Expression" -> ReduceOver[
-      ParticlesWhere[MeasurementMember[
-        ParticleQuantumNumber[CandidateParticle, "FermionNumber"], {-1, 1}]],
-      CandidateParticle,
-      MeasurementSum,
-      IRProduct[{
-        IRPower[
-          IRProduct[{
-            IRScalarProduct[SCETIILorentzSpace, SCETIINVector,
-              ParticleMomentum[CandidateParticle]],
-            IRPower[IRScalarParameterExpression[OPMCHardScale], IRScalar[-1]]}],
-          IRSum[{IRScalar[2 - SCETIIDimension],
-            IRProduct[{IRScalar[-1], IRScalarParameterExpression[lorentzSpinParameter]}]}]],
-        IRExp[IRProduct[{
-          IRScalar[I], IRScalarParameterExpression[OPMCHardScale],
-          IRScalarProduct[SCETIILorentzSpace, OPMCImpactParameter,
-            ParticleMomentum[CandidateParticle]],
-          IRPower[IRScalarProduct[SCETIILorentzSpace, SCETIINVector,
-            ParticleMomentum[CandidateParticle]], IRScalar[-1]]}]]}]],
+  <|"MeasurementID" -> "OPMC.QuarkDGLAP", "Measurement" -> <|
+    "Expression" -> <|"Collection" -> <|"ParticleCondition" -> <|"Observable" -> <|"Particle" -> CandidateParticle, "QuantumNumber" -> "FermionNumber"|>, "AllowedValues" -> {-1, 1}|>|>, "BoundParticle" -> CandidateParticle, "Reduction" -> MeasurementSum, "Integrand" -> Inactive[Apply][Times, {
+        Inactive[Power][Inactive[Apply][Times, {
+            <|"Metric" -> LorentzSpace, "LeftVector" -> NVector, "RightVector" -> <|"ParticleMomentum" -> CandidateParticle|>|>,
+            Inactive[Power][ScalarParameterExpression[OPMCHardScale], (-1)]}], Inactive[Total][{(2 - SpacetimeDimension),
+            Inactive[Apply][Times, {(-1), ScalarParameterExpression[lorentzSpinParameter]}]}]],
+        Inactive[Exp][Inactive[Apply][Times, {
+          (I), ScalarParameterExpression[OPMCHardScale],
+          <|"Metric" -> LorentzSpace, "LeftVector" -> OPMCImpactParameter, "RightVector" -> <|"ParticleMomentum" -> CandidateParticle|>|>,
+          Inactive[Power][<|"Metric" -> LorentzSpace, "LeftVector" -> NVector, "RightVector" -> <|"ParticleMomentum" -> CandidateParticle|>|>, (-1)]}]]}]|>,
     "Parameters" -> <|"HardScale" -> OPMCHardScale,
       "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>
-  |>];
+  |>|>;
 
 (* DIS geometry in the model's W=P exp[-i g0 Integral v.A] convention.
    W_future transports 0 -> +infinity and transforms U(+infinity) W U^dagger(0).
@@ -86,65 +69,61 @@ OPMCQuarkDGLAPDetector[lorentzSpinParameter_] :=
    generator order together. Template momenta are incoming to the source;
    AntiT is the mathematical adjoint, not a separately copied rule list. *)
 OPMCSourceEmissionRules = {
-  SCETIISemiInfiniteWilsonEmissionRule["OPMC.Wbar.rule", "OPMC.Wbar",
-    "NBarCollinearGluon", SCETIINVector, "Future", True],
-  SCETIISemiInfiniteWilsonEmissionRule["OPMC.YbarDagger.rule", "OPMC.YbarDagger",
-    "SoftGluon", SCETIINBarVector, "Future", False],
-  SCETIISemiInfiniteWilsonEmissionRule["OPMC.Yn.rule", "OPMC.Yn",
-    "SoftGluon", SCETIINVector, "Past", False]
+  SemiInfiniteWilsonEmissionRule["OPMC.Wbar.rule", "OPMC.Wbar",
+    "NBarCollinearGluon", NVector, "Future", True],
+  SemiInfiniteWilsonEmissionRule["OPMC.YbarDagger.rule", "OPMC.YbarDagger",
+    "SoftGluon", NBarVector, "Future", False],
+  SemiInfiniteWilsonEmissionRule["OPMC.Yn.rule", "OPMC.Yn",
+    "SoftGluon", NVector, "Past", False]
 };
 
-OPMCCurrentSoftSource = EFTSourceOperator["OPMC.O", <|
-  "Expression" -> OrderedProduct[{
-    LocalField["OPMC.barXiNbar", <|
-      "Field" -> "NBarCollinearAntiQuark", "Orientation" -> "Incoming"|>],
-    WilsonLine["OPMC.Wbar", <|"Representation" -> "Fundamental",
-      "EmissionRuleIDs" -> {"OPMC.Wbar.rule"}|>],
-    WilsonLine["OPMC.YbarDagger", <|"Representation" -> "Fundamental",
-      "EmissionRuleIDs" -> {"OPMC.YbarDagger.rule"}|>],
-    WilsonLine["OPMC.Yn", <|"Representation" -> "Fundamental",
-      "EmissionRuleIDs" -> {"OPMC.Yn.rule"}|>]
-  }],
+OPMCCurrentSoftSource = <|"OperatorID" -> "OPMC.O", "Definition" -> <|
+  "Expression" -> <|"OrderedOperators" -> {
+    <|"SlotID" -> "OPMC.barXiNbar", "LocalField" -> <|
+      "Field" -> "NBarCollinearAntiQuark", "Orientation" -> "Incoming"|>|>,
+    <|"LineID" -> "OPMC.Wbar", "Path" -> <|"Representation" -> "Fundamental",
+      "EmissionRuleIDs" -> {"OPMC.Wbar.rule"}|>|>,
+    <|"LineID" -> "OPMC.YbarDagger", "Path" -> <|"Representation" -> "Fundamental",
+      "EmissionRuleIDs" -> {"OPMC.YbarDagger.rule"}|>|>,
+    <|"LineID" -> "OPMC.Yn", "Path" -> <|"Representation" -> "Fundamental",
+      "EmissionRuleIDs" -> {"OPMC.Yn.rule"}|>|>
+  }|>,
   "OpenIndices" -> <|
-    "Spin" -> OperatorOpenIndex[FieldIndex["OPMC.barXiNbar", "Dirac"], "Down"],
-    "Color" -> OperatorOpenIndex[WilsonEndpoint["OPMC.Yn", "Right", "FundamentalColor"], "Down"]
+    "Spin" -> <|"FieldIndex" -> <|"FieldSlot" -> "OPMC.barXiNbar", "IndexName" -> "Dirac"|>, "Variance" -> "Down"|>,
+    "Color" -> <|"FieldIndex" -> <|"Line" -> "OPMC.Yn", "Endpoint" -> "Right", "Representation" -> "FundamentalColor"|>, "Variance" -> "Down"|>
   |>,
   "EFTPower" -> 0
-|>];
+|>|>;
 
-OPMCQuarkDGLAPSourceContract = SourceContract["OPMC.CurrentSoft", <|
+OPMCQuarkDGLAPSourceContract = <|"ContractID" -> "OPMC.CurrentSoft", "Insertions" -> <|
   "Presentation" -> <|"Name" -> "OPMC quark current-soft joint matrix element", "TeX" -> "G_q",
     "Description" -> "Colour-averaged vacuum matrix element of the beam-factorized current-soft operator and its conjugate at transverse separation b, weighted by the quark DGLAP detector.",
     "Definitions" -> {
       "O=\\bar\\xi_{\\bar n} W_{\\bar n} Y_{\\bar n}^{\\dagger} Y_n",
       "G_q=\\frac{1}{N_c}\\operatorname{Tr}_c\\langle 0|\\bar T\\, O^{\\dagger}(b)\\,\\mathcal D_q(b)\\,T\\,O(0)|0\\rangle"
     }|>,
-  "TInsertion" -> OperatorInsertion["OPMC.T", <|
-    "Branch" -> "T", "Position" -> IRScalar[0], "Operator" -> OPMCCurrentSoftSource|>],
-  "AntiTInsertion" -> OperatorInsertion["OPMC.AntiT", <|
+  "TInsertion" -> <|"InsertionID" -> "OPMC.T", "Insertion" -> <|
+    "Branch" -> "T", "Position" -> (0), "Operator" -> OPMCCurrentSoftSource|>|>,
+  "AntiTInsertion" -> <|"InsertionID" -> "OPMC.AntiT", "Insertion" -> <|
     "Branch" -> "AntiT", "Position" -> OPMCImpactParameter,
-    "Operator" -> OPMCCurrentSoftSource, "Conjugate" -> True|>],
+    "Operator" -> OPMCCurrentSoftSource, "Conjugate" -> True|>|>,
   "SourceEmissionRules" -> OPMCSourceEmissionRules,
-  "SourceMomentumMode" -> SourceMomentumMode["PositionSpace", <|
-    "FourierSign" -> -1, "MomentumSpace" -> SCETIILorentzSpace|>],
-  "SourceContraction" -> IRProduct[{
-    IRScalar[1/SCETIINc],
-    IRPower[IRScalar[2 Pi], IRScalar[SCETIIDimension - 1]],
-    IRTensor["ColorFundamentalDelta",
-      {SourceOpenIndex["AntiT", "Color"], SourceOpenIndex["T", "Color"]}, {},
-      <|"AlgebraRole" -> "IdentityTensor", "AlgebraSpace" -> SCETIIColorFundamentalSpace,
-        "MatrixSlots" -> {1, 2}|>],
-    IRScalar[1/2],
-    IRTensor["DiracSlash",
-      {SourceOpenIndex["T", "Spin"], SourceOpenIndex["AntiT", "Spin"]}, {SCETIINVector},
-      <|"AlgebraRole" -> "Slash", "AlgebraSpace" -> SCETIIDiracSpace,
-        "MatrixSlots" -> {1, 2}, "VectorArgument" -> 1|>]
+  "SourceMomentumMode" -> <|"RoutingID" -> "PositionSpace", "Convention" -> <|
+    "FourierSign" -> -1, "MomentumSpace" -> LorentzSpace|>|>,
+  "SourceContraction" -> Inactive[Apply][Times, {
+    (1/ColorCount),
+    Inactive[Power][(2 Pi), (SpacetimeDimension - 1)],
+    <|"Tensor" -> "ColorFundamentalDelta", "Indices" -> {<|"OpenIndex" -> "AntiT", "Slot" -> "Color"|>, <|"OpenIndex" -> "T", "Slot" -> "Color"|>}, "Arguments" -> {}, "Properties" -> <|"AlgebraRole" -> "IdentityTensor", "AlgebraSpace" -> ColorFundamentalSpace,
+        "MatrixSlots" -> {1, 2}|>|>,
+    (1/2),
+    <|"Tensor" -> "DiracSlash", "Indices" -> {<|"OpenIndex" -> "T", "Slot" -> "Spin"|>, <|"OpenIndex" -> "AntiT", "Slot" -> "Spin"|>}, "Arguments" -> {NVector}, "Properties" -> <|"AlgebraRole" -> "Slash", "AlgebraSpace" -> DiracSpace,
+        "MatrixSlots" -> {1, 2}, "VectorArgument" -> 1|>|>
   }],
-  "StatisticsConvention" -> StatisticsConvention["CurrentSoftVacuum", <|
+  "StatisticsConvention" -> <|"ConventionID" -> "CurrentSoftVacuum", "Signs" -> <|
     "BranchOrder" -> {"AntiT", "T"}, "ExternalSourceOrder" -> {"T", "AntiT"},
-    "PairingCrossingFactor" -> -1|>],
-  "RapidityRegulatorBinding" -> SCETIIBecherBellAnalyticBinding
-|>];
+    "PairingCrossingFactor" -> -1|>|>,
+  "RapidityRegulatorBinding" -> BecherBellAnalyticBinding
+|>|>;
 
 ClearAll[
   OPMCLorentzSpinParameter,
@@ -155,73 +134,58 @@ ClearAll[
   OPMCQuarkDGLAPProblem
 ];
 
-OPMCLorentzSpinParameter = IRScalarParameter[
-  "OPMC.JL",
-  <|
-    "Expression" -> IRScalar[JL],
+OPMCLorentzSpinParameter = <|"ParameterID" -> "OPMC.JL", "Declaration" -> <|
+    "Expression" -> (JL),
     "Domain" -> Reals,
     "Assumptions" -> {},
     "MassDimension" -> 0,
     "Presentation" -> <|"TeX" -> "J_L", "Name" -> "Lorentz spin"|>
-  |>
-];
+  |>|>;
 
-OPMCDimensionRegulator = IRScalarParameter[
-  "SCETII.D",
-  <|
-    "Expression" -> IRScalar[SCETIIDimension],
+OPMCDimensionRegulator = <|"ParameterID" -> "D", "Declaration" -> <|
+    "Expression" -> (SpacetimeDimension),
     "Domain" -> Reals,
     "Assumptions" -> {},
     "MassDimension" -> 0,
     "Presentation" -> <|"TeX" -> "D", "Name" -> "Spacetime dimension"|>
-  |>
-];
+  |>|>;
 
-OPMCAnalyticRapidityRegulator = IRScalarParameter[
-  "SCETII.eta",
-  <|
-    "Expression" -> IRScalar[SCETIIAnalyticExponent],
+OPMCAnalyticRapidityRegulator = <|"ParameterID" -> "eta", "Declaration" -> <|
+    "Expression" -> (AnalyticExponent),
     "Domain" -> Reals,
     "Assumptions" -> {},
     "MassDimension" -> 0,
     "Presentation" -> <|
       "TeX" -> "\\eta", "Name" -> "Analytic rapidity-regulator exponent"
     |>
-  |>
-];
+  |>|>;
 
-OPMCDimensionalEpsilon = IRScalarParameter[
-  "OPMC.epsilon",
-  <|
-    "Expression" -> IRScalar[epsilon],
+OPMCDimensionalEpsilon = <|"ParameterID" -> "OPMC.epsilon", "Declaration" -> <|
+    "Expression" -> (epsilon),
     "Domain" -> Reals,
     "Assumptions" -> {},
     "MassDimension" -> 0,
     "Presentation" -> <|"TeX" -> "\\epsilon", "Name" -> "Dimensional regulator"|>
-  |>
-];
+  |>|>;
 
 (* The ordered limits of the OPMC moments: eta -> 0 at fixed D and generic
    J_L; the principal parts of the J_L poles that reach J_L = 2 - D, at
    fixed D; the Laurent series in epsilon with D = 4 - 2 epsilon; and
    J_L -> 2 - D in the remainder of those principal parts. *)
-OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := CalculationRequest[
-  "OPMC.QuarkDGLAP.Bare",
-  <|
+OPMCQuarkDGLAPRequest[order_Integer?NonNegative] := <|"RequestID" -> "OPMC.QuarkDGLAP.Bare", "Specification" -> <|
     "LoopOrder" -> order,
     "Goal" -> "OrderedExpansion",
     "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
     "Regulators" -> {OPMCDimensionRegulator, OPMCAnalyticRapidityRegulator},
     "OrderedLimits" -> {
-      <|"Operation" -> "Laurent", "Parameter" -> "SCETII.eta", "Point" -> 0, "Order" -> 0|>,
+      <|"Operation" -> "Laurent", "Parameter" -> "eta", "Point" -> 0, "Order" -> 0|>,
       <|"Operation" -> "PrincipalParts", "Parameter" -> "OPMC.JL",
-        "Point" -> IRScalar[2 - SCETIIDimension]|>,
-      <|"Operation" -> "Laurent", "Parameter" -> "SCETII.D", "Coordinate" -> OPMCDimensionalEpsilon,
-        "Relation" -> IRScalar[4 - 2 epsilon], "Point" -> 0, "Order" -> 0|>,
-      <|"Operation" -> "Limit", "Parameter" -> "OPMC.JL", "Point" -> IRScalar[2 - SCETIIDimension]|>
+        "Point" -> (2 - SpacetimeDimension)|>,
+      <|"Operation" -> "Laurent", "Parameter" -> "D", "Coordinate" -> OPMCDimensionalEpsilon,
+        "Relation" -> (4 - 2 epsilon), "Point" -> 0, "Order" -> 0|>,
+      <|"Operation" -> "Limit", "Parameter" -> "OPMC.JL", "Point" -> (2 - SpacetimeDimension)|>
     }
-  |>
-];
+  |>|>;
 
 OPMCQuarkDGLAPRequest[order_] := Failure[
   "NonNegativeOPMCLoopOrderRequired",
@@ -234,24 +198,24 @@ OPMCQuarkDGLAPRequest[order_] := Failure[
    k^+ ~ Q, which is n-bar-collinear scaling; it is not a leading-power
    constraint and is not declared. *)
 OPMCQuarkDGLAPProblem[
-  request : CalculationRequest[_, _Association]
+  request : (KeyValuePattern[{"RequestID" -> _, "Specification" -> _Association}]?(RecordQ["CalculationRequest"]))
 ] := Module[{lorentzSpinParameter, measurement},
   lorentzSpinParameter = CalculationParameter[request, "OPMC.JL"];
   If[FailureQ[lorentzSpinParameter], Return[lorentzSpinParameter]];
   measurement = OPMCQuarkDGLAPDetector[lorentzSpinParameter];
   <|
-    "Model" -> SCETIIWithCutPolarizationReference[SCETIIReferenceModel, SCETIINVector],
+    "Model" -> WithCutPolarizationReference[ReferenceModel, NVector],
     "SourceContract" -> OPMCQuarkDGLAPSourceContract,
     "Request" -> request,
     "Measurement" -> measurement,
-    "CutStateKinematics" -> CutStateKinematics[<|"Constraints" -> {
-      CutStateMomentumConstraint["NBarCollinear", <|
-        "Projection" -> CutStateLightConeProjection[SCETIINVector],
-        "Target" -> IRScalarParameterExpression[OPMCHardScale]|>],
-      CutStateMomentumConstraint["NBarCollinear", <|
-        "Projection" -> CutStateTransverseProjection[SCETIITransverseSpace], "Target" -> 0|>]
-    }|>],
-    "CutScheme" -> SCETIICutScheme["SCETII.CurrentSoft",
+    "CutStateKinematics" -> <|"Kinematics" -> <|"Constraints" -> {
+      <|"ConstraintID" -> "NBarCollinear", "MomentumConstraint" -> <|
+        "Projection" -> <|"ProjectionDirection" -> NVector|>,
+        "Target" -> ScalarParameterExpression[OPMCHardScale]|>|>,
+      <|"ConstraintID" -> "NBarCollinear", "MomentumConstraint" -> <|
+        "Projection" -> <|"TransverseSpace" -> TransverseSpace|>, "Target" -> 0|>|>
+    }|>|>,
+    "CutScheme" -> PhysicalCutScheme["CurrentSoft",
       {"NBarCollinearQuarkCut", "NBarCollinearAntiQuarkCut",
         "NBarCollinearGluonCut", "SoftQuarkCut", "SoftAntiQuarkCut", "SoftGluonCut"}]
   |>
@@ -307,22 +271,22 @@ OPMCQuarkDGLAPWriteOverview[value_,directory_String,links_List] :=
 (* Execute only when this file is the command-line script. *)
 With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
   If[! MissingQ[scriptPosition] &&
-      ExpandFileName[$CommandLine[[First[scriptPosition] + 1]]] === ExpandFileName[$InputFileName],
+      ExpandFileName[ObjectPart[$CommandLine, FirstArgument[scriptPosition] + 1]] === ExpandFileName[$InputFileName],
 Module[
   {arguments,order,workers,executables,formDirectory,kiraDirectory,analyticDirectory,
    input,result,summary,execution,stageDirectory,resume,written,
    graphLinks,assemblyLinks,itemSeconds,failure},
-  arguments = Drop[$CommandLine, First[scriptPosition] + 1];
+  arguments = Drop[$CommandLine, FirstArgument[scriptPosition] + 1];
   executables = EFTrixRuntime`$Configuration["Executables"];
   graphLinks={<|"Title"->"Generated diagrams","URL"->"01-graphs.html"|>};
   assemblyLinks=Append[graphLinks,<|"Title"->"Integral assembly","URL"->"02-assembly.html"|>];
 
-  If[arguments=!={} && First[arguments]==="--graphs",
+  If[arguments=!={} && FirstArgument[arguments]==="--graphs",
     If[Length[arguments]>3,Print["Usage: QuarkDGLAP.wl --graphs [order>=0] [stageDirectory]"];Exit[64]];
-    order=If[Length[arguments]>=2,OPMCQuarkDGLAPParseCount[arguments[[2]]],2];
+    order=If[Length[arguments]>=2,OPMCQuarkDGLAPParseCount[ObjectPart[arguments, 2]],2];
     If[FailureQ[order],Print["A nonnegative integer loop order is required"];Exit[64]];
     stageDirectory=OPMCQuarkDGLAPStageDirectory[order,
-      If[Length[arguments]>=3,arguments[[3]],Automatic]];
+      If[Length[arguments]>=3,ObjectPart[arguments, 3],Automatic]];
     If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
     Print["Stage directory: ",stageDirectory];
     input=OPMCQuarkDGLAPGenerateGraphs[order,executables];
@@ -332,20 +296,20 @@ Module[
     If[FailureQ[written],Print[written];Exit[1]];
     written=OPMCQuarkDGLAPWriteOverview[input,stageDirectory,graphLinks];
     If[FailureQ[written],Print[written];Exit[1]];
-    Print["Forward graphs: ",Length[input[[1,"ForwardGraphs"]]],
-      "  cuts: ",Length[input[[1,"CutGraphs"]]]];
+    Print["Forward graphs: ",Length[ObjectPart[input, "ForwardGraphs"]],
+      "  cuts: ",Length[ObjectPart[input, "CutGraphs"]]];
     Exit[0]];
 
-  If[arguments=!={} && First[arguments]==="--assembly",
+  If[arguments=!={} && FirstArgument[arguments]==="--assembly",
     If[Length[arguments]<2 || Length[arguments]>4,
       Print["Usage: QuarkDGLAP.wl --assembly graphs.wxf [workers>=1] [stageDirectory]"];Exit[64]];
-    input=ReadGraphGenerationResult[ExpandFileName[arguments[[2]]]];
+    input=ReadGraphGenerationResult[ExpandFileName[ObjectPart[arguments, 2]]];
     If[FailureQ[input],Print[input];Exit[1]];
-    order=input[[1,"Problem",2,"CalculationSpecification",2,"LoopOrder"]];
-    workers=If[Length[arguments]>=3,OPMCQuarkDGLAPParseCount[arguments[[3]]],4];
+    order=ObjectPart[input, "CalculationSpecification", 2, "LoopOrder"];
+    workers=If[Length[arguments]>=3,OPMCQuarkDGLAPParseCount[ObjectPart[arguments, 3]],4];
     If[FailureQ[workers] || workers<1,Print["A positive integer worker count is required"];Exit[64]];
     stageDirectory=OPMCQuarkDGLAPStageDirectory[order,
-      If[Length[arguments]>=4,arguments[[4]],Automatic]];
+      If[Length[arguments]>=4,ObjectPart[arguments, 4],Automatic]];
     If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
     Print["Stage directory: ",stageDirectory];
     formDirectory=CreateDirectory[];
@@ -357,36 +321,36 @@ Module[
           "JobDirectory"->formDirectory|>],"ParallelWorkers"->workers,
         "StageDirectory"->stageDirectory],
       DeleteDirectory[formDirectory,DeleteContents->True]];
-    If[FailureQ[result],Print["Assembly failed: ",result[[1]]];Exit[1]];
-    Print["Integral tasks: ",Length[result[[1,"IntegralTasks"]]],
-      "  contributions: ",Length[result[[1,"Contributions"]]]];
+    If[FailureQ[result],Print["Assembly failed: ",ObjectPart[result, 1]];Exit[1]];
+    Print["Integral tasks: ",Length[result["IntegralTasks"]],
+      "  contributions: ",Length[result["Contributions"]]];
     Exit[0]];
 
-  resume=Length[arguments]>=1 && First[arguments]==="--resume";
+  resume=Length[arguments]>=1 && FirstArgument[arguments]==="--resume";
   If[resume,
     If[Length[arguments]<2,Print["--resume requires a stage directory"];Exit[64]];
-    input=ReadBareCalculationStages[ExpandFileName[arguments[[2]]]];
+    input=ReadBareCalculationStages[ExpandFileName[ObjectPart[arguments, 2]]];
     If[FailureQ[input],Print[input];Exit[1]];
-    If[Head[input]===BareOrderedExpansionResult,Print["The stage directory holds the completed ordered expansion"];Exit[0]];
-    order=If[Head[input]===GraphGenerationResult,
-      input[[1,"Problem",2,"CalculationSpecification",2,"LoopOrder"]],input[[1,"Request","LoopOrder"]]];
+    If[ExpressionForm[input]==="ExpansionStage",Print["The stage directory holds the completed ordered expansion"];Exit[0]];
+    order=If[ExpressionForm[input]==="GraphStage",
+      ObjectPart[input, "CalculationSpecification", 2, "LoopOrder"],input["Request"]["LoopOrder"]];
     arguments=Prepend[Drop[arguments,2],ToString[order]],
-    order = If[Length[arguments] >= 1, OPMCQuarkDGLAPParseCount[arguments[[1]]], 2]];
-  workers = If[Length[arguments] >= 2, OPMCQuarkDGLAPParseCount[arguments[[2]]], 4];
+    order = If[Length[arguments] >= 1, OPMCQuarkDGLAPParseCount[ObjectPart[arguments, 1]], 2]];
+  workers = If[Length[arguments] >= 2, OPMCQuarkDGLAPParseCount[ObjectPart[arguments, 2]], 4];
   If[Length[arguments]>3 || FailureQ[order] || FailureQ[workers] || workers<1,
     Print["Usage: QuarkDGLAP.wl [order>=0] [workers>=1] [stageDirectory]"]; Exit[64]];
   stageDirectory=OPMCQuarkDGLAPStageDirectory[order,
-    If[Length[arguments]>=3,arguments[[3]],Automatic]];
+    If[Length[arguments]>=3,ObjectPart[arguments, 3],Automatic]];
   If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
   If[!resume,
   input = OPMCQuarkDGLAPGenerateGraphs[order,executables];
   If[FailureQ[input], Print[input]; Exit[1]];
-  Print["Forward graphs: ", Length[input[[1, "ForwardGraphs"]]],
-    "  cuts: ", Length[input[[1, "CutGraphs"]]]],
-  Print["Resume from ",Head[input],Sequence@@If[Head[input]===BareIntegralReductionResult,
-    {": ",Count[input[[1,"Outcomes"]],o_/;MemberQ[{"Value","MasterCombination"},o[[2,"Kind"]]]]," completed, ",
-      Count[input[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]," remaining, ",
-      Length[Lookup[input[[1]],"Collections",{}]]," pending shared operations"},{}]]];
+  Print["Forward graphs: ", Length[ObjectPart[input, "ForwardGraphs"]],
+    "  cuts: ", Length[ObjectPart[input, "CutGraphs"]]],
+  Print["Resume from ",ExpressionForm[input],Sequence@@If[ExpressionForm[input]==="ReductionStage",
+    {": ",Count[input["Outcomes"],o_/;MemberQ[{"Value","MasterCombination"},ObjectPart[o, 2, "Kind"]]]," completed, ",
+      Count[input["Outcomes"],o_/;ObjectPart[o, 2, "Kind"]==="Remainder"]," remaining, ",
+      Length[Lookup[input,"Collections",{}]]," pending shared operations"},{}]]];
 
   formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
@@ -402,8 +366,7 @@ Module[
       "AnalyticBackend" -> WolframAnalyticBackend[ToString[$VersionNumber, InputForm], <|
         "WolframKernel" -> executables["WolframKernel"],
         "JobDirectory" -> analyticDirectory,
-        "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"],
-          {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls"}]|>]|>;
+        "Packages" -> KeyTake[EFTrixRuntime`$Configuration["WolframPackages"], {"FeynCalc"}]|>]|>;
   (* An item still running after this time keeps its input and is reported. *)
   itemSeconds = 3600;
   (* The staged runner persists its input before the first queue starts workers. *)
@@ -419,15 +382,15 @@ Module[
 
   Print["Stage directory: ", stageDirectory];
   If[FailureQ[result],
-    failure = If[result[[1]] === "StageReportsIncomplete", result[[2, "Result"]], result];
-    Print["Failure: ", failure[[1]]];
+    failure = If[ObjectPart[result, 1] === "StageReportsIncomplete", ObjectPart[result, 2, "Result"], result];
+    Print["Failure: ", ObjectPart[failure, 1]];
     Which[
-      failure[[1]] === "BareItemsFailed",
+      ObjectPart[failure, 1] === "BareItemsFailed",
         Scan[Print["  ", #["Stage"], "  ", #["Sources"], "  ", #["Kind"], "  ", #["Method"], ": ",
-          #["Failure"], "  (", #["File"], ")"] &, failure[[2, "Failures"]]],
-      Head[input] === GraphGenerationResult,
+          #["Failure"], "  (", #["File"], ")"] &, ObjectPart[failure, 2, "Failures"]],
+      ExpressionForm[input] === "GraphStage",
         summary = BareCalculationFailureSummary[failure] /.
-          IRAlgebraSpace[name_] :> name;
+          (KeyValuePattern[{"SpaceName" -> name_}]?(RecordQ["AlgebraSpace"])) :> name;
         Print["Failure chain: ", summary["Chain"]];
         Scan[Print["Cut ", #["CutIndex"], " (QGRAF diagram ", #["QGRAFDiagramNumber"], "): ",
           InputForm[#["CutParticles"]]] &, summary["Cuts"]];
@@ -436,15 +399,15 @@ Module[
       True,
         Print[Short[InputForm[failure], 30]]];
     Exit[1],
-    Print[Head[result]];
-    If[Head[result]===BareIntegralReductionResult,
-      Print["IBP master combinations: ",Length[BareIntegralReductionOutcomes[result]],
-        "  Remaining integrals: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Remainder"]];
-      summary=BareIntegralMasterCatalog[result];
+    Print[ExpressionForm[result]];
+    If[ExpressionForm[result]==="ReductionStage",
+      Print["IBP master combinations: ",Length[result["Outcomes"]],
+        "  Remaining integrals: ",Count[result["Outcomes"],o_/;ObjectPart[o, 2, "Kind"]==="Remainder"]];
+      summary=result["MasterCatalog"];
       Print["Master catalog by loop count: ",
-        GroupBy[summary["Families"],Length[#["Problem"][[2,"LoopMomenta"]]]&,
+        GroupBy[summary["Families"],Length[ObjectPart[#["Problem"], 2, "LoopMomenta"]]&,
           <|"Families"->Length[#],"NetMasterEntries"->Total[Length/@Lookup[#,"Masters"]]|>&]],
-      Print["Integrated outer integral groups: ",Count[result[[1,"Outcomes"]],o_/;o[[2,"Kind"]]==="Value"],
+      Print["Integrated outer integral groups: ",Count[result["Outcomes"],o_/;ObjectPart[o, 2, "Kind"]==="Value"],
         "  ordered expansion: ",FileNameJoin[{stageDirectory,"06-outer.wxf"}]]]
   ]
 ]

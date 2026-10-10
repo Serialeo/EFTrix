@@ -74,14 +74,13 @@ phaseSpaceLightConeBasisData[basis_Association] := Module[
     ]]
   ];
   If[
-    ! MatchQ[projectionDirection, IRMomentum[_, _IRAlgebraSpace]] ||
-      ! MatchQ[conjugateDirection, IRMomentum[_, _IRAlgebraSpace]] ||
-      ! MatchQ[momentumSpace, _IRAlgebraSpace] ||
-      ! SameQ[projectionDirection[[2]], momentumSpace] ||
-      ! SameQ[conjugateDirection[[2]], momentumSpace] ||
+    ! MatchQ[projectionDirection, (KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> _?(RecordQ["AlgebraSpace"])}]?(RecordQ["Momentum"]))] ||
+      ! MatchQ[conjugateDirection, (KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> _?(RecordQ["AlgebraSpace"])}]?(RecordQ["Momentum"]))] ||
+      ! MatchQ[momentumSpace, (_?(RecordQ["AlgebraSpace"]))] ||
+      ! SameQ[ObjectPart[projectionDirection, 2], momentumSpace] ||
+      ! SameQ[ObjectPart[conjugateDirection, 2], momentumSpace] ||
       SameQ[projectionDirection, conjugateDirection] ||
       SameQ[normalization, 0] ||
-      SameQ[normalization, IRScalar[0]] ||
       ! ListQ[positiveEnergyProjectionDirections] ||
       ! DuplicateFreeQ[positiveEnergyProjectionDirections] ||
       ! ContainsAll[
@@ -123,30 +122,30 @@ phaseSpaceCutBasisMomenta[data_Association] := DeleteDuplicates@Cases[
   Infinity
 ];
 
-phaseSpaceMomentumName[IRMomentum[IRDummyMomentum[name_String], _]] :=
+phaseSpaceMomentumName[(KeyValuePattern[{"VectorLabel" -> (KeyValuePattern[{"DummyMomentum" -> name_String}]?(RecordQ["DummyMomentum"])), "VectorSpace" -> _}]?(RecordQ["Momentum"]))] :=
   Last[StringSplit[name, "."]];
 
-phaseSpaceMomentumName[IRMomentum[IRDummyMomentum[name_Integer], _]] :=
+phaseSpaceMomentumName[(KeyValuePattern[{"VectorLabel" -> (KeyValuePattern[{"DummyMomentum" -> name_Integer}]?(RecordQ["DummyMomentum"])), "VectorSpace" -> _}]?(RecordQ["Momentum"]))] :=
   ToString[name];
 
-phaseSpaceMomentumName[IRMomentum[IRDummyMomentum[name_List], _]] :=
+phaseSpaceMomentumName[(KeyValuePattern[{"VectorLabel" -> (KeyValuePattern[{"DummyMomentum" -> name_List}]?(RecordQ["DummyMomentum"])), "VectorSpace" -> _}]?(RecordQ["Momentum"]))] :=
   StringJoin[ToString /@ Flatten[name]];
 
 phaseSpaceMomentumDimension[
-  IRMomentum[_, space_IRAlgebraSpace]
+  (KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> space_?(RecordQ["AlgebraSpace"])}]?(RecordQ["Momentum"]))
 ] := phaseSpaceAlgebraSpaceDimension[space];
 
 (* A zero numerator does not erase the integration domain.  The current Bare
    object carries only the compact canonical domain expression needed for that
    case; no pre-reduction algebra tree is retained or reconstructed here. *)
-phaseSpaceDomainExpression[IRScalar[0], data_Association] :=
+phaseSpaceDomainExpression[0, data_Association] :=
   data["IntegrationDomainExpression"];
 phaseSpaceDomainExpression[expression_, _Association] := expression;
 
 phaseSpaceVariablesForMomenta[integrationMomenta_List] :=
-  IRIntegrationVariable[#, phaseSpaceMomentumDimension[#], "Full"] & /@ integrationMomenta;
+  <|"Variable" -> #, "VariableSpace" -> phaseSpaceMomentumDimension[#], "Domain" -> "Full"|> & /@ integrationMomenta;
 
-phaseSpaceAlgebraSpaceDimension[space_IRAlgebraSpace] :=
+phaseSpaceAlgebraSpaceDimension[space_?(RecordQ["AlgebraSpace"])] :=
   Lookup[algebraSpaceData[space], "Dimension", Missing["NotSpecified"]];
 
 phaseSpaceAlgebraSpaceDimension[_] := Missing["NotSpecified"];
@@ -155,10 +154,10 @@ phaseSpaceUnparameterizedData[data_Association] := Module[
   {domain, constraints, support, status, basis, positiveDirections},
   domain = phaseSpaceDomainExpression[data["Expression"], data];
   constraints = DeleteDuplicates@Cases[domain,
-    constraint_IRCutStateConstraintDelta :> constraint, {0, Infinity}];
+    constraint_?(RecordQ["CutStateConstraintDelta"]) :> constraint, {0, Infinity}];
   support = DeleteDuplicates@Join[
     cutStateConstraintDeltaExpression /@ constraints,
-    Cases[domain, _IRTheta, {0, Infinity}]
+    Cases[domain, (_?(RecordQ["Theta"])), {0, Infinity}]
   ];
   status = If[data["CutMomentumBasis"] === {} && constraints === {},
     "NotRequired", "Unreduced"];
@@ -187,35 +186,35 @@ phaseSpaceUnparameterizedData[data_Association] := Module[
 (* v.x with one fixed vector v, or a sum of such terms with the same v,
    plus cut-free constants: an affine linear propagator. *)
 phaseSpaceLinearScalarQ[expression_, cuts_List] := Module[{terms, vectors},
-  terms = Select[If[MatchQ[expression, IRSum[_List]], expression[[1]], {expression}],
+  terms = Select[If[MatchQ[expression, Inactive[Total][_List]], ObjectPart[expression, 1], {expression}],
     ! FreeQ[#, Alternatives @@ cuts] &];
   If[terms === {}, Return[False, Module]];
   vectors = Map[Function[term, Module[{factors, products},
-    factors = If[MatchQ[term, IRProduct[_List]], term[[1]], {term}];
-    products = Cases[factors, _IRScalarProduct];
-    If[Length[products] =!= 1 || ! FreeQ[DeleteCases[factors, First[products]], _IRMomentum],
+    factors = If[MatchQ[term, Inactive[Apply][Times, _List]], ObjectPart[term, 1], {term}];
+    products = Cases[factors, (_?(RecordQ["ScalarProduct"]))];
+    If[Length[products] =!= 1 || ! FreeQ[DeleteCases[factors, FirstArgument[products]], (_?(RecordQ["Momentum"]))],
       $Failed,
-      With[{sides = List @@ Rest[First[products]]},
+      With[{sides = ExpressionArguments[Rest[FirstArgument[products]]]},
         If[Count[sides, side_ /; ! FreeQ[side, Alternatives @@ cuts]] === 1,
           SelectFirst[sides, FreeQ[#, Alternatives @@ cuts] &], $Failed]]]]], terms];
   FreeQ[vectors, $Failed] && SameQ @@ vectors
 ];
 
-phaseSpacePropagatorPowerQ[IRPower[base_, _], cuts_List] := Module[{factors, dependent, inner},
-  factors = If[MatchQ[base, IRProduct[_List]], base[[1]], {base}];
+phaseSpacePropagatorPowerQ[Inactive[Power][base_, _], cuts_List] := Module[{factors, dependent, inner},
+  factors = If[MatchQ[base, Inactive[Apply][Times, _List]], ObjectPart[base, 1], {base}];
   dependent = Select[factors, ! FreeQ[#, Alternatives @@ cuts] &];
   If[Length[dependent] =!= 1, Return[False, Module]];
-  inner = First[dependent] /. IRPower[x_, -1 | IRScalar[-1]] :> x;
-  MatchQ[inner, _IRPropagatorDenominator | _IRScalarPropagatorDenominator |
-      IRTensor[_, _List, _List, KeyValuePattern["AlgebraRole" -> ("LinearDenominator" | "ScalarDenominator")]]] ||
+  inner = FirstArgument[dependent] /. Inactive[Power][x_, -1] :> x;
+  MatchQ[inner, (_?(RecordQ["PropagatorDenominator"])) | (_?(RecordQ["ScalarPropagatorDenominator"])) |
+      (KeyValuePattern[{"Tensor" -> _, "Indices" -> _List, "Arguments" -> _List, "Properties" -> KeyValuePattern["AlgebraRole" -> ("LinearDenominator" | "ScalarDenominator")]}]?(RecordQ["Tensor"]))] ||
     phaseSpaceLinearScalarQ[inner, cuts]
 ];
 
 phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
   expression,
-  factor : (_IRExp | _IRTheta | _IRCutStateConstraintDelta | _IRDelta | _IRAbs |
-      _IRLog | _IRBesselJ | _IRBesselK |
-      (power : IRPower[_, exponent_ /; ! IntegerQ[exponent] &&
+  factor : ((_?(RecordQ["Exp"])) | (_?(RecordQ["Theta"])) | (_?(RecordQ["CutStateConstraintDelta"])) | (_?(RecordQ["Delta"])) | (_?(RecordQ["Abs"])) |
+      (_?(RecordQ["Log"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) |
+      (power : Inactive[Power][_, exponent_ /; ! IntegerQ[exponent] &&
         ! IntegerQ[coefficientDomainToOrdinary[exponent]]] /;
           ! phaseSpacePropagatorPowerQ[power, cuts])) /;
     ! FreeQ[factor, Alternatives @@ cuts],
@@ -227,12 +226,12 @@ phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
 phaseSpaceOuterCombination[argument_, cuts_List] := Module[{terms, cutTerms},
   terms = physicalVectorTerms[argument, cuts];
   If[FailureQ[terms], Return[terms]];
-  cutTerms = Select[terms, MemberQ[cuts, #[[1]]] &];
+  cutTerms = Select[terms, MemberQ[cuts, ObjectPart[#, 1]] &];
   Which[
     cutTerms === {}, Nothing,
-    ! SameQ @@ cutTerms[[All, 2]],
+    ! SameQ @@ ObjectPart[cutTerms, All, 2],
       Failure["UnequalOuterMomentumCombination", <|"Argument" -> HoldForm[argument]|>],
-    True, Sort[cutTerms[[All, 1]]]
+    True, Sort[ObjectPart[cutTerms, All, 1]]
   ]
 ];
 
@@ -241,23 +240,23 @@ phaseSpaceOuterCombination[argument_, cuts_List] := Module[{terms, cutTerms},
    Returns the combined arguments and the scalar products they consume. *)
 phaseSpaceOuterLinearFunctionals[factor_, cuts_List] := Module[{parse, groups},
   parse[term_] := Module[{factors, products, product},
-    factors = If[MatchQ[term, IRProduct[_List]], term[[1]], {term}];
-    products = Cases[factors, _IRScalarProduct];
-    If[Length[products] =!= 1 || ! FreeQ[DeleteCases[factors, First[products]], _IRMomentum],
+    factors = If[MatchQ[term, Inactive[Apply][Times, _List]], ObjectPart[term, 1], {term}];
+    products = Cases[factors, (_?(RecordQ["ScalarProduct"]))];
+    If[Length[products] =!= 1 || ! FreeQ[DeleteCases[factors, FirstArgument[products]], (_?(RecordQ["Momentum"]))],
       Return[Nothing, Module]];
-    product = First[products];
+    product = FirstArgument[products];
     Which[
-      FreeQ[product[[2]], Alternatives @@ cuts] && ! FreeQ[product[[3]], Alternatives @@ cuts],
-        <|"Vector" -> product[[2]], "Product" -> product,
-          "Term" -> IRProduct[Append[DeleteCases[factors, product], product[[3]]]]|>,
-      FreeQ[product[[3]], Alternatives @@ cuts] && ! FreeQ[product[[2]], Alternatives @@ cuts],
-        <|"Vector" -> product[[3]], "Product" -> product,
-          "Term" -> IRProduct[Append[DeleteCases[factors, product], product[[2]]]]|>,
+      FreeQ[ObjectPart[product, 2], Alternatives @@ cuts] && ! FreeQ[ObjectPart[product, 3], Alternatives @@ cuts],
+        <|"Vector" -> ObjectPart[product, 2], "Product" -> product,
+          "Term" -> Inactive[Apply][Times, Append[DeleteCases[factors, product], ObjectPart[product, 3]]]|>,
+      FreeQ[ObjectPart[product, 3], Alternatives @@ cuts] && ! FreeQ[ObjectPart[product, 2], Alternatives @@ cuts],
+        <|"Vector" -> ObjectPart[product, 3], "Product" -> product,
+          "Term" -> Inactive[Apply][Times, Append[DeleteCases[factors, product], ObjectPart[product, 2]]]|>,
       True, Nothing]];
   groups = Flatten[Function[sum,
-      Select[GatherBy[parse /@ sum[[1]], #["Vector"] &], Length[#] > 1 &]] /@
-    Cases[factor, IRSum[_List], {0, Infinity}], 1];
-  <|"Arguments" -> ({#[[1, "Vector"]], IRSum[Lookup[#, "Term"]]} &) /@ groups,
+      Select[GatherBy[parse /@ ObjectPart[sum, 1], #["Vector"] &], Length[#] > 1 &]] /@
+    Cases[factor, Inactive[Total][_List], {0, Infinity}], 1];
+  <|"Arguments" -> ({ObjectPart[#, 1, "Vector"], Inactive[Total][Lookup[#, "Term"]]} &) /@ groups,
     "Consumed" -> Flatten[(Lookup[#, "Product"] &) /@ groups]|>
 ];
 
@@ -265,29 +264,29 @@ phaseSpaceOuterLinearFunctionals[factor_, cuts_List] := Module[{parse, groups},
 phaseSpaceOuterCombinations[expression_, cuts_List] := Module[
   {factors, plain, functionals, arguments, combinations, cutFreeSide},
   factors = phaseSpaceOuterFactors[expression, cuts];
-  plain = factors /. _IRCutStateConstraintDelta -> IRScalar[1];
+  plain = factors /. (_?(RecordQ["CutStateConstraintDelta"])) -> (1);
   functionals = phaseSpaceOuterLinearFunctionals[plain, cuts];
   cutFreeSide[left_, right_] := Which[
     FreeQ[left, Alternatives @@ cuts], {left, right},
     FreeQ[right, Alternatives @@ cuts], {right, left},
     True, Sequence @@ {{None, left}, {None, right}}];
   arguments = DeleteDuplicates@Join[
-    Cases[factors, IRCutStateConstraintDelta[_, _, _, momenta_List] :> {None, IRSum[momenta]},
+    Cases[factors, (KeyValuePattern[{"Mode" -> _, "Projection" -> _, "Target" -> _, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"])) :> {None, Inactive[Total][momenta]},
       {0, Infinity}],
     functionals["Arguments"],
-    Cases[plain, product : IRScalarProduct[_, left_, right_] /;
+    Cases[plain, product : (KeyValuePattern[{"Metric" -> _, "LeftVector" -> left_, "RightVector" -> right_}]?(RecordQ["ScalarProduct"])) /;
         ! MemberQ[functionals["Consumed"], product] :> cutFreeSide[left, right], {0, Infinity}],
-    Flatten[Cases[plain, IRTensor[_, _List, args_List, _Association] :>
-      ({None, #} & /@ Select[args, ! FreeQ[#, _IRMomentum] &]), {0, Infinity}], 1]
+    Flatten[Cases[plain, (KeyValuePattern[{"Tensor" -> _, "Indices" -> _List, "Arguments" -> args_List, "Properties" -> _Association}]?(RecordQ["Tensor"])) :>
+      ({None, #} & /@ Select[args, ! FreeQ[#, (_?(RecordQ["Momentum"]))] &]), {0, Infinity}], 1]
   ];
-  arguments = Select[arguments, ! FreeQ[#[[2]], Alternatives @@ cuts] &];
-  combinations = phaseSpaceOuterCombination[#[[2]], cuts] & /@ arguments;
+  arguments = Select[arguments, ! FreeQ[ObjectPart[#, 2], Alternatives @@ cuts] &];
+  combinations = phaseSpaceOuterCombination[ObjectPart[#, 2], cuts] & /@ arguments;
   (* On the support of a vanishing transverse-projection constraint over C, a
      transverse vector v gives v.(sum C) = 0: a combination read from such a
      v-functional that contains all of C (with its common coefficient) depends
      only on the rest.  The integrand itself is unchanged. *)
   combinations = MapThread[
-    If[ListQ[#2], phaseSpaceSupportCombination[#1[[1]], #2, expression], #2] &,
+    If[ListQ[#2], phaseSpaceSupportCombination[ObjectPart[#1, 1], #2, expression], #2] &,
     {arguments, combinations}];
   If[AnyTrue[combinations, FailureQ], SelectFirst[combinations, FailureQ],
     Sort@DeleteDuplicates[DeleteCases[combinations, Nothing]]]
@@ -295,11 +294,11 @@ phaseSpaceOuterCombinations[expression_, cuts_List] := Module[
 
 phaseSpaceSupportCombination[vector_, combination_List, expression_] := Module[
   {transverseSets},
-  If[! MatchQ[vector, IRExternalVector[_, _IRAlgebraSpace, _]] ||
-      ! MatchQ[Lookup[algebraSpaceData[vector[[2]]], "OrthogonalTo", None], {_, _}],
+  If[! MatchQ[vector, (KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> _?(RecordQ["AlgebraSpace"]), "Declaration" -> _}]?(RecordQ["ExternalVector"]))] ||
+      ! MatchQ[Lookup[algebraSpaceData[ObjectPart[vector, 2]], "OrthogonalTo", None], {_, _}],
     Return[combination]];
   transverseSets = Cases[expression,
-    IRCutStateConstraintDelta[_, CutStateTransverseProjection[_], 0 | IRScalar[0], momenta_List] :>
+    (KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> _}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> 0, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"])) :>
       Sort[momenta], {0, Infinity}];
   Fold[If[SubsetQ[#1, #2] && Length[#1] > Length[#2], Complement[#1, #2], #1] &,
     combination, transverseSets]
@@ -309,17 +308,17 @@ phaseSpaceSupportCombination[vector_, combination_List, expression_] := Module[
    additive term has one outer structure. *)
 phaseSpaceOuterTerms[expression_, cuts_List] := Module[{factors, position},
   Which[
-    MatchQ[expression, IRSum[_List]],
-      Flatten[phaseSpaceOuterTerms[#, cuts] & /@ expression[[1]], 1],
-    MatchQ[expression, IRProduct[_List]],
-      factors = expression[[1]];
+    MatchQ[expression, Inactive[Total][_List]],
+      Flatten[phaseSpaceOuterTerms[#, cuts] & /@ ObjectPart[expression, 1], 1],
+    MatchQ[expression, Inactive[Apply][Times, _List]],
+      factors = ObjectPart[expression, 1];
       position = SelectFirst[Range[Length[factors]],
-        MatchQ[factors[[#]], IRSum[_List]] &&
-          phaseSpaceOuterFactors[factors[[#]], cuts] =!= {} &, None];
+        MatchQ[ObjectPart[factors, #], Inactive[Total][_List]] &&
+          phaseSpaceOuterFactors[ObjectPart[factors, #], cuts] =!= {} &, None];
       If[position === None, {expression},
         Flatten[phaseSpaceOuterTerms[
-          IRProduct[ReplacePart[factors, position -> #]], cuts] & /@
-          factors[[position, 1]], 1]],
+          Inactive[Apply][Times, ReplaceObjectPart[factors, position -> #]], cuts] & /@
+          ObjectPart[factors, position, 1], 1]],
     True, {expression}
   ]
 ];
@@ -338,21 +337,20 @@ phaseSpaceInsertOuterMomenta[data_Association, expression_, combinations_List] :
     With[{candidates = Select[cuts, MemberQ[total, #] && ! MemberQ[singles, #] &]},
       If[candidates =!= {},
         eliminated = Last[candidates];
-        transfer = IRMomentum[IRDummyMomentum[{"Transfer", total[[All, 1, 1]]}],
-          eliminated[[2]]];
+        transfer = <|"VectorLabel" -> <|"DummyMomentum" -> {"Transfer", ObjectPart[total, All, 1, 1]}|>, "VectorSpace" -> ObjectPart[eliminated, 2]|>;
         others = DeleteCases[total, eliminated];
         AppendTo[transfers, <|"Momentum" -> transfer, "Components" -> total,
           "Eliminated" -> eliminated|>];
         With[{e = eliminated, t = transfer, components = Sort[total]},
           AppendTo[measureRules,
-            IRTensor["DifferentialMomentumMeasure", {}, {e}, measure_Association] :>
-              IRTensor["DifferentialMomentumMeasure", {}, {t}, measure]];
+            (KeyValuePattern[{"Tensor" -> "DifferentialMomentumMeasure", "Indices" -> {}, "Arguments" -> {e}, "Properties" -> measure_Association}]?(RecordQ["Tensor"])) :>
+              <|"Tensor" -> "DifferentialMomentumMeasure", "Indices" -> {}, "Arguments" -> {t}, "Properties" -> measure|>];
           AppendTo[constraintRules,
-            IRCutStateConstraintDelta[sector_, projection_, target_, momenta_List] /;
-              Sort[momenta] === components :>
-              IRCutStateConstraintDelta[sector, projection, target, {t}]]];
-        AppendTo[rules, eliminated -> IRSum[Prepend[
-          (IRProduct[{IRScalar[-1], #}] &) /@ others, transfer]]]
+            constraint:(KeyValuePattern[{"Mode" -> sector_, "Projection" -> projection_, "Target" -> target_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"])) /;
+              Sort[constraint["Momenta"]] === components :>
+              <|"Mode" -> sector, "Projection" -> projection, "Target" -> target, "Momenta" -> {t}|>]];
+        AppendTo[rules, eliminated -> Inactive[Total][Prepend[
+          (Inactive[Apply][Times, {(-1), #}] &) /@ others, transfer]]]
       ]
     ],
     {total, totals}];
@@ -373,53 +371,53 @@ phaseSpaceInsertOuterMomenta[data_Association, expression_, combinations_List] :
 ];
 
 (* Linear momentum terms {momentum, coefficient} of a momentum combination. *)
-phaseSpaceMomentumTerms[momentum_IRMomentum] := {{momentum, 1}};
-phaseSpaceMomentumTerms[IRProduct[{IRScalar[c_], x_}]] :=
+phaseSpaceMomentumTerms[momentum_?(RecordQ["Momentum"])] := {{momentum, 1}};
+phaseSpaceMomentumTerms[Inactive[Apply][Times, {(c_?ordinaryCoefficientQ), x_}]] :=
   With[{terms = phaseSpaceMomentumTerms[x]},
-    If[terms === $Failed, $Failed, {#[[1]], c #[[2]]} & /@ terms]];
-phaseSpaceMomentumTerms[IRSum[terms_List]] := With[{nested = phaseSpaceMomentumTerms /@ terms},
+    If[terms === $Failed, $Failed, {ObjectPart[#, 1], c ObjectPart[#, 2]} & /@ terms]];
+phaseSpaceMomentumTerms[Inactive[Total][terms_List]] := With[{nested = phaseSpaceMomentumTerms /@ terms},
   If[MemberQ[nested, $Failed], $Failed, Flatten[nested, 1]]];
 phaseSpaceMomentumTerms[_] := $Failed;
 
 phaseSpaceMomentumCombination[terms_List] := Module[{combined},
-  combined = DeleteCases[{#[[1, 1]], Together[Total[#[[All, 2]]]]} & /@ GatherBy[terms, First],
+  combined = DeleteCases[{ObjectPart[#, 1, 1], Together[Total[ObjectPart[#, All, 2]]]} & /@ GatherBy[terms, FirstArgument],
     {_, 0}];
   Switch[combined,
-    {}, IRScalar[0],
-    {{_, 1}}, combined[[1, 1]],
-    _, IRSum[If[#[[2]] === 1, #[[1]], IRProduct[{IRScalar[#[[2]]], #[[1]]}]] & /@ combined]]
+    {}, (0),
+    {{_, 1}}, ObjectPart[combined, 1, 1],
+    _, Inactive[Total][If[ObjectPart[#, 2] === 1, ObjectPart[#, 1], Inactive[Apply][Times, {(ObjectPart[#, 2]), ObjectPart[#, 1]}]] & /@ combined]]
 ];
 
 (* v.x with v an external vector or light-cone direction and x a momentum
    combination, as {space, v, coefficient, terms of x}. *)
 phaseSpaceScalarProductTerm[term_] := Module[{coefficient, product, vector, other, momentumTerms},
   {coefficient, product} = Replace[term, {
-    IRProduct[{IRScalar[c_], sp_IRScalarProduct}] :> {c, sp},
-    sp_IRScalarProduct :> {1, sp}, _ -> {None, None}}];
+    Inactive[Apply][Times, {(c_?ordinaryCoefficientQ), sp_?(RecordQ["ScalarProduct"])}] :> {c, sp},
+    sp_?(RecordQ["ScalarProduct"]) :> {1, sp}, _ -> {None, None}}];
   If[product === None, Return[None, Module]];
   {vector, other} = Which[
-    MatchQ[product[[2]], _IRExternalVector | IRMomentum[_IRLightConeDirection, _]], {product[[2]], product[[3]]},
-    MatchQ[product[[3]], _IRExternalVector | IRMomentum[_IRLightConeDirection, _]], {product[[3]], product[[2]]},
+    MatchQ[ObjectPart[product, 2], (_?(RecordQ["ExternalVector"])) | (KeyValuePattern[{"VectorLabel" -> _?(RecordQ["LightConeDirection"]), "VectorSpace" -> _}]?(RecordQ["Momentum"]))], {ObjectPart[product, 2], ObjectPart[product, 3]},
+    MatchQ[ObjectPart[product, 3], (_?(RecordQ["ExternalVector"])) | (KeyValuePattern[{"VectorLabel" -> _?(RecordQ["LightConeDirection"]), "VectorSpace" -> _}]?(RecordQ["Momentum"]))], {ObjectPart[product, 3], ObjectPart[product, 2]},
     True, {None, None}];
   If[vector === None, Return[None, Module]];
   momentumTerms = phaseSpaceMomentumTerms[other];
-  If[momentumTerms === $Failed, None, {product[[1]], vector, coefficient, momentumTerms}]
+  If[momentumTerms === $Failed, None, {ObjectPart[product, 1], vector, coefficient, momentumTerms}]
 ];
 
 phaseSpaceCombineMomenta[association_Association] := phaseSpaceCombineMomenta /@ association;
-phaseSpaceCombineMomenta[IRSum[terms_List]] := Module[{flat, momentumTerms, parsed, linear, rest, merged},
-  flat = Flatten[Replace[phaseSpaceCombineMomenta /@ terms, IRSum[inner_List] :> inner, {1}], 1];
-  momentumTerms = phaseSpaceMomentumTerms[IRSum[flat]];
+phaseSpaceCombineMomenta[Inactive[Total][terms_List]] := Module[{flat, momentumTerms, parsed, linear, rest, merged},
+  flat = Flatten[Replace[phaseSpaceCombineMomenta /@ terms, Inactive[Total][inner_List] :> inner, {1}], 1];
+  momentumTerms = phaseSpaceMomentumTerms[Inactive[Total][flat]];
   If[momentumTerms =!= $Failed, Return[phaseSpaceMomentumCombination[momentumTerms], Module]];
   (* Merge scalar products sharing one vector into v.(combined momentum). *)
   parsed = phaseSpaceScalarProductTerm /@ flat;
   linear = Select[parsed, # =!= None &];
-  rest = flat[[Select[Range[Length[flat]], parsed[[#]] === None &]]];
+  rest = ObjectPart[flat, Select[Range[Length[flat]], ObjectPart[parsed, #] === None &]];
   merged = Map[Function[group, With[{x = phaseSpaceMomentumCombination[Flatten[
-      Function[item, {#[[1]], item[[3]] #[[2]]} & /@ item[[4]]] /@ group, 1]]},
-      If[x === IRScalar[0], Nothing, IRScalarProduct[group[[1, 1]], group[[1, 2]], x]]]],
-    GatherBy[linear, #[[1 ;; 2]] &]];
-  Replace[Join[rest, merged], {{} -> IRScalar[0], {single_} :> single, list_ :> IRSum[list]}]
+      Function[item, {ObjectPart[#, 1], ObjectPart[item, 3] ObjectPart[#, 2]} & /@ ObjectPart[item, 4]] /@ group, 1]]},
+      If[x === (0), Nothing, <|"Metric" -> ObjectPart[group, 1, 1], "LeftVector" -> ObjectPart[group, 1, 2], "RightVector" -> x|>]]],
+    GatherBy[linear, ObjectPart[#, 1 ;; 2] &]];
+  Replace[Join[rest, merged], {{} -> (0), {single_} :> single, list_ :> Inactive[Total][list]}]
 ];
 phaseSpaceCombineMomenta[head_[arguments___]] := head @@ (phaseSpaceCombineMomenta /@ {arguments});
 phaseSpaceCombineMomenta[atom_] := atom;
@@ -430,7 +428,7 @@ phaseSpaceOuterMomentumData[data_Association] := Module[
   {cuts, expression, terms, combinations, groups, failure},
   cuts = phaseSpaceCutBasisMomenta[data];
   expression = data["Expression"];
-  If[cuts === {} || expression === IRScalar[0],
+  If[cuts === {} || expression === (0),
     Return[{phaseSpaceUnparameterizedData[
       Join[data, <|"OuterMomenta" -> {}|>]]}]];
   terms = phaseSpaceOuterTerms[expression, cuts];
@@ -440,7 +438,7 @@ phaseSpaceOuterMomentumData[data_Association] := Module[
   groups = GatherBy[Transpose[{terms, combinations}], Last];
   Map[Function[group, Module[{inserted},
     inserted = phaseSpaceInsertOuterMomenta[data,
-      If[Length[group] === 1, group[[1, 1]], IRSum[group[[All, 1]]]], group[[1, 2]]];
+      If[Length[group] === 1, ObjectPart[group, 1, 1], Inactive[Total][ObjectPart[group, All, 1]]], ObjectPart[group, 1, 2]];
     If[FailureQ[inserted], inserted, phaseSpaceUnparameterizedData[inserted]]]],
     groups]
 ];

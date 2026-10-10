@@ -79,16 +79,16 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
      operand and check each divisor even after encountering a zero factor. *)
   product[] := Module[{first = unary[], t, r, factors},
     If[! MemberQ[{"*", "/"}, token[]], Return[first, Module]];
-    factors = Reap[Sow[first];
+    factors = ObjectPart[Reap[Sow[first];
       While[MemberQ[{"*", "/"}, token[]], t = token[]; advance[]; r = unary[];
         If[t === "/" && r === 0, fail["FORMZeroDenominator"]];
-        Sow[If[t === "*", r, 1/r]]]][[2, 1]];
+        Sow[If[t === "*", r, 1/r]]]], 2, 1];
     Times @@ factors];
   sum[] := Module[{first = product[], t, terms},
     If[! MemberQ[{"+", "-"}, token[]], Return[first, Module]];
-    terms = Reap[Sow[first];
+    terms = ObjectPart[Reap[Sow[first];
       While[MemberQ[{"+", "-"}, token[]], t = token[]; advance[];
-        Sow[If[t === "+", 1, -1]*product[]]]][[2, 1]];
+        Sow[If[t === "+", 1, -1]*product[]]]], 2, 1];
     Total[terms]];
   value = sum[];
   If[token[] =!= EndOfFile, fail["FORMResultTrailingTokens"]];
@@ -97,12 +97,12 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
      recomputing Together[value - Factor[value]] would only repeat arithmetic
      in the same formal field, not check the source IR, poles or reconstruction. *)
   factored = Factor[value]; value=.; buffer=.;
-  convert[x_Integer] := IRScalar[x];
-  convert[x_Rational] := IRScalar[x];
+  convert[x_Integer] := (x);
+  convert[x_Rational] := (x);
   convert[x_] /; KeyExistsQ[reverse, x] := reverse[x];
-  convert[x_Plus] := IRSum[convert /@ (List @@ x)];
-  convert[x_Times] := IRProduct[convert /@ (List @@ x)];
-  convert[x_Power] /; IntegerQ[x[[2]]] := IRPower[convert[x[[1]]], x[[2]]];
+  convert[x_Plus] := Inactive[Total][convert /@ (ExpressionArguments[x])];
+  convert[x_Times] := Inactive[Apply][Times, convert /@ (ExpressionArguments[x])];
+  convert[x_Power] /; IntegerQ[ObjectPart[x, 2]] := Inactive[Power][convert[ObjectPart[x, 1]], ObjectPart[x, 2]];
   convert[x_] := fail["FORMResultStructure"];
   result = canonicalizeIR[convert[factored]];
   result

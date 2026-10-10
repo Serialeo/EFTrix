@@ -35,7 +35,7 @@
    that is not homogeneous only removes candidate weights. *)
 
 ClearAll[lcSystem, lcLinear, lcElementaryDot, lcDot, lcConstantQ, lcConstant, lcValue,
-  lcRational, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
+  lcRational, lcTermProducts, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
   lcTransverseRules, lcEliminate, lcChangeBasis,
   lcScalingMaps, lcScalingRules, lcLowest, lcLeadingPolynomial, lcLeadingRational,
   lcLeadingRecord, lcThetaSupportQ, lcGordan, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight,
@@ -57,22 +57,22 @@ lcLinear[sys_Association, x_] := Module[{parts, scalar, vectors},
     KeyExistsQ[sys["Index"], x], <|sys["Index"][x] -> 1|>,
     x === sys["NVector"], <|"N" -> 1|>,
     x === sys["NBarVector"], <|"NBar" -> 1|>,
-    MatchQ[x, IRExternalVector[_, _, ___]] && x[[2]] === sys["Transverse"], <|{"Vector", x} -> 1|>,
-    x === IRScalar[0], <||>,
-    MatchQ[x, IRSum[_List]],
-      parts = lcLinear[sys, #] & /@ x[[1]];
+    MatchQ[x, KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> _}]] && ObjectPart[x, 2] === sys["Transverse"], <|{"Vector", x} -> 1|>,
+    x === (0), <||>,
+    MatchQ[x, Inactive[Total][_List]],
+      parts = lcLinear[sys, #] & /@ ObjectPart[x, 1];
       If[MemberQ[parts, $Failed], $Failed, DeleteCases[Merge[parts, Total], 0]],
-    MatchQ[x, IRProduct[_List]],
-      vectors = Select[x[[1]], ! MatchQ[#, IRScalar[_]] &];
+    MatchQ[x, Inactive[Apply][Times, _List]],
+      vectors = Select[ObjectPart[x, 1], ! MatchQ[#, (_?ordinaryCoefficientQ)] &];
       If[Length[vectors] =!= 1, Return[$Failed, Module]];
-      scalar = Times @@ Cases[x[[1]], IRScalar[c_] :> c];
+      scalar = Times @@ Cases[ObjectPart[x, 1], (c_?ordinaryCoefficientQ) :> c];
       If[! FreeQ[scalar, Alternatives @@ sys["Momenta"]], Return[$Failed, Module]];
-      parts = lcLinear[sys, First[vectors]];
+      parts = lcLinear[sys, FirstArgument[vectors]];
       If[parts === $Failed, $Failed, DeleteCases[scalar # & /@ parts, 0]],
-    MatchQ[x, IRPositionDifference[_, _]],
-      parts = lcLinear[sys, #] & /@ List @@ x;
+    MatchQ[x, (KeyValuePattern[{"LeftPosition" -> _, "RightPosition" -> _}]?(RecordQ["PositionDifference"]))],
+      parts = lcLinear[sys, #] & /@ ExpressionArguments[x];
       If[MemberQ[parts, $Failed], $Failed,
-        DeleteCases[Merge[{parts[[1]], -# & /@ parts[[2]]}, Total], 0]],
+        DeleteCases[Merge[{ObjectPart[parts, 1], -# & /@ ObjectPart[parts, 2]}, Total], 0]],
     True, $Failed]
 ];
 
@@ -103,22 +103,22 @@ lcDot[sys_Association, space_, x_, y_] := Module[{kind, lx, ly},
 
 lcConstantQ[sys_Association, e_] := FreeQ[e, Alternatives @@ sys["Momenta"]];
 
-lcConstant[IRScalar[v_]] := v;
-lcConstant[IRSum[l_List]] := Total[lcConstant /@ l];
-lcConstant[IRProduct[l_List]] := Times @@ (lcConstant /@ l);
-lcConstant[IRPower[b_, e_]] := lcConstant[b]^lcConstant[e];
-lcConstant[e_] := If[FreeQ[e, s_Symbol /; Context[s] === "EFTrix`" && StringStartsQ[SymbolName[s], "IR"]], e, lcK[e]];
+lcConstant[(v_?ordinaryCoefficientQ)] := v;
+lcConstant[Inactive[Total][l_List]] := Total[lcConstant /@ l];
+lcConstant[Inactive[Apply][Times, l_List]] := Times @@ (lcConstant /@ l);
+lcConstant[Inactive[Power][b_, e_]] := lcConstant[b]^lcConstant[e];
+lcConstant[e_] := If[ordinaryCoefficientQ[e], e, lcK[e]];
 
 lcValue[sys_Association, e_] := Module[{parts, base},
   Which[
     lcConstantQ[sys, e], lcConstant[e],
-    MatchQ[e, IRScalarProduct[_, _, _]], lcDot[sys, e[[1]], e[[2]], e[[3]]],
-    MatchQ[e, IRSum[_List] | IRProduct[_List]],
-      parts = lcValue[sys, #] & /@ e[[1]];
-      If[MemberQ[parts, $Failed], $Failed, If[Head[e] === IRSum, Total[parts], Times @@ parts]],
-    MatchQ[e, IRPower[_, IRScalar[_Integer] | _Integer]],
-      base = lcValue[sys, e[[1]]];
-      If[base === $Failed, $Failed, base^Replace[e[[2]], IRScalar[n_] :> n]],
+    MatchQ[e, (KeyValuePattern[{"Metric" -> _, "LeftVector" -> _, "RightVector" -> _}]?(RecordQ["ScalarProduct"]))], lcDot[sys, ObjectPart[e, 1], ObjectPart[e, 2], ObjectPart[e, 3]],
+    MatchQ[e, Inactive[Total][_List] | Inactive[Apply][Times, _List]],
+      parts = lcValue[sys, #] & /@ ObjectPart[e, 1];
+      If[MemberQ[parts, $Failed], $Failed, If[ExpressionForm[e] === "Sum", Total[parts], Times @@ parts]],
+    MatchQ[e, Inactive[Power][_, _Integer]],
+      base = lcValue[sys, ObjectPart[e, 1]];
+      If[base === $Failed, $Failed, base^Replace[ObjectPart[e, 2], (n_?ordinaryCoefficientQ) :> n]],
     True, $Failed]
 ];
 
@@ -126,10 +126,22 @@ lcRational[value_] := With[{t = Together[value]}, {Expand[Numerator[t]], Expand[
 
 (* The integrand as a sum of products. A sum is distributed only when it is
    not one ordinary rational value, so polynomial numerators stay whole. *)
-lcTerms[sys_Association, e_] := Which[
-  MatchQ[e, IRSum[_List]] && lcValue[sys, e] === $Failed, Join @@ (lcTerms[sys, #] & /@ e[[1]]),
-  MatchQ[e, IRProduct[_List]], Join @@@ Tuples[lcTerms[sys, #] & /@ e[[1]]],
+lcTermProducts[sys_Association, e_] := Which[
+  MatchQ[e, Inactive[Total][_List]] && lcValue[sys, e] === $Failed, Join @@ (lcTermProducts[sys, #] & /@ ObjectPart[e, 1]),
+  MatchQ[e, Inactive[Apply][Times, _List]], Join @@@ Tuples[lcTermProducts[sys, #] & /@ ObjectPart[e, 1]],
   True, {{e}}
+];
+
+(* Collect only ordinary coefficients of exactly identical nonordinary
+   factors. In particular, different pole prescriptions remain different
+   groups. This keeps a polynomial numerator whole before region expansion,
+   including cancellations between its monomials. *)
+lcTerms[sys_Association, e_] := Module[{parts, groups},
+  parts = Map[Function[term, With[{ordinary = (lcValue[sys, #] =!= $Failed &) /@ term},
+    {Sort[Pick[term, ordinary, False]], Inactive[Apply][Times, Pick[term, ordinary, True]]}]],
+    lcTermProducts[sys, e]];
+  groups = GatherBy[parts, FirstArgument];
+  Map[Function[group, Append[ObjectPart[group, 1, 1], Inactive[Total][ObjectPart[group, All, 2]]]], groups]
 ];
 
 lcSymbolQ[x_] := MatchQ[x, _lcA | _lcC | _lcG | _lcE | _lcGT | _lcET];
@@ -139,56 +151,55 @@ lcMomentaIn[sys_Association, e_] := Sort@DeleteDuplicates@Cases[e,
 lcRecord[sys_Association, f_] := Module[{value, base, exponent, combination},
   Which[
     lcConstantQ[sys, f], <|"Kind" -> "Constant", "Source" -> f|>,
-    MatchQ[f, IRTensor["DifferentialMomentumMeasure", _, {_}, _]], <|"Kind" -> "Measure", "Source" -> f|>,
-    MatchQ[f, IRPropagatorDenominator[_, _, _Integer, _IRPolePrescription]],
-      value = lcValue[sys, IRSum[{IRScalarProduct[sys["Space"], f[[1]], f[[1]]],
-        IRProduct[{IRScalar[-1], IRPower[f[[2]], IRScalar[2]]}]}]];
+    MatchQ[f, (KeyValuePattern[{"Tensor" -> "DifferentialMomentumMeasure", "Indices" -> _, "Arguments" -> {_}, "Properties" -> _}]?(RecordQ["Tensor"]))], <|"Kind" -> "Measure", "Source" -> f|>,
+    MatchQ[f, (KeyValuePattern[{"Momentum" -> _, "Mass" -> _, "Multiplicity" -> _Integer, "Prescription" -> _?(RecordQ["PolePrescription"])}]?(RecordQ["PropagatorDenominator"]))],
+      value = lcValue[sys, Inactive[Total][{<|"Metric" -> sys["Space"], "LeftVector" -> ObjectPart[f, 1], "RightVector" -> ObjectPart[f, 1]|>,
+        Inactive[Apply][Times, {(-1), Inactive[Power][ObjectPart[f, 2], (2)]}]}]];
       If[value === $Failed, lcRecord[sys, None, f],
-        <|"Kind" -> "Denominator", "Rational" -> lcRational[value], "Power" -> f[[3]],
-          "Prescription" -> f[[4]], "Source" -> f|>],
-    MatchQ[f, IRPower[IRPropagatorDenominator[_, _, _Integer, _IRPolePrescription] |
-        IRScalarPropagatorDenominator[_, _Integer, _IRPolePrescription], IRScalar[_Integer] | _Integer]],
-      With[{record = lcRecord[sys, f[[1]]], n = Replace[f[[2]], IRScalar[e_] :> e]},
+        <|"Kind" -> "Denominator", "Rational" -> lcRational[value], "Power" -> ObjectPart[f, 3],
+          "Prescription" -> ObjectPart[f, 4], "Source" -> f|>],
+    MatchQ[f, Inactive[Power][(KeyValuePattern[{"Momentum" -> _, "Mass" -> _, "Multiplicity" -> _Integer, "Prescription" -> _?(RecordQ["PolePrescription"])}]?(RecordQ["PropagatorDenominator"])) |
+        (KeyValuePattern[{"Base" -> _, "Multiplicity" -> _Integer, "Prescription" -> _?(RecordQ["PolePrescription"])}]?(RecordQ["ScalarPropagatorDenominator"])), _Integer]],
+      With[{record = lcRecord[sys, ObjectPart[f, 1]], n = ObjectPart[f, 2]},
         If[record["Kind"] === "Denominator", Append[record, {"Power" -> n record["Power"], "Source" -> f}],
           lcRecord[sys, None, f]]],
-    MatchQ[f, IRScalarPropagatorDenominator[_, _Integer, _IRPolePrescription]],
-      value = lcValue[sys, f[[1]]];
+    MatchQ[f, (KeyValuePattern[{"Base" -> _, "Multiplicity" -> _Integer, "Prescription" -> _?(RecordQ["PolePrescription"])}]?(RecordQ["ScalarPropagatorDenominator"]))],
+      value = lcValue[sys, ObjectPart[f, 1]];
       If[value === $Failed, lcRecord[sys, None, f],
-        <|"Kind" -> "Denominator", "Rational" -> lcRational[value], "Power" -> f[[2]],
-          "Prescription" -> f[[3]], "Source" -> f|>],
-    MatchQ[f, IRPower[IRTensor["EikonalLinearDenominator", _, {_, _, _IRPolePrescription}, _],
-        IRScalar[_Integer] | _Integer]],
-      value = lcDot[sys, sys["Space"], f[[1, 3, 1]], f[[1, 3, 2]]];
+        <|"Kind" -> "Denominator", "Rational" -> lcRational[value], "Power" -> ObjectPart[f, 2],
+          "Prescription" -> ObjectPart[f, 3], "Source" -> f|>],
+    MatchQ[f, Inactive[Power][(KeyValuePattern[{"Tensor" -> "EikonalLinearDenominator", "Indices" -> _, "Arguments" -> {_, _, (_?(RecordQ["PolePrescription"]))}, "Properties" -> _}]?(RecordQ["Tensor"])), _Integer]],
+      value = lcDot[sys, sys["Space"], ObjectPart[f, 1, 3, 1], ObjectPart[f, 1, 3, 2]];
       If[value === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "Denominator", "Rational" -> lcRational[value],
-          "Power" -> -Replace[f[[2]], IRScalar[n_] :> n], "Prescription" -> f[[1, 3, 3]], "Source" -> f|>],
-    MatchQ[f, IRExp[_]],
-      value = lcValue[sys, f[[1]]];
+          "Power" -> -Replace[ObjectPart[f, 2], (n_?ordinaryCoefficientQ) :> n], "Prescription" -> ObjectPart[f, 1, 3, 3], "Source" -> f|>],
+    MatchQ[f, Inactive[Exp][_]],
+      value = lcValue[sys, ObjectPart[f, 1]];
       If[value === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "Exp", "Rational" -> lcRational[value], "Source" -> f|>],
-    MatchQ[f, IROnShellDelta[_, _]],
-      value = lcValue[sys, IRSum[{IRScalarProduct[sys["Space"], f[[1]], f[[1]]],
-        IRProduct[{IRScalar[-1], IRPower[f[[2]], IRScalar[2]]}]}]];
+    MatchQ[f, (KeyValuePattern[{"OnShellMomentum" -> _, "Mass" -> _}]?(RecordQ["OnShellDelta"]))],
+      value = lcValue[sys, Inactive[Total][{<|"Metric" -> sys["Space"], "LeftVector" -> ObjectPart[f, 1], "RightVector" -> ObjectPart[f, 1]|>,
+        Inactive[Apply][Times, {(-1), Inactive[Power][ObjectPart[f, 2], (2)]}]}]];
       If[value === $Failed, lcRecord[sys, None, f],
-        <|"Kind" -> "Delta", "Rational" -> lcRational[value], "Shell" -> f[[1]], "Source" -> f|>],
-    MatchQ[f, IRPositiveEnergyTheta[_]], <|"Kind" -> "Theta", "Momentum" -> f[[1]], "Source" -> f|>,
-    MatchQ[f, IRCutStateConstraintDelta[_, CutStateLightConeProjection[_], _, _List]],
-      value = lcValue[sys, IRSum[Prepend[
-        IRProduct[{IRScalar[-1], IRScalarProduct[sys["Space"], f[[2, 1]], #]}] & /@ f[[4]], f[[3]]]]];
+        <|"Kind" -> "Delta", "Rational" -> lcRational[value], "Shell" -> ObjectPart[f, 1], "Source" -> f|>],
+    MatchQ[f, (KeyValuePattern[{"PositiveEnergyVector" -> _}]?(RecordQ["PositiveEnergyTheta"]))], <|"Kind" -> "Theta", "Momentum" -> ObjectPart[f, 1], "Source" -> f|>,
+    MatchQ[f, (KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"ProjectionDirection" -> _}]?(RecordQ["CutStateLightConeProjection"])), "Target" -> _, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
+      value = lcValue[sys, Inactive[Total][Prepend[
+        Inactive[Apply][Times, {(-1), <|"Metric" -> sys["Space"], "LeftVector" -> ObjectPart[f, 2, 1], "RightVector" -> #|>}] & /@ ObjectPart[f, 4], ObjectPart[f, 3]]]];
       If[value === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "Delta", "Rational" -> lcRational[value], "Source" -> f|>],
-    MatchQ[f, IRCutStateConstraintDelta[_, CutStateTransverseProjection[_], 0 | IRScalar[0], _List]],
-      combination = lcLinear[sys, IRSum[f[[4]]]];
+    MatchQ[f, (KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> _}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> 0, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
+      combination = lcLinear[sys, Inactive[Total][ObjectPart[f, 4]]];
       If[combination === $Failed || ! AllTrue[Keys[combination], IntegerQ], lcRecord[sys, None, f],
         <|"Kind" -> "VectorDelta",
           "Coefficients" -> Table[Lookup[combination, j, 0], {j, Length[sys["Momenta"]]}],
           "Source" -> f|>],
-    MatchQ[f, IRDelta[_]],
-      value = lcValue[sys, f[[1]]];
+    MatchQ[f, Inactive[DiracDelta][_]],
+      value = lcValue[sys, ObjectPart[f, 1]];
       If[value === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "Delta", "Rational" -> lcRational[value], "Source" -> f|>],
-    MatchQ[f, IRPower[_, _]] && lcConstantQ[sys, f[[2]]],
-      base = lcValue[sys, f[[1]]]; exponent = lcConstant[f[[2]]];
+    MatchQ[f, Inactive[Power][_, _]] && lcConstantQ[sys, ObjectPart[f, 2]],
+      base = lcValue[sys, ObjectPart[f, 1]]; exponent = lcConstant[ObjectPart[f, 2]];
       Which[
         base === $Failed, lcRecord[sys, None, f],
         IntegerQ[exponent], <|"Kind" -> "Value", "Rational" -> lcRational[base^exponent], "Source" -> f|>,
@@ -207,7 +218,7 @@ lcRecord[sys_Association, None, f_] :=
    nbar.K have one sign. *)
 lcRecords[sys_Association, factors_List] := Module[{records, shells},
   records = lcRecord[sys, #] & /@ factors;
-  shells = Cases[records, r_ /; KeyExistsQ[r, "Shell"] && MatchQ[r["Source"], IROnShellDelta[_, 0 | IRScalar[0]]] :> r["Shell"]];
+  shells = Cases[records, r_ /; KeyExistsQ[r, "Shell"] && MatchQ[r["Source"], (KeyValuePattern[{"OnShellMomentum" -> _, "Mass" -> 0}]?(RecordQ["OnShellDelta"]))] :> r["Shell"]];
   Map[Function[record, If[record["Kind"] =!= "Theta", record,
     If[MemberQ[shells, record["Momentum"]],
       <|"Kind" -> "Theta", "Rational" -> lcRational[lcDot[sys, sys["Space"], sys["NVector"], record["Momentum"]]],
@@ -217,15 +228,15 @@ lcRecords[sys_Association, factors_List] := Module[{records, shells},
 
 (* {A+, A-, AT}: the component maps of k -> M^-1 Lambda M k. *)
 lcScalingMaps[matrix_?MatrixQ, weights_List] := With[{inverse = Inverse[matrix]},
-  Table[inverse . DiagonalMatrix[lcLambda^weights[[All, c]]] . matrix, {c, 3}]];
+  Table[inverse . DiagonalMatrix[lcLambda^ObjectPart[weights, All, c]] . matrix, {c, 3}]];
 
 lcScalingRules[m_Integer, {ap_, am_, at_}] := Join[
-  Table[lcA[j] -> Sum[ap[[j, l]] lcA[l], {l, m}], {j, m}],
-  Table[lcC[j] -> Sum[am[[j, l]] lcC[l], {l, m}], {j, m}],
-  {lcG[i_, j_] :> Sum[at[[i, l]] at[[j, l2]] lcG @@ Sort[{l, l2}], {l, m}, {l2, m}],
-   lcGT[i_, j_] :> Sum[at[[i, l]] at[[j, l2]] lcGT @@ Sort[{l, l2}], {l, m}, {l2, m}],
-   lcE[v_, j_] :> Sum[at[[j, l]] lcE[v, l], {l, m}],
-   lcET[v_, j_] :> Sum[at[[j, l]] lcET[v, l], {l, m}]}];
+  Table[lcA[j] -> Sum[ObjectPart[ap, j, l] lcA[l], {l, m}], {j, m}],
+  Table[lcC[j] -> Sum[ObjectPart[am, j, l] lcC[l], {l, m}], {j, m}],
+  {lcG[i_, j_] :> Sum[ObjectPart[at, i, l] ObjectPart[at, j, l2] lcG @@ Sort[{l, l2}], {l, m}, {l2, m}],
+   lcGT[i_, j_] :> Sum[ObjectPart[at, i, l] ObjectPart[at, j, l2] lcGT @@ Sort[{l, l2}], {l, m}, {l2, m}],
+   lcE[v_, j_] :> Sum[ObjectPart[at, j, l] lcE[v, l], {l, m}],
+   lcET[v_, j_] :> Sum[ObjectPart[at, j, l] lcET[v, l], {l, m}]}];
 
 lcLowest[p_] := Min[Exponent[p, lcLambda, List]];
 
@@ -240,7 +251,7 @@ lcLeadingRational[{num_, den_}, rules_] := Module[{n, d},
   n = lcLeadingPolynomial[num, rules];
   If[n === None, Return[None]];
   d = lcLeadingPolynomial[den, rules];
-  {n[[1]] - d[[1]], {n[[2]], d[[2]]}}
+  {ObjectPart[n, 1] - ObjectPart[d, 1], {ObjectPart[n, 2], ObjectPart[d, 2]}}
 ];
 
 (* Algebraic region coefficients. Fourier kernels remain exact: a pointwise
@@ -252,33 +263,33 @@ lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Modu
     "Constant" | "Measure", {0, record},
     "Value",
       lead = lcLeadingRational[record["Rational"], rules];
-      If[lead === None, "Vanishing", {lead[[1]], Append[record, "Rational" -> lead[[2]]]}],
+      If[lead === None, "Vanishing", {ObjectPart[lead, 1], Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "Denominator",
       lead = lcLeadingRational[record["Rational"], rules];
       If[lead === None, Failure["SingularRegionDenominator", <|"Factor" -> record["Source"]|>],
-        {-record["Power"] lead[[1]], Append[record, "Rational" -> lead[[2]]]}],
+        {-record["Power"] ObjectPart[lead, 1], Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "Power",
       lead = lcLeadingRational[record["Rational"], rules];
       If[lead === None, Failure["SingularRegionPowerBase", <|"Factor" -> record["Source"]|>],
-        {record["Exponent"] lead[[1]], Append[record, "Rational" -> lead[[2]]]}],
+        {record["Exponent"] ObjectPart[lead, 1], Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "Exp", {0, record},
     "Delta",
       lead = lcLeadingRational[record["Rational"], rules];
       Which[
         lead === None, Failure["VanishingRegionDeltaArgument", <|"Factor" -> record["Source"]|>],
-        FreeQ[lead[[2]], _?lcSymbolQ], "Empty",
-        True, {-lead[[1]], Append[record, "Rational" -> lead[[2]]]}],
+        FreeQ[ObjectPart[lead, 2], _?lcSymbolQ], "Empty",
+        True, {-ObjectPart[lead, 1], Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "VectorDelta",
-      coefficients = Expand[record["Coefficients"] . maps[[3]]];
+      coefficients = Expand[record["Coefficients"] . ObjectPart[maps, 3]];
       e = Min[lcLowest /@ DeleteCases[coefficients, 0]];
       {-transverseDimension e, Append[record, "Coefficients" -> (Coefficient[#, lcLambda, e] & /@ coefficients)]},
     "Theta",
       lead = lcLeadingRational[record["Rational"], rules];
-      If[lead === None || FreeQ[lead[[2]], _?lcSymbolQ],
+      If[lead === None || FreeQ[ObjectPart[lead, 2], _?lcSymbolQ],
         Failure["UndecidedRegionTheta", <|"Factor" -> record["Source"]|>],
-        {0, Append[record, "Rational" -> lead[[2]]]}],
+        {0, Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "Unknown",
-      fixed = AllTrue[record["Momenta"], Function[j, AllTrue[maps, #[[j]] === UnitVector[Length[#], j] &]]];
+      fixed = AllTrue[record["Momenta"], Function[j, AllTrue[maps, ObjectPart[#, j] === UnitVector[Length[#], j] &]]];
       If[fixed, {0, record}, Failure["UnexpandedRegionFactor", <|"Factor" -> record["Source"]|>]]
   ]
 ];
@@ -302,24 +313,25 @@ lcThetaSupportQ[forms_List] := Module[{linear, variables, coefficients, y},
 (* Expand the algebraic density of a whole region term, retaining its exact
    Fourier kernel. Test the inexpensive support records before denominators.
    Power is the algebraic degree, including the measure Jacobian; it is not a
-   selection rule or the asymptotic degree of the oscillatory integral. *)
-lcRegionLeading[records_List,matrix_?MatrixQ,weights_List,transverseDimension_] := Module[
+   selection rule or the asymptotic degree of the oscillatory integral.
+   lead gives the leading term of one record under the scaling maps. *)
+lcRegionLeading[records_List,matrix_?MatrixQ,weights_List,transverseDimension_,lead_:lcLeadingRecord] := Module[
   {maps,rules,m=Length[matrix],cheap,costly,results,jacobian,leading},
   maps=lcScalingMaps[matrix,weights];
   rules=lcScalingRules[m,maps];
-  jacobian=Total[weights[[All,1]]+weights[[All,2]]+transverseDimension weights[[All,3]]];
-  cheap=Select[Range[Length[records]],!MemberQ[{"Value","Denominator"},records[[#,"Kind"]]]&];
+  jacobian=Total[ObjectPart[weights, All, 1]+ObjectPart[weights, All, 2]+transverseDimension ObjectPart[weights, All, 3]];
+  cheap=Select[Range[Length[records]],!MemberQ[{"Value","Denominator"},ObjectPart[records, #, "Kind"]]&];
   costly=Complement[Range[Length[records]],cheap];
-  results=Association[#->lcLeadingRecord[records[[#]],rules,maps,transverseDimension]&/@cheap];
+  results=Association[#->lead[ObjectPart[records, #],rules,maps,transverseDimension]&/@cheap];
   If[AnyTrue[results,FailureQ],Return[SelectFirst[Values[results],FailureQ]]];
   If[MemberQ[results,"Empty"|"Vanishing"],Return[<|"Outcome"->"EmptySupport"|>]];
   If[!lcThetaSupportQ[Cases[Values[results],{_,r_Association/;r["Kind"]==="Theta"}:>
-      r["Rational"][[1]]/r["Rational"][[2]]]],Return[<|"Outcome"->"EmptySupport"|>]];
-  Do[results[i]=lcLeadingRecord[records[[i]],rules,maps,transverseDimension],{i,costly}];
+      ObjectPart[r["Rational"], 1]/ObjectPart[r["Rational"], 2]]],Return[<|"Outcome"->"EmptySupport"|>]];
+  Do[results[i]=lead[ObjectPart[records, i],rules,maps,transverseDimension],{i,costly}];
   If[AnyTrue[results,FailureQ],Return[SelectFirst[Values[results],FailureQ]]];
   If[MemberQ[results,"Vanishing"],Return[<|"Outcome"->"EmptySupport"|>]];
   leading=Values[KeySort[results]];
-  <|"Outcome"->"Leading","Power"->jacobian+Total[First/@leading],"Records"->(Last/@leading)|>
+  <|"Outcome"->"Leading","Power"->jacobian+Total[FirstArgument/@leading],"Records"->(Last/@leading)|>
 ];
 
 (* Records in the basis q = M k. The component symbols keep their heads and
@@ -328,13 +340,13 @@ lcChangeBasis[records_List, matrix_?MatrixQ] := Module[{inverse = Inverse[matrix
   rules = lcScalingRules[Length[matrix], {inverse, inverse, inverse}];
   Map[Function[record, Switch[record["Kind"],
     "VectorDelta", Append[record, "Coefficients" -> record["Coefficients"] . inverse],
-    "Unknown", Append[record, "Momenta" -> Union @@ (Flatten[Position[inverse[[#]], x_ /; x =!= 0, {1},
+    "Unknown", Append[record, "Momenta" -> Union @@ (Flatten[Position[ObjectPart[inverse, #], x_ /; x =!= 0, {1},
       Heads -> False]] & /@ record["Momenta"])],
-    _, lcSubstitute[{record}, rules][[1]]]], records]
+    _, ObjectPart[lcSubstitute[{record}, rules], 1]]], records]
 ];
 
 lcSubstitute[records_List, rules_] := Map[If[KeyExistsQ[#, "Rational"],
-  Append[#, "Rational" -> lcRational[(#["Rational"][[1]] /. rules)/(#["Rational"][[2]] /. rules)]], #] &, records];
+  Append[#, "Rational" -> lcRational[(ObjectPart[#["Rational"], 1] /. rules)/(ObjectPart[#["Rational"], 2] /. rules)]], #] &, records];
 
 (* k_j0 transverse = sum_j r_j k_j transverse, on the support of a transverse delta. *)
 lcTransverseRules[j0_Integer, r_Association] := With[{others = Keys[r]}, {
@@ -354,30 +366,30 @@ lcEliminate[records_List] := Module[
   blocked = Union @@ Lookup[Select[records, #["Kind"] === "Unknown" &], "Momenta", {}];
   While[True,
     found = None;
-    Do[record = current[[i]];
+    Do[record = ObjectPart[current, i];
       Which[
-        record["Kind"] === "Delta" && FreeQ[record["Rational"][[2]], _?lcSymbolQ],
-          p = record["Rational"][[1]];
+        record["Kind"] === "Delta" && FreeQ[ObjectPart[record["Rational"], 2], _?lcSymbolQ],
+          p = ObjectPart[record["Rational"], 1];
           symbol = SelectFirst[Union[Cases[p, _lcA | _lcC, {0, Infinity}]],
-            ! MemberQ[blocked, First[#]] && Exponent[p, #] === 1 && FreeQ[D[p, #], _?lcSymbolQ] &, None];
+            ! MemberQ[blocked, FirstArgument[#]] && Exponent[p, #] === 1 && FreeQ[D[p, #], _?lcSymbolQ] &, None];
           If[symbol =!= None, found = {i, symbol}; Break[]],
         record["Kind"] === "VectorDelta",
           c = record["Coefficients"];
-          j0 = SelectFirst[Range[Length[c]], c[[#]] =!= 0 && NumericQ[c[[#]]] && ! MemberQ[blocked, #] &, None];
+          j0 = SelectFirst[Range[Length[c]], ObjectPart[c, #] =!= 0 && NumericQ[ObjectPart[c, #]] && ! MemberQ[blocked, #] &, None];
           If[j0 =!= None, found = {i, j0}; Break[]]],
       {i, Length[current]}];
     If[found === None, Break[]];
-    record = current[[found[[1]]]];
-    current = Delete[current, found[[1]]];
+    record = ObjectPart[current, ObjectPart[found, 1]];
+    current = Delete[current, ObjectPart[found, 1]];
     If[record["Kind"] === "Delta",
-      symbol = found[[2]]; p = record["Rational"][[1]];
+      symbol = ObjectPart[found, 2]; p = ObjectPart[record["Rational"], 1];
       current = lcSubstitute[current, {symbol -> Expand[symbol - p/D[p, symbol]]}];
-      AppendTo[eliminated, {If[Head[symbol] === lcA, 1, 2], First[symbol]}],
-      j0 = found[[2]]; c = record["Coefficients"];
-      r = Association[# -> -c[[#]]/c[[j0]] & /@ DeleteCases[Range[Length[c]], j0]];
+      AppendTo[eliminated, {If[Head[symbol] === lcA, 1, 2], FirstArgument[symbol]}],
+      j0 = ObjectPart[found, 2]; c = record["Coefficients"];
+      r = Association[# -> -ObjectPart[c, #]/ObjectPart[c, j0] & /@ DeleteCases[Range[Length[c]], j0]];
       current = lcSubstitute[current, lcTransverseRules[j0, r]];
       current = Map[If[#["Kind"] =!= "VectorDelta", #, With[{v = #["Coefficients"]},
-        Append[#, "Coefficients" -> ReplacePart[v + v[[j0]] Lookup[r, Range[Length[v]], 0], j0 -> 0]]]] &, current];
+        Append[#, "Coefficients" -> ReplaceObjectPart[v + ObjectPart[v, j0] Lookup[r, Range[Length[v]], 0], j0 -> 0]]]] &, current];
       AppendTo[eliminated, {3, j0}]]];
   {current, eliminated}
 ];
@@ -394,7 +406,7 @@ lcPolynomialWeight[p_, u_] := Module[{q = Expand[p], variables, monomials, weigh
   If[variables === {}, Return[{0, {}}]];
   monomials = Keys[CoefficientRules[q, variables]];
   weights = lcMonomialWeight[#, variables, u] & /@ monomials;
-  {First[weights], (# - First[weights] == 0) & /@ Rest[weights]}
+  {FirstArgument[weights], (# - FirstArgument[weights] == 0) & /@ Rest[weights]}
 ];
 
 (* A scaling of the m momenta of the records' own basis under which the
@@ -407,9 +419,9 @@ lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
   unknowns = Flatten[Table[u[l, c], {l, m}, {c, 3}]];
   add[e_List] := (equations = Join[equations, e]);
   rational[{num_, den_}] := Module[{n = lcPolynomialWeight[num, u], d = lcPolynomialWeight[den, u]},
-    add[n[[2]]]; add[d[[2]]]; n[[1]] - d[[1]]];
-  degree = Total[Table[{1, 1, transverseDimension}[[c]] u[l, c], {l, m}, {c, 3}], 2] -
-    Total[({1, 1, transverseDimension}[[#[[1]]]] u[#[[2]], #[[1]]]) & /@ eliminated];
+    add[ObjectPart[n, 2]]; add[ObjectPart[d, 2]]; ObjectPart[n, 1] - ObjectPart[d, 1]];
+  degree = Total[Table[ObjectPart[{1, 1, transverseDimension}, c] u[l, c], {l, m}, {c, 3}], 2] -
+    Total[(ObjectPart[{1, 1, transverseDimension}, ObjectPart[#, 1]] u[ObjectPart[#, 2], ObjectPart[#, 1]]) & /@ eliminated];
   Do[Switch[record["Kind"],
       "Constant" | "Measure", Null,
       "Value", degree += rational[record["Rational"]],
@@ -421,17 +433,17 @@ lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
       "VectorDelta",
         nonzero = Flatten[Position[record["Coefficients"], x_ /; x =!= 0, {1}, Heads -> False]];
         If[nonzero =!= {},
-          add[(u[#, 3] - u[First[nonzero], 3] == 0) & /@ Rest[nonzero]];
-          degree += -transverseDimension u[First[nonzero], 3]],
+          add[(u[#, 3] - u[FirstArgument[nonzero], 3] == 0) & /@ Rest[nonzero]];
+          degree += -transverseDimension u[FirstArgument[nonzero], 3]],
       "Unknown", add[Flatten[Table[u[l, c] == 0, {l, record["Momenta"]}, {c, 3}]]]],
     {record, reduced}];
   equations = DeleteCases[equations, True];
   system = If[equations === {}, ConstantArray[0, {1, Length[unknowns]}],
-    Normal[CoefficientArrays[equations /. Equal[a_, b_] :> a - b, unknowns][[2]]]];
+    Normal[ObjectPart[CoefficientArrays[equations /. Equal[a_, b_] :> a - b, unknowns], 2]]];
   null = NullSpace[system];
   degrees = Together[degree /. Thread[unknowns -> #]] & /@ null;
-  found = SelectFirst[Range[Length[null]], degrees[[#]] =!= 0 &, None];
-  If[found === None, None, <|"Weights" -> Partition[null[[found]], 3], "Degree" -> degrees[[found]]|>]
+  found = SelectFirst[Range[Length[null]], ObjectPart[degrees, #] =!= 0 &, None];
+  If[found === None, None, <|"Weights" -> Partition[ObjectPart[null, found], 3], "Degree" -> ObjectPart[degrees, found]|>]
 ];
 
 (* Scaleless loop subintegrals (Lee-Pomeransky). With every other momentum
@@ -455,18 +467,18 @@ lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
 lcSupportReduction[records_List] := Module[{relations, vectors, variables, basis},
   vectors = Union[Cases[records, (lcE | lcET)[v_, _] :> v, Infinity]];
   relations = Join[
-    Cases[records, r_Association /; r["Kind"] === "Delta" && FreeQ[r["Rational"][[2]], _?lcSymbolQ] :>
-      r["Rational"][[1]]],
+    Cases[records, r_Association /; r["Kind"] === "Delta" && FreeQ[ObjectPart[r["Rational"], 2], _?lcSymbolQ] :>
+      ObjectPart[r["Rational"], 1]],
     Flatten[Cases[records, r_Association /; r["Kind"] === "VectorDelta" :> With[{c = r["Coefficients"]},
-      Join[Table[Sum[c[[j]] lcG @@ Sort[{j, i}], {j, Length[c]}], {i, Length[c]}],
-        Table[Sum[c[[j]] lcE[v, j], {j, Length[c]}], {v, vectors}]]]]]];
+      Join[Table[Sum[ObjectPart[c, j] lcG @@ Sort[{j, i}], {j, Length[c]}], {i, Length[c]}],
+        Table[Sum[ObjectPart[c, j] lcE[v, j], {j, Length[c]}], {v, vectors}]]]]]];
   relations = DeleteCases[Expand[relations], 0];
   If[relations === {}, Return[Function[x, Expand[x]]]];
   variables = Union[Cases[relations, _?lcSymbolQ, Infinity]];
   basis = GroebnerBasis[relations, variables, CoefficientDomain -> RationalFunctions];
   With[{b = basis, v = variables},
-    Function[x, Together[PolynomialReduce[Expand[x], b, Union[v, Cases[x, _?lcSymbolQ, Infinity]],
-      CoefficientDomain -> RationalFunctions][[2]]]]]
+    Function[x, Together[ObjectPart[PolynomialReduce[Expand[x], b, Union[v, Cases[x, _?lcSymbolQ, Infinity]],
+      CoefficientDomain -> RationalFunctions], 2]]]]
 ];
 
 lcLoopSymbolQ[x_, loops_List] := MatchQ[x, (lcA | lcC)[j_] /; MemberQ[loops, j]] ||
@@ -475,7 +487,7 @@ lcLoopSymbolQ[x_, loops_List] := MatchQ[x, (lcA | lcC)[j_] /; MemberQ[loops, j]]
 
 lcDependsQ[record_Association, loops_List] := Switch[record["Kind"],
   "Constant" | "Measure", False,
-  "VectorDelta", AnyTrue[loops, record["Coefficients"][[#]] =!= 0 &],
+  "VectorDelta", AnyTrue[loops, ObjectPart[record["Coefficients"], #] =!= 0 &],
   "Unknown", IntersectingQ[record["Momenta"], loops],
   _, ! FreeQ[record["Rational"], x_ /; lcLoopSymbolQ[x, loops]]];
 
@@ -492,8 +504,8 @@ lcQuadraticForm[p_, loops_List, normalization_] := Module[
   quad = Coefficient[scaled, tau, 2]; lin = Coefficient[scaled, tau, 1];
   quadratic = Table[If[s === t, Coefficient[quad, lcG[s, s]], Coefficient[quad, lcG @@ Sort[{s, t}]]/2], {s, loops}, {t, loops}];
   If[! FreeQ[quadratic, _?lcSymbolQ], Return[$Failed]];
-  expected = Sum[quadratic[[i, j]] ((lcA[loops[[i]]] lcC[loops[[j]]] + lcC[loops[[i]]] lcA[loops[[j]]])/normalization +
-    lcG @@ Sort[{loops[[i]], loops[[j]]}]), {i, Length[loops]}, {j, Length[loops]}];
+  expected = Sum[ObjectPart[quadratic, i, j] ((lcA[ObjectPart[loops, i]] lcC[ObjectPart[loops, j]] + lcC[ObjectPart[loops, i]] lcA[ObjectPart[loops, j]])/normalization +
+    lcG @@ Sort[{ObjectPart[loops, i], ObjectPart[loops, j]}]), {i, Length[loops]}, {j, Length[loops]}];
   If[Expand[quad - expected] =!= 0, Return[$Failed]];
   linear = Table[<|"N" -> normalization Coefficient[lin, lcC[s]]/2, "NBar" -> normalization Coefficient[lin, lcA[s]]/2,
     "Perp" -> DeleteCases[Join[
@@ -501,9 +513,9 @@ lcQuadraticForm[p_, loops_List, normalization_] := Module[
         g : lcG[i_, j_] :> ({"k", If[i === s, j, i]} -> Coefficient[lin, g]/2)]],
       Association[Cases[Union[Cases[lin, lcE[_, s], {0, Infinity}]],
         e : lcE[v_, _] :> ({"v", v} -> Coefficient[lin, e]/2)]]], 0]|>, {s, loops}];
-  rest = lin - Sum[With[{b = linear[[i]], s = loops[[i]]},
+  rest = lin - Sum[With[{b = ObjectPart[linear, i], s = ObjectPart[loops, i]},
     2 (b["NBar"] lcA[s] + b["N"] lcC[s])/normalization +
-      2 Total[KeyValueMap[#2 If[#1[[1]] === "k", lcG @@ Sort[{s, #1[[2]]}], lcE[#1[[2]], s]] &, b["Perp"]]]],
+      2 Total[KeyValueMap[#2 If[ObjectPart[#1, 1] === "k", lcG @@ Sort[{s, ObjectPart[#1, 2]}], lcE[ObjectPart[#1, 2], s]] &, b["Perp"]]]],
     {i, Length[loops]}];
   If[Expand[rest] =!= 0 || ! FreeQ[linear, x_ /; lcLoopSymbolQ[x, loops]], Return[$Failed]];
   {quadratic, linear, Coefficient[scaled, tau, 0]}
@@ -523,25 +535,25 @@ lcLeePomeransky[records_List, reduce_, loops_List, normalization_] := Module[
   {dependent, factors = {}, propagators = {}, forms, xs, quadratic, linear, constant, uPolynomial, fPolynomial, gPolynomial, adj, monomials, system, null, found},
   dependent = Select[records, lcDependsQ[#, loops] &];
   Do[Switch[record["Kind"],
-      "Denominator", AppendTo[factors, If[record["Power"] > 0, record["Rational"][[1]], record["Rational"][[2]]]],
-      "Value", AppendTo[factors, record["Rational"][[2]]],
+      "Denominator", AppendTo[factors, If[record["Power"] > 0, ObjectPart[record["Rational"], 1], ObjectPart[record["Rational"], 2]]],
+      "Value", AppendTo[factors, ObjectPart[record["Rational"], 2]],
       "Constant" | "Measure", Null,
       _, Return[None, Module]],
     {record, dependent}];
   (* Every loop-dependent irreducible factor of a denominator is one propagator. *)
   Do[Do[If[! FreeQ[f, x_ /; lcLoopSymbolQ[x, loops]] && NoneTrue[propagators, FreeQ[Together[f/#], _?lcSymbolQ] &],
-      AppendTo[propagators, f]], {f, First /@ FactorList[Numerator[Together[factor]]]}], {factor, factors}];
+      AppendTo[propagators, f]], {f, FirstArgument /@ FactorList[Numerator[Together[factor]]]}], {factor, factors}];
   If[propagators === {}, Return[None]];
   forms = lcQuadraticForm[#, loops, normalization] & /@ propagators;
   If[MemberQ[forms, $Failed], Return[None]];
   xs = Array[lcFeynman, Length[propagators]];
-  quadratic = Sum[xs[[i]] forms[[i, 1]], {i, Length[xs]}];
-  linear = Table[lcBSum[Table[lcBScale[forms[[i, 2, s]], xs[[i]]], {i, Length[xs]}]], {s, Length[loops]}];
-  constant = Sum[xs[[i]] forms[[i, 3]], {i, Length[xs]}];
+  quadratic = Sum[ObjectPart[xs, i] ObjectPart[forms, i, 1], {i, Length[xs]}];
+  linear = Table[lcBSum[Table[lcBScale[ObjectPart[forms, i, 2, s], ObjectPart[xs, i]], {i, Length[xs]}]], {s, Length[loops]}];
+  constant = Sum[ObjectPart[xs, i] ObjectPart[forms, i, 3], {i, Length[xs]}];
   uPolynomial = Expand[Det[quadratic]];
   If[uPolynomial === 0, Return[<|"Momenta" -> loops, "Propagators" -> Length[xs], "Degree" -> None|>]];
   adj = Together[Det[quadratic] Inverse[quadratic]];
-  fPolynomial = Expand[Sum[adj[[s, t]] lcBDot[linear[[s]], linear[[t]], normalization], {s, Length[loops]}, {t, Length[loops]}] - uPolynomial constant];
+  fPolynomial = Expand[Sum[ObjectPart[adj, s, t] lcBDot[ObjectPart[linear, s], ObjectPart[linear, t], normalization], {s, Length[loops]}, {t, Length[loops]}] - uPolynomial constant];
   gPolynomial = Expand[uPolynomial + fPolynomial];
   (* Only monomials whose coefficients do not vanish on the support. *)
   monomials = Keys[Select[Association[CoefficientRules[gPolynomial, xs]], reduce[#] =!= 0 &]];
@@ -564,25 +576,25 @@ lcScalelessSubintegral[records_List, loops_List, normalization_] := Module[{redu
 
 (* Inverse map of components to IR, used when a leading term must be handed on. *)
 lcSymbolIR[sys_Association, x_] := Module[{k = sys["Momenta"], dot, n = sys["NVector"], nb = sys["NBarVector"], s = sys["Space"]},
-  dot[a_, b_] := IRScalarProduct[s, a, b];
+  dot[a_, b_] := <|"Metric" -> s, "LeftVector" -> a, "RightVector" -> b|>;
   Replace[x, {
-    lcA[j_] :> dot[n, k[[j]]], lcC[j_] :> dot[nb, k[[j]]],
-    lcG[i_, j_] :> IRSum[{dot[k[[i]], k[[j]]],
-      IRProduct[{IRScalar[-1/sys["N"]], dot[n, k[[i]]], dot[nb, k[[j]]]}],
-      IRProduct[{IRScalar[-1/sys["N"]], dot[nb, k[[i]]], dot[n, k[[j]]]}]}],
-    lcE[v_, j_] :> dot[v, k[[j]]],
-    lcGT[i_, j_] :> IRScalarProduct[sys["Transverse"], k[[i]], k[[j]]],
-    lcET[v_, j_] :> IRScalarProduct[sys["Transverse"], v, k[[j]]],
-    lcX[v_, w_] :> dot[v, w], lcXT[v_, w_] :> IRScalarProduct[sys["Transverse"], v, w]}]
+    lcA[j_] :> dot[n, ObjectPart[k, j]], lcC[j_] :> dot[nb, ObjectPart[k, j]],
+    lcG[i_, j_] :> Inactive[Total][{dot[ObjectPart[k, i], ObjectPart[k, j]],
+      Inactive[Apply][Times, {(-1/sys["N"]), dot[n, ObjectPart[k, i]], dot[nb, ObjectPart[k, j]]}],
+      Inactive[Apply][Times, {(-1/sys["N"]), dot[nb, ObjectPart[k, i]], dot[n, ObjectPart[k, j]]}]}],
+    lcE[v_, j_] :> dot[v, ObjectPart[k, j]],
+    lcGT[i_, j_] :> <|"Metric" -> sys["Transverse"], "LeftVector" -> ObjectPart[k, i], "RightVector" -> ObjectPart[k, j]|>,
+    lcET[v_, j_] :> <|"Metric" -> sys["Transverse"], "LeftVector" -> v, "RightVector" -> ObjectPart[k, j]|>,
+    lcX[v_, w_] :> dot[v, w], lcXT[v_, w_] :> <|"Metric" -> sys["Transverse"], "LeftVector" -> v, "RightVector" -> w|>}]
 ];
 
 lcOrdinaryIR[sys_, x_] := Which[
-  FreeQ[x, _?lcSymbolQ | _lcX | _lcXT | _lcK], IRScalar[x],
-  MatchQ[x, _lcK], x[[1]],
+  FreeQ[x, _?lcSymbolQ | _lcX | _lcXT | _lcK], (x),
+  MatchQ[x, _lcK], ObjectPart[x, 1],
   lcSymbolQ[x] || MatchQ[x, _lcX | _lcXT], lcSymbolIR[sys, x],
-  Head[x] === Plus, IRSum[lcOrdinaryIR[sys, #] & /@ List @@ x],
-  Head[x] === Times, IRProduct[lcOrdinaryIR[sys, #] & /@ List @@ x],
-  Head[x] === Power, IRPower[lcOrdinaryIR[sys, x[[1]]], lcOrdinaryIR[sys, x[[2]]]],
+  Head[x] === Plus, Inactive[Total][lcOrdinaryIR[sys, #] & /@ ExpressionArguments[x]],
+  Head[x] === Times, Inactive[Apply][Times, lcOrdinaryIR[sys, #] & /@ ExpressionArguments[x]],
+  Head[x] === Power, Inactive[Power][lcOrdinaryIR[sys, ObjectPart[x, 1]], lcOrdinaryIR[sys, ObjectPart[x, 2]]],
   True, Failure["UnrepresentableRegionValue", <|"Value" -> x|>]
 ];
 
@@ -594,22 +606,22 @@ lcRecordIR[sys_Association, original_Association, record_Association] := Module[
   Switch[record["Kind"],
     "Constant" | "Measure" | "Unknown", record["Source"],
     "Value", lcRationalIR[sys, record["Rational"]],
-    "Denominator", IRScalarPropagatorDenominator[lcRationalIR[sys, record["Rational"]], record["Power"], record["Prescription"]],
-    "Power", IRPower[lcRationalIR[sys, record["Rational"]], IRScalar[record["Exponent"]]],
-    "Exp", IRExp[lcRationalIR[sys, record["Rational"]]],
-    "Delta", IRDelta[lcRationalIR[sys, record["Rational"]]],
-    "Theta", IRTheta[lcRationalIR[sys, record["Rational"]]],
+    "Denominator", <|"Base" -> lcRationalIR[sys, record["Rational"]], "Multiplicity" -> record["Power"], "Prescription" -> record["Prescription"]|>,
+    "Power", Inactive[Power][lcRationalIR[sys, record["Rational"]], (record["Exponent"])],
+    "Exp", Inactive[Exp][lcRationalIR[sys, record["Rational"]]],
+    "Delta", Inactive[DiracDelta][lcRationalIR[sys, record["Rational"]]],
+    "Theta", Inactive[HeavisideTheta][lcRationalIR[sys, record["Rational"]]],
     "VectorDelta",
       coefficients = record["Coefficients"];
       If[! AllTrue[DeleteCases[coefficients, 0], # === 1 &] ||
-          ! MatchQ[record["Source"], IRCutStateConstraintDelta[_, _CutStateTransverseProjection, _, _List]],
+          ! MatchQ[record["Source"], (KeyValuePattern[{"Mode" -> _, "Projection" -> _?(RecordQ["CutStateTransverseProjection"]), "Target" -> _, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
         Failure["UnrepresentableRegionTransverseDelta", <|"Coefficients" -> coefficients|>],
-        ReplacePart[record["Source"], 4 -> Pick[sys["Momenta"], coefficients, 1]]]
+        ReplaceObjectPart[record["Source"], 4 -> Pick[sys["Momenta"], coefficients, 1]]]
   ]
 ];
 
 lcTermIR[sys_Association, originals_List, records_List, coefficient_] := Module[{factors},
   factors = MapThread[lcRecordIR[sys, #1, #2] &, {originals, records}];
   If[AnyTrue[factors, FailureQ], SelectFirst[factors, FailureQ],
-    canonicalizeIR[IRProduct[Prepend[factors, IRScalar[coefficient]]]]]
+    canonicalizeIR[Inactive[Apply][Times, Prepend[factors, (coefficient)]]]]
 ];

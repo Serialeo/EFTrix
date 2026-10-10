@@ -17,84 +17,84 @@ ClearAll[
   lorentzPrepareExpression, lorentzAlgebraRelevantQ, lorentzReduceExpression
 ];
 
-lorentzVectorQ[_IRMomentum | _IRExternalVector | _IRRayMomentum] := True;
-lorentzVectorQ[IRPositionDifference[_, _]] := True;
-lorentzVectorQ[IRSum[terms_List]] := Module[{nonzero=DeleteCases[terms,IRScalar[0]]},
+lorentzVectorQ[(_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["RayMomentum"]))] := True;
+lorentzVectorQ[(KeyValuePattern[{"LeftPosition" -> _, "RightPosition" -> _}]?(RecordQ["PositionDifference"]))] := True;
+lorentzVectorQ[Inactive[Total][terms_List]] := Module[{nonzero=DeleteCases[terms,0]},
   nonzero =!= {} && AllTrue[nonzero, lorentzVectorQ]
 ];
-lorentzVectorQ[IRProduct[factors_List]] := Count[lorentzVectorQ /@ factors, True] === 1;
+lorentzVectorQ[Inactive[Apply][Times, factors_List]] := Count[lorentzVectorQ /@ factors, True] === 1;
 lorentzVectorQ[_] := False;
-lorentzVectorSpace[IRMomentum[_, space_]] := space;
-lorentzVectorSpace[IRExternalVector[_, space_, _Association]] := space;
-lorentzVectorSpace[_IRRayMomentum] := None;
+lorentzVectorSpace[(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> space_}]?(RecordQ["Momentum"]))] := space;
+lorentzVectorSpace[(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> space_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"]))] := space;
+lorentzVectorSpace[(_?(RecordQ["RayMomentum"]))] := None;
 
-lorentzVectorCompatibleQ[IRSum[terms_List], space_] := With[
-  {nonzero = DeleteCases[terms, IRScalar[0]]},
+lorentzVectorCompatibleQ[Inactive[Total][terms_List], space_] := With[
+  {nonzero = DeleteCases[terms, 0]},
   nonzero =!= {} && AllTrue[nonzero, lorentzVectorCompatibleQ[#, space] &]
 ];
-lorentzVectorCompatibleQ[IRProduct[factors_List], space_] := Module[
+lorentzVectorCompatibleQ[Inactive[Apply][Times, factors_List], space_] := Module[
   {vectors = Select[factors, lorentzVectorQ], coefficients},
   coefficients = Select[factors, ! lorentzVectorQ[#] &];
   Length[vectors] === 1 && algebraIndices[coefficients] === {} &&
-    lorentzVectorCompatibleQ[First[vectors], space]
+    lorentzVectorCompatibleQ[FirstArgument[vectors], space]
 ];
-lorentzVectorCompatibleQ[IRPositionDifference[left_, right_], space_] :=
+lorentzVectorCompatibleQ[(KeyValuePattern[{"LeftPosition" -> left_, "RightPosition" -> right_}]?(RecordQ["PositionDifference"])), space_] :=
   lorentzVectorCompatibleQ[left, space] && lorentzVectorCompatibleQ[right, space];
 lorentzVectorCompatibleQ[vector_, space_] := Module[{native},
   native = lorentzVectorSpace[vector];
   native === None || SameQ[native, space] ||
-    (MatchQ[native, _IRAlgebraSpace] &&
+    (MatchQ[native, (_?(RecordQ["AlgebraSpace"]))] &&
       SameQ[Lookup[algebraSpaceData[native], "ParentSpace", None], space])
 ];
 
 (* Return coefficient/vector pairs, keeping scalar coefficients distinct from
    vectors even when those coefficients contain scalar products of momenta. *)
-lorentzVectorTerms[IRScalar[0], _] := {};
-lorentzVectorTerms[IRPositionDifference[left_, right_], space_] :=
+lorentzVectorTerms[0, _] := {};
+lorentzVectorTerms[(KeyValuePattern[{"LeftPosition" -> left_, "RightPosition" -> right_}]?(RecordQ["PositionDifference"])), space_] :=
   Join[lorentzVectorTerms[left, space],
-    ({canonicalizeIRProduct[{IRScalar[-1], #[[1]]}], #[[2]]} & /@
+    ({canonicalizeIRProduct[{(-1), ObjectPart[#, 1]}], ObjectPart[#, 2]} & /@
       lorentzVectorTerms[right, space])];
-lorentzVectorTerms[IRSum[terms_List], space_] :=
+lorentzVectorTerms[Inactive[Total][terms_List], space_] :=
   Flatten[lorentzVectorTerms[#, space] & /@ terms, 1];
-lorentzVectorTerms[IRProduct[factors_List], space_] := Module[{vectors, coefficient},
+lorentzVectorTerms[Inactive[Apply][Times, factors_List], space_] := Module[{vectors, coefficient},
   vectors = Select[factors, lorentzVectorQ];
   coefficient = Select[factors, ! lorentzVectorQ[#] &];
   If[Length[vectors] =!= 1 || algebraIndices[coefficient] =!= {},
     algebraFail["InvalidLinearVectorExpression", <|"Factors" -> factors|>]];
   coefficient = canonicalizeIRProduct[coefficient];
-  {canonicalizeIRProduct[{coefficient, #[[1]]}], #[[2]]} & /@
-    lorentzVectorTerms[First[vectors], space]
+  {canonicalizeIRProduct[{coefficient, ObjectPart[#, 1]}], ObjectPart[#, 2]} & /@
+    lorentzVectorTerms[FirstArgument[vectors], space]
 ];
-lorentzVectorTerms[vector : (_IRMomentum | _IRExternalVector | _IRRayMomentum), space_] := (
+lorentzVectorTerms[vector : ((_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["RayMomentum"]))), space_] := (
   If[! lorentzVectorCompatibleQ[vector, space],
     algebraFail["VectorSpaceMismatch", <|"Vector" -> vector, "Space" -> space|>]];
-  {{IRScalar[1], vector}}
+  {{(1), vector}}
 );
 lorentzVectorTerms[vector_, space_] :=
   algebraFail["InvalidAlgebraVector", <|"Vector" -> vector, "Space" -> space|>];
 
-lorentzOrthogonalQ[IRExternalVector[_, native_IRAlgebraSpace, _Association],
-  IRMomentum[label_, space_]] :=
+lorentzOrthogonalQ[(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> native_?(RecordQ["AlgebraSpace"]), "Declaration" -> _Association}]?(RecordQ["ExternalVector"])),
+  (KeyValuePattern[{"VectorLabel" -> label_, "VectorSpace" -> space_}]?(RecordQ["Momentum"]))] :=
   SameQ[Lookup[algebraSpaceData[native], "ParentSpace", None], space] &&
     MemberQ[Lookup[algebraSpaceData[native], "OrthogonalTo", {}], label];
 lorentzOrthogonalQ[_, _] := False;
 
 lorentzBasisProduct[space_, left_, right_] := Module[{declared, labels, matches, symmetric},
-  If[lorentzOrthogonalQ[left, right] || lorentzOrthogonalQ[right, left], Return[IRScalar[0]]];
+  If[lorentzOrthogonalQ[left, right] || lorentzOrthogonalQ[right, left], Return[(0)]];
   symmetric = TrueQ[Lookup[algebraSpaceData[space], "Symmetric", False]];
   declared = Lookup[algebraSpaceData[space], "BasisScalarProducts", {}];
   If[! MatchQ[declared, {{_, _, _} ...}],
     algebraFail["InvalidBasisScalarProducts", <|"Space" -> space|>]];
-  labels = {left, right} /. IRMomentum[label_, _] :> label;
+  labels = {left, right} /. (KeyValuePattern[{"VectorLabel" -> label_, "VectorSpace" -> _}]?(RecordQ["Momentum"])) :> label;
   matches = Select[declared, SameQ[Take[#, 2], labels] ||
     (symmetric && SameQ[Reverse[Take[#, 2]], labels]) &];
   If[matches =!= {},
     If[! SameQ @@ (Last /@ matches),
       algebraFail["ConflictingBasisScalarProducts", <|"Products" -> matches|>]];
-    Return[If[MatchQ[matches[[1, 3]], _IRScalar], matches[[1, 3]], IRScalar[matches[[1, 3]]]]]
+    Return[ObjectPart[matches, 1, 3]]
   ];
-  If[symmetric, IRScalarProduct[space, Sequence @@ Sort[{left, right}]],
-    IRScalarProduct[space, left, right]]
+  If[symmetric, With[{vectors = Sort[{left, right}]}, <|"Metric" -> space, "LeftVector" -> vectors[[1]], "RightVector" -> vectors[[2]]|>],
+    <|"Metric" -> space, "LeftVector" -> left, "RightVector" -> right|>]
 ];
 
 lorentzScalarProduct[space_, left_, right_] :=
@@ -107,15 +107,15 @@ lorentzScalarProductValue[space_, left_, right_] := Module[{l, r},
     algebraFail["BilinearSpaceRequired", <|"Space" -> space|>]];
   l = lorentzVectorTerms[left, space]; r = lorentzVectorTerms[right, space];
   canonicalizeIRSum[Flatten[Table[
-    canonicalizeIRProduct[{lt[[1]], rt[[1]], lorentzBasisProduct[space, lt[[2]], rt[[2]]]}],
+    canonicalizeIRProduct[{ObjectPart[lt, 1], ObjectPart[rt, 1], lorentzBasisProduct[space, ObjectPart[lt, 2], ObjectPart[rt, 2]]}],
     {lt, l}, {rt, r}], 1]]
 ];
 
 lorentzMetricStep[factors_List] := Catch[Module[{space, next},
-  Do[If[algebraTensorRole[factors[[position]]] === "Metric",
-    space = algebraTensorSpace[factors[[position]]];
+  Do[If[algebraTensorRole[ObjectPart[factors, position]] === "Metric",
+    space = algebraTensorSpace[ObjectPart[factors, position]];
     If[algebraSpaceKind[space] =!= "Bilinear",
-      algebraFail["MetricSpaceRequired", <|"Tensor" -> factors[[position]]|>]];
+      algebraFail["MetricSpaceRequired", <|"Tensor" -> ObjectPart[factors, position]|>]];
     next = algebraContractTwoIndexTensor[factors, position, space,
       Lookup[algebraSpaceData[space], "Dimension", Missing["NotDeclared"]]];
     If[! SameQ[next, factors], Throw[next, lorentzStepTag]]], {position, Length[factors]}];
@@ -124,19 +124,19 @@ lorentzMetricStep[factors_List] := Catch[Module[{space, next},
 
 lorentzVectorPairStep[factors_List] := Catch[Module[{positions, left, right, space, index},
   positions = Select[Range[Length[factors]],
-    algebraTensorRole[factors[[#]]] === "VectorComponent" &];
+    algebraTensorRole[ObjectPart[factors, #]] === "VectorComponent" &];
   Do[
-    left = factors[[pair[[1]]]]; right = factors[[pair[[2]]]];
-    If[! MatchQ[left[[2]], {_IRIndex}] || ! MatchQ[right[[2]], {_IRIndex}] ||
-        Length[left[[3]]] =!= 1 || Length[right[[3]]] =!= 1,
+    left = ObjectPart[factors, ObjectPart[pair, 1]]; right = ObjectPart[factors, ObjectPart[pair, 2]];
+    If[! MatchQ[ObjectPart[left, 2], {(_?(RecordQ["Index"]))}] || ! MatchQ[ObjectPart[right, 2], {(_?(RecordQ["Index"]))}] ||
+        Length[ObjectPart[left, 3]] =!= 1 || Length[ObjectPart[right, 3]] =!= 1,
       algebraFail["InvalidVectorComponentTensor", <|"Tensors" -> {left, right}|>]];
-    If[! algebraSameIndexQ[left[[2, 1]], right[[2, 1]]], Continue[]];
-    space = algebraTensorSpace[left]; index = left[[2, 1]];
-    If[! SameQ[space, algebraTensorSpace[right]] || ! SameQ[space, index[[2]]] ||
-        ! algebraIndexPairQ[index, right[[2, 1]]],
+    If[! algebraSameIndexQ[ObjectPart[left, 2, 1], ObjectPart[right, 2, 1]], Continue[]];
+    space = algebraTensorSpace[left]; index = ObjectPart[left, 2, 1];
+    If[! SameQ[space, algebraTensorSpace[right]] || ! SameQ[space, ObjectPart[index, 2]] ||
+        ! algebraIndexPairQ[index, ObjectPart[right, 2, 1]],
       algebraFail["VectorContractionSpaceMismatch", <|"Tensors" -> {left, right}|>]];
     Throw[Append[Delete[factors, List /@ Sort[pair]],
-      lorentzScalarProduct[space, left[[3, 1]], right[[3, 1]]]], lorentzStepTag],
+      lorentzScalarProduct[space, ObjectPart[left, 3, 1], ObjectPart[right, 3, 1]]], lorentzStepTag],
     {pair, Subsets[positions, {2}]}];
   factors
 ], lorentzStepTag];
@@ -154,7 +154,7 @@ lorentzVectorPairStep[factors_List] := Catch[Module[{positions, left, right, spa
    No gauge choice is inferred here; k and r are the tensor's declared
    arguments and the exact contraction is performed only in its tensor space. *)
 lorentzPolarizationProjectorData[
-  tensor : IRTensor[_, indices_List, arguments_List, data_Association]
+  tensor : (KeyValuePattern[{"Tensor" -> _, "Indices" -> indices_List, "Arguments" -> arguments_List, "Properties" -> data_Association}]?(RecordQ["Tensor"]))
 ] := Module[{space, kind, momentumPosition, referencePosition, momentum, reference},
   If[algebraTensorRole[tensor] =!= "PolarizationProjector",
     algebraFail["PolarizationProjectorRoleRequired", <|"Tensor" -> tensor|>]];
@@ -166,8 +166,8 @@ lorentzPolarizationProjectorData[
     kind =!= "MasslessPhysical" ||
       algebraSpaceKind[space] =!= "Bilinear" ||
       ! TrueQ[Lookup[algebraSpaceData[space], "Symmetric", False]] ||
-      ! MatchQ[indices, {_IRIndex, _IRIndex}] ||
-      ! AllTrue[indices, SameQ[#[[2]], space] &] ||
+      ! MatchQ[indices, {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
+      ! AllTrue[indices, SameQ[ObjectPart[#, 2], space] &] ||
       ! IntegerQ[momentumPosition] || ! IntegerQ[referencePosition] ||
       ! TrueQ[1 <= momentumPosition <= Length[arguments]] ||
       ! TrueQ[1 <= referencePosition <= Length[arguments]] ||
@@ -176,8 +176,8 @@ lorentzPolarizationProjectorData[
       "Tensor" -> tensor, "ProjectorKind" -> kind
     |>]
   ];
-  momentum = arguments[[momentumPosition]];
-  reference = arguments[[referencePosition]];
+  momentum = ObjectPart[arguments, momentumPosition];
+  reference = ObjectPart[arguments, referencePosition];
   If[
     ! lorentzVectorQ[momentum] || ! lorentzVectorQ[reference],
     algebraFail["PolarizationProjectorVectorSpaceMismatch", <|
@@ -192,7 +192,7 @@ lorentzPolarizationProjectorData[
   (* The defining rational tensor requires k.r != 0. Reject a declared zero
      before trace or zero-factor simplification can erase its singularity.
      An undetermined product stays symbolic; no kinematic domain is guessed. *)
-  If[SameQ[lorentzScalarProduct[space, momentum, reference], IRScalar[0]],
+  If[SameQ[lorentzScalarProduct[space, momentum, reference], (0)],
     algebraFail["SingularPolarizationReference", <|
       "Tensor" -> tensor, "Momentum" -> momentum, "Reference" -> reference
     |>]
@@ -219,22 +219,22 @@ lorentzPolarizationProjectorVectorContraction[data_Association, left_, right_] :
   rrght = lorentzScalarProduct[space, reference, right];
   lrght = lorentzScalarProduct[space, left, right];
   canonicalizeIRSum[{
-    canonicalizeIRProduct[{IRScalar[-1], lrght}],
+    canonicalizeIRProduct[{(-1), lrght}],
     canonicalizeIRProduct[{
-      IRPower[kr, IRScalar[-1]],
+      Inactive[Power][kr, (-1)],
       canonicalizeIRSum[{
         canonicalizeIRProduct[{lk, rrght}],
         canonicalizeIRProduct[{lr, krd}]
       }]
     }],
     canonicalizeIRProduct[{
-      IRScalar[-1], rr, IRPower[kr, IRScalar[-2]], lk, krd
+      (-1), rr, Inactive[Power][kr, (-2)], lk, krd
     }]
   }]
 ];
 
 (* Scalar rank-two decomposition used only for projector-projector closure.
-   Outer terms are kept as data, not IRTensor sums, so the 4x4 contraction is
+   Outer terms are kept as data, separately from tensor sums, so the 4x4 contraction is
    evaluated directly into scalar products without creating tensor branches. *)
 lorentzPolarizationProjectorTerms[data_Association] := Module[
   {space, momentum, reference, kr, rr},
@@ -244,13 +244,13 @@ lorentzPolarizationProjectorTerms[data_Association] := Module[
   kr = lorentzScalarProduct[space, momentum, reference];
   rr = lorentzScalarProduct[space, reference, reference];
   {
-    <|"Kind" -> "Metric", "Coefficient" -> IRScalar[-1]|>,
-    <|"Kind" -> "Outer", "Coefficient" -> IRPower[kr, IRScalar[-1]],
+    <|"Kind" -> "Metric", "Coefficient" -> (-1)|>,
+    <|"Kind" -> "Outer", "Coefficient" -> Inactive[Power][kr, (-1)],
       "Left" -> momentum, "Right" -> reference|>,
-    <|"Kind" -> "Outer", "Coefficient" -> IRPower[kr, IRScalar[-1]],
+    <|"Kind" -> "Outer", "Coefficient" -> Inactive[Power][kr, (-1)],
       "Left" -> reference, "Right" -> momentum|>,
     <|"Kind" -> "Outer", "Coefficient" -> canonicalizeIRProduct[{
-        IRScalar[-1], rr, IRPower[kr, IRScalar[-2]]}],
+        (-1), rr, Inactive[Power][kr, (-2)]}],
       "Left" -> momentum, "Right" -> momentum|>
   }
 ];
@@ -319,9 +319,9 @@ lorentzPolarizationProjectorChainContraction[
   canonicalizeIRSum[Flatten[
     Table[
       canonicalizeIRProduct[{
-        left[[1]],
-        right[[1]],
-        lorentzScalarProduct[space, left[[2]], right[[2]]]
+        ObjectPart[left, 1],
+        ObjectPart[right, 1],
+        lorentzScalarProduct[space, ObjectPart[left, 2], ObjectPart[right, 2]]
       }],
       {left, leftTerms}, {right, rightTerms}
     ],
@@ -342,7 +342,6 @@ lorentzPolarizationProjectorPairContraction[
   dimension = Lookup[algebraSpaceData[space], "Dimension", Missing["NotDeclared"]];
   If[MissingQ[dimension],
     algebraFail["AlgebraTraceDimensionRequired", <|"Space" -> space|>]];
-  dimension = If[MatchQ[dimension, _IRScalar], dimension, IRScalar[dimension]];
   leftTerms = lorentzPolarizationProjectorTerms[leftData];
   rightTerms = lorentzPolarizationProjectorTerms[rightData];
   contraction[left_Association, right_Association] := canonicalizeIRProduct[{
@@ -377,10 +376,10 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
    otherVectorFactor, dimension, kr, rr, kk},
   positions = Select[
     Range[Length[factors]],
-    algebraTensorRole[factors[[#]]] === "PolarizationProjector" &
+    algebraTensorRole[ObjectPart[factors, #]] === "PolarizationProjector" &
   ];
   Do[
-    tensor = factors[[position]];
+    tensor = ObjectPart[factors, position];
     data = lorentzPolarizationProjectorData[tensor];
     indices = data["Indices"];
     If[algebraSameIndexQ @@ indices,
@@ -391,30 +390,29 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
       ];
       If[MissingQ[dimension],
         algebraFail["AlgebraTraceDimensionRequired", <|"Space" -> data["Space"]|>]];
-      dimension = If[MatchQ[dimension, _IRScalar], dimension, IRScalar[dimension]];
       kr = lorentzScalarProduct[data["Space"], data["Momentum"], data["Reference"]];
       rr = lorentzScalarProduct[data["Space"], data["Reference"], data["Reference"]];
       kk = lorentzScalarProduct[data["Space"], data["Momentum"], data["Momentum"]];
       replacement = canonicalizeIRSum[{
-        canonicalizeIRProduct[{IRScalar[-1], dimension}],
-        IRScalar[2],
-        canonicalizeIRProduct[{IRScalar[-1], rr, kk, IRPower[kr, IRScalar[-2]]}]
+        canonicalizeIRProduct[{(-1), dimension}],
+        (2),
+        canonicalizeIRProduct[{(-1), rr, kk, Inactive[Power][kr, (-2)]}]
       }];
       Throw[Append[Delete[factors, position], replacement], lorentzStepTag]
     ];
     leftUses = Select[
       Delete[Range[Length[factors]], position],
-      AnyTrue[algebraIndices[factors[[#]]], algebraSameIndexQ[#, indices[[1]]] &] &
+      AnyTrue[algebraIndices[ObjectPart[factors, #]], algebraSameIndexQ[#, ObjectPart[indices, 1]] &] &
     ];
     rightUses = Select[
       Delete[Range[Length[factors]], position],
-      AnyTrue[algebraIndices[factors[[#]]], algebraSameIndexQ[#, indices[[2]]] &] &
+      AnyTrue[algebraIndices[ObjectPart[factors, #]], algebraSameIndexQ[#, ObjectPart[indices, 2]] &] &
     ];
     If[Length[leftUses] =!= 1 || Length[rightUses] =!= 1, Continue[]];
-    leftPosition = First[leftUses];
-    rightPosition = First[rightUses];
-    leftFactor = factors[[leftPosition]];
-    rightFactor = factors[[rightPosition]];
+    leftPosition = FirstArgument[leftUses];
+    rightPosition = FirstArgument[rightUses];
+    leftFactor = ObjectPart[factors, leftPosition];
+    rightFactor = ObjectPart[factors, rightPosition];
     (* One shared projector wire plus one vector on each remaining leg:
        v.P1.P2.w.  Close the whole chain as a scalar before either projector
        is expanded into polarization alternatives. *)
@@ -432,54 +430,54 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
       currentFreeSlot = 3 - currentSharedSlot;
       otherPosition = If[currentSharedSlot === 1, leftPosition, rightPosition];
       currentVectorPosition = If[currentSharedSlot === 1, rightPosition, leftPosition];
-      currentVectorFactor = factors[[currentVectorPosition]];
-      otherData = lorentzPolarizationProjectorData[factors[[otherPosition]]];
+      currentVectorFactor = ObjectPart[factors, currentVectorPosition];
+      otherData = lorentzPolarizationProjectorData[ObjectPart[factors, otherPosition]];
       otherSharedSlots = Select[
         {1, 2},
         algebraSameIndexQ[
-          otherData["Indices"][[#]],
-          indices[[currentSharedSlot]]
+          ObjectPart[otherData["Indices"], #],
+          ObjectPart[indices, currentSharedSlot]
         ] &
       ];
       If[Length[otherSharedSlots] === 1,
-        otherSharedSlot = First[otherSharedSlots];
+        otherSharedSlot = FirstArgument[otherSharedSlots];
         otherFreeSlot = 3 - otherSharedSlot;
-        otherFreeIndex = otherData["Indices"][[otherFreeSlot]];
+        otherFreeIndex = ObjectPart[otherData["Indices"], otherFreeSlot];
         otherFreeUses = Select[
           Delete[Range[Length[factors]], {{position}, {otherPosition}}],
           AnyTrue[
-            algebraIndices[factors[[#]]],
+            algebraIndices[ObjectPart[factors, #]],
             algebraSameIndexQ[#, otherFreeIndex] &
           ] &
         ];
         If[
           Length[otherFreeUses] === 1 &&
-            MatchQ[currentVectorFactor, _IRTensor] &&
+            MatchQ[currentVectorFactor, (_?(RecordQ["Tensor"]))] &&
             algebraTensorRole[currentVectorFactor] === "VectorComponent" &&
-            MatchQ[currentVectorFactor[[2]], {_IRIndex}] &&
-            Length[currentVectorFactor[[3]]] === 1 &&
+            MatchQ[ObjectPart[currentVectorFactor, 2], {(_?(RecordQ["Index"]))}] &&
+            Length[ObjectPart[currentVectorFactor, 3]] === 1 &&
             algebraIndexPairQ[
-              indices[[currentFreeSlot]],
-              currentVectorFactor[[2, 1]]
+              ObjectPart[indices, currentFreeSlot],
+              ObjectPart[currentVectorFactor, 2, 1]
             ] &&
             algebraIndexPairQ[
-              indices[[currentSharedSlot]],
-              otherData["Indices"][[otherSharedSlot]]
+              ObjectPart[indices, currentSharedSlot],
+              ObjectPart[otherData["Indices"], otherSharedSlot]
             ],
-          otherVectorPosition = First[otherFreeUses];
-          otherVectorFactor = factors[[otherVectorPosition]];
+          otherVectorPosition = FirstArgument[otherFreeUses];
+          otherVectorFactor = ObjectPart[factors, otherVectorPosition];
           If[
-            MatchQ[otherVectorFactor, _IRTensor] &&
+            MatchQ[otherVectorFactor, (_?(RecordQ["Tensor"]))] &&
               algebraTensorRole[otherVectorFactor] === "VectorComponent" &&
-              MatchQ[otherVectorFactor[[2]], {_IRIndex}] &&
-              Length[otherVectorFactor[[3]]] === 1 &&
-              algebraIndexPairQ[otherFreeIndex, otherVectorFactor[[2, 1]]],
+              MatchQ[ObjectPart[otherVectorFactor, 2], {(_?(RecordQ["Index"]))}] &&
+              Length[ObjectPart[otherVectorFactor, 3]] === 1 &&
+              algebraIndexPairQ[otherFreeIndex, ObjectPart[otherVectorFactor, 2, 1]],
             replacement = lorentzPolarizationProjectorChainContraction[
               data,
-              currentVectorFactor[[3, 1]],
+              ObjectPart[currentVectorFactor, 3, 1],
               currentSharedSlot,
               otherData,
-              otherVectorFactor[[3, 1]],
+              ObjectPart[otherVectorFactor, 3, 1],
               otherSharedSlot
             ];
             Throw[
@@ -505,13 +503,13 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
       leftPosition =!= rightPosition &&
         algebraTensorRole[leftFactor] === "VectorComponent" &&
         algebraTensorRole[rightFactor] === "VectorComponent" &&
-        MatchQ[leftFactor[[2]], {_IRIndex}] &&
-        MatchQ[rightFactor[[2]], {_IRIndex}] &&
-        Length[leftFactor[[3]]] === 1 && Length[rightFactor[[3]]] === 1 &&
-        algebraIndexPairQ[indices[[1]], leftFactor[[2, 1]]] &&
-        algebraIndexPairQ[indices[[2]], rightFactor[[2, 1]]],
+        MatchQ[ObjectPart[leftFactor, 2], {(_?(RecordQ["Index"]))}] &&
+        MatchQ[ObjectPart[rightFactor, 2], {(_?(RecordQ["Index"]))}] &&
+        Length[ObjectPart[leftFactor, 3]] === 1 && Length[ObjectPart[rightFactor, 3]] === 1 &&
+        algebraIndexPairQ[ObjectPart[indices, 1], ObjectPart[leftFactor, 2, 1]] &&
+        algebraIndexPairQ[ObjectPart[indices, 2], ObjectPart[rightFactor, 2, 1]],
       replacement = lorentzPolarizationProjectorVectorContraction[
-        data, leftFactor[[3, 1]], rightFactor[[3, 1]]
+        data, ObjectPart[leftFactor, 3, 1], ObjectPart[rightFactor, 3, 1]
       ];
       Throw[
         Append[
@@ -526,10 +524,10 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
         algebraTensorRole[leftFactor] === "PolarizationProjector",
       otherData = lorentzPolarizationProjectorData[leftFactor];
       If[
-        (algebraIndexPairQ[indices[[1]], otherData["Indices"][[1]]] &&
-          algebraIndexPairQ[indices[[2]], otherData["Indices"][[2]]]) ||
-        (algebraIndexPairQ[indices[[1]], otherData["Indices"][[2]]] &&
-          algebraIndexPairQ[indices[[2]], otherData["Indices"][[1]]]),
+        (algebraIndexPairQ[ObjectPart[indices, 1], ObjectPart[otherData["Indices"], 1]] &&
+          algebraIndexPairQ[ObjectPart[indices, 2], ObjectPart[otherData["Indices"], 2]]) ||
+        (algebraIndexPairQ[ObjectPart[indices, 1], ObjectPart[otherData["Indices"], 2]] &&
+          algebraIndexPairQ[ObjectPart[indices, 2], ObjectPart[otherData["Indices"], 1]]),
         replacement = lorentzPolarizationProjectorPairContraction[data, otherData];
         Throw[
           Append[Delete[factors, List /@ Sort[{position, leftPosition}]], replacement],
@@ -560,43 +558,43 @@ lorentzReduceMonomial[factors_List] := Module[{current, next, expanded},
   canonicalizeIRProduct[current]
 ];
 
-lorentzPrepareExpression[IRScalarProduct[space_, left_, right_]] :=
+lorentzPrepareExpression[(KeyValuePattern[{"Metric" -> space_, "LeftVector" -> left_, "RightVector" -> right_}]?(RecordQ["ScalarProduct"]))] :=
   lorentzScalarProduct[space, left, right];
-lorentzPrepareExpression[t_IRTensor] /; algebraTensorRole[t] === "VectorComponent" :=
+lorentzPrepareExpression[t_?(RecordQ["Tensor"])] /; algebraTensorRole[t] === "VectorComponent" :=
  Module[{space, terms},
   space = algebraTensorSpace[t];
-  If[! MatchQ[t[[2]], {_IRIndex}] || Length[t[[3]]] =!= 1 ||
-      ! SameQ[t[[2, 1, 2]], space],
+  If[! MatchQ[ObjectPart[t, 2], {(_?(RecordQ["Index"]))}] || Length[ObjectPart[t, 3]] =!= 1 ||
+      ! SameQ[ObjectPart[t, 2, 1, 2], space],
     algebraFail["InvalidVectorComponentTensor", <|"Tensor" -> t|>]];
-  terms = lorentzVectorTerms[t[[3, 1]], space];
-  canonicalizeIRSum[canonicalizeIRProduct[{#[[1]],
-    IRTensor[t[[1]], t[[2]], {#[[2]]}, t[[4]]]}] & /@ terms]
+  terms = lorentzVectorTerms[ObjectPart[t, 3, 1], space];
+  canonicalizeIRSum[canonicalizeIRProduct[{ObjectPart[#, 1],
+    <|"Tensor" -> ObjectPart[t, 1], "Indices" -> ObjectPart[t, 2], "Arguments" -> {ObjectPart[#, 2]}, "Properties" -> ObjectPart[t, 4]|>}] & /@ terms]
 ];
 lorentzPrepareExpression[e_] := algebraMapChildren[lorentzPrepareExpression, e];
 
 lorentzAlgebraRelevantQ[expression_] :=
   AnyTrue[
     algebraIndices[expression],
-    algebraSpaceKind[#[[2]]] === "Bilinear" &
+    algebraSpaceKind[ObjectPart[#, 2]] === "Bilinear" &
   ] ||
   ! FreeQ[
     expression,
-    tensor_IRTensor /; MemberQ[
+    tensor_?(RecordQ["Tensor"]) /; MemberQ[
       {"Metric", "VectorComponent", "PolarizationProjector"},
       algebraTensorRole[tensor]
     ]
   ];
 
-lorentzReduceExpression[IRProduct[factors_List]] := canonicalizeIRSum[
+lorentzReduceExpression[Inactive[Apply][Times, factors_List]] := canonicalizeIRSum[
   lorentzReduceMonomial /@ algebraProductTermsSelective[
     flattenIRProductFactors[factors],
     lorentzAlgebraRelevantQ
   ]
 ];
-lorentzReduceExpression[IRSum[terms_List]] := canonicalizeIRSum[lorentzReduceExpression /@ terms];
-lorentzReduceExpression[t_IRTensor] /; algebraTensorRole[t] === "Metric" :=
+lorentzReduceExpression[Inactive[Total][terms_List]] := canonicalizeIRSum[lorentzReduceExpression /@ terms];
+lorentzReduceExpression[t_?(RecordQ["Tensor"])] /; algebraTensorRole[t] === "Metric" :=
   lorentzReduceMonomial[{t}];
-lorentzReduceExpression[t_IRTensor] /;
+lorentzReduceExpression[t_?(RecordQ["Tensor"])] /;
     algebraTensorRole[t] === "PolarizationProjector" :=
   lorentzReduceMonomial[{t}];
 lorentzReduceExpression[e_] := algebraMapChildren[lorentzReduceExpression, e];

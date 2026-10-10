@@ -6,29 +6,24 @@ ClearAll[
   lorentzMomentumMeasureNormalization
 ];
 
-PositiveEnergyOnShellKernel[momentum_, mass_] := IRProduct[{
-  IRScalar[2 Pi],
-  IRPositiveEnergyTheta[momentum],
-  IROnShellDelta[momentum, mass]
+PositiveEnergyOnShellKernel[momentum_, mass_] := Inactive[Apply][Times, {
+  (2 Pi),
+  <|"PositiveEnergyVector" -> momentum|>,
+  <|"OnShellMomentum" -> momentum, "Mass" -> mass|>
 }];
 
 lorentzMomentumMeasureNormalization[dimension_] :=
-  IRPower[IRScalar[2 Pi], IRScalar[-dimension]];
+  Inactive[Power][(2 Pi), (-dimension)];
 
 LorentzMomentumMeasure[
   momentum_,
   momentumSpace_,
   dimension_
-] := IRProduct[{
+] := Inactive[Apply][Times, {
   lorentzMomentumMeasureNormalization[dimension],
-  IRTensor[
-    "DifferentialMomentumMeasure",
-    {},
-    {momentum},
-    <|
+  <|"Tensor" -> "DifferentialMomentumMeasure", "Indices" -> {}, "Arguments" -> {momentum}, "Properties" -> <|
       "AlgebraRole" -> "MomentumMeasure",
       "MomentumSpace" -> momentumSpace,
       "Dimension" -> dimension
-    |>
-  ]
+    |>|>
 }];

@@ -3,7 +3,7 @@
    and operation contract. A module either computes an integral of its form or
    reports that the integral is not of its form (None). *)
 ClearAll[DefineIntegralReduction,integralModuleAdmission,integralReductionStructure,
-  integralReductionKeys,
+  integralReductionKeys,integralInputForm,integralMethodKeys,
   integralNormalizeReductionStructure,integralCompileReductionRule,integralEvaluateReductionRule,
   integralCompileReduction,integralCompileReductionModules,integralLoadReductionModule,integralReductionReady];
 $integralReductionModules=<||>;
@@ -15,19 +15,22 @@ integralReductionReady[] := If[FailureQ[$integralReductionCompilationStatus],
   $integralReductionCompilationStatus, True];
 
 integralReductionStructure[_] := <||>;
-integralNormalizeReductionStructure[_Symbol,structure_Association] := Module[{result=structure},
+integralNormalizeReductionStructure[structure_Association] := Module[{result=structure},
   If[KeyExistsQ[result,"CoordinateRoles"],
     AssociateTo[result,"CoordinateRoles"->Sort[result["CoordinateRoles"]]]];
   KeySort[result]
 ];
-integralReductionKeys[head_Symbol,facts_Association] := Module[{templates,normalized},
-  normalized=integralNormalizeReductionStructure[head,facts];
-  templates=Lookup[$integralReductionStructures,head,{}];
+integralReductionKeys[form_,facts_Association] := Module[{templates,normalized},
+  normalized=integralNormalizeReductionStructure[facts];
+  templates=Lookup[$integralReductionStructures,form,{}];
   KeyTake[normalized,#]&/@
     Select[templates,ContainsAll[Keys[normalized],#]&]
 ];
+(* A module's input form is the record form of its input; an integral is a
+   plain association. *)
+integralInputForm[input_] := If[AssociationQ[input],recordForm[input],Head[input]];
 integralMethodKeys[input_] := Module[{facts=integralReductionStructure[input]},
-  If[FailureQ[facts],facts,integralReductionKeys[Head[input],facts]]
+  If[FailureQ[facts],facts,integralReductionKeys[integralInputForm[input],facts]]
 ];
 
 (* Each discovered implementation file declares one module. Declarations are
@@ -51,7 +54,7 @@ integralCompileReductionModules[] := (
 integralCompileReduction[name_String,spec_Association] := Module[
   {scopes,priority,definition,templates,contexts},
   scopes=Lookup[spec,"Structure",<||>];If[AssociationQ[scopes],scopes={scopes}];
-  scopes=DeleteDuplicates[integralNormalizeReductionStructure[spec["Input"],#]&/@scopes];
+  scopes=DeleteDuplicates[integralNormalizeReductionStructure/@scopes];
   priority=Lookup[spec,"Priority",100];
   contexts=Lookup[spec,"Context",<||>];
   definition=KeyTake[spec,{"Prepare","When","Evaluate","Collection"}];
@@ -73,7 +76,7 @@ integralCompileReductionRule[name_String,rule_RuleDelayed] := (
     RuleDelayed[pattern,IntegralReductionRuleMatch[moduleName,HoldComplete[body]]]]);
 integralEvaluateReductionRule[IntegralReductionRuleMatch[_String,body_HoldComplete]] := ReleaseHold[body];
 
-integralModuleAdmission[name_String][input_,context_Association,origin_Association,target_Symbol] := Module[
+integralModuleAdmission[name_String][input_,context_Association,origin_Association] := Module[
   {definition,prepared,condition,work},
   definition=$integralReductionModules[name];
   If[KeyExistsQ[definition,"PreparedRule"],
@@ -91,8 +94,8 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
   If[MatchQ[prepared,_IntegralReductionRemainder],
     If[SameQ[input,prepared[[1]]],Return[Failure["IntegralReductionMadeNoProgress",<|"Method"->name|>]]];
     Return[If[TrueQ[$integralReductionContinueOutcomes],
-      integralReductionSelectRemainder[prepared,target,context,origin],
+      integralReductionSelectRemainder[prepared,context,origin],
       integralReductionOutcomePlan[prepared,origin,name]]]];
-  work=IntegralReductionWork[name,prepared,origin];
-  <|"Input"->work,"Steps"->{IntegralPipelineStep[integralExecuteReduction,{target}]}|>
+  work=<|"Method"->name,"Prepared"->prepared,"Origin"->origin|>;
+  <|"Input"->work,"Steps"->{IntegralPipelineStep[integralExecuteReduction,{}]}|>
 ];

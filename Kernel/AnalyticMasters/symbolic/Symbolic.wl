@@ -35,7 +35,7 @@ ibpMellinBarnesBlockDimension[mb_Association] := Module[{vars=mb["Variables"],ar
   Max[Length/@ConnectedComponents[graph]]
 ];
 
-ibpMellinBarnesProjectiveInputs[problem_IBPProblem,integrals_List,requirements_Association,
+ibpMellinBarnesProjectiveInputs[problem_?(RecordQ["IBPProblem"]),integrals_List,requirements_Association,
     execution_Association] := Module[{backend=Lookup[execution,"AnalyticBackend",None],results},
   If[backend===None,Return[ConstantArray[None,Length[integrals]]]];
   results=Map[Function[integral,Block[{$executionLogDirectory=wolframAnalyticLogDirectory[backend],
@@ -133,7 +133,7 @@ ibpMellinBarnesProjectiveInputs[problem_IBPProblem,integrals_List,requirements_A
 ];
 
 ClearAll[ibpMellinBarnesMasterInputs];
-ibpMellinBarnesMasterInputs[problem_IBPProblem,integrals_List,
+ibpMellinBarnesMasterInputs[problem_?(RecordQ["IBPProblem"]),integrals_List,
     requirements_Association,execution_Association] := Module[{inputs,pending,ordinary,i},
   inputs=ibpMellinBarnesProjectiveInputs[problem,integrals,requirements,execution];
   If[FailureQ[inputs],Return[inputs]];

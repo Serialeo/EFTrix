@@ -43,18 +43,27 @@ ibpNativeFixedSignBoundaries[expression_,future_List,vectors_List] := expression
 ibpNativeCoordinates[input_Association,loops_List] := Module[
   {g=First[input["Integration"]["Variables"]]["Metric"],vectors,available,external={},scale,scales,
    loopSymbols,externalSymbols,u,externalRules={},invariants={},scalarRules={},value,
-   invariant,forward={},problemBasis,i,j,l=Length[loops],e,conditions={},definitions,rows={},row,
-   coefficients,quad,linearRules,gram},
+   invariant,forward={},problemBasis,i,j,l=Length[loops],e,conditions={},definitions,rows,
+   coefficients,quad,linearRules,gram,bases,decided,basis},
   vectors=Keys[input["Geometry"]["Vectors"]];
   definitions=Lookup[input["Geometry"],"VectorDefinitions",{}];
   available=Select[Complement[vectors,loops],!FreeQ[input["Expression"],#]&];
   quad=Cases[input["Expression"],Dot[p_,_,p_]/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}];
   available=SortBy[available,-Count[quad,#,Infinity]&];
-  Do[row=Coefficient[Expand[v/.definitions],vectors];
-    If[MatrixRank[Append[rows,row]]>Length[rows],AppendTo[rows,row];AppendTo[external,v]],{v,available}];
-  e=Length[external];
-  coefficients=Association@Map[Function[v,v->If[rows==={}, {},
-    LinearSolve[Transpose[rows],Coefficient[Expand[v/.definitions],vectors]]]],available];
+  rows=Coefficient[Expand[#/.definitions],vectors]&/@available;
+  e=If[rows==={},0,MatrixRank[rows]];
+  (* The side of a boundary value is read from the sign of the denominators
+     of these coefficients. The basis is the first independent set, in the
+     order above, in which every denominator has a sign under the
+     assumptions; an outer coordinate of either sign is then a coefficient,
+     never a denominator. *)
+  bases=Select[Subsets[Range[Length[available]],{e}],MatrixRank[rows[[#]]]===e&];
+  decided[set_] := With[{c=LinearSolve[Transpose[rows[[set]]],#]&/@rows},
+    If[AllTrue[Flatten[c],MemberQ[{-1,1},Refine[Sign[Denominator[Together[#]]],input["Assumptions"]]]&],c,None]];
+  basis=SelectFirst[bases,(coefficients=decided[#])=!=None&,None];
+  If[basis===None,basis=First[bases];coefficients=LinearSolve[Transpose[rows[[basis]]],#]&/@rows];
+  external=available[[basis]];
+  coefficients=AssociationThread[available,coefficients];
   scale=SelectFirst[Keys[input["Parameters"]],input["Parameters"][#]["MassDimension"]===1&&
     TrueQ[Refine[#>0,input["Assumptions"]]]&,1];
   scales=scale^(1-vectorIntegralDimension[#])&/@external;
@@ -129,7 +138,9 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
       coefficients=LinearSolve[Transpose[rows],row];
       AppendTo[rules,candidate->Together[constant+coefficients.(targets-constants)]],
       parameter=executionSymbol["projection"];AppendTo[rules,candidate->parameter];
-      AppendTo[variables,parameter];AppendTo[dimensions,vectorIntegralDimension[candidate]];
+      AppendTo[dimensions,Block[{$vectorParameters=Join[$vectorParameters,
+        AssociationThread[variables,<|"MassDimension"->#|>&/@dimensions]]},vectorIntegralDimension[candidate]]];
+      AppendTo[variables,parameter];
       AppendTo[cuts,<|"Base"->parameter-candidate,"CutMomentum"->0|>];
       AppendTo[rows,row];AppendTo[constants,constant];AppendTo[targets,parameter];rank++];
     Last[Last[rules]]];
@@ -236,10 +247,10 @@ ibpNativeDenominators[components_List,cuts_List,symbolic_List,loops_List,coordin
   poles=DeleteDuplicates@Cases[expressions,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}];
   powers=DeleteDuplicates@Cases[expressions,p:Power[b_,n_Integer?Negative]/;
     vectorIntegralContainsQ[b,loops]:>p,{0,Infinity}];
-  Do[If[!IntegerQ[pole[[2]]]||!TrueQ[Refine[pole[[4]]>0,coordinates["Assumptions"]]],Return[None]];
-    entry=add[pole[[1]],pole[[3]],False,0];If[entry===None,Return[None]];
+  Do[If[!IntegerQ[pole[[2]]]||!TrueQ[Refine[pole[[4]]>0,coordinates["Assumptions"]]],Return[None,Module]];
+    entry=add[pole[[1]],pole[[3]],False,0];If[entry===None,Return[None,Module]];
     AppendTo[rules,pole->{entry[[1]],pole[[2]],entry[[2]]^pole[[2]]}],{pole,poles}];
-  Do[entry=add[power[[1]],0,False,0];If[entry===None,Return[None]];
+  Do[entry=add[power[[1]],0,False,0];If[entry===None,Return[None,Module]];
     AppendTo[rules,power->{entry[[1]],power[[2]],entry[[2]]^power[[2]]}],{power,powers}];
   cutCoordinates=(add[#["Base"],0,True,#["CutMomentum"]]&/@cuts);
   If[MemberQ[cutCoordinates,None],Return[None]];
@@ -280,7 +291,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
    rawSubfamilies,subfamilies,componentIntegralRows,componentIntegralGroups,componentIntegralIndex,
    componentCombinations,components,dimension,externalMomenta,
    excludedSymbols,familyPolynomials,parameters,parameterDimensions,dimensionSymbols,kinematicParameters,
-   kinematicDimensions,branchConditions,problems,cutMomenta,blockFactorization,projection,plane,planeRules={},sourceInput},
+   kinematicDimensions,branchConditions,problems,cutMomenta,futureDirections,blockFactorization,projection,plane,planeRules={},sourceInput},
   chart=vectorIntegralConstraintChart[source];input=chart["Input"];
   $vectorParameters=input["Parameters"];
   momenta=Lookup[input["Integration"]["Variables"],"Variable",{}];If[momenta==={},Return[None]];
@@ -424,6 +435,13 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
       1
     ]
   ];
+  (* The declared future directions that the family's external momenta
+     express; the support of a cut whose energies do not sum to an external
+     momentum is oriented by them. *)
+  futureDirections = Select[
+    Expand[vectorIntegralNormalize[#] /. coordinates["VectorRules"]] & /@
+      Lookup[input["Geometry"], "FutureDirections", {}],
+    FreeQ[#, Alternatives @@ Join[Keys[input["Geometry"]["Vectors"]], loopSymbols]] &];
   problems = MapIndexed[
     Function[{subfamily, index},
       Module[{familyData, integralData, topSector, cut, active,
@@ -440,9 +458,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
           ],
           {i, Length[cut]}
         ];
-        IBPProblem[
-          {sourceID, "IBPFamilyProjection", First[index]},
-          Join[<|
+        <|"ProblemID"->{sourceID, "IBPFamilyProjection", First[index]},"Specification"->Join[<|
             "Family" -> subfamily["Family"],
             "Dimension" -> dimension,
             "Propagators" -> familyData["ProblemPolynomials"],
@@ -459,10 +475,10 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
             "PreferredIntegrals" -> {},
             "Parameters" -> parameters,
             "BranchConditions" -> branchConditions,
-            "KinematicInvariantDimensions" -> kinematicDimensions
+            "KinematicInvariantDimensions" -> kinematicDimensions,
+            "FutureDirections" -> futureDirections
           |>, If[cutMomenta === {}, <||>,
-            <|"CutEnergyMomenta" -> cutEnergyMomenta|>]]
-        ]
+            <|"CutEnergyMomenta" -> cutEnergyMomenta|>]]|>
       ]
     ],
     subfamilies
@@ -475,9 +491,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
   ];
   problems = blockFactorization["Problems"];
   components = blockFactorization["Components"];
-  projection = IntegralFamilyProjection[
-    {sourceID, "IBPFamilyProjection"},
-    <|
+  projection = <|"ProjectionID"->{sourceID, "IBPFamilyProjection"},"Projection"-><|
       "Problems" -> problems,
       "Components" -> components,
       "ExternalRecords"->externalRecords,
@@ -485,8 +499,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
         Thread[Lookup[invariants, "Value", {}] -> Lookup[invariants, "Expression", {}]],
         (#1["BackendMomentum"] -> (#1["Scale"]#1["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}]) & /@ externalRecords),
         (Indexed[#["BackendMomentum"],1]->vectorIntegralEnergy[#["Scale"](#["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}])]&/@externalRecords)]
-    |>
-  ];
+    |>|>;
   <|"Projection"->ibpProjectionCollectComponents[projection],
     "RegulatorLimit"->If[AnyTrue[decompositionData["Subfamilies"],#["Approximate"]&],regulator,None],
     "SourceIntegrationData"->Join[KeyTake[sourceInput,{"Constraints","Assumptions","Geometry","Parameters"}],

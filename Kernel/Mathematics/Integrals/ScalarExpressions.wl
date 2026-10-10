@@ -47,10 +47,8 @@ scalarSubstituteCoordinates[expression_,rules_List] := Module[{variables,compone
   integralRenameBound[body,rules]
 ];
 
-MathematicalIntegral::usage = "MathematicalIntegral[id,data] is a fully defined mathematical integral delivered by stage 02. Expression uses ordinary Wolfram arithmetic; Integration, Geometry, Parameters, Constraints and Assumptions define its mathematical problem. Origin is separate provenance and is omitted before solver dispatch.";
 ScalarIntegral::usage = "ScalarIntegral[variables,domains,expression,<|\"ConvergenceConditions\"->conditions|>] specifies ordered scalar Lebesgue integrations. Its value is the meromorphic continuation from the domain where the conditions hold. Its integrand is an ordinary Wolfram expression. Stage files store it as Inactive[Integrate][expression,{variable,lower,upper},...,Assumptions->conditions].";
 BoundaryValuePower::usage = "BoundaryValuePower[base,power,sign,width] denotes (base + I sign width epsilon)^power at epsilon -> 0 from above. Width and sign remain explicit until the enclosing distributional integral admits the boundary limit. Stage files store (base + I sign width epsilon)^power inside Inactive[Limit][expression,epsilon->0,Direction->\"FromAbove\"] around the enclosing integrals.";
-VectorDelta::usage = "VectorDelta[projectedVector,dimension] is the delta distribution on the explicitly supplied projected subspace, with its Euclidean Lebesgue measure. The corresponding mathematical constraint provides the projector and metric.";
 
 (* Scalar expression structure and completion *)
 (* Structural grammar of analytic expressions. The completed-expression
@@ -106,6 +104,8 @@ analyticExpressionStructureQ[
 ];
 analyticExpressionStructureQ[ConditionalExpression[value_, condition_]] :=
   analyticExpressionStructureQ[value] && analyticConditionStructureQ[condition];
+analyticExpressionStructureQ[HoldPattern[Inactive[Limit][value_,variable_Symbol->target_]]] :=
+  analyticExpressionStructureQ[value] && analyticExpressionStructureQ[target];
 analyticExpressionStructureQ[HoldPattern[Piecewise[pieces_List, default_]]] :=
   AllTrue[pieces, MatchQ[#, {_,_}] && analyticExpressionStructureQ[#[[1]]] &&
     analyticConditionStructureQ[#[[2]]] &] && analyticExpressionStructureQ[default];
@@ -138,7 +138,7 @@ analyticConditionStructureQ[_] := False;
    semantic boundary stricter than the shared expression grammar. *)
 completedFamilyIntegralExpressionQ[expression_] :=
   analyticExpressionStructureQ[expression] &&
-    FreeQ[HoldComplete[expression], _ScalarIntegral | _FamilyIntegral |
+    FreeQ[HoldComplete[expression], _ScalarIntegral |
       _Integrate | _Sum | _Inactive | _DSolve | _DSolveValue |
       _DifferentialRoot | _InterpolatingFunction | _SeriesData | _C |
       _Missing | _Failure | $Failed | $Aborted | Undefined | Indeterminate |
@@ -161,6 +161,9 @@ analyticExpressionScalarSymbols[HoldPattern[Function[variables_,body_]]] :=
       Context[Unevaluated[symbol]] =!= "System`" :> Unevaluated[symbol],
       {0,Infinity}]];
 analyticExpressionScalarSymbols[HoldPattern[Function[body_]]] := analyticExpressionScalarSymbols[body];
+analyticExpressionScalarSymbols[HoldPattern[Inactive[Limit][body_,variable_Symbol->target_]]] :=
+  Union[Complement[analyticExpressionScalarSymbols[body],{variable}],
+    analyticExpressionScalarSymbols[target]];
 analyticExpressionScalarSymbols[value_Symbol] := If[Context[value] === "System`", {}, {value}];
 analyticExpressionScalarSymbols[value_Association] := Union@@(analyticExpressionScalarSymbols/@Values[value]);
 analyticExpressionScalarSymbols[_?AtomQ] := {};

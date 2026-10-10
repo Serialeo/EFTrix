@@ -20,13 +20,13 @@ rapidityContext[problemData_Association] := Module[{context},
     RapidityPrescriptionFor[problemData["RuleDatabase"], context["PrescriptionID"]]|>]
 ];
 
-rapidityPhaseSpaceFactor[context_Association, IRCutPhaseSpaceFactor[_, momentum_]] :=
-  context["PhaseSpaceKernel"] /. IRCutMomentum -> momentum;
+rapidityPhaseSpaceFactor[context_Association, (KeyValuePattern[{"PrescriptionID" -> _, "Factor" -> momentum_}]?(RecordQ["CutPhaseSpaceFactor"]))] :=
+  context["PhaseSpaceKernel"] /. CutMomentum -> momentum;
 
 rapidityMaterializedCutParticles[particles_List] := Replace[
   particles,
-  CutParticleIR[id_, particleData_Association] :>
-    CutParticleIR[id, KeyDrop[particleData, "PhaseSpaceFactors"]],
+  (KeyValuePattern[{"ParticleID" -> id_, "State" -> particleData_Association}]?(RecordQ["CutParticle"])) :>
+    <|"ParticleID" -> id, "State" -> KeyDrop[particleData, "PhaseSpaceFactors"]|>,
   {1}
 ];
 
@@ -180,12 +180,12 @@ calculationPhaseSpaceCloseAggregate[group_Association] := Module[
   combine=Length[members]>1;
   ids=Lookup[members,"ID"];
   provenance=Join[group["Provenance"],<|"RealizationKey"->If[!combine,
-    members[[1]]["RealizationKey"],{"Aggregate",Lookup[members,"RealizationKey"]}]|>];
-  expression=If[!combine,members[[1]]["Expression"],
+    ObjectPart[members, 1]["RealizationKey"],{"Aggregate",Lookup[members,"RealizationKey"]}]|>];
+  expression=If[!combine,ObjectPart[members, 1]["Expression"],
     calculationPhaseSpaceAggregateExpression[Lookup[members,"Expression"]]];
   If[FailureQ[expression],Return[expression]];
   data=Join[group["Fixed"],<|"Expression"->expression,"Provenance"->provenance|>];
-  OnShellPhaseSpaceIR[If[!combine,First[ids],{"OnShellAggregate",ids}],data]
+  OnShellPhaseSpaceIR[If[!combine,FirstArgument[ids],{"OnShellAggregate",ids}],data]
 ];
 
 calculationPhaseSpaceCommonProvenance[records_List] := Module[
@@ -195,11 +195,11 @@ calculationPhaseSpaceCommonProvenance[records_List] := Module[
     keys,
     Function[key, SameQ @@ Lookup[records, key]]
   ];
-  AssociationThread[commonKeys, Lookup[First[records], commonKeys]]
+  AssociationThread[commonKeys, Lookup[FirstArgument[records], commonKeys]]
 ];
 
 calculationPhaseSpaceAggregateExpression[expressions_List] := Module[{sum, reduced},
-  sum = canonicalizeIR[IRSum[expressions]];
+  sum = canonicalizeIR[Inactive[Total][expressions]];
   reduced = ReduceAlgebraIR[sum];
   If[
     FailureQ[reduced],
@@ -242,7 +242,7 @@ calculationBuildOnShellPhaseSpaceIR[
       "SupportFactors" -> reduction["SupportFactors"],
       "ConstraintReduction" -> KeyDrop[reduction, "SupportFactors"],
       "MeasurementFactors" -> {data["MeasurementExpression"]},
-      "RapidityFactors" -> DeleteCases[data["RapidityFactors"], IRScalar[1]],
+      "RapidityFactors" -> DeleteCases[data["RapidityFactors"], 1],
       "Dimension" -> data["Dimension"],
       "Parameters" -> data["Parameters"],
       "ContributionMetadata" -> data["ContributionMetadata"],

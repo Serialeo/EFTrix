@@ -30,7 +30,7 @@ ClearAll[IntegralReductionValue,IntegralReductionRemainder,IntegralReductionMast
 
 IntegralReductionValue[expression_] := IntegralReductionValue[expression,<||>];
 IntegralReductionRemainder[integral_] := IntegralReductionRemainder[integral,<||>];
-IntegralReductionMasterCombination[combination_MasterIntegralCombination] :=
+IntegralReductionMasterCombination[combination_?(RecordQ["MasterIntegralCombination"])] :=
   IntegralReductionMasterCombination[combination,<||>];
 $integralReductionWorkPath={};
 $integralReductionContinueOutcomes=False;
@@ -50,15 +50,21 @@ integralUnresolvedWorkQ[key_] := AssociationQ[$integralUnresolvedWork] &&
 integralRecordUnresolvedWork[key_] := If[AssociationQ[$integralUnresolvedWork],
   AssociateTo[$integralUnresolvedWork,key->True];Null,Null];
 
-(* Existing representations own any nonstandard layout. A new module's local
-   representation inherits provenance from its caller and needs no accessor. *)
-integralReductionOrigin[data_Association] := Join[
-  KeyTake[data,{"Sources","AnalyticContext"}],
-  If[!KeyExistsQ[data,"Sources"] && KeyExistsQ[data,"SourceBinding"],
-    <|"Sources"->{data["SourceBinding"]}|>,<||>]];
-integralReductionOrigin[_[_,data_Association]] := integralReductionOrigin[data];
-integralReductionOrigin[IntegralReductionInput[_,origin_Association]] := origin;
+(* An integral carries its provenance in its own fields, an identified
+   record in its data field. A new module's local representation inherits
+   provenance from its caller and needs no accessor. *)
+integralReductionOrigin[value_Association] := Which[
+  RecordQ["IntegralReductionInput"][value],value["Origin"],
+  Length[Replace[recordFieldsOf[value],None->{}]]===2 && AssociationQ[ObjectPart[value,2]],
+    integralReductionOrigin[ObjectPart[value,2]],
+  True,Join[KeyTake[value,{"Sources","AnalyticContext"}],
+    If[!KeyExistsQ[value,"Sources"] && KeyExistsQ[value,"SourceBinding"],
+      <|"Sources"->{value["SourceBinding"]}|>,<||>]]];
 integralReductionOrigin[_] := <||>;
+
+(* Plain data, as opposed to an identified record, is an integral. *)
+ClearAll[integralPlainQ];
+integralPlainQ[value_] := AssociationQ[value] && recordForm[value]===Association;
 
 integralReductionAddContext[origin_Association,additions_Association] := Module[{context},
   If[additions===<||>,Return[origin]];
@@ -75,35 +81,36 @@ integralReductionRemainderOrigin[IntegralReductionRemainder[input_,additions_Ass
 ];
 (* With continued outcomes (the family stage), a proved transformation
    returned by preparation is admitted again as the source's next integral. *)
-integralReductionSelectRemainder[remainder:IntegralReductionRemainder[input_,_Association],target_Symbol,
+integralReductionSelectRemainder[remainder:IntegralReductionRemainder[input_,_Association],
     context_Association,origin_Association] := Module[{updated},
   updated=integralReductionRemainderOrigin[remainder,origin];
-  integralAdmitSource[IntegralReductionInput[input,updated],context,target]
+  integralAdmitSource[<|"Input"->input,"Origin"->updated|>,context]
 ];
 
 (* A module's value, master combination or remainder is the outcome of its
    source. With continued outcomes a remainder is handed back to the
    collection controller as the source's next prepared operation, so all
    sources can reach a shared operation before it is executed. *)
-integralReductionFinish[result_,target_Symbol,context_Association,origin_Association,name_String] :=
+integralReductionFinish[result_,context_Association,origin_Association,name_String] :=
  Module[{updated},
   If[FailureQ[result],Return[result]];
   If[result===$Failed || result===$Aborted,
     Return[Failure["IntegralReductionEvaluationFailed",<|"Method"->name,"Cause"->result|>]]];
   If[TrueQ[$integralReductionContinueOutcomes] && MatchQ[result,IntegralReductionRemainder[_,_Association]],
     updated=integralReductionRemainderOrigin[result,origin];
-    Return[integralCollectionContinue[result[[1]],target,context,updated]]];
+    Return[integralCollectionContinue[result[[1]],context,updated]]];
   integralReductionOutcome[result,origin,name]
 ];
 
-integralPipelineApply[integralExecuteReduction,work:IntegralReductionWork[name_String,prepared_,origin_Association],
-    {target_Symbol},context_Association] := Module[{definition=$integralReductionModules[name],result,
-      state=IntegralReductionCall[work,target]},
+integralPipelineApply[integralExecuteReduction,work_?(RecordQ["IntegralReductionWork"]),{},context_Association] :=
+ Module[{name=work["Method"],definition,result,state=IntegralReductionCall[work]},
+  definition=$integralReductionModules[name];
   If[AnyTrue[$integralReductionWorkPath,SameQ[#,state]&],
     Return[Failure["IntegralReductionCycle",<|"Stage"->"Evaluation","Method"->name|>]]];
   Block[{$integralReductionWorkPath=Append[$integralReductionWorkPath,state]},
-  result=If[KeyExistsQ[definition,"PreparedRule"],integralEvaluateReductionRule[prepared],definition["Evaluate"][prepared]];
-  integralReductionFinish[result,target,context,origin,name]
+  result=If[KeyExistsQ[definition,"PreparedRule"],integralEvaluateReductionRule[work["Prepared"]],
+    definition["Evaluate"][work["Prepared"]]];
+  integralReductionFinish[result,context,work["Origin"],name]
   ]
 ];
 
@@ -115,17 +122,17 @@ ClearAll[integralReductionOutcome,integralReductionOutcomePlan,
   integralEmitReductionOutcome];
 
 integralReductionOutcome[IntegralReductionValue[expression_,additions_Association],origin_Association,name_String] :=
-  IntegralReductionOutcome[name,Join[KeyTake[integralReductionAddContext[origin,additions],
-    {"Sources","AnalyticContext"}],<|"Kind"->"Value","Expression"->expression|>]];
+  <|"Method"->name,"Outcome"->Join[KeyTake[integralReductionAddContext[origin,additions],
+    {"Sources","AnalyticContext"}],<|"Kind"->"Value","Expression"->expression|>]|>;
 integralReductionOutcome[result_IntegralReductionRemainder,origin_Association,name_] := Module[{updated},
   updated=integralReductionRemainderOrigin[result,origin];
-  IntegralReductionOutcome[name,Join[updated,<|"Kind"->"Remainder","Integral"->result[[1]]|>]]
+  <|"Method"->name,"Outcome"->Join[updated,<|"Kind"->"Remainder","Integral"->result[[1]]|>]|>
 ];
 
-integralReductionOutcome[IntegralReductionMasterCombination[combination_MasterIntegralCombination,
+integralReductionOutcome[IntegralReductionMasterCombination[combination_?(RecordQ["MasterIntegralCombination"]),
     additions_Association],origin_Association,name_] := Module[{updated},
   updated=integralReductionAddContext[origin,additions];
-  IntegralReductionOutcome[name,Join[updated,<|"Kind"->"MasterCombination","Combination"->combination|>]]
+  <|"Method"->name,"Outcome"->Join[updated,<|"Kind"->"MasterCombination","Combination"->combination|>]|>
 ];
 
 (* Preparation may itself return a proved transformation. Emitting that
@@ -141,7 +148,7 @@ integralPipelineApply[integralEmitReductionOutcome,
 (* 02 has already delivered complete mathematical integrals. Scheduling adds
    source identity alongside the mathematical data; it does not reinterpret it. *)
 ClearAll[integralTaskInput];
-integralTaskInput[task_MathematicalIntegral,binding_Association] :=
-  Join[KeyDrop[task[[2]],"Origin"],<|"SourceBinding"->binding|>];
-integralReductionStructure[input_Association] := <|
+integralTaskInput[task_?(RecordQ["MathematicalIntegral"]),binding_Association] :=
+  Join[KeyDrop[task["Integral"],"Origin"],<|"SourceBinding"->binding|>];
+integralReductionStructure[input_Association] /; recordForm[input]===Association := <|
   "CoordinateRoles"->If[input["Integration"]["Variables"]==={},{},{"VectorIntegration"}]|>;

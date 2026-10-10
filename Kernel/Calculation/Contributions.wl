@@ -27,18 +27,18 @@ contributionMetadata[
    assigned the leg of its vertex that carries the endpoint's field. *)
 ClearAll[cutParticleDescriptors,forwardGraphGeometry];
 
-cutParticleDescriptors[cut_CutGraphIR] := contributionParticleContent[cut[[2,"CutParticles"]]];
+cutParticleDescriptors[cut_?(RecordQ["CutGraph"])] := contributionParticleContent[ObjectPart[cut, 2, "CutParticles"]];
 
-forwardGraphGeometry[forward_ForwardGraphIR] := Module[
-  {data=forward[[2]],vertices,endpoints,legPositions=<||>,edges},
+forwardGraphGeometry[forward_?(RecordQ["ForwardGraph"])] := Module[
+  {data=ObjectPart[forward, 2],vertices,endpoints,legPositions=<||>,edges},
   vertices=Map[Function[vertex,
-    vertex /. GraphVertexIR[id_,vertexData_Association]:><|
+    vertex /. (KeyValuePattern[{"VertexID" -> id_, "Properties" -> vertexData_Association}]?(RecordQ["GraphVertex"])):><|
       "VertexNumber"->id,
       "Kind"->vertexData["Kind"],
       "ContourBranch"->vertexData["ContourBranch"],
-      "Fields"->(First/@vertexData["Fields"])|>],data["Vertices"]];
+      "Fields"->(FirstArgument/@vertexData["Fields"])|>],data["Vertices"]];
   endpoints=Flatten[Map[Function[edge,
-    edge /. GraphEdgeIR[id_,edgeData_Association]:>{
+    edge /. (KeyValuePattern[{"EdgeID" -> id_, "Properties" -> edgeData_Association}]?(RecordQ["GraphEdge"])):>{
       <|"Key"->{id,"Source"},"Vertex"->edgeData["Source"],"Field"->edgeData["Orientation"]["SourceField"]|>,
       <|"Key"->{id,"Target"},"Vertex"->edgeData["Target"],"Field"->edgeData["Orientation"]["TargetField"]|>}],
     data["Edges"]],1];
@@ -46,12 +46,12 @@ forwardGraphGeometry[forward_ForwardGraphIR] := Module[
     {fields=vertex["Fields"],remaining,position},
     remaining=Range[Length[fields]];
     Do[
-      position=SelectFirst[remaining,SameQ[fields[[#1]],endpoint["Field"]]&,Missing[]];
+      position=SelectFirst[remaining,SameQ[ObjectPart[fields, #1],endpoint["Field"]]&,Missing[]];
       AssociateTo[legPositions,endpoint["Key"]->position];
       remaining=DeleteCases[remaining,position,{1},1],
       {endpoint,Select[endpoints,SameQ[#1["Vertex"],vertex["VertexNumber"]]&]}]]],vertices];
   edges=Map[Function[edge,
-    edge /. GraphEdgeIR[id_,edgeData_Association]:><|
+    edge /. (KeyValuePattern[{"EdgeID" -> id_, "Properties" -> edgeData_Association}]?(RecordQ["GraphEdge"])):><|
       "EdgeNumber"->id,"SourceVertex"->edgeData["Source"],"SourceLeg"->legPositions[{id,"Source"}],
       "TargetVertex"->edgeData["Target"],"TargetLeg"->legPositions[{id,"Target"}],
       "Field"->edgeData["Field"]|>],data["Edges"]];
@@ -78,11 +78,11 @@ contributionDeclarationSameQ[a_, b_] := Which[
       And @@ MapThread[contributionDeclarationSameQ, {Values[a], Values[b]}],
   Head[a] =!= Head[b] || AtomQ[a] || AtomQ[b] || Length[a] =!= Length[b], False,
   True,
-    And @@ MapThread[contributionDeclarationSameQ, {List @@ a, List @@ b}]
+    And @@ MapThread[contributionDeclarationSameQ, {ExpressionArguments[a], ExpressionArguments[b]}]
 ];
 
 contributionParticleContent[particles_List] := Module[{content},
-  content = (KeyTake[#[[2]], {"Field", "Mode", "Sector"}] &) /@ particles;
+  content = (KeyTake[ObjectPart[#, 2], {"Field", "Mode", "Sector"}] &) /@ particles;
   SortBy[content, ToString[#, InputForm] &]
 ];
 
@@ -99,12 +99,12 @@ contributionParticleMultisetDifference[current_List, reference_List] := Module[
   remaining
 ];
 
-contributionWholeCutData[CutGraphIR[id_, data_Association]] := Module[
+contributionWholeCutData[(KeyValuePattern[{"CutID" -> id_, "Selection" -> data_Association}]?(RecordQ["CutGraph"]))] := Module[
   {forward = data["ForwardGraph"]},
   <|"CutGraphID" -> id, "Context" -> KeyTake[data, {"CutSchemeID", "MomentumSpace"}],
     "ParticleContent" -> contributionParticleContent[data["CutParticles"]],
     "Structure" -> data["ContributionMetadata"],
-    "ConnectedComponentCount" -> forward[[2,"ConnectedComponentCount"]]|>
+    "ConnectedComponentCount" -> ObjectPart[forward, 2, "ConnectedComponentCount"]|>
 ];
 
 contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
@@ -124,16 +124,16 @@ contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
     #["ConnectedComponentCount"]] &) /@ born];
   If[Length[contexts] =!= 1 || Length[signatures] =!= 1,
     Return[Failure["AmbiguousBornCutReference", <||>], Module]];
-  {bornMultiplicity, bornLoops} = Take[First[signatures], 2];
-  bornComponents = Last[First[signatures]];
+  {bornMultiplicity, bornLoops} = Take[FirstArgument[signatures], 2];
+  bornComponents = Last[FirstArgument[signatures]];
   current = contributionWholeCutData /@ cuts;
   failure = SelectFirst[current, FailureQ, None];
   If[FailureQ[failure], Return[failure, Module]];
-  reference = <|"ParticleContent" -> First[particleContents],
+  reference = <|"ParticleContent" -> FirstArgument[particleContents],
     "CutParticleMultiplicity" -> bornMultiplicity, "ForwardGraphLoopOrder" -> bornLoops,
     "ConnectedComponentCount" -> bornComponents|>;
   classify[record_] := Module[{s = record["Structure"], additional, r, v, order},
-    If[record["Context"] =!= First[contexts],
+    If[record["Context"] =!= FirstArgument[contexts],
       Return[Failure["BornContributionContextMismatch", <|"CutGraphID" -> record["CutGraphID"]|>], Module]];
     additional = contributionParticleMultisetDifference[
       record["ParticleContent"], reference["ParticleContent"]];
@@ -159,9 +159,9 @@ contributionClassifyCuts[cuts_List, bornCuts_List] := Module[
   If[FailureQ[failure], failure, <|"BornReference" -> reference, "Contributions" -> current|>]
 ];
 
-ClassifyCutContributions[current_GraphGenerationResult, born_GraphGenerationResult] := Module[
+ClassifyCutContributions[current_?(RecordQ["GraphStage"]), born_?(RecordQ["GraphStage"])] := Module[
   {data, reference, b, r, classes,currentCuts,bornCuts},
-  data = current[[1]]; reference = born[[1]]; b = data["Problem"][[2]]; r = reference["Problem"][[2]];
+  data = current; reference = born; b = data; r = reference;
   If[!contributionDeclarationSameQ[
       KeyTake[data, {"Measurement", "CutStateKinematics", "CutScheme"}],
       KeyTake[reference, {"Measurement", "CutStateKinematics", "CutScheme"}]] ||
@@ -169,8 +169,8 @@ ClassifyCutContributions[current_GraphGenerationResult, born_GraphGenerationResu
         KeyTake[b, {"Model", "SourceContract"}],
         KeyTake[r, {"Model", "SourceContract"}]] ||
       !contributionDeclarationSameQ[
-        KeyDrop[b["CalculationSpecification"][[2]], {"RequestID", "LoopOrder", "PerturbativeOrder"}],
-        KeyDrop[r["CalculationSpecification"][[2]], {"RequestID", "LoopOrder", "PerturbativeOrder"}]],
+        KeyDrop[ObjectPart[b["CalculationSpecification"], 2], {"RequestID", "LoopOrder", "PerturbativeOrder"}],
+        KeyDrop[ObjectPart[r["CalculationSpecification"], 2], {"RequestID", "LoopOrder", "PerturbativeOrder"}]],
     Return[Failure["BornReferencePhysicalDeclarationMismatch", <||>]]];
   currentCuts=graphGenerationResolveCuts[current];
   bornCuts=graphGenerationResolveCuts[born];

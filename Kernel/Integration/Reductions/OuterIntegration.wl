@@ -4,10 +4,10 @@
    declared parameters, its assumptions and the conditions of its analytic
    context. The value is the meromorphic continuation from the convergence
    domain the integrations state; a part no form accepts stays an integral. *)
-ClearAll[OuterIntegration,outerIntegrationFacts,outerIntegrationPrepare,outerIntegrationEvaluate];
+ClearAll[outerIntegrationFacts,outerIntegrationPrepare,outerIntegrationEvaluate];
 
 DefineIntegralReduction["OuterIntegration",<|
-  "Input"->OuterIntegration,
+  "Input"->"OuterIntegration",
   "Prepare"->outerIntegrationPrepare,
   "Evaluate"->outerIntegrationEvaluate|>];
 
@@ -15,11 +15,11 @@ outerIntegrationFacts[integral_Association,context_Association] := integral["Ass
   And@@KeyValueMap[Element[#1,#2["Domain"]] && And@@Lookup[#2,"Assumptions",{}]&,integral["Parameters"]] &&
   And@@Lookup[context,"Conditions",{}];
 
-outerIntegrationPrepare[OuterIntegration[data_Association],_Association] := With[{integral=data["Integral"]},
+outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),_Association] := With[{integral=data["OuterIntegral"]},
   If[integral["Integration"]["Variables"]==={} && integral["Constraints"]==={} &&
       !FreeQ[integral["Expression"],ScalarIntegral[_,{{_,_}..},_,_]],data,None]];
 
-outerIntegrationEvaluate[data_Association] := Module[{integral=data["Integral"],result,continuation},
+outerIntegrationEvaluate[data_?(RecordQ["OuterIntegration"])] := Module[{integral=data["OuterIntegral"],result,continuation},
   result=outerIntegrateExpression[integral["Expression"],outerIntegrationFacts[integral,data["AnalyticContext"]]];
   If[result["Expression"]===integral["Expression"],Return[IntegralReductionRemainder[integral]]];
   continuation=<|"BranchConventions"->{<|"Definition"->"MeromorphicContinuationOfTheOuterIntegrals",

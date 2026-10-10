@@ -28,47 +28,33 @@ stageWriteFile[path_String,value_,format_String] := Module[
   If[FailureQ[cleaned],Failure["StageOutputCleanupFailed",<|"Cause"->cleaned,"Result"->result|>],result]
 ];
 
-(* Stage WXF files use only System mathematics. In memory a pending integral
-   is ScalarIntegral and a boundary value is BoundaryValuePower; on disk
+(* Stage WXF files hold ordinary records and System mathematics, like the
+   in-memory stages. In memory a pending integral is ScalarIntegral and a
+   boundary value is BoundaryValuePower; on disk
      ScalarIntegral[{x,...},{{a,b},...},f,<|"ConvergenceConditions"->c|>]
        = Inactive[Integrate][f,{x,a,b},...,Assumptions->c],
      BoundaryValuePower[b,p,s,w] = (b+I s w epsilon)^p,
    and the largest mathematical expression containing epsilon, outside every
    integral over it, is Inactive[Limit][...,epsilon->0,Direction->"FromAbove"].
-   Every EFTrix data object h[arguments] of the container structure is
-     <|"Head"->name,"Context"->context,"Arguments"->{arguments}|>.
-   Named special functions and objects inside mathematical expressions keep
-   their heads. Reading restores the in-memory
-   objects exactly; it does not check them. *)
+   Symbols of EFTrix contexts are written in the neutral data namespace
+   Data`; association keys take part in the renaming. Reading restores the
+   in-memory objects exactly; it does not check them. *)
 ClearAll[stageEpsilon,stageStandardForm,stageAssumptions,stageEncode,stageDecode,stageWrapLimits,stageBoundaryValue,
-  stageDataHeadQ,stageTagHeads,stageUntagHeads,stageTagQ];
+  stageSymbols];
 stageEpsilon=Symbol["EFTrix`Generated`boundaryEpsilon"];
 
-stageDataHeadQ[head_Symbol] := Context[head]=!="System`" &&
-  !MemberQ[{KampeDeFeriet,GammaNormalizedMeijerG,VectorDelta},head];
-stageDataHeadQ[_] := False;
+stageSymbols[value_,from_String,to_String] := value/.{
+  a_Association :> With[{data=Association[stageSymbols[#,from,to]&/@Normal[a]]},data/;True],
+  symbol_Symbol/;StringStartsQ[Context[symbol],from] :>
+    With[{name=Symbol[to<>StringDrop[Context[symbol]<>SymbolName[symbol],StringLength[from]]]},name/;True]
+};
 
-(* Only the container structure is encoded: an association inside arithmetic
-   would be threaded over, so data heads within mathematical expressions keep
-   their heads. *)
-stageTagHeads[value_] := Which[
-  stageDataHeadQ[Head[value]],<|"Head"->SymbolName[Head[value]],"Context"->Context@@{Head[value]},
-    "Arguments"->(stageTagHeads/@List@@value)|>,
-  MatchQ[Head[value],List|Association|Rule|RuleDelayed],stageTagHeads/@value,
-  True,value];
-
-stageTagQ[node_] := With[{value=node},AssociationQ[value] && Keys[value]==={"Head","Context","Arguments"}];
-stageUntagHeads[value_] := value/.node:(_Association|Association[___])/;stageTagQ[node] :>
-  With[{data=node},With[{result=Symbol[data["Context"]<>data["Head"]]@@stageUntagHeads[data["Arguments"]]},
-    result/;True]];
-
-(* From the root, containers (lists, associations, rules and EFTrix data
-   heads) are entered; the first mathematical node that contains epsilon is
-   the largest such expression and is wrapped. *)
+(* From the root, containers (lists, records and rules) are entered; the
+   first mathematical node that contains epsilon is the largest such
+   expression and is wrapped. *)
 stageWrapLimits[value_] := Which[
   FreeQ[value,stageEpsilon],value,
-  MatchQ[Head[value],List|Association|Rule|RuleDelayed] || stageDataHeadQ[Head[value]],
-    stageWrapLimits/@value,
+  MatchQ[Head[value],List|Association|Rule|RuleDelayed],stageWrapLimits/@value,
   True,Inactive[Limit][value,stageEpsilon->0,Direction->"FromAbove"]];
 
 (* Replacements inside an Association are not evaluated afterwards, so every
@@ -84,26 +70,26 @@ stageStandardForm[value_] := value/.{
 (* Recorded collection items hold their associations inactive. *)
 stageAssumptions[properties_Association] := KeyValueMap[Assumptions->#2&,KeyTake[properties,{"ConvergenceConditions"}]];
 stageAssumptions[Inactive[Association][rules___]] := Cases[{rules},("ConvergenceConditions"->c_):>(Assumptions->c)];
-stageEncode[value_] := stageTagHeads[stageWrapLimits[stageStandardForm[value]]];
+stageEncode[value_] := stageSymbols[stageWrapLimits[stageStandardForm[value]],"EFTrix`","Data`"];
 
 (* The base is linear in epsilon; the sign is the sign of the numeric factor
    of the epsilon coefficient, the remaining positive factor is the width. *)
-stageBoundaryValue[sum_Plus,power_] := Module[{terms=List@@sum,linear,coefficient,factors},
+stageBoundaryValue[sum_Plus,power_] := Module[{terms=ExpressionArguments[sum],linear,coefficient,factors},
   linear=Select[terms,!FreeQ[#,stageEpsilon]&];
-  coefficient=Together[First[linear]/(I stageEpsilon)];
+  coefficient=Together[FirstArgument[linear]/(I stageEpsilon)];
   factors=FactorTermsList[coefficient];
-  BoundaryValuePower[Total[Complement[terms,linear]],power,Sign[First[factors]],
-    Abs[First[factors]] Times@@Rest[factors]]
+  BoundaryValuePower[Total[Complement[terms,linear]],power,Sign[FirstArgument[factors]],
+    Abs[FirstArgument[factors]] Times@@Rest[factors]]
 ];
 
 stageDecode[value_] := With[{epsilon=stageEpsilon},Module[{linearQ,decoded},
-  linearQ[sum_] := Head[sum]===Plus && With[{linear=Select[List@@sum,!FreeQ[#,epsilon]&]},
-    Length[linear]===1 && FreeQ[First[linear]/epsilon,epsilon]];
-  decoded=stageUntagHeads[value]/.Inactive[Limit][body_,epsilon->0,Direction->"FromAbove"]:>With[{result=body/.{
+  linearQ[sum_] := Head[sum]===Plus && With[{linear=Select[ExpressionArguments[sum],!FreeQ[#,epsilon]&]},
+    Length[linear]===1 && FreeQ[FirstArgument[linear]/epsilon,epsilon]];
+  decoded=stageSymbols[value,"Data`","EFTrix`"]/.Inactive[Limit][body_,epsilon->0,Direction->"FromAbove"]:>With[{result=body/.{
       Power[base_,power_]/;linearQ[base]:>With[{boundary=stageBoundaryValue[base,power]},boundary/;True],
       sum_Plus/;linearQ[sum]:>With[{boundary=stageBoundaryValue[sum,1]},boundary/;True]}},result/;True];
   decoded//.Inactive[Integrate][body_,iterators:(_List|_Element)..,options___Rule]:>
-    With[{result=ScalarIntegral[First/@{iterators},
+    With[{result=ScalarIntegral[FirstArgument/@{iterators},
         Replace[{iterators},{{_,a_,b_}:>{a,b},Element[_,d_]:>d},{1}],body,
         If[{options}==={},<||>,<|"ConvergenceConditions"->(Assumptions/.{options})|>]]},result/;True]
 ]];
@@ -119,21 +105,21 @@ stageReadResult[path_String,tag_String] := Module[{result},
 ];
 
 (* Graph-stage handoff *)
-(* Explicit graph-stage data handoff; shared file mechanics live in StageResults. *)
+(* The graph stage declares the algebra spaces of its model. *)
 ClearAll[WriteGraphGenerationResult,ReadGraphGenerationResult];
-WriteGraphGenerationResult[path_String,result_GraphGenerationResult] :=
-  stageWriteResult[path,result];
-WriteGraphGenerationResult[___] := Failure["ExplicitPathAndGraphGenerationResultRequired",<||>];
-ReadGraphGenerationResult[path_String] :=
-  stageReadResult[path,"GraphGeneration"];
+WriteGraphGenerationResult[path_String,result_?(RecordQ["GraphStage"])] := stageWriteResult[path,result];
+WriteGraphGenerationResult[___] := Failure["ExplicitPathAndGraphStageRequired",<||>];
+ReadGraphGenerationResult[path_String] := With[{data=stageReadResult[path,"GraphGeneration"]},
+  If[!FailureQ[data],$algebraSpaceDeclarations=Join[$algebraSpaceDeclarations,data["SpaceDefinitions"]]];
+  data];
 ReadGraphGenerationResult[___] := Failure["ExplicitGraphGenerationPathRequired",<||>];
 
 (* Assembly-stage handoff *)
 (* Explicit paths only; no discovery, checkpoint state or stored answers. *)
 ClearAll[WriteBareIntegralAssemblyResult,ReadBareIntegralAssemblyResult];
-WriteBareIntegralAssemblyResult[path_String,result_BareIntegralAssemblyResult] :=
+WriteBareIntegralAssemblyResult[path_String,result_?(RecordQ["AssemblyStage"])] :=
   stageWriteResult[path,result];
-WriteBareIntegralAssemblyResult[___] := Failure["ExplicitPathAndBareIntegralAssemblyResultRequired",<||>];
+WriteBareIntegralAssemblyResult[___] := Failure["ExplicitPathAndAssemblyStageRequired",<||>];
 ReadBareIntegralAssemblyResult[path_String] :=
   stageReadResult[path,"BareIntegralAssembly"];
 ReadBareIntegralAssemblyResult[___] := Failure["ExplicitBareIntegralAssemblyPathRequired",<||>];
@@ -141,9 +127,9 @@ ReadBareIntegralAssemblyResult[___] := Failure["ExplicitBareIntegralAssemblyPath
 (* Family-stage handoff *)
 (* Explicit family-stage handoff; no discovery, cache lookup or reduction. *)
 ClearAll[WriteBareIntegralFamilyInventoryResult,ReadBareIntegralFamilyInventoryResult];
-WriteBareIntegralFamilyInventoryResult[path_String,result_BareIntegralFamilyInventoryResult] :=
+WriteBareIntegralFamilyInventoryResult[path_String,result_?(RecordQ["FamilyStage"])] :=
   stageWriteResult[path,result];
-WriteBareIntegralFamilyInventoryResult[___] := Failure["ExplicitPathAndBareIntegralFamilyInventoryResultRequired",<||>];
+WriteBareIntegralFamilyInventoryResult[___] := Failure["ExplicitPathAndFamilyStageRequired",<||>];
 ReadBareIntegralFamilyInventoryResult[path_String] :=
   stageReadResult[path,"BareIntegralFamilyInventory"];
 ReadBareIntegralFamilyInventoryResult[___] := Failure["ExplicitBareIntegralFamilyInventoryPathRequired",<||>];
@@ -151,9 +137,9 @@ ReadBareIntegralFamilyInventoryResult[___] := Failure["ExplicitBareIntegralFamil
 (* Reduction-stage handoff *)
 (* Explicit stage handoff, using the current source contract. *)
 ClearAll[WriteBareIntegralReductionResult,ReadBareIntegralReductionResult];
-WriteBareIntegralReductionResult[path_String,result_BareIntegralReductionResult] :=
+WriteBareIntegralReductionResult[path_String,result_?(RecordQ["ReductionStage"])] :=
   stageWriteResult[path,result];
-WriteBareIntegralReductionResult[___] := Failure["ExplicitPathAndBareIntegralReductionResultRequired",<||>];
+WriteBareIntegralReductionResult[___] := Failure["ExplicitPathAndReductionStageRequired",<||>];
 ReadBareIntegralReductionResult[path_String] :=
   stageReadResult[path,"BareIntegralReduction"];
 ReadBareIntegralReductionResult[___] := Failure["ExplicitBareIntegralReductionPathRequired",<||>];
@@ -161,9 +147,9 @@ ReadBareIntegralReductionResult[___] := Failure["ExplicitBareIntegralReductionPa
 (* Final outer-integral handoff *)
 (* Explicit final-stage delivery without evaluation or re-validation. *)
 ClearAll[WriteBareOuterIntegralResult,ReadBareOuterIntegralResult];
-WriteBareOuterIntegralResult[path_String,result_BareOuterIntegralResult] :=
+WriteBareOuterIntegralResult[path_String,result_?(RecordQ["OuterStage"])] :=
   stageWriteResult[path,result];
-WriteBareOuterIntegralResult[___] := Failure["ExplicitPathAndBareOuterIntegralResultRequired",<||>];
+WriteBareOuterIntegralResult[___] := Failure["ExplicitPathAndOuterStageRequired",<||>];
 ReadBareOuterIntegralResult[path_String] :=
   stageReadResult[path,"BareOuterIntegral"];
 ReadBareOuterIntegralResult[___] := Failure["ExplicitBareOuterIntegralPathRequired",<||>];
@@ -171,9 +157,9 @@ ReadBareOuterIntegralResult[___] := Failure["ExplicitBareOuterIntegralPathRequir
 (* Outer integration and ordered expansion handoff *)
 (* Explicit stage-06 delivery without evaluation or re-validation. *)
 ClearAll[WriteBareOrderedExpansionResult,ReadBareOrderedExpansionResult];
-WriteBareOrderedExpansionResult[path_String,result_BareOrderedExpansionResult] :=
+WriteBareOrderedExpansionResult[path_String,result_?(RecordQ["ExpansionStage"])] :=
   stageWriteResult[path,result];
-WriteBareOrderedExpansionResult[___] := Failure["ExplicitPathAndBareOrderedExpansionResultRequired",<||>];
+WriteBareOrderedExpansionResult[___] := Failure["ExplicitPathAndExpansionStageRequired",<||>];
 ReadBareOrderedExpansionResult[path_String] :=
   stageReadResult[path,"BareOrderedExpansion"];
 ReadBareOrderedExpansionResult[___] := Failure["ExplicitBareOrderedExpansionPathRequired",<||>];

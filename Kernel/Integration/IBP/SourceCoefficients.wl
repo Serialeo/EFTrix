@@ -5,9 +5,9 @@
 ClearAll[ibpRequiredMasters,ibpReducedSourceComponents,ibpSourceNetProjection,
   ibpFamilyForwardMap,ibpMergeFamilyReductions];
 
-ibpRequiredMasters[problem_IBPProblem,reduction_IBPReductionResult] := Module[{index,used},
+ibpRequiredMasters[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPReductionResult"])] := Module[{index,used},
   index=Association@Join[Thread[reduction[[2,"Masters"]]->reduction[[2,"Masters"]]],reduction[[2,"Results"]]];
-  used=DeleteDuplicates@Cases[Lookup[index,problem[[2,"Targets"]]],_FamilyIntegral,{0,Infinity}];
+  used=DeleteDuplicates@Cases[Lookup[index,problem[[2,"Targets"]]],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   Select[reduction[[2,"Masters"]],MemberQ[used,#]&]
 ];
 
@@ -40,31 +40,31 @@ ibpReducedSourceComponents[components_List,rules_List] := Module[
      removed; the remaining coefficients are kept as these exact sums. Bringing
      them to one fraction would multiply unrelated denominators and expand. *)
   Table[With[{value=ibpNonzeroIntegralMonomials[Collect[
-      Collect[Total[Lookup[group,"IntegralCombination"]],_FamilyIntegral,Together]/.rules,
-      _FamilyIntegral]]},
+      Collect[Total[Lookup[group,"IntegralCombination"]],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],Together]/.rules,
+      Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]]]},
     If[value===0,Nothing,Append[First[group],"IntegralCombination"->value]]],{group,groups}]
 ];
 
 
-ibpSourceNetProjection[projection_IntegralFamilyProjection,reductions_List] := Module[
+ibpSourceNetProjection[projection_?(RecordQ["IntegralFamilyProjection"]),reductions_List] := Module[
   {rules=Flatten[#[[2,"Results"]]&/@reductions,1],components,used,problems={},results={},problem,red,targets},
   components=ibpReducedSourceComponents[projection[[2,"Components"]],rules];
-  used=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination",{}],_FamilyIntegral,{0,Infinity}];
+  used=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination",{}],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   Do[
     problem=projection[[2,"Problems",i]];red=reductions[[i]];
-    targets=Select[used,#[[1]]===problem[[2,"Family"]]&];
+    targets=Select[used,#[[1,"Family"]]===problem[[2,"Family"]]&];
     If[targets==={},Continue[]];
     (* Keep all already computed exact relations. Only the
        requested targets changed; the family, measure and prescriptions did not. *)
-    AppendTo[problems,IBPProblem[problem[[1]],Append[problem[[2]],"Targets"->targets]]];
+    AppendTo[problems,<|"ProblemID"->problem[[1]],"Specification"->Append[problem[[2]],"Targets"->targets]|>];
     AppendTo[results,red],
     {i,Length[reductions]}];
-  {IntegralFamilyProjection[projection[[1]],Join[projection[[2]],<|
-    "Components"->components,"Problems"->problems|>]],results}
+  {<|"ProjectionID"->projection[[1]],"Projection"->Join[projection[[2]],<|
+    "Components"->components,"Problems"->problems|>]|>,results}
 ];
 
 ibpFamilyForwardMap[expression_,member_Association,class_Association] := Module[{integrals,mapped,m=member["MappingToRepresentative"]},
-  integrals=DeleteDuplicates@Cases[expression,_FamilyIntegral,{0,Infinity}];
+  integrals=DeleteDuplicates@Cases[expression,Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   mapped=ibpFamilyMapIntegrals[integrals,member["Core"]["Family"],
     class["RepresentativeCore"]["Family"],m["PropagatorIndexMap"]];
   expression/.Join[Thread[integrals->mapped],m["LoopMomentumRules"],m["ExternalMomentumRules"]]
@@ -73,7 +73,7 @@ ibpFamilyForwardMap[expression_,member_Association,class_Association] := Module[
 (* Reuse compatible tables directly. When completed reductions chose different
    bases, row-reduce their ACTUAL exact linear relations once. Free columns are
    a common basis; this introduces no analytic values or backend guesses. *)
-ibpMergeFamilyReductions[problem_IBPProblem,records_List] := Module[
+ibpMergeFamilyReductions[problem_?(RecordQ["IBPProblem"]),records_List] := Module[
   {rules,masters,groups,index,expressions,integrals,rows,reduced,pivots,free,output},
   rules=DeleteDuplicates@Flatten[Lookup[records,"Results"],1];
   masters=DeleteDuplicates@Flatten[Lookup[records,"Masters"],1];
@@ -82,15 +82,15 @@ ibpMergeFamilyReductions[problem_IBPProblem,records_List] := Module[
       AllTrue[Select[rules,MemberQ[masters,First[#]]&],First[#]===Last[#]&],
     output=rules,
     expressions=DeleteCases[Together[First[#]-Last[#]]&/@rules,0];
-    integrals=Join[Complement[DeleteDuplicates@Cases[expressions,_FamilyIntegral,Infinity],masters],masters];
+    integrals=Join[Complement[DeleteDuplicates@Cases[expressions,Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],Infinity],masters],masters];
     rows=ibpDifferentialRows[expressions,integrals];If[FailureQ[rows],Return[rows]];
     reduced=DeleteCases[RowReduce[rows],row_List /; AllTrue[row,#===0&]];
     pivots=(First@FirstPosition[#,_?(#=!=0&),None,{1},Heads->False]&)/@reduced;
     free=Complement[Range[Length[integrals]],pivots];masters=integrals[[free]];
     output=MapThread[#1->Together[-#2[[free]].masters]&,{integrals[[pivots]],reduced}]];
   index=Association@Join[Thread[masters->masters],output];
-  IBPReductionResult[{problem[[1]],"SharedRelations"},<|
-    "Results"->Normal[index],"Masters"->masters|>]
+  <|"ReductionID"->{problem[[1]],"SharedRelations"},"Reduction"-><|
+    "Results"->Normal[index],"Masters"->masters|>|>
 ];
 
 ClearAll[ibpCommonFamilyInvariants];
@@ -109,9 +109,9 @@ ibpCommonFamilyInvariants[projections_List] := Module[
     (* ReplaceAll acts on association values; invariant dimensions use the
        invariant symbols as keys and therefore require an explicit key map. *)
     result[[2, "Problems"]] = Map[Function[problem,
-      IBPProblem[problem[[1]], Append[problem[[2]],
+      <|"ProblemID"->problem[[1]],"Specification"->Append[problem[[2]],
         "KinematicInvariantDimensions" -> Association[
-          Normal[problem[[2, "KinematicInvariantDimensions"]]] /. rules]]]
+          Normal[problem[[2, "KinematicInvariantDimensions"]]] /. rules]]|>
     ], result[[2, "Problems"]]];
     result
   ]], {projections, substitutions}];

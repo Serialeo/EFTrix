@@ -2,7 +2,7 @@
    declared physical notation and common geometry are printed once. *)
 ClearAll[assemblyReportTask,assemblyReportEdge,assemblyReportRegionChain,assemblyReportRegionOutcome,assemblyReportRegions,
   assemblyReportHTML,WriteBareIntegralAssemblyReport];
-assemblyReportTask[task_MathematicalIntegral,number_Integer] := Block[
+assemblyReportTask[task_?(RecordQ["MathematicalIntegral"]),number_Integer] := Block[
   {$reportLocalNames=<||>,$reportLocalCounts=<||>},Module[
   {data=task[[2]],integration,variables,rows,formula,expression,measures,domains,name,n,extras,definitions={},rhs,exponentials},
   integration=data["Integration"];variables=integration["Variables"];
@@ -68,12 +68,12 @@ assemblyReportRegions[regions_List,declarations_Association,edgeIndex_Associatio
     {assemblyReportRegionChain[#["Chain"],declarations,edgeIndex],assemblyReportRegionOutcome[#,edgeIndex],
       ToString[#["Count"]]}&/@SortBy[regions,{Length[#["Chain"]]&,#["Chain"]&,#["Outcome"]&}]]<>"</details>"];
 
-assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewReport_:None] := Catch[Block[
+assemblyReportHTML[result_?(RecordQ["AssemblyStage"]),inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
   {data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,cutEdges,classification,
    cutRows,navigation,fields,vertexNumbers,regions},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Generated diagrams"->inputReport|>];
-  data=result[[1]];tasks=data["IntegralTasks"];declarations=data["Presentation"];
+  data=result;tasks=data["IntegralTasks"];declarations=data["Presentation"];
   reportInitialize[declarations];source=reportSource[declarations];
   diagrams=AssociationThread[Lookup[data["Diagrams"],"DiagramNumber",{}],Lookup[data["Diagrams"],"Topology",{}]];
   sections=StringJoin[Map[Function[c,
@@ -123,7 +123,7 @@ assemblyReportHTML[result_BareIntegralAssemblyResult,inputReport_:None,overviewR
     "ProgressiveMath"->True]
 ]],reportTag];
 Options[WriteBareIntegralAssemblyReport]={"InputReport"->None,"OverviewReport"->None};
-WriteBareIntegralAssemblyReport[path_String,result_BareIntegralAssemblyResult,OptionsPattern[]] := Module[{html},
+WriteBareIntegralAssemblyReport[path_String,result_?(RecordQ["AssemblyStage"]),OptionsPattern[]] := Module[{html},
   html=assemblyReportHTML[result,OptionValue["InputReport"],OptionValue["OverviewReport"]];
   If[FailureQ[html],html,stageWriteFile[path,html,"Text"]]
 ];

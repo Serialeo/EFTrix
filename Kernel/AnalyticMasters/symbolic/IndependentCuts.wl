@@ -42,7 +42,7 @@ ibpIndependentCutShape[data_Association] := Module[{cut,energy,physical,loops=da
     {i,physical},{j,Length[loops]}]]===2
 ];
 
-ibpIndependentCutChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpIndependentCutChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],loops,external,energy,cut,physical,measurement,powers,matrix,
    k,replacements,propagators,linear,scalar,dot,vectorScale,constant,directions,
    active,factors,tilted,detector,conjugate,n,nbar,w,zeta,W,M,originalM,lambda,

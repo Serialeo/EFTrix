@@ -13,21 +13,21 @@ ClearAll[reductionReportHTML,reductionReportRemainder,reductionReportIndices,
   reductionReportOuterQ,reductionReportPendingCollections,reductionReportOutcomeClass,
   WriteBareIntegralReductionReport];
 
-reductionReportPayload[outcome_IntegralReductionOutcome] :=
+reductionReportPayload[outcome_?(RecordQ["IntegralReductionOutcome"])] :=
   outcome[[2,If[outcome[[2,"Kind"]]==="MasterCombination","Combination","Integral"]]];
 
 (* The integrations still to be performed: the largest scalar binder and the
    number of momentum integrals. A master combination counts its parameter
    integral and the outer momenta that follow the master evaluation. *)
-reductionReportDimensions[outcome_IntegralReductionOutcome] := Module[
+reductionReportDimensions[outcome_?(RecordQ["IntegralReductionOutcome"])] := Module[
   {payload,scalar,momenta},
   If[outcome[[2,"Kind"]]==="Value",Return[""]];
   payload=reductionReportPayload[outcome];
   Which[
-    AssociationQ[payload],
+    integralPlainQ[payload],
       scalar=Cases[payload["Expression"],ScalarIntegral[v_List,_,_,_]:>Length[v],{0,Infinity}];
       momenta=Length[payload["Integration"]["Variables"]],
-    MatchQ[payload,_MasterIntegralCombination] && KeyExistsQ[payload[[2]],"Projection"],
+    MatchQ[payload,_?(RecordQ["MasterIntegralCombination"])] && KeyExistsQ[payload[[2]],"Projection"],
       scalar=Length[#["Variables"]]&/@DeleteCases[
         Lookup[payload[[2,"Projection",2,"Components"]],"ParameterIntegral"],None];
       momenta=Length[payload[[2,"SourceIntegrationData"]]["Integration"]["Variables"]],
@@ -38,20 +38,20 @@ reductionReportDimensions[outcome_IntegralReductionOutcome] := Module[
 
 (* A remaining IBP representation whose master evaluation is incomplete:
    {unevaluated masters, all masters} of its reductions. *)
-reductionReportUnevaluatedMasters[outcome_IntegralReductionOutcome] := Module[{payload},
+reductionReportUnevaluatedMasters[outcome_?(RecordQ["IntegralReductionOutcome"])] := Module[{payload},
   If[outcome[[2,"Kind"]]=!="Remainder",Return[None]];
   payload=reductionReportPayload[outcome];
-  If[!MatchQ[payload,_MasterIntegralCombination],None,
-    {Total[Length[#[[2,"RemainingMasters"]]]&/@Cases[payload[[2,"MasterResults"]],_MasterEvaluationRemainder]],
+  If[!MatchQ[payload,_?(RecordQ["MasterIntegralCombination"])],None,
+    {Total[Length[#[[2,"RemainingMasters"]]]&/@Cases[payload[[2,"MasterResults"]],_?(RecordQ["MasterEvaluationRemainder"])]],
       Total[Length[#[[2,"Masters"]]]&/@payload[[2,"Reductions"]]]}]];
 
 (* A source integral whose masters are evaluated carries their analytic
    domain; only its outer integrations remain. *)
-reductionReportOuterQ[outcome_IntegralReductionOutcome] :=
-  outcome[[2,"Kind"]]==="Remainder" && AssociationQ[reductionReportPayload[outcome]] &&
+reductionReportOuterQ[outcome_?(RecordQ["IntegralReductionOutcome"])] :=
+  outcome[[2,"Kind"]]==="Remainder" && integralPlainQ[reductionReportPayload[outcome]] &&
     KeyExistsQ[reductionReportPayload[outcome],"AnalyticDomain"];
 
-reductionReportOutcomeClass[outcome_IntegralReductionOutcome] := Which[
+reductionReportOutcomeClass[outcome_?(RecordQ["IntegralReductionOutcome"])] := Which[
   outcome[[2,"Kind"]]==="Value","Values",
   outcome[[2,"Kind"]]==="MasterCombination","Combinations",
   reductionReportUnevaluatedMasters[outcome]=!=None,"Masters",
@@ -80,7 +80,7 @@ reductionReportIntegralLabel[numbers_List] :=
 
 (* These are coordinate representations, with measure normalizations already
    in their densities. Local coordinate names do not declare physical input. *)
-reductionReportRemainder[input_Association] := Block[{$reportLocalNames=<||>,$reportLocalCounts=<||>},Module[
+reductionReportRemainder[input_Association] /; integralPlainQ[input] := Block[{$reportLocalNames=<||>,$reportLocalCounts=<||>},Module[
   {variables=input["Integration"]["Variables"],expression=input["Expression"],name,i=0},
   Do[i++;name="\\ell_{"<>ToString[i]<>"}";
     AssociateTo[$reportLocalNames,reportKey[v["Variable"]]->name],{v,variables}];
@@ -93,10 +93,10 @@ reductionReportRemainder[input_Association] := Block[{$reportLocalNames=<||>,$re
    The report names their coefficients and source functionals without
    expanding them; their complete expressions and argument bindings remain
    in the companion data. *)
-reductionReportIBPData[input_MasterIntegralCombination] := Module[
+reductionReportIBPData[input_?(RecordQ["MasterIntegralCombination"])] := Module[
   {projection=input[[2,"Projection",2]],components,masters,problems},
   components=projection["Components"];
-  masters=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination"],_FamilyIntegral,{0,Infinity}];
+  masters=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination"],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   problems=Association[(#[[2,"Family"]]->#[[2]])&/@projection["Problems"]];
   <|"Components"->components,"Masters"->masters,"Problems"->problems,
     "OuterRules"->projection["ExternalKinematics"]|>
@@ -118,7 +118,7 @@ reductionReportCatalog[data_Association] := Module[
    sourceFamilies,info,problemData,powers,sourceData,sourceProblem,sourceIndex,
    familyNumber,masterNumber,masterMap,integralMap,mappedTargets,familyMaps,masterCatalog=Lookup[data,"MasterCatalog",None]},
   Do[If[!MemberQ[{"MasterCombination","Remainder"},outcomes[[i,2,"Kind"]]] ||
-      !MatchQ[reductionReportPayload[outcomes[[i]]],_MasterIntegralCombination] ||
+      !MatchQ[reductionReportPayload[outcomes[[i]]],_?(RecordQ["MasterIntegralCombination"])] ||
       !KeyExistsQ[reductionReportPayload[outcomes[[i]]][[2]],"Projection"],Continue[]];
     AssociateTo[sources,i->reductionReportIBPData[reductionReportPayload[outcomes[[i]]]]],
     {i,Length[outcomes]}];
@@ -151,19 +151,19 @@ reductionReportCatalog[data_Association] := Module[
     (* An incomplete current stage has no shared catalog: retain one family per source problem. *)
     Do[sourceData=sources[i];sourceFamilies=<||>;familyMaps=<||>;
       Do[problemData=problem;
-        If[!AnyTrue[sourceData["Masters"],#[[1]]===problemData["Family"]&],Continue[]];
+        If[!AnyTrue[sourceData["Masters"],#[[1,"Family"]]===problemData["Family"]&],Continue[]];
         familyNumber=Length[families]+1;info=Append[reductionReportFamilyData[problemData],"Family"->familyNumber];
         AppendTo[kinematics,Append[info,"Kinematics"->familyNumber]];
         AppendTo[families,Append[info,"Kinematics"->familyNumber]];
         masterNumber=0;masterMap=<||>;Do[masterNumber++;powers=ibpIntegralEffectivePowers[master,problemData];
           AppendTo[masters,<|"Family"->familyNumber,"Powers"->powers,
             "Name"->{familyNumber,masterNumber},"SourceFamily"->info|>],
-          {master,Select[sourceData["Masters"],#[[1]]===problemData["Family"]&]}];
-        masterMap=AssociationThread[Select[sourceData["Masters"],#[[1]]===problemData["Family"]&],
-          Range[Length[masters]-Length[Select[sourceData["Masters"],#[[1]]===problemData["Family"]&]]+1,Length[masters]]];
+          {master,Select[sourceData["Masters"],#[[1,"Family"]]===problemData["Family"]&]}];
+        masterMap=AssociationThread[Select[sourceData["Masters"],#[[1,"Family"]]===problemData["Family"]&],
+          Range[Length[masters]-Length[Select[sourceData["Masters"],#[[1,"Family"]]===problemData["Family"]&]]+1,Length[masters]]];
         AssociateTo[familyMaps,problemData["Family"]->masterMap];
         AssociateTo[sourceFamilies,problemData["Family"]->info],{problem,Values[sourceData["Problems"]]}];
-      integralMap=<||>;Do[AssociateTo[integralMap,master->familyMaps[master[[1]]][master]],
+      integralMap=<||>;Do[AssociateTo[integralMap,master->familyMaps[master[[1,"Family"]]][master]],
         {master,sourceData["Masters"]}];
       AssociateTo[sources,i->Join[sourceData,<|"Families"->sourceFamilies,"IntegralMap"->integralMap|>]],
       {i,Keys[sources]}]];
@@ -185,7 +185,7 @@ reportTeX[reductionReportCoefficient[name_List]] :=
 reportTeX[reductionReportFunctional[scope_List,polynomial_]] :=
   "\\mathcal L_{"<>StringRiffle[ToString/@scope,","]<>"}\\!\\left["<>
     reportTeX[polynomial]<>"\\right]";
-reductionReportCombination[input_MasterIntegralCombination,data_Association,numbers_List] := Module[
+reductionReportCombination[input_?(RecordQ["MasterIntegralCombination"]),data_Association,numbers_List] := Module[
   {parameters,components},
   parameters=DeleteDuplicates@Flatten[Lookup[Values[data["Problems"]],"Parameters"],1];
   components=MapIndexed[Function[{component,position},Module[
@@ -282,17 +282,17 @@ reductionReportMasterLinks[data_Association] := "<p>Masters: "<>StringRiffle[
   ("<a href='#"<>reductionReportMasterAnchor[#]<>"'>"<>reportMath[reductionReportMasterName[#]]<>"</a>")&/@DeleteDuplicates[data["Names"]],", "]<>".</p>";
 
 reductionReportRemainder[_] := Throw[Failure["UnsupportedRemainingIntegralNotation",<||>],reportTag];
-reductionReportRemainder[MasterIntegralCombination[_,data_Association]] /; KeyExistsQ[data,"Expression"] :=
+reductionReportRemainder[(KeyValuePattern[{"Combination"->data_Association}]?(RecordQ["MasterIntegralCombination"]))] /; KeyExistsQ[data,"Expression"] :=
   reportBoundedTeX[data["Expression"]];
 
-reductionReportHTML[result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_BareOrderedExpansionResult),title_String,
+reductionReportHTML[result:(_?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage"])|_?(RecordQ["ExpansionStage"])),title_String,
     inputReport_,overviewReport_,coefficientFile_String,lead_String:""] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},Module[
   {data,declarations,index,outcomes,rows,sections,numbers,resultLabel,links,navigation,
    pending,catalog,definitions,combination,coefficients=<||>,classes,counts,labels,activeClasses,
    summary,showDimensions,pendingNumbers,zeroNumbers},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Input integrals"->inputReport|>];
-  data=result[[1]];declarations=data["Presentation"];outcomes=data["Outcomes"];
+  data=result;declarations=data["Presentation"];outcomes=data["Outcomes"];
   classes=reductionReportOutcomeClass/@outcomes;counts=Counts[classes];
   labels=<|"Values"->"Available analytic values","Combinations"->"IBP master combinations",
     "Remainders"->"Unresolved source integrals","Masters"->"Unevaluated masters",
@@ -369,7 +369,7 @@ reductionReportHTML[result:(_BareIntegralReductionResult|_BareOuterIntegralResul
 ]],reportTag];
 
 Options[WriteBareIntegralReductionReport]={"Title"->"Integral reduction","InputReport"->None,"OverviewReport"->None};
-WriteBareIntegralReductionReport[path_String,result_BareIntegralReductionResult,OptionsPattern[]] := Module[
+WriteBareIntegralReductionReport[path_String,result_?(RecordQ["ReductionStage"]),OptionsPattern[]] := Module[
   {report,coefficientFile=FileBaseName[path]<>"-coefficients.wxf",written},
   If[FileExistsQ[ExpandFileName[path]],
     Return[Failure["StageOutputAlreadyExists",<|"Path"->ExpandFileName[path]|>]]];

@@ -41,14 +41,12 @@ ibpReductionItemMembers[context_Association] :=
 ibpOrderedLimitsContext[limits_List] := limits;
 ibpOrderedLimitsContext[limits_] := Failure["OrderedLimitsListRequired",<|"OrderedLimits"->limits|>];
 
-ibpReductionPrepare[input_Association,context_Association] := Module[{projection,backends,mathematical},
+ibpReductionPrepare[input_Association,context_Association] := Module[{projection,mathematical},
   mathematical=ibpNativeProjection[input,Lookup[context,"OrderedLimits",{}]];
   If[mathematical===None||FailureQ[mathematical],Return[mathematical]];
   projection=mathematical["Projection"];
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
-  backends=If[ListQ[context["IBPBackend"]],context["IBPBackend"],{context["IBPBackend"]}];
-  If[!AllTrue[projection[[2,"Problems"]],Function[problem,
-    AnyTrue[backends,ibpBackendAcceptsQ[problem,#]&]]],Return[None]];
+  If[!AllTrue[projection[[2,"Problems"]],ibpBackendAcceptsQ[#,context["IBPBackend"]]&],Return[None]];
   <|"Projection"->projection,"Backend"->context["IBPBackend"],
     "Conditions"->(ibpReductionKinematicConditions[input,#]&/@projection[[2,"Problems"]]),
     "SourceIntegrationData"->mathematical["SourceIntegrationData"],
@@ -57,7 +55,7 @@ ibpReductionPrepare[input_Association,context_Association] := Module[{projection
 
 ibpReductionKinematicConditions[
   input_Association,
-  problem_IBPProblem
+  problem_?(RecordQ["IBPProblem"])
 ] := Module[{conditions, permitted},
   conditions = DeleteDuplicates@Join[
     analyticConditionList[Lookup[input, "Assumptions", True]],
@@ -90,17 +88,16 @@ ibpReductionPrepareCollection[prepared_List] := Module[{invariants,inventory,cla
 (* Restrict an exact reduction to the requested targets. Every target that is
    already a master receives its identity rule. Keep precisely the masters
    used by these rules, so unrelated unsolved integrals do not block a source. *)
-ibpReductionResultForProblem[problem_IBPProblem, rules_List,
+ibpReductionResultForProblem[problem_?(RecordQ["IBPProblem"]), rules_List,
     masters_List] := Module[
   {index, selected, used},
   index = Association[Join[(# -> #) & /@ masters, rules]];
   selected = Map[Function[target, target -> index[target]],
     problem[[2, "Targets"]]];
-  used = DeleteDuplicates@Cases[Last /@ selected, _FamilyIntegral, Infinity];
+  used = DeleteDuplicates@Cases[Last /@ selected, Inactive[Integrate][_?(RecordQ["FamilyIntegral"])], Infinity];
   used = Select[masters, MemberQ[used, #] &];
-  IBPReductionResult[
-    StringRiffle[ToString /@ Flatten[{problem[[1]]}], "-"], <|
-      "Results" -> selected, "Masters" -> used|>]
+  <|"ReductionID"->StringRiffle[ToString /@ Flatten[{problem[[1]]}], "-"],"Reduction"-><|
+      "Results" -> selected, "Masters" -> used|>|>
 ];
 
 ibpReductionEvaluateFamily[input_Association] := Module[{problem=input["Problem"],job,result},
@@ -147,8 +144,8 @@ ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
       head[x,Merge[{a,additions},Flatten[#,1]&]],Module]];
   conditions=prepared["Conditions"][[First@FirstPosition[
     First/@prepared["Projection"][[2,"Problems"]],#[[1]]]]]&/@projection[[2,"Problems"]];
-  combination=MasterIntegralCombination[{projection[[1,1]],"IBPMasterCombination"},<|
+  combination=<|"CombinationID"->{projection[[1,1]],"IBPMasterCombination"},"Combination"-><|
     "Projection"->projection,"Reductions"->pairs,"MasterResults"->{},"KinematicConditions"->conditions,
-    "SourceIntegrationData"->prepared["SourceIntegrationData"]|>];
+    "SourceIntegrationData"->prepared["SourceIntegrationData"]|>|>;
   IntegralReductionMasterCombination[combination,additions]
 ];

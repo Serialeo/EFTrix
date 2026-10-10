@@ -3,7 +3,7 @@
    the mathematical target, the scalar parameters/regulators needed to define
    it. Regulator dependence remains exact throughout the calculation.
    Internal PerturbativeOrder is derived from LoopOrder. Power refers to the EFT
-   expansion (for SCET, lambda); Order refers to perturbative/loop expansion. *)
+   expansion in a small parameter; Order refers to perturbative/loop expansion. *)
 
 ClearAll[
   resolveCalculationRequiredRequestKeys,
@@ -50,7 +50,7 @@ resolveCalculationParameterValidation[
   role_,
   parameter_
 ] := Module[{validated, parameterID},
-  validated = ValidateIRScalarParameter[parameter];
+  validated = ValidateScalarParameter[parameter];
   If[FailureQ[validated],
     Return[Failure[
       "InvalidCalculationParameter",
@@ -62,7 +62,7 @@ resolveCalculationParameterValidation[
       |>
     ]]
   ];
-  parameterID = validated[[1]];
+  parameterID = ObjectPart[validated, 1];
   If[! StringQ[parameterID] || StringLength[StringTrim[parameterID]] == 0,
     Return[Failure[
       "CalculationParameterIDRequired",
@@ -90,7 +90,7 @@ resolveCalculationParameterList[requestID_, parameters_] := Module[
   ];
   failure = SelectFirst[validated, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
-  ids = First /@ validated;
+  ids = FirstArgument /@ validated;
   If[! DuplicateFreeQ[ids],
     Return[Failure[
       "DuplicateCalculationParameterIDs",
@@ -115,25 +115,25 @@ resolveCalculationRegulatorList[requestID_, regulators_] := Module[
   failure = SelectFirst[validated, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure]];
   If[! AllTrue[validated,
-      Sort[DeleteCases[Keys[#[[2]]],"Presentation"]] ===
+      Sort[DeleteCases[Keys[ObjectPart[#, 2]],"Presentation"]] ===
         Sort[{"Expression", "Domain", "Assumptions", "MassDimension"}] &],
     Return[Failure["RegulatorDefinitionFieldsRequired", <|"RequestID" -> requestID|>]]
   ];
-  ids = First /@ validated;
+  ids = FirstArgument /@ validated;
   If[! DuplicateFreeQ[ids],
     Return[Failure[
       "DuplicateCalculationRegulatorIDs",
       <|"RequestID" -> requestID, "RegulatorIDs" -> ids|>
     ]]
   ];
-  expressions = IRScalarParameterExpression /@ validated;
-  If[! AllTrue[expressions, MatchQ[#, IRScalar[_Symbol]] && ! NumericQ[#[[1]]] &] ||
+  expressions = ScalarParameterExpression /@ validated;
+  If[! AllTrue[expressions, MatchQ[#, (_Symbol?ordinaryCoefficientQ)] && ! NumericQ[#] &] ||
       ! DuplicateFreeQ[expressions],
     Return[Failure["IndependentSymbolicRegulatorsRequired",
       <|"RequestID" -> requestID, "Expressions" -> expressions|>]]
   ];
   (* A declaration set has no operation ordering. *)
-  SortBy[validated, First]
+  SortBy[validated, FirstArgument]
 ];
 
 
@@ -143,7 +143,7 @@ resolveCalculationParameterDeclarationConsistency[
   regulators_List
 ] := Module[{declarations, groups, conflicting},
   declarations = Join[parameters, regulators];
-  groups = GatherBy[declarations, First];
+  groups = GatherBy[declarations, FirstArgument];
   conflicting = Select[
     groups,
     Length[DeleteDuplicates[#]] > 1 &
@@ -155,7 +155,7 @@ resolveCalculationParameterDeclarationConsistency[
       "ConflictingCalculationParameterDeclarations",
       <|
         "RequestID" -> requestID,
-        "ParameterIDs" -> ((#[[1, 1]]) & /@ conflicting),
+        "ParameterIDs" -> ((ObjectPart[#, 1, 1]) & /@ conflicting),
         "Declarations" -> conflicting
       |>
     ]
@@ -262,10 +262,10 @@ resolveCalculationRequestContract[
    parameter in it; PrincipalParts and Limit: a Point in declared parameters.
    Points and relations stay IR scalars until lowered with the request. *)
 resolveCalculationOrderedLimits[requestID_, steps_, declared_List] := Module[
-  {ids = First /@ declared, symbols, resolve},
+  {ids = FirstArgument /@ declared, symbols, resolve},
   If[!MatchQ[steps, {__Association}],
     Return[Failure["OrderedLimitsListRequired", <|"RequestID" -> requestID|>]]];
-  symbols = Association[(First[#] -> IRScalarParameterExpression[#]) & /@ declared];
+  symbols = Association[(FirstArgument[#] -> ScalarParameterExpression[#]) & /@ declared];
   resolve[step_] := Module[{keys = Sort[Keys[step]], coordinate, known},
     If[!MemberQ[ids, Lookup[step, "Parameter", None]],
       Return[Failure["OrderedLimitParameterUndeclared", <|"RequestID" -> requestID, "Step" -> step|>], Module]];
@@ -276,7 +276,7 @@ resolveCalculationOrderedLimits[requestID_, steps_, declared_List] := Module[
             !IntegerQ[step["Order"]],
           Return[Failure["InvalidOrderedLimitStep", <|"RequestID" -> requestID, "Step" -> step|>], Module]];
         If[KeyExistsQ[step, "Coordinate"],
-          coordinate = ValidateIRScalarParameter[step["Coordinate"]];
+          coordinate = ValidateScalarParameter[step["Coordinate"]];
           If[FailureQ[coordinate], Return[coordinate, Module]];
           Join[step, <|"Parameter" -> symbols[step["Parameter"]], "Coordinate" -> coordinate|>],
           Append[step, "Parameter" -> symbols[step["Parameter"]]]],
@@ -399,8 +399,8 @@ resolveCalculationPowerCounting[
       ! AssociationQ[powerCounting["MomentumComponentConvention"]] ||
       ! AllTrue[Values[modeScalings], resolveCalculationModeScalingQ] ||
       ! AssociationQ[fieldScalings] ||
-      ! MatchQ[modelData["Fields"], {___EFTField}] ||
-      Sort[Keys[fieldScalings]] =!= Sort[First /@ modelData["Fields"]] ||
+      ! MatchQ[modelData["Fields"], {(___?(RecordQ["Field"]))}] ||
+      Sort[Keys[fieldScalings]] =!= Sort[FirstArgument /@ modelData["Fields"]] ||
       ! resolveCalculationFieldModesAcceptedQ[fieldScalings, modeScalings] ||
       ! MatchQ[leadingPower, _Integer | _Rational] ||
       ! MatchQ[Lookup[powerCounting, "ZeroBins", <||>], _Association?(SubsetQ[Keys[modeScalings],
@@ -415,22 +415,19 @@ resolveCalculationPowerCounting[
       |>
     ]]
   ];
-  ResolvedPowerCounting[
-    modelID,
-    <|
+  <|"ModelID" -> modelID, "Scaling" -> <|
       "LeadingPower" -> leadingPower,
       "Definition" -> powerCounting
-    |>
-  ]
+    |>|>
 ];
 
 resolvedCalculationData[
-  ResolvedCalculationSpecification[_, data_Association]
+  (KeyValuePattern[{"CalculationID" -> _, "Request" -> data_Association}]?(RecordQ["Request"]))
 ] := data;
 
 resolveCalculationContext[
-  model : _[modelID_, modelData_Association],
-  CalculationRequest[requestID_, requestData_Association]
+  model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> modelData_Association}]?(RecordQ["Model"])),
+  (KeyValuePattern[{"RequestID" -> requestID_, "Specification" -> requestData_Association}]?(RecordQ["CalculationRequest"]))
 ] := Module[
   {
     requestContract,
@@ -454,9 +451,7 @@ resolveCalculationContext[
   ];
   resolvedPowerCounting = resolveCalculationPowerCounting[modelID, modelData];
   If[FailureQ[resolvedPowerCounting], Return[resolvedPowerCounting]];
-  specification = ResolvedCalculationSpecification[
-    {modelID, requestID},
-    Join[
+  specification = <|"CalculationID" -> {modelID, requestID}, "Request" -> Join[
       <|
         "ModelID" -> modelID,
         "RequestID" -> requestID,
@@ -466,10 +461,9 @@ resolveCalculationContext[
       <|
         "PerturbativeOrder" -> perturbativeOrder
       |>
-    ]
-  ];
+    ]|>;
   <|
-    "SpecificationID" -> specification[[1]],
+    "SpecificationID" -> ObjectPart[specification, 1],
     "Specification" -> specification, "RequestContract" -> requestContract,
     "PerturbativeOrder" -> perturbativeOrder
   |>
@@ -487,16 +481,16 @@ resolveCalculationContext[model_, request_] := Failure[
 ];
 
 CalculationParameter[
-  CalculationRequest[requestID_, requestData_Association], parameterID_
+  (KeyValuePattern[{"RequestID" -> requestID_, "Specification" -> requestData_Association}]?(RecordQ["CalculationRequest"])), parameterID_
 ] := Module[{parameters, matches},
   parameters = resolveCalculationParameterList[requestID,
     Lookup[requestData, "Parameters", Missing["NotSpecified"]]];
   If[FailureQ[parameters], Return[parameters]];
-  matches = Select[parameters, SameQ[#[[1]], parameterID] &];
+  matches = Select[parameters, SameQ[ObjectPart[#, 1], parameterID] &];
   If[matches === {},
     Failure["CalculationParameterNotFound", <|
       "RequestID" -> requestID, "ParameterID" -> parameterID|>],
-    First[matches]
+    FirstArgument[matches]
   ]
 ];
 

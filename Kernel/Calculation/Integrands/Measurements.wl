@@ -15,10 +15,10 @@ ClearAll[
 ];
 
 measurementValidateDeclaration[IdentityMeasurement[_],_List:{}] := {};
-measurementValidateDeclaration[MeasurementOperator[id_,data_Association],known_List:{}] := Module[
+measurementValidateDeclaration[(KeyValuePattern[{"MeasurementID" -> id_, "Measurement" -> data_Association}]?(RecordQ["MeasurementOperator"])),known_List:{}] := Module[
   {parameters=Lookup[data,"Parameters",<||>],declarations,agreement},
   If[!KeyExistsQ[data,"Expression"],Return[Failure["MeasurementExpressionRequired",<|"MeasurementID"->id|>]]];
-  If[!AssociationQ[parameters] || !AllTrue[Values[parameters],MatchQ[#,_IRScalarParameter|_IRExternalVector]&],
+  If[!AssociationQ[parameters] || !AllTrue[Values[parameters],MatchQ[#,(_?(RecordQ["ScalarParameter"]))|(_?(RecordQ["ExternalVector"]))]&],
     Return[Failure["MeasurementParameterDeclarationsRequired",<|"MeasurementID"->id|>]]];
   declarations=irValidateParameterDeclarations[data,known];
   If[FailureQ[declarations],Return[declarations]];
@@ -27,70 +27,70 @@ measurementValidateDeclaration[MeasurementOperator[id_,data_Association],known_L
 ];
 measurementValidateDeclaration[measurement_,_List:{}] := Failure["MeasurementDeclarationRequired",<|"Measurement"->HoldForm[measurement]|>];
 
-measurementParticleViews[CutGraphIR[_, data_Association]] := MapIndexed[
-  measurementParticleView[First[#2], #1] &,
+measurementParticleViews[(KeyValuePattern[{"CutID" -> _, "Selection" -> data_Association}]?(RecordQ["CutGraph"]))] := MapIndexed[
+  measurementParticleView[FirstArgument[#2], #1] &,
   data["CutParticles"]
 ];
 
 measurementEdgeMomentum[
   MomentumRoutingIR[_, data_Association],
   edgeID_
-] := First@Cases[
+] := FirstArgument@Cases[
   data["EdgeMomentumMap"],
   EdgeMomentumAssignment[edgeID, assignment_Association] :>
     assignment["Momentum"]
 ];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "Field",
   _MomentumRoutingIR
-] := particle[[2]]["Field"];
+] := ObjectPart[particle, 2]["Field"];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "Sector",
   _MomentumRoutingIR
-] := particle[[2]]["Sector"];
+] := ObjectPart[particle, 2]["Sector"];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "Momentum",
   routing_MomentumRoutingIR
 ] := measurementEdgeMomentum[
   routing,
-  particle[[2]]["EdgeID"]
+  ObjectPart[particle, 2]["EdgeID"]
 ];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "Spin",
   _MomentumRoutingIR
-] := particle[[2]]["Spin"];
+] := ObjectPart[particle, 2]["Spin"];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "SpinRepresentation",
   _MomentumRoutingIR
-] := particle[[2]]["SpinRepresentation"];
+] := ObjectPart[particle, 2]["SpinRepresentation"];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "StateVariable",
   _MomentumRoutingIR
-] := particle[[2]]["StateVariable"];
+] := ObjectPart[particle, 2]["StateVariable"];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "StateDomain",
   _MomentumRoutingIR
-] := particle[[2]]["StateDomain"];
+] := ObjectPart[particle, 2]["StateDomain"];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, particle_CutParticleIR],
+  measurementParticleView[ordinal_, particle_?(RecordQ["CutParticle"])],
   "QuantumNumbers",
   _MomentumRoutingIR
-] := particle[[2]]["QuantumNumbers"];
+] := ObjectPart[particle, 2]["QuantumNumbers"];
 
 measurementPropertyValue[
   view_measurementParticleView,
@@ -105,13 +105,13 @@ measurementPropertyValue[
 measurementPropertyValue[
   measurementParticleView[
     ordinal_,
-    particle : CutParticleIR[particleID_, _Association]
+    particle : (KeyValuePattern[{"ParticleID" -> particleID_, "State" -> _Association}]?(RecordQ["CutParticle"]))
   ],
   "Indices",
   _MomentumRoutingIR
 ] := measurementParticleIndices[
   particleID,
-  particle[[2]]["CutIndexSignature"]
+  ObjectPart[particle, 2]["CutIndexSignature"]
 ];
 
 measurementParticleIndices[
@@ -123,7 +123,7 @@ measurementParticleIndices[
       CutParticleIndex[
         particleID,
         branch,
-        First[#2],
+        FirstArgument[#2],
         #1["Space"],
         #1["Variance"]
       ] &,
@@ -134,7 +134,7 @@ measurementParticleIndices[
 ];
 
 measurementPropertyValue[
-  measurementParticleView[ordinal_, _CutParticleIR],
+  measurementParticleView[ordinal_, (_?(RecordQ["CutParticle"]))],
   "Ordinal",
   _MomentumRoutingIR
 ] := ordinal;
@@ -143,15 +143,15 @@ measurementResolveProperties[
   expr_,
   routing_MomentumRoutingIR
 ] := expr /. {
-  ParticleField[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleField" -> particle_measurementParticleView}]?(RecordQ["ParticleField"])) :>
     measurementPropertyValue[particle, "Field", routing],
-  ParticleSector[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleSector" -> particle_measurementParticleView}]?(RecordQ["ParticleSector"])) :>
     measurementPropertyValue[particle, "Sector", routing],
-  ParticleMomentum[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleMomentum" -> particle_measurementParticleView}]?(RecordQ["ParticleMomentum"])) :>
     measurementPropertyValue[particle, "Momentum", routing],
-  ParticleSpin[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleSpin" -> particle_measurementParticleView}]?(RecordQ["ParticleSpin"])) :>
     measurementPropertyValue[particle, "Spin", routing],
-  ParticleSpinRepresentation[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleSpinRepresentation" -> particle_measurementParticleView}]?(RecordQ["ParticleSpinRepresentation"])) :>
     measurementPropertyValue[
       particle,
       "SpinRepresentation",
@@ -159,21 +159,21 @@ measurementResolveProperties[
     ],
   ParticleStateVariable[particle_measurementParticleView] :>
     measurementPropertyValue[particle, "StateVariable", routing],
-  ParticleStateDomain[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleStateDomain" -> particle_measurementParticleView}]?(RecordQ["ParticleStateDomain"])) :>
     measurementPropertyValue[particle, "StateDomain", routing],
-  ParticleQuantumNumbers[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleQuantumNumbers" -> particle_measurementParticleView}]?(RecordQ["ParticleQuantumNumbers"])) :>
     measurementPropertyValue[particle, "QuantumNumbers", routing],
-  ParticleQuantumNumber[particle_measurementParticleView, name_] :>
+  (KeyValuePattern[{"Particle" -> particle_measurementParticleView, "QuantumNumber" -> name_}]?(RecordQ["ParticleQuantumNumber"])) :>
     measurementPropertyValue[
       particle,
       {"QuantumNumber", name},
       routing
     ],
-  ParticleIndices[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleIndices" -> particle_measurementParticleView}]?(RecordQ["ParticleIndices"])) :>
     measurementPropertyValue[particle, "Indices", routing],
-  ParticleOrdinal[particle_measurementParticleView] :>
+  (KeyValuePattern[{"ParticleOrdinal" -> particle_measurementParticleView}]?(RecordQ["ParticleOrdinal"])) :>
     measurementPropertyValue[particle, "Ordinal", routing],
-  ParticleProperty[particle_measurementParticleView, property_] :>
+  (KeyValuePattern[{"Particle" -> particle_measurementParticleView, "Property" -> property_}]?(RecordQ["ParticleProperty"])) :>
     measurementPropertyValue[particle, property, routing]
 };
 
@@ -221,7 +221,7 @@ measurementEvaluatePredicate[
 ] := GreaterEqual[left, right];
 
 measurementEvaluatePredicate[
-  MeasurementMember[element_, collection_]
+  (KeyValuePattern[{"Observable" -> element_, "AllowedValues" -> collection_}]?(RecordQ["MeasurementMember"]))
 ] := MemberQ[collection, element];
 
 measurementEvaluatePredicate[
@@ -248,7 +248,7 @@ measurementDomain[
 ] := particles;
 
 measurementDomain[
-  ParticlesWhere[predicate_],
+  (KeyValuePattern[{"ParticleCondition" -> predicate_}]?(RecordQ["ParticlesWhere"])),
   particles_List,
   routing_MomentumRoutingIR
 ] := Module[{values},
@@ -319,7 +319,7 @@ measurementDomain[domain_, _List, _MomentumRoutingIR] := Failure[
 ];
 
 measurementElementKey[
-  measurementParticleView[ordinal_, _CutParticleIR]
+  measurementParticleView[ordinal_, (_?(RecordQ["CutParticle"]))]
 ] := ordinal;
 
 measurementDistinctTupleQ[elements_List] := DuplicateFreeQ[
@@ -330,14 +330,14 @@ measurementBind[
   expr_,
   binder_,
   element_List
-] := (expr /. ParticleAt[binder, position_Integer] :> element[[position]]) /.
+] := (expr /. (KeyValuePattern[{"ParticleCollection" -> binder, "ParticlePosition" -> position_Integer}]?(RecordQ["ParticleAt"])) :> ObjectPart[element, position]) /.
   binder -> element;
 
 measurementBind[expr_, binder_, element_measurementParticleView] :=
   expr /. binder -> element;
 
 measurementCompileExpression[
-  ReduceOver[domain_, binder_, operation_, body_],
+  (KeyValuePattern[{"Collection" -> domain_, "BoundParticle" -> binder_, "Reduction" -> operation_, "Integrand" -> body_}]?(RecordQ["ReduceOver"])),
   particles_List,
   routing_MomentumRoutingIR
 ] := Module[{elements, terms},
@@ -368,10 +368,10 @@ measurementCompileExpression[
   expr_Association,
   particles_List,
   routing_MomentumRoutingIR
-] := Map[
+] := measurementResolveProperties[Map[
   measurementCompileExpression[#, particles, routing] &,
   expr
-];
+], routing];
 
 measurementCompileExpression[
   expr_,
@@ -385,13 +385,13 @@ measurementCompileExpression[
   routing
 ];
 
-measurementReduce[MeasurementSum, {}] := IRScalar[0];
+measurementReduce[MeasurementSum, {}] := (0);
 
-measurementReduce[MeasurementSum, terms_List] := IRSum[terms];
+measurementReduce[MeasurementSum, terms_List] := Inactive[Total][terms];
 
-measurementReduce[MeasurementProduct, {}] := IRScalar[1];
+measurementReduce[MeasurementProduct, {}] := (1);
 
-measurementReduce[MeasurementProduct, terms_List] := IRProduct[terms];
+measurementReduce[MeasurementProduct, terms_List] := Inactive[Apply][Times, terms];
 
 measurementReduce[operation_, _List] := Failure[
   "InvalidMeasurementReduction",
@@ -402,12 +402,12 @@ measurementReduce[operation_, _List] := Failure[
 
 measurementCompileForCut[
   IdentityMeasurement[measurementID_],
-  CutGraphIR[_, _Association],
+  (KeyValuePattern[{"CutID" -> _, "Selection" -> _Association}]?(RecordQ["CutGraph"])),
   MomentumRoutingIR[_, _Association]
 ] := CompiledMeasurementIR[
   measurementID,
   <|
-    "Expression" -> IRScalar[1],
+    "Expression" -> (1),
     "Parameters" -> <||>
   |>
 ];
@@ -416,8 +416,8 @@ measurementCompileForCut[
    the exact measurement: an asymptotic operation on a complete integral cannot
    be replaced by selecting powers of its measurement factor in isolation. *)
 measurementCompileForCut[
-  MeasurementOperator[measurementID_, data_Association],
-  cutGraph : CutGraphIR[_, _Association],
+  (KeyValuePattern[{"MeasurementID" -> measurementID_, "Measurement" -> data_Association}]?(RecordQ["MeasurementOperator"])),
+  cutGraph : (KeyValuePattern[{"CutID" -> _, "Selection" -> _Association}]?(RecordQ["CutGraph"])),
   routing : MomentumRoutingIR[_, _Association]
 ] := Module[{particles, expression},
   particles = measurementParticleViews[cutGraph];
@@ -442,7 +442,3 @@ measurementCompileForCut[
   ]
 ];
 
-CompileMeasurement[measurement_,cut_CutGraphIR,routing_MomentumRoutingIR] := Module[{declarations},
-  declarations=measurementValidateDeclaration[measurement];
-  If[FailureQ[declarations],declarations,measurementCompileForCut[measurement,cut,routing]]
-];

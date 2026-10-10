@@ -39,13 +39,13 @@ ClearAll[
 ];
 
 instantiateEmissionTemplate[
-  EmissionParameter[id_],
+  Indexed[Parameters`n, {id_}],
   parameterID_,
   multiplicity_Integer
 ] /; SameQ[id, parameterID] := multiplicity;
 
 instantiateEmissionTemplate[
-  EmissionList[indexID_, {lower_, upper_}, body_],
+  (KeyValuePattern[{"ListIndex" -> indexID_, "IndexRange" -> {lower_, upper_}, "Body" -> body_}]?(RecordQ["EmissionList"])),
   parameterID_,
   multiplicity_Integer
 ] := Module[
@@ -62,7 +62,7 @@ instantiateEmissionTemplate[
   ];
   Table[
     instantiateEmissionTemplate[
-      body /. EmissionIndex[indexID] -> indexValue,
+      body /. Indexed[Indices`i, {indexID}] -> indexValue,
       parameterID,
       multiplicity
     ],
@@ -71,24 +71,24 @@ instantiateEmissionTemplate[
 ];
 
 instantiateEmissionTemplate[
-  EmissionSum[indexID_, range : {_, _}, body_],
+  (KeyValuePattern[{"SumIndex" -> indexID_, "IndexRange" -> range : {_, _}, "Body" -> body_}]?(RecordQ["EmissionSum"])),
   parameterID_,
   multiplicity_Integer
-] := IRSum@instantiateEmissionTemplate[
-  EmissionList[indexID, range, body],
+] := Inactive[Total][instantiateEmissionTemplate[
+  <|"ListIndex" -> indexID, "IndexRange" -> range, "Body" -> body|>,
   parameterID,
   multiplicity
-];
+]];
 
 instantiateEmissionTemplate[
-  EmissionProduct[indexID_, range : {_, _}, body_],
+  (KeyValuePattern[{"ProductIndex" -> indexID_, "IndexRange" -> range : {_, _}, "Body" -> body_}]?(RecordQ["EmissionProduct"])),
   parameterID_,
   multiplicity_Integer
-] := IRProduct@instantiateEmissionTemplate[
-  EmissionList[indexID, range, body],
+] := Inactive[Apply][Times, instantiateEmissionTemplate[
+  <|"ListIndex" -> indexID, "IndexRange" -> range, "Body" -> body|>,
   parameterID,
   multiplicity
-];
+]];
 
 instantiateEmissionTemplate[
   expr_?(AtomQ[#] && !AssociationQ[#] &),
@@ -112,7 +112,7 @@ emissionMultiplicityValues[
 ] := {multiplicity};
 
 emissionMultiplicityValues[
-  EmissionParameter[_],
+  Indexed[Parameters`n, {_}],
   data_Association,
   targetPerturbativeOrder_Association
 ] := Range[
@@ -133,7 +133,7 @@ instantiateSourceEmissionRuleData[
 ];
 
 instantiateSourceEmissionRuleData[
-  EmissionParameter[parameterID_],
+  Indexed[Parameters`n, {parameterID_}],
   data_Association,
   count_Integer
 ] := Map[
@@ -142,21 +142,18 @@ instantiateSourceEmissionRuleData[
 ];
 
 instantiateSourceEmissionRule[
-  SourceEmissionRule[ruleID_, data_Association],
+  (KeyValuePattern[{"RuleID" -> ruleID_, "Emission" -> data_Association}]?(RecordQ["SourceEmissionRule"])),
   count_Integer
-] := SourceEmissionRule[
-  ruleID,
-  instantiateSourceEmissionRuleData[
+] := <|"RuleID" -> ruleID, "Emission" -> instantiateSourceEmissionRuleData[
     data["Multiplicity"],
     data,
     count
-  ]
-];
+  ]|>;
 
-sourceEmissionRuleByID[model_EFTModel, ruleID_] := Module[{matches},
+sourceEmissionRuleByID[model_?(RecordQ["Model"]), ruleID_] := Module[{matches},
   matches = Cases[
-    model[[2,"SourceEmissionRules"]],
-    rule : SourceEmissionRule[ruleID, _Association] :> rule
+    ObjectPart[model, 2, "SourceEmissionRules"],
+    rule : (KeyValuePattern[{"RuleID" -> ruleID, "Emission" -> _Association}]?(RecordQ["SourceEmissionRule"])) :> rule
   ];
   If[
     Length[matches] =!= 1,
@@ -164,7 +161,7 @@ sourceEmissionRuleByID[model_EFTModel, ruleID_] := Module[{matches},
       "SourceEmissionRuleUnresolved",
       <|"RuleID" -> ruleID, "Matches" -> matches|>
     ],
-    First[matches]
+    FirstArgument[matches]
   ]
 ];
 
@@ -181,7 +178,7 @@ perturbativeOrderWithinTargetQ[
 sourceFieldData[modelData_Association, fieldID_] := Module[{matches},
   matches = Cases[
     Lookup[modelData, "Fields", {}],
-    EFTField[fieldID, fieldData_Association] :> fieldData
+    (KeyValuePattern[{"FieldID" -> fieldID, "Definition" -> fieldData_Association}]?(RecordQ["Field"])) :> fieldData
   ];
   If[
     Length[matches] =!= 1,
@@ -189,7 +186,7 @@ sourceFieldData[modelData_Association, fieldID_] := Module[{matches},
       "SourceFieldUnresolved",
       <|"FieldID" -> fieldID, "Matches" -> matches|>
     ],
-    First[matches]
+    FirstArgument[matches]
   ]
 ];
 
@@ -211,12 +208,7 @@ sourceFieldOrientationAcceptedQ[signatures_List, orientation_] := AllTrue[
   ]
 ];
 
-sourceLocalFieldIndex[factorID_, signature_Association] := IRIndex[
-  {factorID, "FieldIndex", signature["Name"]},
-  signature["Space"],
-  signature["Variance"],
-  IRLocalIndexOwner[{"LocalField", factorID}]
-];
+sourceLocalFieldIndex[factorID_, signature_Association] := <|"IndexLabel" -> {factorID, "FieldIndex", signature["Name"]}, "IndexSpace" -> signature["Space"], "Variance" -> signature["Variance"], "Scope" -> <|"LocalScope" -> {"LocalField", factorID}|>|>;
 
 sourceLocalFieldEndpoints[
   orientation_,
@@ -244,19 +236,14 @@ WilsonEndpointIndex[
   lineID_,
   flow_Association,
   side_
-] := IRIndex[
-  {lineID, "OperatorEndpoint", flow["Channel"], side},
-  flow["Space"],
-  flow[side <> "Variance"],
-  IRLocalIndexOwner[{"WilsonLine", lineID}]
-];
+] := <|"IndexLabel" -> {lineID, "OperatorEndpoint", flow["Channel"], side}, "IndexSpace" -> flow["Space"], "Variance" -> flow[side <> "Variance"], "Scope" -> <|"LocalScope" -> {"WilsonLine", lineID}|>|>;
 
 sourceWilsonLineData[
-  model_EFTModel,
+  model_?(RecordQ["Model"]),
   lineID_,
   data_Association
 ] := Module[{modelData, representation, flowMap, flows},
-  modelData = model[[2]];
+  modelData = ObjectPart[model, 2];
   representation = Lookup[data, "Representation", Missing["NotSpecified"]];
   flowMap = Lookup[modelData, "OperatorIndexFlows", <||>];
   If[
@@ -315,11 +302,11 @@ sourceWilsonLineData[
 ];
 
 localFieldContribution[
-  model_EFTModel,
+  model_?(RecordQ["Model"]),
   factorID_,
   data_Association
 ] := Module[{modelData, fieldID, orientation, fieldData, signatures, indices},
-  modelData = model[[2]];
+  modelData = ObjectPart[model, 2];
   fieldID = Lookup[data, "Field", Missing["NotSpecified"]];
   orientation = Lookup[data, "Orientation", Missing["NotSpecified"]];
   If[MissingQ[fieldID] || MissingQ[orientation],
@@ -354,16 +341,12 @@ localFieldContribution[
   indices = sourceLocalFieldIndex[factorID, #] & /@ signatures;
   <|
     "RaySlots" -> {
-      SourceRaySlot[
-        factorID,
-        fieldID,
-        <|
+      <|"SlotID" -> factorID, "Field" -> fieldID, "Slot" -> <|
           "Orientation" -> orientation,
           "Indices" -> indices
-        |>
-      ]
+        |>|>
     },
-    "Kernel" -> IRScalar[1],
+    "Kernel" -> (1),
     "IndexBindings" -> {},
     "LeftEndpoints" -> sourceLocalFieldEndpoints[
       orientation,
@@ -385,7 +368,7 @@ localFieldContribution[
 
 emissionRuleContribution[
   lineData_Association,
-  SourceEmissionRule[ruleID_, data_Association]
+  (KeyValuePattern[{"RuleID" -> ruleID_, "Emission" -> data_Association}]?(RecordQ["SourceEmissionRule"]))
 ] :=
   <|
     "RaySlots" -> Flatten[{data["RaySlots"]}],
@@ -402,7 +385,7 @@ emissionRuleContribution[
   |>;
 
 validateSourceEmissionRule[
-  SourceEmissionRule[ruleID_, data_Association],
+  (KeyValuePattern[{"RuleID" -> ruleID_, "Emission" -> data_Association}]?(RecordQ["SourceEmissionRule"])),
   targetPerturbativeOrder_Association
 ] := Module[
   {required, missing, orderName, perEmission},
@@ -429,7 +412,7 @@ validateSourceEmissionRule[
   If[
     ! StringQ[orderName] || ! KeyExistsQ[targetPerturbativeOrder, orderName] ||
       ! IntegerQ[perEmission] || ! Positive[perEmission] ||
-      ! (MatchQ[data["Multiplicity"], _EmissionParameter] ||
+      ! (MatchQ[data["Multiplicity"], (_?(RecordQ["ExpansionParameter"]))] ||
         (IntegerQ[data["Multiplicity"]] && NonNegative[data["Multiplicity"]])) ||
       ! AssociationQ[data["PerturbativeOrder"]] ||
       Complement[
@@ -452,8 +435,8 @@ validateSourceEmissionRule[
 ];
 
 wilsonLineContributions[
-  model_EFTModel,
-  WilsonLine[lineID_, lineData_Association],
+  model_?(RecordQ["Model"]),
+  (KeyValuePattern[{"LineID" -> lineID_, "Path" -> lineData_Association}]?(RecordQ["WilsonLine"])),
   targetPerturbativeOrder_Association
 ] := Module[
   {ruleIDs, rules, mismatches, candidates},
@@ -471,17 +454,17 @@ wilsonLineContributions[
       <|"LineID" -> lineID, "Rules" -> rules|>
     ]]
   ];
-  mismatches = Select[rules, #[[2,"LineID"]] =!= lineID &];
+  mismatches = Select[rules, ObjectPart[#, 2, "LineID"] =!= lineID &];
   If[mismatches =!= {},
     Return[Failure["SourceEmissionRuleLineMismatch", <|"WilsonLineID" -> lineID,
-      "RuleIDs" -> (First /@ mismatches)|>]]];
+      "RuleIDs" -> (FirstArgument /@ mismatches)|>]]];
   candidates = Flatten[
     Map[
       Function[rule,
         emissionRuleContribution[
           lineData,
           instantiateSourceEmissionRule[rule, #]
-        ] & /@ emissionMultiplicityValues[rule[[2,"Multiplicity"]], rule[[2]], targetPerturbativeOrder]
+        ] & /@ emissionMultiplicityValues[ObjectPart[rule, 2, "Multiplicity"], ObjectPart[rule, 2], targetPerturbativeOrder]
       ],
       rules
     ],
@@ -516,7 +499,7 @@ orderedAdjacencyBindings[
     Map[
       Function[channelID,
         Map[
-          IRIndexBinding @@ # &,
+          (<|"FromIndex"->#[[1]],"ToIndex"->#[[2]]|>&),
           Tuples[{
             endpointIndicesForChannel[rightEndpoints, channelID],
             endpointIndicesForChannel[leftEndpoints, channelID]
@@ -550,7 +533,7 @@ combineOrderedPair[
       leftData["RaySlots"],
       rightData["RaySlots"]
     ],
-    "Kernel" -> IRProduct[{
+    "Kernel" -> Inactive[Apply][Times, {
       leftData["Kernel"],
       rightData["Kernel"]
     }],
@@ -589,8 +572,8 @@ combineOrderedPair[
 ];
 
 compileSourceOperatorExpression[
-  model_EFTModel,
-  LocalField[factorID_, data_Association],
+  model_?(RecordQ["Model"]),
+  (KeyValuePattern[{"SlotID" -> factorID_, "LocalField" -> data_Association}]?(RecordQ["LocalField"])),
   targetPerturbativeOrder_Association
 ] := Module[{contribution},
   contribution = localFieldContribution[model, factorID, data];
@@ -598,15 +581,15 @@ compileSourceOperatorExpression[
 ];
 
 compileSourceOperatorExpression[
-  model_EFTModel,
-  WilsonLine[lineID_, lineData_Association],
+  model_?(RecordQ["Model"]),
+  (KeyValuePattern[{"LineID" -> lineID_, "Path" -> lineData_Association}]?(RecordQ["WilsonLine"])),
   targetPerturbativeOrder_Association
 ] := Module[{resolvedLineData},
   resolvedLineData = sourceWilsonLineData[model, lineID, lineData];
   If[FailureQ[resolvedLineData], Return[resolvedLineData]];
   wilsonLineContributions[
     model,
-    WilsonLine[lineID, resolvedLineData],
+    <|"LineID" -> lineID, "Path" -> resolvedLineData|>,
     targetPerturbativeOrder
   ]
 ];
@@ -623,22 +606,22 @@ combineSourceProduct[factors_List, target_Association] := Module[
     Reverse[(Min /@ Transpose[#])& /@ orders]];
   states = {<|"Order"->ConstantArray[0, Length[names]], "Value"->None|>};
   Do[
-    bound = Lookup[target,names] - lower[[i+1]];
-    harvested = Reap[Do[
-      next = state["Order"] + orders[[i,j]];
+    bound = Lookup[target,names] - ObjectPart[lower, i+1];
+    harvested = ObjectPart[Reap[Do[
+      next = state["Order"] + ObjectPart[orders, i, j];
       If[And@@MapThread[LessEqual,{next,bound}],
-        value = If[i===1, factors[[i,j]], combineOrderedPair[state["Value"],factors[[i,j]]]];
+        value = If[i===1, ObjectPart[factors, i, j], combineOrderedPair[state["Value"],ObjectPart[factors, i, j]]];
         If[FailureQ[value], Return[value,Module]];
         Sow[<|"Order"->next,"Value"->value|>]],
-      {state,states},{j,Length[factors[[i]]]}]][[2]];
-    states = If[harvested==={}, {},First[harvested]],
+      {state,states},{j,Length[ObjectPart[factors, i]]}]], 2];
+    states = If[harvested==={}, {},FirstArgument[harvested]],
     {i,Length[factors]}];
   Lookup[states,"Value",{}]
 ];
 
 compileSourceOperatorExpression[
-  model_EFTModel,
-  OrderedProduct[factors_List],
+  model_?(RecordQ["Model"]),
+  (KeyValuePattern[{"OrderedOperators" -> factors_List}]?(RecordQ["OrderedProduct"])),
   targetPerturbativeOrder_Association
 ] := Module[{compiledFactors},
   If[factors === {},
@@ -659,7 +642,7 @@ compileSourceOperatorExpression[
 ];
 
 compileSourceOperatorExpression[
-  _EFTModel,
+  (_?(RecordQ["Model"])),
   expression_,
   _Association
 ] := Failure[
@@ -670,7 +653,7 @@ compileSourceOperatorExpression[
 sourceLocalFieldFactor[expression_, factorID_] := Module[{matches},
   matches = Cases[
     expression,
-    factor : LocalField[factorID, _Association] :> factor,
+    factor : (KeyValuePattern[{"SlotID" -> factorID, "LocalField" -> _Association}]?(RecordQ["LocalField"])) :> factor,
     Infinity
   ];
   If[
@@ -679,14 +662,14 @@ sourceLocalFieldFactor[expression_, factorID_] := Module[{matches},
       "LocalFieldReferenceUnresolved",
       <|"FactorID" -> factorID, "Matches" -> matches|>
     ],
-    First[matches]
+    FirstArgument[matches]
   ]
 ];
 
 sourceWilsonLineFactor[expression_, lineID_] := Module[{matches},
   matches = Cases[
     expression,
-    line : WilsonLine[lineID, _Association] :> line,
+    line : (KeyValuePattern[{"LineID" -> lineID, "Path" -> _Association}]?(RecordQ["WilsonLine"])) :> line,
     Infinity
   ];
   If[
@@ -695,25 +678,25 @@ sourceWilsonLineFactor[expression_, lineID_] := Module[{matches},
       "WilsonLineReferenceUnresolved",
       <|"LineID" -> lineID, "Matches" -> matches|>
     ],
-    First[matches]
+    FirstArgument[matches]
   ]
 ];
 
 sourceOpenIndexTarget[
-  model_EFTModel,
+  model_?(RecordQ["Model"]),
   expression_,
-  FieldIndex[factorID_, indexName_]
+  (KeyValuePattern[{"FieldSlot" -> factorID_, "IndexName" -> indexName_}]?(RecordQ["FieldIndex"]))
 ] := Module[{factor, fieldID, fieldData, signatures, matches},
   factor = sourceLocalFieldFactor[expression, factorID];
   If[FailureQ[factor], Return[factor]];
-  fieldID = Lookup[factor[[2]], "Field", Missing["NotSpecified"]];
+  fieldID = Lookup[ObjectPart[factor, 2], "Field", Missing["NotSpecified"]];
   If[MissingQ[fieldID],
     Return[Failure[
       "OpenFieldIndexFieldRequired",
       <|"FactorID" -> factorID, "IndexName" -> indexName|>
     ]]
   ];
-  fieldData = sourceFieldData[model[[2]], fieldID];
+  fieldData = sourceFieldData[ObjectPart[model, 2], fieldID];
   If[FailureQ[fieldData], Return[fieldData]];
   signatures = Lookup[fieldData, "IndexSignature", {}];
   matches = Cases[
@@ -732,13 +715,13 @@ sourceOpenIndexTarget[
       |>
     ]]
   ];
-  sourceLocalFieldIndex[factorID, First[matches]]
+  sourceLocalFieldIndex[factorID, FirstArgument[matches]]
 ];
 
 sourceOpenIndexTarget[
-  model_EFTModel,
+  model_?(RecordQ["Model"]),
   expression_,
-  WilsonEndpoint[lineID_, side_, channel_]
+  (KeyValuePattern[{"Line" -> lineID_, "Endpoint" -> side_, "Representation" -> channel_}]?(RecordQ["WilsonEndpoint"]))
 ] := Module[{line, representation, flowMap, flows, matches},
   line = sourceWilsonLineFactor[expression, lineID];
   If[FailureQ[line], Return[line]];
@@ -748,8 +731,8 @@ sourceOpenIndexTarget[
       <|"LineID" -> lineID, "Side" -> side, "Channel" -> channel|>
     ]]
   ];
-  representation = Lookup[line[[2]], "Representation", Missing["NotSpecified"]];
-  flowMap = Lookup[model[[2]], "OperatorIndexFlows", <||>];
+  representation = Lookup[ObjectPart[line, 2], "Representation", Missing["NotSpecified"]];
+  flowMap = Lookup[ObjectPart[model, 2], "OperatorIndexFlows", <||>];
   If[
     MissingQ[representation] || ! AssociationQ[flowMap] ||
       ! KeyExistsQ[flowMap, representation],
@@ -770,33 +753,28 @@ sourceOpenIndexTarget[
       <|"LineID" -> lineID, "Channel" -> channel, "Matches" -> matches|>
     ]]
   ];
-  WilsonEndpointIndex[lineID, First[matches], side]
+  WilsonEndpointIndex[lineID, FirstArgument[matches], side]
 ];
 
-sourceOpenIndexTarget[_EFTModel, _, reference_] := Failure[
+sourceOpenIndexTarget[(_?(RecordQ["Model"])), _, reference_] := Failure[
   "InvalidOperatorOpenIndexReference", <|"Reference" -> reference|>
 ];
 
 sourceOpenIndexRecord[
-  model_EFTModel,
+  model_?(RecordQ["Model"]),
   operatorID_,
   expression_,
   name_,
-  OperatorOpenIndex[reference_, variance_]
+  (KeyValuePattern[{"FieldIndex" -> reference_, "Variance" -> variance_}]?(RecordQ["OperatorOpenIndex"]))
 ] := Module[{targetIndex, freeIndex},
   targetIndex = sourceOpenIndexTarget[model, expression, reference];
   If[FailureQ[targetIndex], Return[targetIndex]];
-  freeIndex = IRIndex[
-    {operatorID, "OpenIndex", name},
-    targetIndex[[2]],
-    variance,
-    IRFreeIndexOwner[{"EFTSourceOperator", operatorID}]
-  ];
-  {freeIndex, IRIndexBinding[freeIndex, targetIndex]}
+  freeIndex = <|"IndexLabel" -> {operatorID, "OpenIndex", name}, "IndexSpace" -> ObjectPart[targetIndex, 2], "Variance" -> variance, "Scope" -> <|"FreeScope" -> {"SourceOperator", operatorID}|>|>;
+  {freeIndex, <|"FromIndex" -> freeIndex, "ToIndex" -> targetIndex|>}
 ];
 
 sourceOpenIndexRecord[
-  _EFTModel,
+  (_?(RecordQ["Model"])),
   operatorID_,
   expression_,
   name_,
@@ -807,8 +785,8 @@ sourceOpenIndexRecord[
 ];
 
 compileSourceOperator[
-  model_EFTModel,
-  EFTSourceOperator[operatorID_, data_Association],
+  model_?(RecordQ["Model"]),
+  (KeyValuePattern[{"OperatorID" -> operatorID_, "Definition" -> data_Association}]?(RecordQ["SourceOperator"])),
   targetPerturbativeOrder_Association
 ] := Module[
   {
@@ -863,7 +841,7 @@ compileSourceOperator[
       <|"OperatorID" -> operatorID, "Records" -> openIndexRecords|>
     ]]
   ];
-  openIndices = First /@ openIndexRecords;
+  openIndices = FirstArgument /@ openIndexRecords;
   openBindings = Last /@ openIndexRecords;
   compiledExpression = compileSourceOperatorExpression[
     model,
@@ -889,7 +867,7 @@ compileSourceOperator[
 ];
 
 sourceRayTopologyDescriptor[
-  SourceRaySlot[_, fieldID_, data_Association]
+  (KeyValuePattern[{"SlotID" -> _, "Field" -> fieldID_, "Slot" -> data_Association}]?(RecordQ["SourceRaySlot"]))
 ] := {
   fieldID,
   data["Orientation"]
@@ -898,41 +876,30 @@ sourceRayTopologyDescriptor[
 sourceTopologyKey[
   branch_,
   contribution_Association
-] := SourceTopologyKey[
-  branch,
-  Sort[
+] := <|"Contour" -> branch, "ExternalFields" -> Sort[
     sourceRayTopologyDescriptor /@
       contribution["RaySlots"]
-  ],
-  KeySort[contribution["PerturbativeOrder"]],
-  contribution["EFTPower"]
-];
+  ], "PerturbativeOrder" -> KeySort[contribution["PerturbativeOrder"]], "Power" -> contribution["EFTPower"]|>;
 
 sourceKernelTerms[
-  topologyKey_SourceTopologyKey,
+  topologyKey_?(RecordQ["SourceTopologyKey"]),
   contributions_List
 ] := MapIndexed[
   Function[{contribution, position},
     Module[{data, boundExpression},
       data = contribution;
       boundExpression = CanonicalizeAlgebraIR[
-        IRBoundExpression[
-          {
+        <|"Expression" -> {
             data["Kernel"],
             data["RaySlots"]
-          },
-          data["IndexBindings"]
-        ]
+          }, "Bindings" -> data["IndexBindings"]|>
       ];
-      SourceKernelTerm[
-        {topologyKey, First[position]},
-        <|
-          "Kernel" -> boundExpression[[1, 1]],
-          "RaySlots" -> boundExpression[[1, 2]],
-          "IndexBindings" -> boundExpression[[2]],
+      <|"TermID" -> {topologyKey, FirstArgument[position]}, "Kernel" -> <|
+          "Kernel" -> ObjectPart[boundExpression, 1, 1],
+          "RaySlots" -> ObjectPart[boundExpression, 1, 2],
+          "IndexBindings" -> ObjectPart[boundExpression, 2],
           "RuleIDs" -> data["RuleIDs"]
-        |>
-      ]
+        |>|>
     ]
   ],
   contributions
@@ -942,51 +909,43 @@ materializeSourceVertex[
   insertionID_,
   branch_,
   openIndices_List,
-  topologyKey_SourceTopologyKey,
+  topologyKey_?(RecordQ["SourceTopologyKey"]),
   contributions_List
-] := SourceVertexIR[
-  {insertionID, topologyKey},
-  <|
+] := <|"VertexID" -> {insertionID, topologyKey}, "SourceVertex" -> <|
     "Branch" -> branch,
-    "TopologyFields" -> topologyKey[[2]],
-    "PerturbativeOrder" -> topologyKey[[3]],
-    "EFTPower" -> topologyKey[[4]],
+    "TopologyFields" -> ObjectPart[topologyKey, 2],
+    "PerturbativeOrder" -> ObjectPart[topologyKey, 3],
+    "EFTPower" -> ObjectPart[topologyKey, 4],
     "KernelTerms" -> sourceKernelTerms[topologyKey, contributions],
     "OpenIndices" -> openIndices
-  |>
-];
+  |>|>;
 
 (* Conjugate the materialized source at every requested emission multiplicity.
    Source syntax is interpreted here; the model's explicit map controls the
    mathematical conjugation and no AntiT formula is copied into an Example. *)
-conjugateCompiledSourceOperator[model_EFTModel, operatorID_, compiled_Association] := Module[
+conjugateCompiledSourceOperator[model_?(RecordQ["Model"]), operatorID_, compiled_Association] := Module[
   {map, mapData, orientations, open, openRules, contributions, result},
-  map = model[[2, "BranchConjugation"]] /.
-    BranchConjugationMap[id_, data_Association] :> IRConjugationMap[id, data];
-  mapData = map[[2]];
+  map = ObjectPart[model, 2, "BranchConjugation"] /.
+    (KeyValuePattern[{"MapID" -> id_, "Adjoint" -> data_Association}]?(RecordQ["BranchConjugationMap"])) :> <|"MapID" -> id, "Conjugation" -> data|>;
+  mapData = ObjectPart[map, 2];
   orientations = Lookup[mapData, "Orientations", <||>];
   open = ConjugateAlgebraIR[compiled["OpenIndices"], map];
   If[FailureQ[open], Return[open]];
-  openRules = Map[Function[index, index -> IRIndex[
-    {{operatorID, "Adjoint"}, "OpenIndex", index[[1, 3]]}, index[[2]], index[[3]],
-    IRFreeIndexOwner[{"EFTSourceOperator", {operatorID, "Adjoint"}}]]], open];
+  openRules = Map[Function[index, index -> <|"IndexLabel" -> {{operatorID, "Adjoint"}, "OpenIndex", ObjectPart[index, 1, 3]}, "IndexSpace" -> ObjectPart[index, 2], "Variance" -> ObjectPart[index, 3], "Scope" -> <|"FreeScope" -> {"SourceOperator", {operatorID, "Adjoint"}}|>|>], open];
   contributions = Map[Function[contribution, Module[
     {data, rays, transformed},
     data = contribution;
     rays = Reverse[data["RaySlots"]];
-    If[! AllTrue[rays, KeyExistsQ[orientations, #[[3, "Orientation"]]] &],
+    If[! AllTrue[rays, KeyExistsQ[orientations, ObjectPart[#, 3, "Orientation"]] &],
       Return[Failure["SourceConjugationOrientationRequired", <|"RaySlots" -> rays|>]]];
-    transformed = ConjugateAlgebraIR[IRBoundExpression[
-      {data["Kernel"], (Join[#[[3]], <|"Field" -> #[[2]]|>] & /@ rays)},
-      data["IndexBindings"]], map];
+    transformed = ConjugateAlgebraIR[<|"Expression" -> {data["Kernel"], (Join[ObjectPart[#, 3], <|"Field" -> ObjectPart[#, 2]|>] & /@ rays)}, "Bindings" -> data["IndexBindings"]|>, map];
     If[FailureQ[transformed], Return[transformed]];
     transformed = transformed /. openRules;
-    rays = MapThread[Function[{ray, mapped}, SourceRaySlot[ray[[1]], mapped["Field"],
-      Join[KeyDrop[mapped, "Field"], <|"Orientation" -> orientations[ray[[3, "Orientation"]]]|>]]],
-      {rays, transformed[[1, 2]]}];
+    rays = MapThread[Function[{ray, mapped}, <|"SlotID" -> ObjectPart[ray, 1], "Field" -> mapped["Field"], "Slot" -> Join[KeyDrop[mapped, "Field"], <|"Orientation" -> orientations[ObjectPart[ray, 3, "Orientation"]]|>]|>],
+      {rays, ObjectPart[transformed, 1, 2]}];
     Join[data, <|
-      "Kernel" -> transformed[[1, 1]], "RaySlots" -> rays,
-      "IndexBindings" -> transformed[[2]]|>]
+      "Kernel" -> ObjectPart[transformed, 1, 1], "RaySlots" -> rays,
+      "IndexBindings" -> ObjectPart[transformed, 2]|>]
   ]], compiled["Contributions"]];
   result = SelectFirst[contributions, FailureQ, None];
   If[FailureQ[result], result, Join[compiled, <|
@@ -994,8 +953,8 @@ conjugateCompiledSourceOperator[model_EFTModel, operatorID_, compiled_Associatio
 ];
 
 materializeSourceOperatorInsertion[
-  model_EFTModel,
-  OperatorInsertion[insertionID_, insertionData_Association],
+  model_?(RecordQ["Model"]),
+  (KeyValuePattern[{"InsertionID" -> insertionID_, "Insertion" -> insertionData_Association}]?(RecordQ["OperatorInsertion"])),
   targetPerturbativeOrder_Association
 ] := Module[
   {
@@ -1017,7 +976,7 @@ materializeSourceOperatorInsertion[
   ];
   branch = insertionData["Branch"];
   operator = insertionData["Operator"];
-  If[! MatchQ[operator, EFTSourceOperator[_, _Association]],
+  If[! MatchQ[operator, (KeyValuePattern[{"OperatorID" -> _, "Definition" -> _Association}]?(RecordQ["SourceOperator"]))],
     Return[Failure[
       "InvalidSourceOperator",
       <|"InsertionID" -> insertionID, "Operator" -> operator|>
@@ -1030,7 +989,7 @@ materializeSourceOperatorInsertion[
   ];
   If[FailureQ[compiledOperator], Return[compiledOperator]];
   If[TrueQ[Lookup[insertionData, "Conjugate", False]],
-    compiledOperator = conjugateCompiledSourceOperator[model, operator[[1]], compiledOperator];
+    compiledOperator = conjugateCompiledSourceOperator[model, ObjectPart[operator, 1], compiledOperator];
     If[FailureQ[compiledOperator], Return[compiledOperator]]
   ];
   contributions = compiledOperator["Contributions"];
@@ -1051,8 +1010,8 @@ materializeSourceOperatorInsertion[
 ];
 
 materializeSourceVertexCatalog[
-  model : EFTModel[modelID_, _Association],
-  SourceContract[contractID_, contractData_Association],
+  model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> _Association}]?(RecordQ["Model"])),
+  (KeyValuePattern[{"ContractID" -> contractID_, "Insertions" -> contractData_Association}]?(RecordQ["SourceContract"])),
   targetPerturbativeOrder_Association,
   specificationID_
 ] := Module[{tVertices, antiTVertices},
@@ -1068,11 +1027,8 @@ materializeSourceVertexCatalog[
     targetPerturbativeOrder
   ];
   If[FailureQ[antiTVertices], Return[antiTVertices]];
-  SourceVertexCatalog[
-    {modelID, contractID, specificationID},
-    <|
+  <|"CatalogID" -> {modelID, contractID, specificationID}, "Vertices" -> <|
       "TSourceVertices" -> tVertices,
       "AntiTSourceVertices" -> antiTVertices
-    |>
-  ]
+    |>|>
 ];

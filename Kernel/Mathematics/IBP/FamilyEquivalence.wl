@@ -54,6 +54,7 @@ ibpFamilyReductionCoreData[data_Association] := <|
   "Cut" -> data["Cut"],
   "CutEnergyMomenta" -> Lookup[data, "CutEnergyMomenta",
     ConstantArray[0, Length[data["Cut"]]]],
+  "FutureDirections" -> Lookup[data, "FutureDirections", {}],
   "Prescription" -> data["Prescription"],
   "SymbolicIBP" -> data["SymbolicIBP"],
   "Targets" -> data["Targets"],
@@ -74,7 +75,7 @@ ibpFamilyCanonicalCandidate[
 ] := Module[
   {
     loops, external, loopCanonical, externalCanonical, variableRules,
-    dimension, propagators, cutEnergyMomenta, momentumConservation,
+    dimension, propagators, cutEnergyMomenta, futureDirections, momentumConservation,
     scalarProducts, numericRules,
     parameters, parameterDimensions, branchConditions, records, recordKeys, order,
     sortedRecords, loopSourceToCanonical, externalSourceToCanonical,
@@ -93,6 +94,8 @@ ibpFamilyCanonicalCandidate[
     core["Propagators"];
   cutEnergyMomenta = Expand[# /. variableRules] & /@
     core["CutEnergyMomenta"];
+  futureDirections = SortBy[ibpFamilyCanonicalExpression[Expand[# /. variableRules]] & /@
+    core["FutureDirections"], ibpFamilyCanonicalString];
   momentumConservation = ibpFamilyCanonicalRuleList[
     core["MomentumConservation"], variableRules
   ];
@@ -139,6 +142,7 @@ ibpFamilyCanonicalCandidate[
     "ScalarProducts" -> scalarProducts,
     "NumericRules" -> numericRules,
     "PropagatorRecords" -> sortedRecords,
+    "FutureDirections" -> futureDirections,
     "BranchConditions" -> branchConditions
   |>;
   signatureString = ibpFamilyCanonicalString[signature];
@@ -190,7 +194,7 @@ ibpFamilyCanonicalDataFromCore[core_Association,externalIdentities_List] := Modu
    best=None,loopCount=Length[core["LoopMomenta"]],signs},
   (* Rational normal forms are independent of the dummy-coordinate permutation. *)
   Do[normalized[field]=ibpFamilyCanonicalExpression /@ core[field],
-    {field,{"Propagators","CutEnergyMomenta"}}];
+    {field,{"Propagators","CutEnergyMomenta","FutureDirections"}}];
   normalized["Dimension"]=ibpFamilyCanonicalExpression[core["Dimension"]];
   externalPermutation=Ordering[ibpFamilyCanonicalString /@ externalIdentities];
   (* Color order must not depend on arbitrary external alias spellings. *)
@@ -228,8 +232,8 @@ ibpFamilyMapIntegrals[
   sourceFamily_String,
   targetFamily_String,
   indexMap_List
-] := integrals /. FamilyIntegral[sourceFamily, powers_List] :>
-  FamilyIntegral[targetFamily, ibpFamilyMapPowers[powers, indexMap]];
+] := integrals /. Inactive[Integrate][(KeyValuePattern[{"Family"->sourceFamily,"Powers"->powers_List}]?(RecordQ["FamilyIntegral"]))] :>
+  Inactive[Integrate][<|"Family"->targetFamily,"Powers"->ibpFamilyMapPowers[powers, indexMap]|>];
 
 ibpFamilyDirectionMap[
   sourceCore_Association,
@@ -294,7 +298,7 @@ ibpFamilyInverseMomentumRules[rules_List] := Map[
    returned symbol lists. Pure inequalities only exclude measure-zero points
    and do not enter the key. A tie in the sorting order can only leave two
    equal integrals apart, never identify different ones. *)
-ibpIntegralCanonicalCandidate[records_List,dimension_,rules_List,scalars_List,conditions_List] := Module[
+ibpIntegralCanonicalCandidate[records_List,dimension_,rules_List,scalars_List,conditions_List,directions_List] := Module[
   {mapped,placeholder,symbols,renamed,local,rename,products,domain,key},
   local=Function[expression,DeleteDuplicates@Cases[expression,
     s_Symbol/;Context[s]=!="System`",{0,Infinity},Heads->False]];
@@ -303,18 +307,19 @@ ibpIntegralCanonicalCandidate[records_List,dimension_,rules_List,scalars_List,co
   rename=Function[expression,expression/.Thread[symbols->(ibpCanonicalSymbol/@Range[Length[symbols]])]];
   mapped=Map[Function[record,MapAt[Expand[#/.rules]&,record,{{1},{5}}]],records];
   mapped=SortBy[mapped,ToString[placeholder[#],InputForm]&];
-  symbols=local[{dimension,mapped}];
+  symbols=local[{dimension,mapped,directions}];
   products=Select[scalars,SubsetQ[symbols,local[First[#]]]&];
   products=SortBy[products,ToString[rename[First[#]],InputForm]&];
   symbols=Join[symbols,Select[local[Last/@products],Function[symbol,!MemberQ[symbols,symbol]]]];
   domain=Select[conditions,Head[#]=!=Unequal && SubsetQ[symbols,local[#]]&];
   renamed=Thread[symbols->(ibpCanonicalSymbol/@Range[Length[symbols]])];
-  key=ToString[{rename[dimension],mapped/.renamed,Sort[ToString[#,InputForm]&/@(products/.renamed)],
+  key=ToString[{rename[dimension],mapped/.renamed,Sort[ToString[#,InputForm]&/@(directions/.renamed)],
+    Sort[ToString[#,InputForm]&/@(products/.renamed)],
     Sort[ToString[#,InputForm]&/@(domain/.renamed)]},InputForm];
   <|"Key"->key,"Symbols"->symbols|>
 ];
 
-ibpIntegralCanonicalForm[problem_IBPProblem,integral_FamilyIntegral,conditions_List] := Module[
+ibpIntegralCanonicalForm[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],conditions_List] := Module[
   {data=problem[[2]],powers,active,loops,energy,records,momenta,subsets,candidates,canonical,bases},
   powers=ibpIntegralEffectivePowers[integral,data];
   active=Union[Flatten@Position[data["Cut"],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];
@@ -330,6 +335,7 @@ ibpIntegralCanonicalForm[problem_IBPProblem,integral_FamilyIntegral,conditions_L
       Thread[loops->Expand[Inverse[m].(canonical-shift)]]]],subsets],
     Map[Thread[loops->#.canonical]&,Select[Tuples[{-1,0,1},{Length[loops],Length[loops]}],
       Abs[Det[#]]===1&]]];
-  candidates=ibpIntegralCanonicalCandidate[records,data["Dimension"],#,data["ScalarProducts"],conditions]&/@bases;
+  candidates=ibpIntegralCanonicalCandidate[records,data["Dimension"],#,data["ScalarProducts"],conditions,
+    Lookup[data,"FutureDirections",{}]]&/@bases;
   First@SortBy[candidates,#["Key"]&]
 ];

@@ -72,7 +72,7 @@ oneLoopEulerQuadraticData[
    no expansion or sign inferred from the physical process is used. *)
 ClearAll[ibpUncutOneLoopChart,ibpUncutOneLoopInput];
 
-ibpUncutOneLoopChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpUncutOneLoopChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],powers,active,loop,quadratic,coefficients,shifts,factors,
    invariant,dimension,total,exponent,sigma,prefactor,boundary,conditions,
    continuationDimension=executionSymbol["bubbleDimension"]},

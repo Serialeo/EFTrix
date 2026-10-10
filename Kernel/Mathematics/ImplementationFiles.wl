@@ -1,5 +1,6 @@
 (* Shared standalone mathematical implementation. No model or physical IR files. *)
 {
+  {"Mathematics", "Data", "Records.wl"},
   (* Execution resources shared by mathematical workers. *)
   {"Execution", "GeneratedSymbols.wl"},
   {"Execution", "Progress.wl"},
@@ -9,6 +10,7 @@
   (* Mathematical objects, domains, coordinates and scalar-family algebra. *)
   {"Mathematics", "IBP", "FamilyAlgebra.wl"},
   {"Mathematics", "Integrals", "ScalarExpressions.wl"},
+  {"Mathematics", "Integrals", "TangentialPrimitives.wl"},
   {"Mathematics", "Integrals", "Domains.wl"},
   {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
   {"Mathematics", "Integrals", "VectorGeometry.wl"},
@@ -22,6 +24,7 @@
   {"Mathematics", "IBP", "DifferentialSystems.wl"},
   {"Mathematics", "Asymptotics", "RegionSubtractions.wl"},
   {"Mathematics", "Asymptotics", "LightConeComponents.wl"},
+  {"Mathematics", "Asymptotics", "ParametricBoundaries.wl"},
   {"Mathematics", "IBP", "DifferentialBoundaries.wl"},
 
   (* Analytic master evaluation and assembly of completed values. *)
@@ -46,9 +49,7 @@
   {"Integration", "IBP", "SourceBackMap.wl"},
   {"Execution", "ExternalProcesses.wl"},
   {"Backends", "IBP", "Input.wl"},
-  {"Backends", "IBP", "Blade.wl"},
   {"Backends", "IBP", "Kira.wl"},
-  {"Backends", "IBP", "NeatIBP.wl"},
   {"Backends", "IBP", "Dispatch.wl"},
   {"Backends", "WolframAnalytic.wl"},
 

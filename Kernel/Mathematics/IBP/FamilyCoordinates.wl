@@ -17,6 +17,7 @@ ClearAll[
   ibpFamilyAffineExpansion,
   ibpFamilyPartnerConstant,
   ibpFamilySymbolicLines,
+  ibpFamilyFlipRecords,
   ibpFamilyDecomposeDenominators,
   ibpFamilyCompleteCoordinates,
   ibpFamilyIntegralCombinations
@@ -27,7 +28,7 @@ ClearAll[
    common denominator across unrelated integrals. Other expressions are
    brought to canonical rational form as a whole. *)
 ibpFamilyExactZeroQ[expression_] := TrueQ@Quiet@Check[
-  Module[{integrals = DeleteDuplicates@Cases[expression, _FamilyIntegral, {0, Infinity}]},
+  Module[{integrals = DeleteDuplicates@Cases[expression, Inactive[Integrate][_?(RecordQ["FamilyIntegral"])], {0, Infinity}]},
     If[integrals =!= {} && PolynomialQ[expression, integrals],
       AllTrue[Last /@ CoefficientRules[expression, integrals], identicallyZeroQ],
       identicallyZeroQ[expression]]],
@@ -80,10 +81,15 @@ ibpFamilyPartialFractionRelation[dependency_Association] := Module[
   normalized
 ];
 
-ibpFamilyCombineLaurentTerms[terms_List] := Module[{groups, combined},
+(* Terms are combined per monomial and per component marker: markers are
+   independent symbols, so coefficients of different markers never cancel
+   and need no common denominator. *)
+ibpFamilyCombineLaurentTerms[terms_List, markers_List:{}] := Module[{groups, combined, markerSet},
+  markerSet = AssociationThread[markers, True];
   groups = GatherBy[
     terms,
-    Lookup[#, {"UPowers", "DenominatorPowers"}] &
+    Append[Lookup[#, {"UPowers", "DenominatorPowers"}],
+      Union@Cases[#["Coefficient"], m_Symbol /; KeyExistsQ[markerSet, m], {0, Infinity}, Heads -> True]] &
   ];
   combined = Map[
     Function[group,
@@ -126,29 +132,18 @@ ibpFamilyRestoreNumerator[
   |>]
 ];
 
+(* Every coefficient is linear in the markers; only the markers it contains
+   are extracted. *)
 ibpFamilySplitComponentTerms[
   terms_List,
   componentMarkers_List
-] := Module[
-  {split = {}, rules, powers, position, coefficient},
-  Do[
-    rules = CoefficientRules[Expand[term["Coefficient"]], componentMarkers];
-    Do[
-      powers = First[rule];
-      coefficient = Last[rule];
-      If[coefficient === 0, Continue[]];
-      position = First@FirstPosition[powers, 1];
-      AppendTo[split, Join[
-        term,
-        <|"Coefficient" -> coefficient,
-          "ComponentMarker" -> componentMarkers[[position]]|>
-      ]],
-      {rule, rules}
-    ],
-    {term, terms}
-  ];
-  split
-];
+] := With[{markerSet = AssociationThread[componentMarkers, True]},
+  Flatten[Map[Function[term, With[{expanded = Expand[term["Coefficient"]]},
+      Cases[{#, Coefficient[expanded, #]} & /@
+          Union@Cases[expanded, m_Symbol /; KeyExistsQ[markerSet, m], {0, Infinity}, Heads -> True],
+        {marker_, coefficient_} /; coefficient =!= 0 :>
+          Join[term, <|"Coefficient" -> coefficient, "ComponentMarker" -> marker|>]]]],
+    terms], 1]];
 
 ibpFamilyDecomposeLaurentTerm[
   term_Association,
@@ -236,26 +231,19 @@ ibpFamilyDecomposeLaurentTerms[
   uVariables_List
 ] := Module[
   {states, representatives, transformations, failure, position},
-  states = DeleteDuplicates[ibpFamilyDenominatorKey /@ terms];
-  representatives = Map[
-    Function[state,
-      SelectFirst[terms, SameQ[ibpFamilyDenominatorKey[#], state] &]
-    ],
-    states
-  ];
+  states = PositionIndex[ibpFamilyDenominatorKey /@ terms];
+  representatives = terms[[First /@ Values[states]]];
   transformations = ibpFamilyDecomposeLaurentTerm[
       ibpFamilyUnitNumerator[#], denominatorRecords, uVariables
     ] & /@ representatives;
   If[MemberQ[transformations, None], Return[None, Module]];
   failure = SelectFirst[transformations, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
+  position = AssociationThread[Keys[states], transformations];
   Map[
     Function[term,
-      position = First@FirstPosition[
-        states, ibpFamilyDenominatorKey[term]
-      ];
       ibpFamilyRestoreNumerator[
-        term, transformations[[position]]
+        term, position[ibpFamilyDenominatorKey[term]]
       ]
     ],
     terms
@@ -279,14 +267,16 @@ ibpFamilyGroupIndependentTerms[
   terms_List,
   denominatorRecords_List,
   uVariables_List
-] := Module[{ordered, groups = {}, active, position, merged},
+] := Module[{ordered, groups = {}, active, position, merged, runs},
   ordered = SortBy[
     terms,
     {(-Length[#["ActiveDenominatorIndices"]]) &,
       ToString[#["ActiveDenominatorIndices"], InputForm] &}
   ];
+  (* Terms with one active set are consecutive and join the same group. *)
+  runs = SplitBy[ordered, #["ActiveDenominatorIndices"] &];
   Do[
-    active = term["ActiveDenominatorIndices"];
+    active = First[run]["ActiveDenominatorIndices"];
     position = SelectFirst[
       Range[Length[groups]],
       Function[index,
@@ -302,15 +292,15 @@ ibpFamilyGroupIndependentTerms[
       MissingQ[position],
       AppendTo[groups, <|
         "ActiveDenominatorIndices" -> active,
-        "Terms" -> {term}
+        "Terms" -> run
       |>],
       merged = Union[groups[[position, "ActiveDenominatorIndices"]], active];
       groups[[position]] = <|
         "ActiveDenominatorIndices" -> merged,
-        "Terms" -> Append[groups[[position, "Terms"]], term]
+        "Terms" -> Join[groups[[position, "Terms"]], run]
       |>
     ],
-    {term, ordered}
+    {run, runs}
   ];
   groups
 ];
@@ -393,8 +383,8 @@ ibpFamilyPartnerConstant[r_Association,partner_Association,records_List,uVariabl
    pole at d = 0 (Approximate). Any other record independent of the lines
    becomes a line with its power; otherwise None.
    {lines, symbolic index by line, marker values, approximation used}. *)
-ibpFamilySymbolicLines[active_List,symbolic_List,records_List,uVariables_List] := Module[
-  {lines=active,base=<||>,values=<||>,approximate=False,own,poles,pending,expansion,uncut,partner,c0,j},
+ibpFamilySymbolicLines[active_List,symbolic_List,records_List,uVariables_List,assumptions_] := Module[
+  {lines=active,base=<||>,values=<||>,approximate=False,own,poles,pending,expansion,uncut,partner,c0,j,side,flips={}},
   own=Select[symbolic,MemberQ[active,#["Record"]] && !TrueQ[Lookup[records[[#["Record"]]],"CutQ",False]]&];
   poles=DeleteDuplicates[Lookup[own,"Record",{}]];
   Do[base[r["Record"]]=Lookup[base,r["Record"],0]-r["Exponent"];
@@ -408,9 +398,15 @@ ibpFamilySymbolicLines[active_List,symbolic_List,records_List,uVariables_List] :
     partner=SelectFirst[DeleteCases[symbolic,r],ibpFamilyPartnerConstant[r,#,records,uVariables]=!=None&,None];
     Which[
       uncut==={},values[r["Marker"]]=(r["Normalization"] expansion["Constant"])^r["Exponent"],
+      (* The positive base d = N c P_j of a symbolic power on line j: when
+         N c < 0 the line is negative on the support and is flipped, so that
+         d^s = (-N c)^s (-P_j)^s holds with positive bases. *)
       ListQ[uncut] && Length[uncut]===1 && ibpFamilyExactZeroQ[expansion["Constant"]],
-        j=uncut[[1,1]];base[j]=Lookup[base,j,0]-r["Exponent"];
-        values[r["Marker"]]=(r["Normalization"] uncut[[1,2]])^r["Exponent"],
+        j=uncut[[1,1]];side=Refine[Sign[r["Normalization"] uncut[[1,2]]],assumptions];
+        If[!MemberQ[{-1,1},side],Return[None,Module]];
+        If[side===-1,flips=Union[flips,{j}]];
+        base[j]=Lookup[base,j,0]-r["Exponent"];
+        values[r["Marker"]]=(side r["Normalization"] uncut[[1,2]])^r["Exponent"],
       partner=!=None,
         c0=ibpFamilyPartnerConstant[r,partner,records,uVariables];
         values[r["Marker"]]=c0^r["Exponent"];approximate=True,
@@ -418,8 +414,15 @@ ibpFamilySymbolicLines[active_List,symbolic_List,records_List,uVariables_List] :
         AppendTo[lines,r["Record"]];base[r["Record"]]=Lookup[base,r["Record"],0]-r["Exponent"];
         values[r["Marker"]]=r["Normalization"]^r["Exponent"],
       True,Return[None,Module]],{r,pending}];
-  <|"Lines"->lines,"SymbolicBase"->base,"Values"->values,"Approximate"->approximate|>
+  <|"Lines"->lines,"SymbolicBase"->base,"Values"->values,"Flips"->flips,"Approximate"->approximate|>
 ];
+
+(* A flipped line: -P with the opposite boundary side. A term P^p becomes
+   (-1)^p (-P)^p. *)
+ibpFamilyFlipRecords[records_List,{}] := records;
+ibpFamilyFlipRecords[records_List,flips_List] := MapAt[
+  Join[#,<|"UPolynomial"->-#["UPolynomial"],"ProblemPolynomial"->-#["ProblemPolynomial"],
+    "Prescription"->-#["Prescription"]|>]&,records,List/@flips];
 
 ibpFamilyDecomposeDenominators[
   scalarInputs_List,uVariables_List,denominatorRecords_List,coordinates_Association
@@ -467,7 +470,7 @@ ibpFamilyDecomposeDenominators[
   ];
   If[termDecompositions === None || FailureQ[termDecompositions], Return[termDecompositions, Module]];
   finalTerms = ibpFamilyCombineLaurentTerms[
-    Flatten[(#["Terms"] &) /@ termDecompositions, 1]
+    Flatten[(#["Terms"] &) /@ termDecompositions, 1], componentMarkers
   ];
   groups = ibpFamilyGroupIndependentTerms[
     finalTerms, records, uVariables
@@ -476,18 +479,20 @@ ibpFamilyDecomposeDenominators[
      symbolic power is outside the top sector of integer indices. *)
   subfamilies = Map[
     Function[group,
-      Module[{active, resolved, lines, componentTerms, basis, familyData},
+      Module[{active, resolved, lines, lineRecords, componentTerms, basis, familyData},
         active = group["ActiveDenominatorIndices"];
-        resolved = ibpFamilySymbolicLines[active, symbolic, records, uVariables];
+        resolved = ibpFamilySymbolicLines[active, symbolic, records, uVariables, coordinates["Assumptions"]];
         If[resolved === None, Return[None, Module]];
         lines = resolved["Lines"];
+        lineRecords = ibpFamilyFlipRecords[records, resolved["Flips"]];
         componentTerms = ibpFamilySplitComponentTerms[
-          Map[Append[#, "Coefficient" -> Cancel[Together[#["Coefficient"] /. resolved["Values"]]]] &,
+          Map[Append[#, "Coefficient" -> Cancel[Together[
+              (-1)^Total[#["DenominatorPowers"][[resolved["Flips"]]]] #["Coefficient"] /. resolved["Values"]]]] &,
             group["Terms"]], componentMarkers
         ];
-        basis = ibpFamilyMonomialBasis[componentTerms, uVariables, records];
+        basis = ibpFamilyMonomialBasis[componentTerms, uVariables, lineRecords];
         familyData = ibpFamilyCompleteCoordinates[
-          records[[lines]], loopSymbolSpec, externalRecords, uVariables, scalarRules
+          lineRecords[[lines]], loopSymbolSpec, externalRecords, uVariables, scalarRules
         ];
         If[familyData === None || FailureQ[familyData], Return[familyData, Module]];
         familyData["TopSector"] = MapIndexed[If[First[#2] <= Length[lines] && !MemberQ[active, lines[[First[#2]]]], 0, #1] &,
@@ -683,7 +688,7 @@ ibpFamilyIntegralCombinations[
   ];
   integralCombination[row_List] := Module[{pairs},
     pairs = Function[{powers, coefficient},
-      {FamilyIntegral[family, -powers], normalizedCoefficients[coefficient]}
+      {Inactive[Integrate][<|"Family"->family,"Powers"->-powers|>], normalizedCoefficients[coefficient]}
     ] @@@ row;
     pairs = Select[pairs, Last[#] =!= 0 &];
     (* A cut line with non-positive index carries (k^2)^n delta(k^2) with
@@ -691,7 +696,7 @@ ibpFamilyIntegralCombinations[
     pairs = Select[
       pairs,
       ! MemberQ[
-        Pick[#[[1, 2]], familyData["Cut"], 1], _?NonPositive
+        Pick[#[[1, 1, "Powers"]], familyData["Cut"], 1], _?NonPositive
       ] &
     ];
     <|

@@ -14,7 +14,7 @@ familyReportLink[n_Integer,inputReport_] := If[inputReport===None,reportMath["I_
 
 (* Loop momenta, external momenta and any undeclared family symbol are local
    coordinates of this family, not physical declarations. *)
-familyReportLocalNames[problem_IBPProblem] := Module[{data=problem[[2]],symbols},
+familyReportLocalNames[problem_?(RecordQ["IBPProblem"])] := Module[{data=problem[[2]],symbols},
   $reportLocalNames=<||>;$reportLocalCounts=<||>;
   Scan[reportLocalName[#,"\\ell"]&,data["LoopMomenta"]];
   Scan[reportLocalName[#,"p"]&,data["ExternalMomenta"]];
@@ -45,7 +45,7 @@ familyReportClass[class_Association,collection_Association,data_Association,inpu
 
 familyReportCollection[collection_Association,data_Association,inputReport_,offset_Integer,number_Integer] := Module[
   {classes=Lookup[collection["Context"],"Classes",None],numbers},
-  If[ListQ[classes] && AllTrue[classes,MatchQ[Lookup[#,"MergedProblem",None],_IBPProblem]&],
+  If[ListQ[classes] && AllTrue[classes,MatchQ[Lookup[#,"MergedProblem",None],_?(RecordQ["IBPProblem"])]&],
     MapIndexed[familyReportClass[#1,collection,data,inputReport,offset+First[#2]]&,classes],
     numbers=familyReportNumbers[data,collection["SourceIndices"]];
     {<|"Sources"->numbers,"Anchor"->("collection-"<>ToString[number]),
@@ -68,9 +68,9 @@ familyReportSourceIndex[data_Association,entries_List,inputReport_] := Module[{t
       {n,Length[data["SourceBindings"]]}]]<>"</section>"
 ];
 
-familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,overviewReport_:None] := Catch[Block[
+familyReportHTML[result_?(RecordQ["FamilyStage"]),inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},Module[
-  {data=result[[1]],declarations,outcomes,familyCounts,offsets,entries,prepared,numbers,label,
+  {data=result,declarations,outcomes,familyCounts,offsets,entries,prepared,numbers,label,
    navigation,item,summary,completed,unresolved,zeros},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Input integrals"->inputReport|>];
   declarations=data["Presentation"];outcomes=Values[data["Outcomes"]];
@@ -114,7 +114,7 @@ familyReportHTML[result_BareIntegralFamilyInventoryResult,inputReport_:None,over
 ]],reportTag];
 
 Options[WriteBareIntegralFamilyInventoryReport]={"InputReport"->None,"OverviewReport"->None};
-WriteBareIntegralFamilyInventoryReport[path_String,result_BareIntegralFamilyInventoryResult,OptionsPattern[]] := Module[{html},
+WriteBareIntegralFamilyInventoryReport[path_String,result_?(RecordQ["FamilyStage"]),OptionsPattern[]] := Module[{html},
   html=familyReportHTML[result,OptionValue["InputReport"],OptionValue["OverviewReport"]];
   If[FailureQ[html],html,stageWriteFile[path,html,"Text"]]
 ];

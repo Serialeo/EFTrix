@@ -25,19 +25,19 @@ graphIRCanonicalData[list_List] := graphIRCanonicalData /@ list;
 graphIRCanonicalData[expr_] := expr;
 
 graphIRVertexColor[
-  GraphVertexIR[_, data_Association]
+  (KeyValuePattern[{"VertexID" -> _, "Properties" -> data_Association}]?(RecordQ["GraphVertex"]))
 ] := graphIRCanonicalData[data["CanonicalColor"]];
 
 graphIREdgeColor[
-  GraphEdgeIR[_, data_Association]
+  (KeyValuePattern[{"EdgeID" -> _, "Properties" -> data_Association}]?(RecordQ["GraphEdge"]))
 ] := graphIRCanonicalData[data["CanonicalColor"]];
 
-graphIRVertexNode[GraphVertexIR[vertexID_, _Association]] := {
+graphIRVertexNode[(KeyValuePattern[{"VertexID" -> vertexID_, "Properties" -> _Association}]?(RecordQ["GraphVertex"]))] := {
   "VertexNode",
   vertexID
 };
 
-graphIREdgeNode[GraphEdgeIR[edgeID_, _Association]] := {
+graphIREdgeNode[(KeyValuePattern[{"EdgeID" -> edgeID_, "Properties" -> _Association}]?(RecordQ["GraphEdge"]))] := {
   "EdgeNode",
   edgeID
 };
@@ -45,7 +45,7 @@ graphIREdgeNode[GraphEdgeIR[edgeID_, _Association]] := {
 graphIRColorAnchor[colorRank_] := {"ColorAnchor", colorRank};
 
 graphIRNodeColorPairs[
-  ForwardGraphIR[_, data_Association]
+  (KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))
 ] := Join[
   ({graphIRVertexNode[#], graphIRVertexColor[#]} &) /@
     data["Vertices"],
@@ -53,18 +53,18 @@ graphIRNodeColorPairs[
     data["Edges"]
 ];
 
-graphIRColorRank[colors_List, color_] := First@FirstPosition[
+graphIRColorRank[colors_List, color_] := FirstArgument@FirstPosition[
   colors,
   color
 ];
 
 graphIRIncidenceArcs[
-  ForwardGraphIR[_, data_Association]
+  (KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))
 ] := Flatten[
   Map[
     Function[edge,
       With[
-        {edgeData = edge[[2]], edgeNode = graphIREdgeNode[edge]},
+        {edgeData = ObjectPart[edge, 2], edgeNode = graphIREdgeNode[edge]},
         {
           DirectedEdge[
             {"VertexNode", edgeData["Source"]},
@@ -88,8 +88,8 @@ graphIRColorArcs[
   anchors = graphIRColorAnchor /@ Range[Length[colors]];
   Join[
     DirectedEdge[
-      #[[1]],
-      graphIRColorAnchor[graphIRColorRank[colors, #[[2]]]]
+      ObjectPart[#, 1],
+      graphIRColorAnchor[graphIRColorRank[colors, ObjectPart[#, 2]]]
     ] & /@ nodeColorPairs,
     DirectedEdge[#, #] & /@ anchors,
     DirectedEdge @@@ Partition[anchors, 2, 1]
@@ -97,12 +97,12 @@ graphIRColorArcs[
 ];
 
 graphIRCanonicalIncidenceContent[
-  graph_ForwardGraphIR
+  graph_?(RecordQ["ForwardGraph"])
 ] := Module[
   {nodeColorPairs, colors, arcs, canonicalGraph, canonicalArcs},
   nodeColorPairs = graphIRNodeColorPairs[graph];
   colors = SortBy[
-    DeleteDuplicates[nodeColorPairs[[All, 2]]],
+    DeleteDuplicates[ObjectPart[nodeColorPairs, All, 2]],
     graphIRStableKey
   ];
   arcs = Join[
@@ -125,5 +125,5 @@ graphIRCanonicalIncidenceContent[
 ];
 
 ForwardGraphCanonicalContent[
-  ForwardGraphIR[_, data_Association]
+  (KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))
 ] := data["CanonicalContent"];

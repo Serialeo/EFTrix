@@ -39,7 +39,7 @@ ibpProjectionPositiveQuadraticQ[polynomial_, momenta_List] := Module[
      (P+i s 0)^(-n) = (-1)^n (-P-i s 0)^(-n).
    Quadratic shells and symbolic base powers are never reversed here. *)
 ibpProjectionIndependentLoopBlockData[
-  problem : IBPProblem[problemID_, data_Association]
+  problem : (KeyValuePattern[{"ProblemID"->problemID_,"Specification"->data_Association}]?(RecordQ["IBPProblem"]))
 ] := Module[
   {
     loops, external, propagators, count, family, targets, preferred,
@@ -58,7 +58,7 @@ ibpProjectionIndependentLoopBlockData[
   targets = data["Targets"];
   preferred = data["PreferredIntegrals"];
   integralRows = Join[targets, preferred] /.
-    FamilyIntegral[family, row_List] :> row;
+    Inactive[Integrate][(KeyValuePattern[{"Family"->family,"Powers"->row_List}]?(RecordQ["FamilyIntegral"]))] :> row;
   supports = ibpProjectionLoopSupport[#, loops] & /@ propagators;
   activeIndices = Select[
     Range[count],
@@ -144,11 +144,11 @@ ibpProjectionIndependentLoopBlockData[
     ];
     newFamily = family <> "_loopblock_" <> ToString[blockIndex];
     newTargets = DeleteDuplicates[
-      FamilyIntegral[newFamily, #[[indices]]] & /@ integralRows[[;; Length[targets]]]
+      Inactive[Integrate][<|"Family"->newFamily,"Powers"->#[[indices]]|>] & /@ integralRows[[;; Length[targets]]]
     ];
     newPreferred = If[preferred === {}, {},
       DeleteDuplicates[
-        FamilyIntegral[newFamily, #[[indices]]] & /@
+        Inactive[Integrate][<|"Family"->newFamily,"Powers"->#[[indices]]|>] & /@
           integralRows[[Length[targets] + 1 ;;]]
       ]
     ];
@@ -186,10 +186,7 @@ ibpProjectionIndependentLoopBlockData[
       |>]
     ];
     AppendTo[descriptors, <|
-      "Problem" -> IBPProblem[
-        {problemID, "IndependentLoopBlock", blockIndex},
-        newData
-      ],
+      "Problem" -> <|"ProblemID"->{problemID, "IndependentLoopBlock", blockIndex},"Specification"->newData|>,
       "Family" -> newFamily,
       "Indices" -> indices,
       "Flips" -> flips
@@ -199,14 +196,11 @@ ibpProjectionIndependentLoopBlockData[
   oldIntegrals = targets;
   rules = Map[
     Function[integral,
-      powers = integral[[2]];
+      powers = integral[[1, "Powers"]];
       mapped = Times @@ Map[
         Function[descriptor,
           (-1)^Total[powers[[descriptor["Flips"]]]] *
-            FamilyIntegral[
-              descriptor["Family"],
-              powers[[descriptor["Indices"]]]
-            ]
+            Inactive[Integrate][<|"Family"->descriptor["Family"],"Powers"->powers[[descriptor["Indices"]]]|>]
         ],
         descriptors
       ];
@@ -244,7 +238,7 @@ ibpProjectionFactorIndependentLoopBlocks[
 (* Split a collected polynomial in family integrals into integral monomials and
    their coefficients, and drop exactly the monomials whose coefficient
    vanishes. Coefficients are tested, not replaced by their canonical form. *)
-ibpIntegralMonomialFactorQ[factor_] := MatchQ[factor,_FamilyIntegral|Power[_FamilyIntegral,_Integer?Positive]];
+ibpIntegralMonomialFactorQ[factor_] := MatchQ[factor,Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]|Power[Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],_Integer?Positive]];
 ibpNonzeroIntegralMonomials[expression_] := Module[{terms,pairs},
   terms=If[Head[expression]===Plus,List@@expression,{expression}];
   pairs=Map[Function[term,With[{factors=If[Head[term]===Times,List@@term,{term}]},
@@ -258,7 +252,7 @@ ibpNonzeroIntegralMonomials[expression_] := Module[{terms,pairs},
    cancellation between independently reported physical cuts. Zero targets
    are removed before any family inventory or native backend is constructed. *)
 
-ibpProjectionCollectComponents[projection_IntegralFamilyProjection] := Module[
+ibpProjectionCollectComponents[projection_?(RecordQ["IntegralFamilyProjection"])] := Module[
   {data=projection[[2]],components,groups,combined,used,problems},
   components=data["Components"];
   groups=GatherBy[components,{#["ExternalFactor"],#["ParameterIntegral"]}&];
@@ -266,12 +260,11 @@ ibpProjectionCollectComponents[projection_IntegralFamilyProjection] := Module[
      integral monomial; exactly vanishing monomials are removed and the other
      coefficients are kept as exact sums, not brought to one fraction. *)
   combined=Map[Function[group,With[{coefficient=ibpNonzeroIntegralMonomials[
-      Collect[Total[Lookup[group,"IntegralCombination"]],_FamilyIntegral]]},
+      Collect[Total[Lookup[group,"IntegralCombination"]],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]]]},
     If[coefficient===0,Nothing,
       Append[First[group],"IntegralCombination"->coefficient]]]],groups];
-  used=DeleteDuplicates@Cases[Lookup[combined,"IntegralCombination",{}],_FamilyIntegral,{0,Infinity}];
+  used=DeleteDuplicates@Cases[Lookup[combined,"IntegralCombination",{}],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   problems=Map[Function[problem,With[{targets=Select[problem[[2,"Targets"]],MemberQ[used,#]&]},
-    If[targets==={},Nothing,IBPProblem[problem[[1]],
-      Append[problem[[2]],"Targets"->targets]]]]],data["Problems"]];
-  IntegralFamilyProjection[projection[[1]],Join[data,<|"Problems"->problems,"Components"->combined|>]]
+    If[targets==={},Nothing,<|"ProblemID"->problem[[1]],"Specification"->Append[problem[[2]],"Targets"->targets]|>]]],data["Problems"]];
+  <|"ProjectionID"->projection[[1]],"Projection"->Join[data,<|"Problems"->problems,"Components"->combined|>]|>
 ];

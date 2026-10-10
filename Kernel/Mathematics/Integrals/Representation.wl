@@ -202,7 +202,7 @@ integralRepresentationFunctions[expression_] := Association@DeleteCases[{
   If[FreeQ[expression,_GammaNormalizedMeijerG],Nothing,
     GammaNormalizedMeijerG-><|
       "Definition"->"GammaNormalizedMeijerG[upper,lower,z,normalizations,side] is the joint meromorphic continuation in all parameters of MeijerG[upper,lower,z]/product(Gamma[normalizations]). At simultaneous poles continue the quotient jointly before specializing parameters. For side>0 use its principal value; for side<0 conjugate the MeijerG value with conjugated upper/lower parameters, keeping z and the Gamma normalization arguments unchanged."|>],
-  If[FreeQ[expression,_VectorDelta],Nothing,
-    VectorDelta-><|
-      "Definition"->"VectorDelta[v,d] is the d-dimensional Dirac distribution in the declared real coordinate space or projected subspace. In orthonormal coordinates it is product(DiracDelta[v_j],j=1..d), with Lebesgue measure and integral 1. Its Gaussian representation uses the positive coordinate norm sum(v_j^2,j=1..d): (4 Pi t)^(-d/2) Exp[-sum(v_j^2)/(4 t)], t->0 from above. Symbolic d is continued dimensionally with the enclosing integral; the coordinate norm does not replace the declared bilinear metric."|>]
+  If[FreeQ[expression,Inactive[DiracDelta][_?(RecordQ["VectorDelta"])]],Nothing,
+    Inactive[DiracDelta]-><|
+      "Definition"->"Inactive[DiracDelta][<|\"Vector\"->v,\"Dimension\"->d|>] is the d-dimensional Dirac distribution in the declared real coordinate space or projected subspace. In orthonormal coordinates it is product(DiracDelta[v_j],j=1..d), with Lebesgue measure and integral 1. Its Gaussian representation uses the positive coordinate norm sum(v_j^2,j=1..d): (4 Pi t)^(-d/2) Exp[-sum(v_j^2)/(4 t)], t->0 from above. Symbolic d is continued dimensionally with the enclosing integral; the coordinate norm does not replace the declared bilinear metric."|>]
 },Nothing];

@@ -9,68 +9,52 @@ ClearAll[
 ];
 
 cutStateRoutedMomentum[
-  CutParticleIR[_, particleData_Association],
+  (KeyValuePattern[{"ParticleID" -> _, "State" -> particleData_Association}]?(RecordQ["CutParticle"])),
   MomentumRoutingIR[_, routingData_Association]
-] := First@Cases[
+] := FirstArgument@Cases[
   routingData["EdgeMomentumMap"],
   EdgeMomentumAssignment[particleData["EdgeID"], data_Association] :> data["Momentum"]
 ];
 
 cutStateProjectionExpression[
-  CutStateLightConeProjection[direction_IRMomentum],
-  momentum_IRMomentum
-] := IRScalarProduct[
-  direction[[2]],
-  direction,
-  momentum
-];
+  (KeyValuePattern[{"ProjectionDirection" -> direction_?(RecordQ["Momentum"])}]?(RecordQ["CutStateLightConeProjection"])),
+  momentum_?(RecordQ["Momentum"])
+] := <|"Metric" -> ObjectPart[direction, 2], "LeftVector" -> direction, "RightVector" -> momentum|>;
 
 cutStateProjectionExpression[
-  CutStateTransverseProjection[space_IRAlgebraSpace],
-  momentum_IRMomentum
-] := IRTensor[
-  "TransverseMomentumProjection",
-  {},
-  {momentum},
-  <|
+  (KeyValuePattern[{"TransverseSpace" -> space_?(RecordQ["AlgebraSpace"])}]?(RecordQ["CutStateTransverseProjection"])),
+  momentum_?(RecordQ["Momentum"])
+] := <|"Tensor" -> "TransverseMomentumProjection", "Indices" -> {}, "Arguments" -> {momentum}, "Properties" -> <|
     "Space" -> space
-  |>
-];
+  |>|>;
 
-cutStateSum[{}] := IRScalar[0];
+cutStateSum[{}] := (0);
 
-cutStateSum[expressions_List] := IRSum[expressions];
+cutStateSum[expressions_List] := Inactive[Total][expressions];
 
-cutStateTargetExpression[value_?NumberQ] := IRScalar[value];
+cutStateTargetExpression[value_?NumberQ] := (value);
 
 cutStateTargetExpression[value_] := value;
 
 cutStateDifference[0, sum_] := sum;
 
-cutStateDifference[target_, sum_] := IRSum[{
+cutStateDifference[target_, sum_] := Inactive[Total][{
   cutStateTargetExpression[target],
-  IRProduct[{IRScalar[-1], sum}]
+  Inactive[Apply][Times, {(-1), sum}]
 }];
 
 cutStateDistribution[
-  CutStateLightConeProjection[_],
+  (KeyValuePattern[{"ProjectionDirection" -> _}]?(RecordQ["CutStateLightConeProjection"])),
   difference_
-] := IRDelta[difference];
+] := Inactive[DiracDelta][difference];
 
 cutStateDistribution[
-  CutStateTransverseProjection[space_IRAlgebraSpace],
+  (KeyValuePattern[{"TransverseSpace" -> space_?(RecordQ["AlgebraSpace"])}]?(RecordQ["CutStateTransverseProjection"])),
   difference_
-] := IRDelta[
-  IRTensor[
-    "TransverseVectorDelta",
-    {},
-    {difference},
-    <|"Space" -> space|>
-  ]
-];
+] := Inactive[DiracDelta][<|"Tensor" -> "TransverseVectorDelta", "Indices" -> {}, "Arguments" -> {difference}, "Properties" -> <|"Space" -> space|>|>];
 
 cutStateConstraintDeltaExpression[
-  IRCutStateConstraintDelta[_, projection_, target_, momenta_List]
+  (KeyValuePattern[{"Mode" -> _, "Projection" -> projection_, "Target" -> target_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))
 ] := Module[{projectedMomenta, sum, difference},
   projectedMomenta = cutStateProjectionExpression[projection, #] & /@ momenta;
   sum = cutStateSum[projectedMomenta];
@@ -79,26 +63,25 @@ cutStateConstraintDeltaExpression[
 ];
 
 CompileCutStateKinematics[
-  CutStateKinematics[data_Association],
-  CutGraphIR[_, cutData_Association],
+  (KeyValuePattern[{"Kinematics" -> data_Association}]?(RecordQ["CutStateKinematics"])),
+  (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
   routing_MomentumRoutingIR
 ] := Module[{constraintDeclarations, expressions},
   constraintDeclarations = Lookup[data, "Constraints", Missing["NotSpecified"]];
   If[
     Keys[data] =!= {"Constraints"} || ! ListQ[constraintDeclarations] ||
       ! AllTrue[constraintDeclarations, MatchQ[#,
-        CutStateMomentumConstraint[_, KeyValuePattern[{
-          "Projection" -> (CutStateLightConeProjection[_IRMomentum] |
-            CutStateTransverseProjection[_IRAlgebraSpace]), "Target" -> _}]]] &],
+        (KeyValuePattern[{"ConstraintID" -> _, "MomentumConstraint" -> KeyValuePattern[{
+          "Projection" -> (<|"ProjectionDirection" -> _?(RecordQ["Momentum"])|> |
+            <|"TransverseSpace" -> _?(RecordQ["AlgebraSpace"])|>), "Target" -> _}]}]?(RecordQ["CutStateMomentumConstraint"]))] &],
     Return[Failure[
       "InvalidCutStateKinematicsDeclarations",
       <|"Keys" -> Keys[data], "Constraints" -> constraintDeclarations|>
     ]]
   ];
   expressions = Map[Function[constraint, With[
-    {mode=constraint[[1]], declaration=constraint[[2]]},
-    IRCutStateConstraintDelta[mode, declaration["Projection"], declaration["Target"],
-      cutStateRoutedMomentum[#, routing] & /@
-        Select[cutData["CutParticles"], #[[2,"Mode"]] === mode &]]]], constraintDeclarations];
-  CompiledCutStateKinematicsIR[<|"Factor" -> IRProduct[expressions]|>]
+    {mode=ObjectPart[constraint, 1], declaration=ObjectPart[constraint, 2]},
+    <|"Mode" -> mode, "Projection" -> declaration["Projection"], "Target" -> declaration["Target"], "Momenta" -> (cutStateRoutedMomentum[#, routing] & /@
+        Select[cutData["CutParticles"], ObjectPart[#, 2, "Mode"] === mode &])|>]], constraintDeclarations];
+  CompiledCutStateKinematicsIR[<|"Factor" -> Inactive[Apply][Times, expressions]|>]
 ];

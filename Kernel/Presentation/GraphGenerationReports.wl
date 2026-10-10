@@ -24,29 +24,29 @@ graphReportEndpoint[diagram_Integer,vertex_Integer,leg_Integer] :=
   "<a href='#diagram-"<>ToString[diagram]<>"-leg-"<>ToString[vertex]<>"-"<>ToString[leg]<>"'>"<>
     reportMath["(v_{"<>ToString[vertex]<>"},"<>ToString[leg]<>")"]<>"</a>";
 
-graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,cuts_List,classification_] := Module[
-  {data=graph[[2]],topology,vertices,edges,indices,vertexRows,edgeRows,kind,cutRows,row,
+graphReportSection[graph_?(RecordQ["ForwardGraph"]),number_Integer,declarations_Association,cuts_List,classification_] := Module[
+  {data=ObjectPart[graph, 2],topology,vertices,edges,indices,vertexRows,edgeRows,kind,cutRows,row,
    vertex,attached},
   topology=forwardGraphGeometry[graph];
   vertices=topology["Vertices"];edges=topology["Edges"];
   indices=AssociationThread[Lookup[vertices,"VertexNumber"],Range[Length[vertices]]];
   edgeRows=MapIndexed[Function[{edge,i},
-    {reportMath["e_{"<>ToString[First[i]]<>"}"],
+    {reportMath["e_{"<>ToString[FirstArgument[i]]<>"}"],
       graphReportEndpoint[number,indices[edge["SourceVertex"]],edge["SourceLeg"]],
       graphReportEndpoint[number,indices[edge["TargetVertex"]],edge["TargetLeg"]]}],edges];
   vertexRows=MapIndexed[Function[{v,i},
-    vertex=First[i];attached=v["Fields"];
+    vertex=FirstArgument[i];attached=v["Fields"];
     kind=If[v["Kind"]==="Source",Switch[v["ContourBranch"],
       "T","Time-ordered insertion","AntiT","Anti-time-ordered insertion",_,"Operator insertion"],"Interaction vertex"];
     {reportMath["v_{"<>ToString[vertex]<>"}"],kind,
       If[attached==={},"—",StringRiffle[MapIndexed[Function[{f,j},
-        "<span class='topology-leg' id='diagram-"<>ToString[number]<>"-leg-"<>ToString[vertex]<>"-"<>ToString[First[j]]<>"'>"<>
-          "("<>ToString[First[j]]<>") "<>reportField[f,declarations]<>"</span>"],attached]," &nbsp; "]]}],vertices];
-  cutRows=MapIndexed[Function[{c,i},row=graphReportClassification[classification,Hash[c[[1]],"SHA256"]];
-    {ToString[First[i]],If[classification===None,"—",row["WholeContributionClass"]],
-      ToString[Length[c[[2,"CutParticles"]]]],
-      ToString[c[[2,"ContributionMetadata","BranchLoopOrders","T"]]]<>" / "<>
-        ToString[c[[2,"ContributionMetadata","BranchLoopOrders","AntiT"]]]}],cuts];
+        "<span class='topology-leg' id='diagram-"<>ToString[number]<>"-leg-"<>ToString[vertex]<>"-"<>ToString[FirstArgument[j]]<>"'>"<>
+          "("<>ToString[FirstArgument[j]]<>") "<>reportField[f,declarations]<>"</span>"],attached]," &nbsp; "]]}],vertices];
+  cutRows=MapIndexed[Function[{c,i},row=graphReportClassification[classification,Hash[ObjectPart[c, 1],"SHA256"]];
+    {ToString[FirstArgument[i]],If[classification===None,"—",row["WholeContributionClass"]],
+      ToString[Length[ObjectPart[c, 2, "CutParticles"]]],
+      ToString[ObjectPart[c, 2, "ContributionMetadata", "BranchLoopOrders", "T"]]<>" / "<>
+        ToString[ObjectPart[c, 2, "ContributionMetadata", "BranchLoopOrders", "AntiT"]]}],cuts];
   "<section id='diagram-"<>ToString[number]<>"'><h2>Diagram "<>ToString[number]<>"</h2>"<>
     "<p>"<>reportMath["S"]<>": "<>reportMath[reportTeX[data["CombinatorialFactor"]]]<>"</p>"<>
     reportHTMLTable[{"Cut","Class","Final-state particles","Loops in T / anti-T"},cutRows]<>
@@ -55,28 +55,28 @@ graphReportSection[graph_ForwardGraphIR,number_Integer,declarations_Association,
     reportHTMLTable[{"Propagator","Endpoint 1 (vertex, leg)","Endpoint 2 (vertex, leg)"},edgeRows]<>"</details></section>"
 ];
 
-graphGenerationReportHTML[result_GraphGenerationResult,overviewReport_:None] := Catch[Block[
+graphGenerationReportHTML[result_?(RecordQ["GraphStage"]),overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
   {data,spec,graphs,summary,declarations,source,sections,conventions,fields,cuts,navigation},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport|>];
-  data=result[[1]];spec=data["Problem"][[2,"CalculationSpecification",2]];
-  declarations=reportDeclarations[data["Problem"]];
+  data=result;spec=ObjectPart[data["CalculationSpecification"], 2];
+  declarations=reportDeclarations[graphGenerationCompiledInput[result]];
   reportInitialize[declarations];source=reportSource[declarations];
   graphs=data["ForwardGraphs"];cuts=data["CutGraphs"];
   summary=graphReportTable[{"Diagram generation","Value"},{{"Perturbative loop order",spec["LoopOrder"]},
     {"Contributing forward diagrams",Length[graphs]},{"Cut contributions",Length[cuts]}}];
-  sections=StringJoin[Map[Function[g,graphReportSection[g,g[[1,2]],
-    declarations,Select[cuts,#[[1,1]]===g[[1]]&],data["Classification"]]],graphs]];
+  sections=StringJoin[Map[Function[g,graphReportSection[g,ObjectPart[g, 1, 2],
+    declarations,Select[cuts,ObjectPart[#, 1, 1]===ObjectPart[g, 1]&],data["Classification"]]],graphs]];
   conventions=reportConventions[declarations];
   fields=reportFieldLegend[Flatten[Map[Function[g,
-    Flatten[#[[2,"Fields"]]&/@g[[2,"Vertices"]],1]],graphs],1],declarations];
+    Flatten[ObjectPart[#, 2, "Fields"]&/@ObjectPart[g, 2, "Vertices"],1]],graphs],1],declarations];
   reportDocument["Diagram generation — "<>declarations["Source"]["Name"],source<>
     "<h2>Diagram generation</h2>"<>navigation<>summary<>graphReportBorn[data["Classification"]]<>conventions<>fields<>sections,
     "ProgressiveMath"->True]
 ]] ,reportTag];
 
 Options[WriteGraphGenerationReport]={"OverviewReport"->None};
-WriteGraphGenerationReport[path_String,result_GraphGenerationResult,OptionsPattern[]] := Module[{html},
+WriteGraphGenerationReport[path_String,result_?(RecordQ["GraphStage"]),OptionsPattern[]] := Module[{html},
   html=graphGenerationReportHTML[result,OptionValue["OverviewReport"]];If[FailureQ[html],html,
     stageWriteFile[path,html,"Text"]]
 ];

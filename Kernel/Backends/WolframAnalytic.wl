@@ -15,8 +15,7 @@ wolframAnalyticBackendValidation[
       Complement[Keys[data], Join[required, {"Packages", "TimeConstraint", "LogDirectory"}]] =!= {} ||
       ! AllTrue[Lookup[data, required], StringQ] ||
       ! FileExistsQ[data["WolframKernel"]] || ! DirectoryQ[data["JobDirectory"]] ||
-      ! AssociationQ[packages] || Complement[Keys[packages],
-        {"FeynCalc", "HYPERDIRE", "SpecialFunctions", "FeynGKZ", "MBConicHulls"}] =!= {} ||
+      ! AssociationQ[packages] || Complement[Keys[packages],{"FeynCalc"}] =!= {} ||
       ! AllTrue[Values[packages], StringQ] ||
       ! (limit === Infinity || (NumberQ[limit] && TrueQ[limit > 0])) ||
       !(logDirectory===None || (StringQ[logDirectory] && DirectoryQ[logDirectory])),

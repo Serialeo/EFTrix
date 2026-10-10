@@ -20,11 +20,13 @@ ibpSymbolicBaseVector[data_Association] := Module[{count, result},
   result
 ];
 
+(* A condition on a record reads its fields: a condition on several named
+   KeyValuePattern bindings is tried before all of them are bound. *)
 ibpIntegralEffectivePowers[
-  FamilyIntegral[family_String, powers_List],
+  Inactive[Integrate][integral_?(RecordQ["FamilyIntegral"])],
   data_Association
-] /; family === data["Family"] && Length[powers] === Length[data["Propagators"]] :=
-  powers + ibpSymbolicBaseVector[data];
+] /; integral["Family"] === data["Family"] && Length[integral["Powers"]] === Length[data["Propagators"]] :=
+  integral["Powers"] + ibpSymbolicBaseVector[data];
 
 (* A master-evaluation remainder is the unresolved mathematical family
    problem, not a solver status. Completed values and remaining masters form
@@ -33,11 +35,13 @@ ibpIntegralEffectivePowers[
 ClearAll[ibpMasterEvaluationIntegral];
 
 ibpMasterEvaluationIntegral[
-  FamilyIntegralEvaluation[_, data_Association]
+  (KeyValuePattern[{"Evaluation"->data_Association}]?(RecordQ["FamilyIntegralEvaluation"]))
 ] := Lookup[data, "Integral", Missing["NotSpecified"]];
 
-FamilyIntegral::usage = "FamilyIntegral[family,powers] labels a scalar polynomial-family integral with the explicit measure, cut distributions and boundary prescriptions of its IBPProblem.";
-IBPProblem::usage = "IBPProblem[id,data] specifies ordinary propagator polynomials, independent vector coordinates, Gram data, integral powers and boundary conditions for integration by parts. It has no model, graph or physical-IR dependency.";
+(* Inactive[Integrate][<|"Family"->family,"Powers"->powers|>] is the scalar
+   integral of the named polynomial family with these propagator powers, with
+   the explicit measure, cut distributions and boundary prescriptions of its
+   IBP problem. *)
 
 (* Scalar-family coordinates and unprescribed factors *)
 (* Coordinates of an ordinary scalar-product polynomial family. *)

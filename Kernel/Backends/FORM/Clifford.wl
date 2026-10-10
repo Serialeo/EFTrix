@@ -17,7 +17,7 @@ formCliffordContext[expression_] := Catch[Module[
    dagIndex = 0, bindWord, script},
   fail[tag_, data_: <||>] := algebraFail[tag, data];
   algebraCheck[expression];
-  collect[IRTrace[s_, body_]] := (AppendTo[spaces, s]; collect[body]);
+  collect[(KeyValuePattern[{"TraceSpace" -> s_, "Trace" -> body_}]?(RecordQ["Trace"]))] := (AppendTo[spaces, s]; collect[body]);
   collect[e_] := (algebraMapChildren[collect, e]; Null);
   collect[expression];
   spaces = DeleteDuplicates[spaces];
@@ -25,7 +25,7 @@ formCliffordContext[expression_] := Catch[Module[
   vectorSpaces = DeleteDuplicates[(cliffordSpaceData[#]["VectorSpace"] &) /@ spaces];
   If[Length[vectorSpaces] =!= 1,
     fail["FORMCliffordSharedVectorSpaceRequired", <|"Spaces" -> vectorSpaces|>]];
-  vs = First[vectorSpaces];
+  vs = FirstArgument[vectorSpaces];
   If[! TrueQ[Lookup[algebraSpaceData[vs], "Symmetric", False]],
     fail["FORMCliffordSymmetricBilinearSpaceRequired", <|"Space" -> vs|>]];
   dimension = Lookup[algebraSpaceData[vs], "Dimension", Missing["NotDeclared"]];
@@ -37,9 +37,9 @@ formCliffordContext[expression_] := Catch[Module[
   vector[e_] := If[KeyExistsQ[vectors, e], vectors[e],
     With[{name = "ev" <> ToString[Length[vectors] + 1]},
       AssociateTo[vectors, e -> name]; name]];
-  index[e_IRIndex] := Module[{key = algebraIndexKey[e]},
-    If[e[[2]] =!= vs, fail["FORMCliffordIndexSpaceMismatch", <|"Index" -> e|>]];
-    If[KeyExistsQ[indices, key], indices[key][[1]],
+  index[e_?(RecordQ["Index"])] := Module[{key = algebraIndexKey[e]},
+    If[ObjectPart[e, 2] =!= vs, fail["FORMCliffordIndexSpaceMismatch", <|"Index" -> e|>]];
+    If[KeyExistsQ[indices, key], ObjectPart[indices[key], 1],
       With[{name = "ei" <> ToString[Length[indices] + 1]},
         AssociateTo[indices, key -> {name, e}]; name]]
   ];
@@ -50,35 +50,34 @@ formCliffordContext[expression_] := Catch[Module[
       AssociateTo[scalarSymbols, e -> s]; AssociateTo[namesBySymbol, s -> atom[e]]; s]];
   ordinaryScalar[x_Integer] := x;
   ordinaryScalar[x_Rational] := x;
-  ordinaryScalar[x_Plus] := Total[ordinaryScalar /@ (List @@ x)];
-  ordinaryScalar[x_Times] := Times @@ (ordinaryScalar /@ (List @@ x));
-  ordinaryScalar[x_Power] /; IntegerQ[x[[2]]] := ordinaryScalar[x[[1]]]^x[[2]];
+  ordinaryScalar[x_Plus] := Total[ordinaryScalar /@ (ExpressionArguments[x])];
+  ordinaryScalar[x_Times] := Times @@ (ordinaryScalar /@ (ExpressionArguments[x]));
+  ordinaryScalar[x_Power] /; IntegerQ[ObjectPart[x, 2]] := ordinaryScalar[ObjectPart[x, 1]]^ObjectPart[x, 2];
   ordinaryScalar[x_] := If[FreeQ[x,
-      _Real | _IRTensor | _IRIndex | _IRNCProduct | _IRMatrixElement | _IRTrace |
+      _Real | (_?(RecordQ["Tensor"])) | (_?(RecordQ["Index"])) | (_?(RecordQ["NCProduct"])) | (_?(RecordQ["MatrixElement"])) | (_?(RecordQ["Trace"])) |
       _NonCommutativeMultiply | _Dot | _Failure | _Missing | $Failed | Indeterminate |
-      ComplexInfinity | DirectedInfinity[_]], scalarSymbol[IRScalar[x]],
+      ComplexInfinity | DirectedInfinity[_]], scalarSymbol[(x)],
     fail["FORMExactCommutingScalarRequired", <|"Value" -> HoldForm[x]|>]];
-  ordinary[IRScalar[x_]] := ordinaryScalar[x];
-  ordinary[IRSum[x_List]] := Total[ordinary /@ x];
-  ordinary[IRProduct[x_List]] := Times @@ (ordinary /@ x);
-  ordinary[e : IRScalarProduct[s_, a_, b_]] := With[
+  ordinary[(x_?ordinaryCoefficientQ)] := ordinaryScalar[x];
+  ordinary[Inactive[Total][x_List]] := Total[ordinary /@ x];
+  ordinary[Inactive[Apply][Times, x_List]] := Times @@ (ordinary /@ x);
+  ordinary[e : (KeyValuePattern[{"Metric" -> s_, "LeftVector" -> a_, "RightVector" -> b_}]?(RecordQ["ScalarProduct"]))] := With[
     {r = lorentzScalarProduct[s, a, b]}, If[r === e, scalarSymbol[e], ordinary[r]]];
-  ordinary[IRPower[b_, IRScalar[n_Integer]]] := ordinary[IRPower[b, n]];
-  ordinary[IRPower[b_, n_Integer]] := With[{base = ordinary[b]},
+  ordinary[Inactive[Power][b_, n_Integer]] := With[{base = ordinary[b]},
     If[base === 0 && n <= 0, fail["FORMCliffordZeroDenominator"]]; base^n];
-  ordinary[e : (_IRPropagatorDenominator | _IRScalarPropagatorDenominator)] :=
+  ordinary[e : ((_?(RecordQ["PropagatorDenominator"])) | (_?(RecordQ["ScalarPropagatorDenominator"])))] :=
     If[algebraIndices[e] === {}, scalarSymbol[e], fail["FORMIndexedScalarDenominator"]];
-  ordinary[t_IRTensor] /; t[[2]] === {} &&
+  ordinary[t_?(RecordQ["Tensor"])] /; ObjectPart[t, 2] === {} &&
       MemberQ[{"LinearDenominator", "ScalarDenominator"}, algebraTensorRole[t]] :=
-    If[algebraIndices[t[[3]]] === {}, scalarSymbol[t], fail["FORMIndexedScalarDenominator"]];
+    If[algebraIndices[ObjectPart[t, 3]] === {}, scalarSymbol[t], fail["FORMIndexedScalarDenominator"]];
   ordinary[e_] := fail["FORMCliffordScalarStructureUnsupported", <|"Expression" -> e|>];
   ordinaryRender[x_Integer] := ToString[x, InputForm];
   ordinaryRender[x_Rational] := "(" <> ToString[x, InputForm] <> ")";
   ordinaryRender[x_] /; KeyExistsQ[namesBySymbol, x] := namesBySymbol[x];
-  ordinaryRender[x_Plus] := "(" <> StringRiffle[ordinaryRender /@ (List @@ x), "+"] <> ")";
-  ordinaryRender[x_Times] := "(" <> StringRiffle[ordinaryRender /@ (List @@ x), "*"] <> ")";
-  ordinaryRender[x_Power] /; IntegerQ[x[[2]]] :=
-    "(" <> ordinaryRender[x[[1]]] <> ")^(" <> ToString[x[[2]], InputForm] <> ")";
+  ordinaryRender[x_Plus] := "(" <> StringRiffle[ordinaryRender /@ (ExpressionArguments[x]), "+"] <> ")";
+  ordinaryRender[x_Times] := "(" <> StringRiffle[ordinaryRender /@ (ExpressionArguments[x]), "*"] <> ")";
+  ordinaryRender[x_Power] /; IntegerQ[ObjectPart[x, 2]] :=
+    "(" <> ordinaryRender[ObjectPart[x, 1]] <> ")^(" <> ToString[ObjectPart[x, 2], InputForm] <> ")";
   ordinaryRender[x_] := fail["FORMCliffordCoefficientRenderFailed", <|"Expression" -> x|>];
   coefficient[e_] := With[{o = Together[ordinary[e]]},
     If[IntegerQ[o] || Head[o] === Rational, "(" <> ToString[o, InputForm] <> ")",
@@ -86,13 +85,13 @@ formCliffordContext[expression_] := Catch[Module[
         ordinaryRender[Denominator[o]] <> ")"]];
   slashed[v_, line_Integer] := Module[{terms = lorentzVectorTerms[v, vs]},
     If[terms === {}, "0", "(" <> StringRiffle[
-      (coefficient[#[[1]]] <> "*g_(" <> ToString[line] <> "," <>
-        vector[#[[2]]] <> ")") & /@ terms, "+"] <> ")"]];
+      (coefficient[ObjectPart[#, 1]] <> "*g_(" <> ToString[line] <> "," <>
+        vector[ObjectPart[#, 2]] <> ")") & /@ terms, "+"] <> ")"]];
   component[v_, i_] := Module[{terms = lorentzVectorTerms[v, vs]},
     If[terms === {}, "0", "(" <> StringRiffle[
-      (coefficient[#[[1]]] <> "*" <> vector[#[[2]]] <> "(" <> index[i] <> ")") & /@ terms,
+      (coefficient[ObjectPart[#, 1]] <> "*" <> vector[ObjectPart[#, 2]] <> "(" <> index[i] <> ")") & /@ terms,
       "+"] <> ")"]];
-  projector[t_IRTensor] := Module[{data, slots, terms},
+  projector[t_?(RecordQ["Tensor"])] := Module[{data, slots, terms},
     data = lorentzPolarizationProjectorData[t];
     If[data["Space"] =!= vs,
       fail["FORMCliffordProjectorSpaceMismatch", <|"Tensor" -> t|>]];
@@ -106,8 +105,8 @@ formCliffordContext[expression_] := Catch[Module[
       "(" <> coefficient[term["Coefficient"]] <> "*" <>
         Switch[term["Kind"],
           "Metric", "d_(" <> StringRiffle[index /@ slots, ","] <> ")",
-          "Outer", component[term["Left"], slots[[1]]] <> "*" <>
-            component[term["Right"], slots[[2]]]] <>
+          "Outer", component[term["Left"], ObjectPart[slots, 1]] <> "*" <>
+            component[term["Right"], ObjectPart[slots, 2]]] <>
         ")"], terms], "+"] <> ")"
   ];
   (* Materialize source-ordered subwords from children to parents. Each
@@ -118,72 +117,72 @@ formCliffordContext[expression_] := Catch[Module[
      contraction when the parent word is assembled. *)
   bindWord[body_String] := With[{name = "eftSub" <> ToString[++dagIndex]},
     AppendTo[dagDefinitions, <|"Name" -> name, "Body" -> body|>]; name];
-  render[IRScalar[x_], _] := coefficient[IRScalar[x]];
-  render[IRSum[x_List], scope_] := If[x === {}, "0",
+  render[(x_?ordinaryCoefficientQ), _] := coefficient[(x)];
+  render[Inactive[Total][x_List], scope_] := If[x === {}, "0",
     "(" <> StringRiffle[render[#, scope] & /@ x, "+"] <> ")"];
-  render[IRProduct[x_List], scope_] := Module[{},
-    If[scope =!= None && Count[x, e_ /; cliffordContainsQ[e, scope[[2]]]] > 1,
+  render[Inactive[Apply][Times, x_List], scope_] := Module[{},
+    If[scope =!= None && Count[x, e_ /; cliffordContainsQ[e, ObjectPart[scope, 2]]] > 1,
       fail["UnorderedCliffordProduct", <|"Factors" -> x|>]];
     If[x === {}, "1", "(" <> StringRiffle[render[#, scope] & /@ x, "*"] <> ")"]
   ];
-  render[IRTrace[s_, body_], _] := Module[{line = ++traceCount, unit},
+  render[(KeyValuePattern[{"TraceSpace" -> s_, "Trace" -> body_}]?(RecordQ["Trace"])), _] := Module[{line = ++traceCount, unit},
     unit = cliffordSpaceData[s]["TraceIdentity"];
-    "(" <> coefficient[If[MatchQ[unit, _IRScalar], unit, IRScalar[unit]]] <>
+    "(" <> coefficient[unit] <>
       "*gi_(" <> ToString[line] <> ")*(" <> render[body, {line, s}] <> "))"
   ];
-  render[IRNCProduct[s_, x_List], scope_] := Module[{},
-    If[scope === None || s =!= scope[[2]],
+  render[(KeyValuePattern[{"AlgebraSpace" -> s_, "OrderedFactors" -> x_List}]?(RecordQ["NCProduct"])), scope_] := Module[{},
+    If[scope === None || s =!= ObjectPart[scope, 2],
       fail["FORMCliffordClosedOrderedWordRequired", <|"Space" -> s|>]];
-    If[x === {}, "gi_(" <> ToString[scope[[1]]] <> ")",
+    If[x === {}, "gi_(" <> ToString[ObjectPart[scope, 1]] <> ")",
       bindWord["(" <> StringRiffle[render[#, scope] & /@ x, "*"] <> ")"]]
   ];
-  render[t_IRTensor, scope_] := Switch[algebraTensorRole[t],
+  render[t_?(RecordQ["Tensor"]), scope_] := Switch[algebraTensorRole[t],
     "Gamma",
-      If[scope === None || algebraTensorSpace[t] =!= scope[[2]] ||
-          KeyExistsQ[t[[4]], "MatrixSlots"] || Length[t[[2]]] =!= 1 ||
-          t[[3]] =!= {} || Lookup[t[[4]], "VectorIndexSlot", None] =!= 1,
+      If[scope === None || algebraTensorSpace[t] =!= ObjectPart[scope, 2] ||
+          KeyExistsQ[ObjectPart[t, 4], "MatrixSlots"] || Length[ObjectPart[t, 2]] =!= 1 ||
+          ObjectPart[t, 3] =!= {} || Lookup[ObjectPart[t, 4], "VectorIndexSlot", None] =!= 1,
         fail["FORMCliffordGammaSchemaMismatch", <|"Tensor" -> t|>]];
-      "g_(" <> ToString[scope[[1]]] <> "," <> index[t[[2, 1]]] <> ")",
+      "g_(" <> ToString[ObjectPart[scope, 1]] <> "," <> index[ObjectPart[t, 2, 1]] <> ")",
     "Slash",
-      If[scope === None || algebraTensorSpace[t] =!= scope[[2]] ||
-          KeyExistsQ[t[[4]], "MatrixSlots"] || t[[2]] =!= {} ||
-          Length[t[[3]]] =!= 1 || Lookup[t[[4]], "VectorArgument", None] =!= 1,
+      If[scope === None || algebraTensorSpace[t] =!= ObjectPart[scope, 2] ||
+          KeyExistsQ[ObjectPart[t, 4], "MatrixSlots"] || ObjectPart[t, 2] =!= {} ||
+          Length[ObjectPart[t, 3]] =!= 1 || Lookup[ObjectPart[t, 4], "VectorArgument", None] =!= 1,
         fail["FORMCliffordSlashSchemaMismatch", <|"Tensor" -> t|>]];
-      slashed[t[[3, 1]], scope[[1]]],
+      slashed[ObjectPart[t, 3, 1], ObjectPart[scope, 1]],
     "VectorComponent",
-      If[algebraTensorSpace[t] =!= vs || Length[t[[2]]] =!= 1 || Length[t[[3]]] =!= 1,
+      If[algebraTensorSpace[t] =!= vs || Length[ObjectPart[t, 2]] =!= 1 || Length[ObjectPart[t, 3]] =!= 1,
         fail["FORMCliffordVectorSchemaMismatch", <|"Tensor" -> t|>]];
-      component[t[[3, 1]], t[[2, 1]]],
+      component[ObjectPart[t, 3, 1], ObjectPart[t, 2, 1]],
     "Metric",
-      If[algebraTensorSpace[t] =!= vs || Length[t[[2]]] =!= 2 || t[[3]] =!= {},
+      If[algebraTensorSpace[t] =!= vs || Length[ObjectPart[t, 2]] =!= 2 || ObjectPart[t, 3] =!= {},
         fail["FORMCliffordMetricSchemaMismatch", <|"Tensor" -> t|>]];
-      "d_(" <> StringRiffle[index /@ t[[2]], ","] <> ")",
+      "d_(" <> StringRiffle[index /@ ObjectPart[t, 2], ","] <> ")",
     "PolarizationProjector", projector[t],
     "LinearDenominator" | "ScalarDenominator", coefficient[t],
     _, fail["FORMCliffordTensorUnsupported", <|"Tensor" -> t|>]
   ];
-  render[e : (_IRScalarProduct | _IRPower | _IRPropagatorDenominator |
-      _IRScalarPropagatorDenominator), _] := coefficient[e];
+  render[e : ((_?(RecordQ["ScalarProduct"])) | (_?(RecordQ["Power"])) | (_?(RecordQ["PropagatorDenominator"])) |
+      (_?(RecordQ["ScalarPropagatorDenominator"]))), _] := coefficient[e];
   render[e_, _] := fail["FORMCliffordStructureUnsupported", <|"Expression" -> e|>];
 
   rendered = render[expression, None];
-  dim = atom[If[MatchQ[dimension, _IRScalar], dimension, IRScalar[dimension]]];
+  dim = atom[dimension];
   vlist = Keys[vectors];
   ilist = (indices[algebraIndexKey[#]] &) /@ freeIndices;
   pairRules = Flatten[Table[
-    "id " <> vectors[vlist[[i]]] <> "." <> vectors[vlist[[j]]] <> "=" <>
-      coefficient[lorentzScalarProduct[vs, vlist[[i]], vlist[[j]]]] <> ";",
+    "id " <> vectors[ObjectPart[vlist, i]] <> "." <> vectors[ObjectPart[vlist, j]] <> "=" <>
+      coefficient[lorentzScalarProduct[vs, ObjectPart[vlist, i], ObjectPart[vlist, j]]] <> ";",
     {i, Length[vlist]}, {j, i, Length[vlist]}]];
   vectorRules = Flatten[Table[
-    "id " <> vectors[v] <> "(" <> ix[[1]] <> ")=" <>
-      atom[algebraVectorTensor[vs, v, ix[[2]]]] <> ";", {v, vlist}, {ix, ilist}]];
+    "id " <> vectors[v] <> "(" <> ObjectPart[ix, 1] <> ")=" <>
+      atom[algebraVectorTensor[vs, v, ObjectPart[ix, 2]]] <> ";", {v, vlist}, {ix, ilist}]];
   (* Never emit d_(i,i) on a rule's left: FORM has already replaced it by
      Dimension, so such a rule would accidentally rewrite the dimension. *)
   metricRules = Flatten[Table[
-    "id d_(" <> ilist[[i, 1]] <> "," <> ilist[[j, 1]] <> ")=" <>
-      atom[algebraMetricTensor[vs, ilist[[i, 2]], ilist[[j, 2]]]] <> ";",
+    "id d_(" <> ObjectPart[ilist, i, 1] <> "," <> ObjectPart[ilist, j, 1] <> ")=" <>
+      atom[algebraMetricTensor[vs, ObjectPart[ilist, i, 2], ObjectPart[ilist, j, 2]]] <> ";",
     {i, Length[ilist]}, {j, i + 1, Length[ilist]}]];
-  nullVectors = Select[vlist, lorentzScalarProduct[vs, #, #] === IRScalar[0] &];
+  nullVectors = Select[vlist, lorentzScalarProduct[vs, #, #] === (0) &];
   (* For a source-proved null vector v, vv=0 and vwv=2(v.w)v are
      identities of the ordered Clifford word, including an indexed middle
      gamma. FORM's built-in g_ pattern matches a contiguous substring and
@@ -203,7 +202,7 @@ formCliffordContext[expression_] := Catch[Module[
     {"Off Statistics;", "Symbols " <> StringRiffle[Values[atoms], ","] <> ";",
       "Dimension " <> dim <> ";", "CFunctions efrat;", "Format Mathematica;"},
     If[vlist === {}, {}, {"Vectors " <> StringRiffle[Values[vectors], ","] <> ";"}],
-    If[indices === <||>, {}, {"Indices " <> StringRiffle[Values[indices][[All, 1]], ","] <> ";"}],
+    If[indices === <||>, {}, {"Indices " <> StringRiffle[ObjectPart[Values[indices], All, 1], ","] <> ";"}],
     If[nullVectors === {}, {}, {"Vectors efNullW;", "Indices efNullI;"}],
     {"UnitTrace 1;"},
     Flatten[(Join[{"Local " <> #["Name"] <> "=" <> #["Body"] <> ";"},

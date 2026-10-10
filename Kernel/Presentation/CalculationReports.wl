@@ -25,11 +25,11 @@ stageSummaryText[expression_] := Block[{$ContextPath=Join[DeleteDuplicates@Cases
 
 (* A remaining integral by its declared binders, their domains and the
    functions, distributions and momentum objects in its integrand. *)
-stageSummaryForm[payload_Association] := Module[{expression=payload["Expression"],integrals},
+stageSummaryForm[payload_Association] /; integralPlainQ[payload] := Module[{expression=payload["Expression"],integrals},
   integrals=DeleteDuplicates@Cases[expression,_ScalarIntegral,{0,Infinity}];
   <|"DeclaredIntegrals"->Length[integrals],
-    "Binders"->Sort@DeleteDuplicates[Length[First[#]]&/@integrals],
-    "Domains"->Take[Sort@DeleteDuplicates[stageSummaryText[#[[2]]]&/@integrals],UpTo[5]],
+    "Binders"->Sort@DeleteDuplicates[Length[FirstArgument[#]]&/@integrals],
+    "Domains"->Take[Sort@DeleteDuplicates[stageSummaryText[ObjectPart[#, 2]]&/@integrals],UpTo[5]],
     "MomentumIntegrations"->Length[payload["Integration"]["Variables"]],
     "Functions"->Sort@DeleteDuplicates@Cases[expression,
       (head_Symbol)[___]/;!MemberQ[$stageSummaryArithmeticHeads,head]:>SymbolName[head],{0,Infinity}]|>];
@@ -38,24 +38,24 @@ stageSummaryForm[_] := <||>;
 stageSummaryNumbers[index_Association,sources_List] :=
   Sort@DeleteDuplicates@Lookup[index,integralSourceIDs[sources]];
 
-stageSummaryOutcome[outcome_IntegralReductionOutcome,index_Association] := Module[
+stageSummaryOutcome[outcome_?(RecordQ["IntegralReductionOutcome"]),index_Association] := Module[
   {class=reductionReportOutcomeClass[outcome],masters=reductionReportUnevaluatedMasters[outcome],payload,sizePayload},
-  payload=If[outcome[[2,"Kind"]]==="Value",outcome[[2,"Expression"]],reductionReportPayload[outcome]];
-  sizePayload=If[AssociationQ[payload]&&KeyExistsQ[payload,"Expression"],payload["Expression"],payload];
-  Join[<|"Integrals"->stageSummaryNumbers[index,outcome[[2,"Sources"]]],"Class"->class,
-      "Method"->If[StringQ[outcome[[1]]],outcome[[1]],"None"],
-      "Blocked"->(outcome[[2,"Kind"]]==="Remainder" && outcome[[1]]===None),
+  payload=If[ObjectPart[outcome, 2, "Kind"]==="Value",ObjectPart[outcome, 2, "Expression"],reductionReportPayload[outcome]];
+  sizePayload=If[integralPlainQ[payload],payload["Expression"],payload];
+  Join[<|"Integrals"->stageSummaryNumbers[index,ObjectPart[outcome, 2, "Sources"]],"Class"->class,
+      "Method"->If[StringQ[ObjectPart[outcome, 1]],ObjectPart[outcome, 1],"None"],
+      "Blocked"->(ObjectPart[outcome, 2, "Kind"]==="Remainder" && ObjectPart[outcome, 1]===None),
       "Retained"->reductionReportDimensions[outcome],
       "Size"->LeafCount[sizePayload]|>,
-    If[masters===None,<||>,<|"UnevaluatedMasters"->First[masters],"Masters"->Last[masters]|>],
-    If[outcome[[2,"Kind"]]==="Remainder" && AssociationQ[reductionReportPayload[outcome]],
+    If[masters===None,<||>,<|"UnevaluatedMasters"->FirstArgument[masters],"Masters"->Last[masters]|>],
+    If[ObjectPart[outcome, 2, "Kind"]==="Remainder" && integralPlainQ[reductionReportPayload[outcome]],
       <|"Form"->stageSummaryForm[reductionReportPayload[outcome]]|>,<||>]]];
 
 (* An integral whose item failed in this invocation is not one no method
    accepts: it keeps its input with no producing method. *)
-stageSummaryData[result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_BareOrderedExpansionResult),stage_String,
+stageSummaryData[result:(_?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage"])|_?(RecordQ["ExpansionStage"])),stage_String,
     failures_List] := Module[
-  {data=result[[1]],index,outcomes,collections,numbers,failed,pending},
+  {data=result,index,outcomes,collections,numbers,failed,pending},
   index=AssociationThread[integralSourceIDs[data["SourceBindings"]],Range[Length[data["SourceBindings"]]]];
   failed=Flatten[Lookup[failures,"Integrals",{}]];
   outcomes=stageSummaryOutcome[#,index]&/@data["Outcomes"];
@@ -67,7 +67,7 @@ stageSummaryData[result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_
   <|"Stage"->stage,"SourceIntegrals"->Length[data["SourceBindings"]],
     "Counts"->Counts[Lookup[outcomes,"Class",{}]],
     "Blocked"->Flatten[Lookup[Select[outcomes,#["Blocked"]&],"Integrals",{}]],
-    "Outcomes"->SortBy[outcomes,First[#["Integrals"]]&],
+    "Outcomes"->SortBy[outcomes,FirstArgument[#["Integrals"]]&],
     "Pending"->Map[<|"Method"->#["Method"],"Stage"->#["Stage"],
       "CompletedItems"->Length[Lookup[#,"Results",<||>]],"Items"->Length[#["Inputs"]],
       "Integrals"->pending[#]|>&,collections],
@@ -75,7 +75,7 @@ stageSummaryData[result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_
     "Failures"->failures|>
 ];
 
-writeStageSummary[path_String,result:(_BareIntegralReductionResult|_BareOuterIntegralResult|_BareOrderedExpansionResult),stage_String,
+writeStageSummary[path_String,result:(_?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage"])|_?(RecordQ["ExpansionStage"])),stage_String,
     failures_List] :=
   stageWriteFile[path,stageSummaryData[result,stage,failures],"RawJSON"];
 
@@ -87,13 +87,13 @@ ClearAll[calculationFailureChain,calculationFailureCut,
   BareCalculationFailureSummary];
 
 calculationFailureChain[failure_Failure] := NestWhileList[
-  #[[2,"Cause"]]&,failure,
-  AssociationQ[#[[2]]] && MatchQ[Lookup[#[[2]],"Cause",None],_Failure]&];
+  ObjectPart[#, 2, "Cause"]&,failure,
+  AssociationQ[ObjectPart[#, 2]] && MatchQ[Lookup[ObjectPart[#, 2],"Cause",None],_Failure]&];
 
 calculationFailureCut[item_Association] := Module[{cut=item["Cut"]},
   <|"CutIndex"->item["CutIndex"],
-    "QGRAFDiagramNumber"->cut[[1,1,2]],
-    "CutParticles"->(KeyTake[#[[2]],{"Field","Sector"}]&/@cut[[2,"CutParticles"]])|>
+    "QGRAFDiagramNumber"->ObjectPart[cut, 1, 1, 2],
+    "CutParticles"->(KeyTake[ObjectPart[#, 2],{"Field","Sector"}]&/@ObjectPart[cut, 2, "CutParticles"])|>
 ];
 
 BareCalculationFailureSummary[failure_Failure] := Module[
@@ -103,10 +103,10 @@ BareCalculationFailureSummary[failure_Failure] := Module[
     Failure["BareAssemblyItemsFailed"|"BareAssemblySchedulingIncomplete",data_Association]:>
       data["Failures"],{0,Infinity}],1],#["CutIndex"]&];
   innermost=Last[chain];
-  Join[<|"Chain"->chain[[All,1]],
+  Join[<|"Chain"->ObjectPart[chain, All, 1],
       "Cuts"->(calculationFailureCut/@items),
-      "Innermost"->innermost[[1]]|>,
-    <|"InnermostData"->innermost[[2]]|>]
+      "Innermost"->ObjectPart[innermost, 1]|>,
+    <|"InnermostData"->ObjectPart[innermost, 2]|>]
 ];
 BareCalculationFailureSummary[___] := Failure["BareCalculationFailureRequired",<||>];
 
@@ -114,21 +114,21 @@ BareCalculationFailureSummary[___] := Failure["BareCalculationFailureRequired",<
 (* A single-request entry page. Links are supplied explicitly; linked files are
    neither discovered nor read, and no results from other requests are merged. *)
 ClearAll[calculationReportData,calculationReportLinks,calculationReportHTML,WriteCalculationReport];
-calculationReportData[result_GraphGenerationResult] := Module[{problem,spec,presentation},
-  problem=result[[1,"Problem"]];spec=problem[[2,"CalculationSpecification",2]];
+calculationReportData[result_?(RecordQ["GraphStage"])] := Module[{problem,spec,presentation},
+  problem=graphGenerationCompiledInput[result];spec=ObjectPart[problem, 2, "CalculationSpecification", 2];
   presentation=reportDeclarations[problem];
   <|"LoopOrder"->spec["LoopOrder"],"Presentation"->presentation|>
 ];
-calculationReportData[result:(_BareIntegralAssemblyResult|_BareIntegralFamilyInventoryResult)] :=
-  <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]]|>;
-calculationReportData[result_BareIntegralReductionResult] :=
-  <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
+calculationReportData[result:(_?(RecordQ["AssemblyStage"])|_?(RecordQ["FamilyStage"]))] :=
+  <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"]|>;
+calculationReportData[result_?(RecordQ["ReductionStage"])] :=
+  <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"],
     "Reduction"->result|>;
-calculationReportData[result_BareOuterIntegralResult] :=
-  <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
+calculationReportData[result_?(RecordQ["OuterStage"])] :=
+  <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"],
     "Outer"->result|>;
-calculationReportData[result_BareOrderedExpansionResult] :=
-  <|"LoopOrder"->result[[1,"Request","LoopOrder"]],"Presentation"->result[[1,"Presentation"]],
+calculationReportData[result_?(RecordQ["ExpansionStage"])] :=
+  <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"],
     "Expansion"->result|>;
 calculationReportData[_] := Failure["CalculationStageResultRequired",<||>];
 
@@ -146,29 +146,29 @@ calculationReportHTML[result_,links_List] := Catch[Block[
   navigation=calculationReportLinks[links];If[FailureQ[navigation],Return[navigation,Module]];
   presentation=data["Presentation"];source=presentation["Source"];model=presentation["Model"];
   If[KeyExistsQ[data,"Outer"],
-    kinds=#[[2,"Kind"]]&/@data["Outer"][[1,"Outcomes"]];
+    kinds=ObjectPart[#, 2, "Kind"]&/@data["Outer"]["Outcomes"];
     formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>
       " is the sum of "<>ToString[Count[kinds,"Remainder"]]<>" outer integral groups of evaluated masters and "<>
       ToString[Count[kinds,"Value"]]<>" analytic values; the outer integrations are not performed.</p></section>"];
   If[KeyExistsQ[data,"Expansion"],
-    kinds=#[[2,"Kind"]]&/@data["Expansion"][[1,"Outcomes"]];
+    kinds=ObjectPart[#, 2, "Kind"]&/@data["Expansion"]["Outcomes"];
     formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>" is the sum of "<>
       ToString[Count[kinds,"Value"]]<>" analytic values"<>If[MemberQ[kinds,"Remainder"],
         " and "<>ToString[Count[kinds,"Remainder"]]<>" outer integrals not completed","; every outer integral is performed"]<>". "<>
-      Which[!KeyExistsQ[data["Expansion"][[1]],"OrderedExpansion"],"The ordered expansion needs the complete value.",
-        FailureQ[data["Expansion"][[1,"OrderedExpansion"]]],"The ordered expansion failed: "<>
-          graphReportEscape[data["Expansion"][[1,"OrderedExpansion"]][[1]]]<>".",
+      Which[data["Expansion"]["OrderedExpansion"]===None,"The ordered expansion needs the complete value.",
+        FailureQ[data["Expansion"]["OrderedExpansion"]],"The ordered expansion failed: "<>
+          graphReportEscape[ObjectPart[data["Expansion"]["OrderedExpansion"], 1]]<>".",
         True,"Its ordered expansion in the declared limits is in the stage report."]<>"</p></section>"];
   If[KeyExistsQ[data,"Reduction"],
-    kinds=#[[2,"Kind"]]&/@data["Reduction"][[1,"Outcomes"]];
+    kinds=ObjectPart[#, 2, "Kind"]&/@data["Reduction"]["Outcomes"];
     formula="<section id='result'><h2>Current stage</h2><p>"<>
       ToString[Length[kinds]]<>" nonzero source outcomes: "<>
       ToString[Count[kinds,"Value"]]<>" analytic results; "<>
       ToString[Count[kinds,"MasterCombination"]]<>" IBP master combinations; "<>
       ToString[Count[kinds,"Remainder"]]<>" remaining integrals.</p>"<>
-      reductionReportPendingCollections[data["Reduction"][[1]]];
-    If[KeyExistsQ[data["Reduction"][[1]],"MasterCatalog"],
-      catalog=BareIntegralMasterCatalog[data["Reduction"]];
+      reductionReportPendingCollections[data["Reduction"]];
+    If[KeyExistsQ[data["Reduction"],"MasterCatalog"],
+      catalog=data["Reduction"]["MasterCatalog"];
       formula=formula<>"<p>"<>ToString[Length[catalog["Families"]]]<>" master families; "<>
         ToString[Total[Length/@Lookup[catalog["Families"],"Masters"]]]<>" family-scoped masters.</p>"];
     formula=formula<>"</section>"];

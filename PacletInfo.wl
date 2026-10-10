@@ -8,7 +8,7 @@ PacletObject[<|
       "Context" -> {
         "EFTrix`",
         "EFTrix`Mathematics`",
-        "EFTrix`Physics`SCETII`"
+        "EFTrix`Physics`"
       }
     }
   }

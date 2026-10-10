@@ -61,7 +61,7 @@ integralExecutionPendingIndices[group_Association] := Flatten[group["SourceGroup
 (* With PauseCollections, each shared collection stops after its Prepare
    (classification) has run; its prepared inputs are returned instead of
    being executed. Every other source finishes in the same run. *)
-integralExecutionState[target_Symbol,pause_,options_Association] := <|"ResultHead"->target,
+integralExecutionState[pause_,options_Association] := <|
   "Bindings"-><||>,"NextSource"->0,"PendingAdmissions"-><||>,"SourceComplete"->False,
   "PendingEvaluations"-><||>,"Collections"-><||>,"ActiveCollections"-><||>,"NextCollection"->0,
   "Evaluations"-><||>,"CompletedIndices"-><||>,"PauseCollections"->TrueQ[pause],"PausedCollections"-><||>,
@@ -111,7 +111,7 @@ integralExecutionCollectionRecord[state_Association,group_Association] := Join[
     "Results"->Select[group["Results"],!FailureQ[#]&]|>]/.state["RuntimeRules"];
 
 integralExecutionMissingCapabilities[records_,preparedContext_Association] := With[{missing=Complement[
-    Cases[records,IntegralRuntimeCapability[name_]:>name,Infinity],
+    Cases[records,reference_?(RecordQ["IntegralRuntimeCapability"]):>reference["RuntimeCapability"],Infinity],
     Keys[KeyTake[preparedContext,{"IBPBackend","AnalyticBackend"}]]]},
   If[missing==={},None,Failure["RuntimeCapabilityRequired",<|"Capabilities"->DeleteDuplicates[missing]|>]]];
 
@@ -142,7 +142,7 @@ integralExecutionCollect[state_] := Module[{packets,entries,id,indices,group},
     AssociateTo[state[["PendingEvaluations"]],
       AssociationThread[indices,ConstantArray[True,Length[indices]]]];
     <|"Kind"->"CollectionPrepare","SourceIndices"->indices,"CollectionID"->id,
-      "Input"->(#[[2]]&/@group["Works"]),"Definition"-><|"Method"->name,"UnresolvedWork"->group["UnresolvedWork"]|>|>
+      "Input"->Lookup[group["Works"],"Prepared"],"Definition"-><|"Method"->name,"UnresolvedWork"->group["UnresolvedWork"]|>|>
   ],state["Collections"]];
   state[["Collections"]]=<||>;packets
 ];
@@ -154,13 +154,12 @@ integralExecutionSealSources[state_] := (
 integralExecutionPlan[state_,entry_Association,indices_List,path_List:{},unresolved_List:{}] := Module[
   {definition,input},
   input=entry["Input"];
-  If[MatchQ[input,_IntegralReductionWork] &&
-      MemberQ[path,IntegralReductionCall[input,state["ResultHead"]]],
-    Return[Failure["IntegralReductionCycle",<|"Stage"->"Evaluation","Method"->input[[1]]|>]]];
-  If[MatchQ[input,_IntegralReductionWork] &&
-      entry["Steps"]==={IntegralPipelineStep[integralExecuteReduction,{state["ResultHead"]}]} &&
-      KeyExistsQ[$integralReductionModules[input[[1]]],"Collection"],
-    Return[integralExecutionAddEntry[state,indices,input[[1]],
+  If[RecordQ["IntegralReductionWork"][input] && MemberQ[path,IntegralReductionCall[input]],
+    Return[Failure["IntegralReductionCycle",<|"Stage"->"Evaluation","Method"->input["Method"]|>]]];
+  If[RecordQ["IntegralReductionWork"][input] &&
+      entry["Steps"]==={IntegralPipelineStep[integralExecuteReduction,{}]} &&
+      KeyExistsQ[$integralReductionModules[input["Method"]],"Collection"],
+    Return[integralExecutionAddEntry[state,indices,input["Method"],
       <|"Input"->input,"ReductionPath"->path,"UnresolvedWork"->unresolved|>]]];
   definition=<|"Steps"->entry["Steps"],"ReductionPath"->path,"UnresolvedWork"->unresolved|>;
   AssociateTo[state[["PendingEvaluations"]],
@@ -192,7 +191,7 @@ integralExecutionComplete[state_,indices_List,value_] := Module[{ready={},next,i
 
 (* Assembly consumes the requested member groups and the available results
    under their original item indices. Dispatched groups are never sent twice. *)
-integralExecutionAssemblePackets[state_,id_Integer,target_Symbol,members_List] := Module[{group,data,indices},
+integralExecutionAssemblePackets[state_,id_Integer,members_List] := Module[{group,data,indices},
   If[members==={},Return[{}]];
   group=state[["ActiveCollections",Key[id]]];
   data=$integralReductionModules[group["Method"]]["Collection"]["AssemblyData"][
@@ -205,8 +204,7 @@ integralExecutionAssemblePackets[state_,id_Integer,target_Symbol,members_List] :
     "ItemIndex"->indices[[k]],"SourceIndices"->Flatten[group["SourceGroups"][[data[[k,"Members"]]]],1],
     "Input"-><|"Data"->data[[k,"Data"]],"Works"->group["Works"][[data[[k,"Members"]]]],
       "ReductionPath"->DeleteDuplicates[Flatten[group["ReductionPaths"][[data[[k,"Members"]]]],1]]|>,
-    "Definition"-><|"Method"->group["Method"],"Target"->target,
-      "UnresolvedWork"->group["UnresolvedWork"]|>|>,{k,Length[data]}]
+    "Definition"-><|"Method"->group["Method"],"UnresolvedWork"->group["UnresolvedWork"]|>|>,{k,Length[data]}]
 ];
 
 (* A terminal collection with declared dependencies can assemble a member as
@@ -236,7 +234,7 @@ integralExecutionAdvanceCollection[state_,id_Integer] := integralWithEvaluationS
         group["UnresolvedWork"],Lookup[advanced,"UnresolvedWork",{}]]|>];
     AssociateTo[state[["ActiveCollections"]],id->group];
     members=Complement[advanced["ReadyMembers"],Lookup[group,"Completed",{}],Flatten[Values[group["AssemblyMembers"]]]];
-    more=integralExecutionAssemblePackets[state,id,state["ResultHead"],members];
+    more=integralExecutionAssemblePackets[state,id,members];
     If[FailureQ[more],Return[more,Module]];packets=Join[packets,more];
     If[inputs==={},Break[]];
     more=integralExecutionItemPackets[state,id,indices,False];
@@ -283,7 +281,7 @@ integralExecutionItemsReturned[state_,id_Integer] := Module[{group=state[["Activ
     Return[If[FailureQ[ready] && TrueQ[state["Isolate"]] && !integralExecutionRecordFailureQ[ready],
       integralExecutionFailCollection[state,id,ready],ready]]];
   If[integralExecutionPartialQ[group],
-    ready=integralExecutionAssemblePackets[state,id,state["ResultHead"],integralExecutionReadyMembers[group]];
+    ready=integralExecutionAssemblePackets[state,id,integralExecutionReadyMembers[group]];
     If[FailureQ[ready],Return[If[TrueQ[state["Isolate"]] && !integralExecutionRecordFailureQ[ready],
       integralExecutionFailCollection[state,id,ready],ready]]];
     finished=integralExecutionFinishAssembly[state,id];
@@ -291,7 +289,7 @@ integralExecutionItemsReturned[state_,id_Integer] := Module[{group=state[["Activ
   Which[Length[group["Results"]]+Length[group["Failed"]]<group["ItemCount"],{},
     group["Failed"]=!=<||>,integralExecutionFailCollection[state,id,None],
     True,
-      ready=integralExecutionAssemblePackets[state,id,state["ResultHead"],
+      ready=integralExecutionAssemblePackets[state,id,
         Complement[Range[Length[group["Works"]]],Lookup[group,"Completed",{}],Flatten[Values[group["AssemblyMembers"]]]]];
       If[FailureQ[ready],Return[If[TrueQ[state["Isolate"]] && !integralExecutionRecordFailureQ[ready],
         integralExecutionFailCollection[state,id,ready],ready]]];
@@ -486,18 +484,18 @@ integralExecutionFinish[state_Association] := Which[
    controller of the enclosing Evaluate or CollectionAssemble item. Arbitrary
    calls made inside a mathematical evaluator are never interrupted. The work
    path crosses dispatch boundaries so a cycle cannot evade the existing check. *)
-integralCollectionContinue[input_,target_Symbol,context_Association,origin_Association] := Module[{plan},
-  plan=integralAdmitSource[IntegralReductionInput[input,origin],context,target];
+integralCollectionContinue[input_,context_Association,origin_Association] := Module[{plan},
+  plan=integralAdmitSource[<|"Input"->input,"Origin"->origin|>,context];
   If[FailureQ[plan],Return[plan]];
   Throw[<|"Continuation"->plan,"ReductionPath"->$integralReductionWorkPath,
     "UnresolvedWork"->Keys[$integralUnresolvedWork]|>,integralCollectionTag]
 ];
 
-integralCollectionWork[packet_Association,context_Association,target_Symbol] := integralWithEvaluationScope[Module[
-  {definition,value,operations,input,results,method,resultTarget,origin},
+integralCollectionWork[packet_Association,context_Association] := integralWithEvaluationScope[Module[
+  {definition,value,operations,input,results,method,origin},
   Scan[integralRecordUnresolvedWork,Lookup[Lookup[packet,"Definition",<||>],"UnresolvedWork",{}]];
   value=Switch[packet["Kind"],
-    "Admission",integralAdmitSource[packet["Input"],context,target],
+    "Admission",integralAdmitSource[packet["Input"],context],
     "Evaluate",
       definition=packet["Definition"];
       Catch[Block[{$integralReductionWorkPath=definition["ReductionPath"]},
@@ -509,13 +507,12 @@ integralCollectionWork[packet_Association,context_Association,target_Symbol] := 
         "CollectionPrepare",operations["Prepare"][input],
         "CollectionEvaluate",operations["Evaluate"][input],
         "CollectionAssemble",
-          resultTarget=definition["Target"];
-          results=operations["Assemble"][input["Data"],input["Works"][[All,2]]];
+          results=operations["Assemble"][input["Data"],Lookup[input["Works"],"Prepared"]];
           If[FailureQ[results],Return[results]];
-          origin=<|"Sources"->Flatten[Lookup[input["Works"][[All,3]],"Sources"],1],
-            "AnalyticContext"->mergeAnalyticContexts[Lookup[input["Works"][[All,3]],"AnalyticContext"]]|>;
-          Catch[Block[{$integralReductionWorkPath=Join[input["ReductionPath"],IntegralReductionCall[#,resultTarget]&/@input["Works"]]},
-            integralReductionFinish[results,resultTarget,context,origin,method]],integralCollectionTag]]];
+          origin=<|"Sources"->Flatten[Lookup[Lookup[input["Works"],"Origin"],"Sources"],1],
+            "AnalyticContext"->mergeAnalyticContexts[Lookup[Lookup[input["Works"],"Origin"],"AnalyticContext"]]|>;
+          Catch[Block[{$integralReductionWorkPath=Join[input["ReductionPath"],IntegralReductionCall/@input["Works"]]},
+            integralReductionFinish[results,context,origin,method]],integralCollectionTag]]];
   If[FailureQ[value] || value===$Failed || value===$Aborted,
     If[FailureQ[value],value,Failure["IntegralCollectionWorkFailed",<|"Cause"->value|>]],
     <|"Value"->value|>]
@@ -530,14 +527,14 @@ integralExecutionItemValue[value_] := If[FailureQ[value] || value===$Failed || v
 (* Item events for the progress log: the method acting on an item, the
    sources it belongs to, its size, and its outcome or failure. *)
 integralExecutionPacketMethod[packet_Association] := Switch[packet["Kind"],
-  "Evaluate",Replace[packet["Input"],{IntegralReductionWork[name_,__]:>name,
-    IntegralReductionEmission[_,_,name_]:>name,_->None}],
+  "Evaluate",Which[RecordQ["IntegralReductionWork"][packet["Input"]],packet["Input"]["Method"],
+    MatchQ[packet["Input"],IntegralReductionEmission[_,_,_]],packet["Input"][[3]],True,None],
   "CollectionPrepare"|"CollectionEvaluate"|"CollectionAssemble",Lookup[packet["Definition"],"Method",None],
   _,None];
 integralExecutionResultSummary[value_] := Which[
-  MatchQ[value,IntegralReductionOutcome[_,_Association]],
-    <|"Outcome"->value[[2,"Kind"]],"OutcomeMethod"->If[StringQ[value[[1]]],value[[1]],"None"],
-      "Blocked"->(value[[2,"Kind"]]==="Remainder" && value[[1]]===None)|>,
+  RecordQ["IntegralReductionOutcome"][value],
+    <|"Outcome"->value["Outcome"]["Kind"],"OutcomeMethod"->If[StringQ[value["Method"]],value["Method"],"None"],
+      "Blocked"->(value["Outcome"]["Kind"]==="Remainder" && value["Method"]===None)|>,
   AssociationQ[value] && KeyExistsQ[value,"Continuation"],<|"Outcome"->"Continuation"|>,
   AssociationQ[value] && KeyExistsQ[value,"Steps"],
     <|"Plan"->Replace[integralExecutionPacketMethod[<|"Kind"->"Evaluate","Input"->value["Input"]|>],
@@ -565,7 +562,7 @@ integralExecutionLogItem[event_String,state_Association,work_Association,method_
       If[KeyExistsQ[work,"ItemIndex"],<|"Item"->work["ItemIndex"]|>,<||>],details]]];
 
 (* One bounded queue drives fresh and resumed executions alike. *)
-integralExecutionRun[initial_Association,packets_List,context_Association,workers_Integer,target_Symbol] := Module[
+integralExecutionRun[initial_Association,packets_List,context_Association,workers_Integer] := Module[
   {state=initial,units=<||>,expected=<||>,nextID=0,nextItems={},
    workBindings=<||>,add,prepare,accept,enqueue,run,worker},
   add[records_List] := Module[{ids=Range[nextID+1,nextID+Length[records]]},
@@ -597,12 +594,12 @@ integralExecutionRun[initial_Association,packets_List,context_Association,worker
   (* Classification pauses at shared operations, not at an earlier change of
      representation. Carry that choice into workers; ordinary reduction
      rounds still return the first module's outcome. *)
-  worker=With[{sharedContext=context,resultHead=target,
+  worker=With[{sharedContext=context,
       continueOutcomes=TrueQ[initial["PauseCollections"]],seconds=initial["ItemTimeSeconds"]},
     Function[packet,Block[{$integralReductionContinueOutcomes=continueOutcomes},
       integralExecutionItemValue[If[seconds===Infinity,
-        Catch[integralCollectionWork[packet,sharedContext,resultHead],_,integralExecutionThrown],
-        TimeConstrained[Catch[integralCollectionWork[packet,sharedContext,resultHead],_,integralExecutionThrown],
+        Catch[integralCollectionWork[packet,sharedContext],_,integralExecutionThrown],
+        TimeConstrained[Catch[integralCollectionWork[packet,sharedContext],_,integralExecutionThrown],
           seconds,Failure["ItemTimeExhausted",<|"ItemTimeSeconds"->seconds|>]]]]]]];
   run=executionRunBoundedQueue[Range[nextID],worker,workers,prepare,accept,
     <|"UseWorkers"->(workers>1),"Enqueue"->enqueue|>];
@@ -617,7 +614,7 @@ integralExecutionRun[initial_Association,packets_List,context_Association,worker
    the invocation that resumes the collections. Scheduler paths and unresolved
    work keys are transient and are not carried across the pause. *)
 integralExecutionRuntimeRules[context_Association] :=
-  KeyValueMap[#2->IntegralRuntimeCapability[#1]&,KeyTake[context,{"IBPBackend","AnalyticBackend"}]];
+  KeyValueMap[#2-><|"RuntimeCapability"->#1|>&,KeyTake[context,{"IBPBackend","AnalyticBackend"}]];
 
 (* Options: Isolate keeps failed items out of the queue's failure;
    ItemTimeSeconds bounds one item; ItemResults offers recorded collection
@@ -625,8 +622,8 @@ integralExecutionRuntimeRules[context_Association] :=
    invocation and Restored carried collections, in source-binding form,
    continue without admission. *)
 integralExecuteCollection[inputs_List,context_Association,workers_Integer,
-    target_Symbol,pause_,options_Association] := Module[
-  {state=integralExecutionState[target,pause,options],packets,sealed,preparedContext,result,recorded,
+    pause_,options_Association] := Module[
+  {state=integralExecutionState[pause,options],packets,sealed,preparedContext,result,recorded,
    missing,groups,indices,more,next={},admitted,members={},claim,fresh,resume},
   preparedContext=integralPrepareContext[context];If[FailureQ[preparedContext],Return[preparedContext]];
   state[["RuntimeRules"]]=integralExecutionRuntimeRules[preparedContext];
@@ -657,16 +654,16 @@ integralExecuteCollection[inputs_List,context_Association,workers_Integer,
     If[FailureQ[more],Return[more,Module]];next=Join[next,more],{record,Lookup[resume,"Restored",{}]}];
   packets=Select[packets,!MemberQ[members,First[#["SourceIndices"]]]&];
   sealed=integralExecutionSealSources[state];
-  result=integralExecutionRun[state,Join[packets,next,sealed],preparedContext,workers,target];
+  result=integralExecutionRun[state,Join[packets,next,sealed],preparedContext,workers];
   If[FailureQ[result] || !TrueQ[pause],Return[result]];
   Join[result,<|"Collections"->(result["Collections"]/.state["RuntimeRules"])|>]
 ];
 
 (* Resume paused collections: their classification is reused and only the
    collection items not yet recorded, assembly and continuation are executed. *)
-integralResumeCollections[paused_Association,context_Association,workers_Integer,target_Symbol,
+integralResumeCollections[paused_Association,context_Association,workers_Integer,
     options_Association:<||>] := Module[
-  {state=integralExecutionState[target,False,options],preparedContext,missing,collections,packets={},more},
+  {state=integralExecutionState[False,options],preparedContext,missing,collections,packets={},more},
   preparedContext=integralPrepareContext[context];If[FailureQ[preparedContext],Return[preparedContext]];
   state[["RuntimeRules"]]=integralExecutionRuntimeRules[preparedContext];
   missing=integralExecutionMissingCapabilities[paused["Collections"],preparedContext];
@@ -679,5 +676,5 @@ integralResumeCollections[paused_Association,context_Association,workers_Integer
   state[["CompletedIndices"]]=AssociationThread[Flatten[Keys[paused["Evaluations"]],1],True];
   Do[more=integralExecutionRestoreCollection[state,c,c["SourceGroups"]];
     If[FailureQ[more],Return[more,Module]];packets=Join[packets,more],{c,collections}];
-  integralExecutionRun[state,packets,preparedContext,workers,target]
+  integralExecutionRun[state,packets,preparedContext,workers]
 ];

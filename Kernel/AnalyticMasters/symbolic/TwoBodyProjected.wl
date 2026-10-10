@@ -11,7 +11,7 @@
    All coordinates, delta Jacobians and causal sides come from the input. *)
 ClearAll[ibpTwoBodyProjectedChart,ibpTwoBodyProjectedInput];
 
-ibpTwoBodyProjectedChart[problem_IBPProblem,integral_FamilyIntegral] := Module[
+ibpTwoBodyProjectedChart[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]] := Module[
   {data=problem[[2]],loops,external,energy,cut,physical,measurement,powers,active,
    matrix,shift,k,rules,propagators,linear,totalRows,innerRows,inner,axes,n,nb,w,
    scalar,dot,vectorScale,nu,A,B,b,a,u,M,W,T,t,xi,mean,rows,products,
