@@ -1,6 +1,6 @@
 (* Physical cut materialization. Graph partitioning and canonicalization are
    delegated to Mathematics/Graphs/Cuts.wl. This layer interprets CutRule/CutScheme
-   data and constructs CutParticleIR/CutGraphIR objects. *)
+   data and constructs the CutParticle and CutGraph records. *)
 
 ClearAll[
   calculationCutDatabaseData,
@@ -390,7 +390,7 @@ CanonicalizeCutGraph[
     ]|>
 ];
 
-CutGraphCanonicalContent[(KeyValuePattern[{"CutID" -> _, "Selection" -> data_Association}]?(RecordQ["CutGraph"]))] :=
+calculationCutGraphCanonicalContent[(KeyValuePattern[{"CutID" -> _, "Selection" -> data_Association}]?(RecordQ["CutGraph"]))] :=
   data["CanonicalContent"];
 
 
@@ -422,6 +422,6 @@ BuildCutGraphRecords[
   rawCuts = EnumeratePhysicalCuts[problem, forwardGraph, cutScheme];
   If[FailureQ[rawCuts], Return[rawCuts]];
   canonicalCuts = CanonicalizeCutGraph /@ rawCuts;
-  orbits = GatherBy[canonicalCuts, CutGraphCanonicalContent];
+  orbits = GatherBy[canonicalCuts, calculationCutGraphCanonicalContent];
   calculationCutSetOrbitMultiplicity[FirstArgument[#], Length[#]] & /@ orbits
 ];

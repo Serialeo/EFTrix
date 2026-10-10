@@ -1,7 +1,7 @@
 (* Calculation status presentation: stage summaries, failure summaries and the request index. *)
 
 (* Machine-readable stage summaries *)
-(* Compact machine-readable state of a reduction or final stage: for every source
+(* Compact machine-readable state of a reduction, 05-masters or 06-outer stage: for every source
    outcome its integrals I_k, result class, the method that produced it,
    whether no method accepts it, the integrations it retains, its size and
    the form of a remaining integral; pending shared operations; zero

@@ -18,7 +18,7 @@ transversePlaneWaveVectors[expression_,definitions_List] := With[{vectors=Keys[$
 
 transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,Module[
   {expression=input["Expression"],definitions=Lookup[input["Geometry"],"VectorDefinitions",{}],
-   phases,candidates,w,metric,parent,basis,dimension,others,tau,exponents,linear,coefficients,
+   phases,candidates,w,metric,parent,basis,dimension,others,tau,coefficients,
    vectorsW,square,gram,projected,invariant,conditions,rules,averaged},
   phases=DeleteDuplicates@Cases[expression,Power[E,x_]/;vectorIntegralContainsQ[x,loops]:>x,{0,Infinity}];
   If[phases==={},Return[None]];

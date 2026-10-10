@@ -196,22 +196,12 @@ End[];
 
 (* Publish usage after implementation ClearAll so help text survives loading.
    All public symbols were declared before entering the private context. *)
-Null;
-Null;
-Null;
-Null;
-Null;
-Null;
-Null;
 CompileMatrixElementProblem::usage = "CompileMatrixElementProblem[model,sourceContract,request] validates and materializes the current matrix-element declarations. Current compilation supports Leading Power and the explicitly supported source/cut conventions; it does not run graph generation or integration.";
 DefineIntegralReduction::usage = "DefineIntegralReduction[name,declaration] declares one mathematical module in Kernel/Integration/Reductions. Structure gives the structural facts of the integrals it admits; Prepare returns None for an integral not of its form, and Evaluate (or Rule with optional When) computes one integral. Input defaults to the source Association. A module with a Collection operation set (Prepare, Evaluate, AssemblyData, Assemble, optionally Advance and ItemMembers) computes its sources together instead of with Evaluate; FailedItems->\"Route\" passes a failed item's Failure to AssemblyData and Assemble as that item's result, and ItemMembers[context] gives the member positions each item is needed by, so that members needing no failed item complete. Source tracking, result construction and continuation are automatic. New files are discovered in a fresh kernel.";
 IntegralReductionValue::usage = "IntegralReductionValue[value,analyticContextAdditions] returns an analytically evaluated expression. The framework constructs the Value outcome and retains source identity and analytic context. The optional association adds Parameters, Definitions, Conditions or BranchConventions.";
 IntegralReductionRemainder::usage = "IntegralReductionRemainder[integral,analyticContextAdditions] returns the actual unevaluated integral after an explicit mathematical transformation. The framework continues admission with the same prepared request context and source bindings.";
 IntegralPipelineStep::usage = "IntegralPipelineStep[operation,arguments] declares one supported transformation or evaluation step; arguments omit the input produced by the preceding step.";
-Null;
-Null;
 CalculateBareMatrixElement::usage = "CalculateBareMatrixElement[declaration,qgraf,context] or CalculateBareMatrixElement[graphs,context] executes the declared calculation Goal automatically. OuterIntegrals returns the outer-integral stage record of 05-masters; OrderedExpansion returns the ordered-expansion stage record of 06-outer; IBPMasterCombination returns a completed reduction stage record with source combinations and the actual MasterCatalog. The required StageDirectory receives every stage with its report and each completed item of a round at once; a failed item, or one exceeding ItemTimeSeconds, keeps its input and is reported in failures/ and the result while the other items go on. Item events are written to log/. CalculateBareMatrixElement[stage,execution] continues an assembly, family, reduction or outer-integral stage, such as one returned by ReadBareCalculationStages, with completed results retained.";
-Null;
 CompileQGRAF4Job::usage = "CompileQGRAF4Job[workID,problem,backend] renders QGRAF input in memory. The backend JobDirectory is an existing parent for execution-owned temporary directories.";
 RunQGRAF4::usage = "RunQGRAF4[job] writes, executes and parses QGRAF in an exclusive temporary directory, cleans up, and returns diagram records or Failure.";
 ClassifyCutContributions::usage = "ClassifyCutContributions[graphs,bornGraphs] checks the explicit physical declarations and returns Born and Contributions tables for current graph-stage results. Request IDs do not define the physical channel.";
@@ -231,24 +221,20 @@ WriteBareIntegralReductionResult::usage = "WriteBareIntegralReductionResult[path
 ReadBareCalculationStages::usage = "ReadBareCalculationStages[directory] reads the latest stage file of a stage directory together with the completed items of its later, unfinished rounds, and returns the current stage result for continuation: completed source outcomes join it, and collection item results are offered by item identity, so a continuing calculation uses them instead of running the same item again. The items are consumed as recorded, without re-validation.";
 ReadBareIntegralReductionResult::usage = "ReadBareIntegralReductionResult[path] explicitly reads a reduction stage file as supplied, without re-validation. CalculateBareMatrixElement continues its remaining mathematics.";
 WriteBareIntegralReductionReport::usage = "WriteBareIntegralReductionReport[path,result] writes an English HTML report of input integrals, shared master families and collected master combinations. Scalar coefficients are named by integral, component and term; master argument scopes identify the source component without defining new masters. A component functional carries its external factor and unperformed parameter and outer integrations. Exact coefficient definitions, argument bindings, factors, measures and domains are written beside the report to <report-base>-coefficients.wxf and linked for download. InputReport optionally supplies an explicit upstream-report link, including integral anchors; OverviewReport supplies the calculation-overview link. Physical notation is read from declarations; graph/cut interpretation and shared physical definitions remain in the upstream reports. It never executes an evaluator.";
-WriteBareOuterIntegralResult::usage = "WriteBareOuterIntegralResult[path,result] explicitly saves the final stage; existing files are not overwritten.";
-ReadBareOuterIntegralResult::usage = "ReadBareOuterIntegralResult[path] explicitly reads a final stage file as supplied, without re-validation or evaluation; pending integrals are restored as ScalarIntegral.";
+WriteBareOuterIntegralResult::usage = "WriteBareOuterIntegralResult[path,result] explicitly saves stage 05-masters; existing files are not overwritten.";
+ReadBareOuterIntegralResult::usage = "ReadBareOuterIntegralResult[path] explicitly reads a stage 05-masters file as supplied, without re-validation or evaluation; pending integrals are restored as ScalarIntegral.";
 BareCalculationFailureSummary::usage = "BareCalculationFailureSummary[failure] summarizes a failed Bare calculation from its failure chain and the cut records carried by its failed assembly items: physical cut numbers with diagram and cut particles, the failure tags, and the remaining mathematical object. Internal realization and scheduler identities are omitted. It performs no computation.";
-WriteBareOuterIntegralReport::usage = "WriteBareOuterIntegralReport[path,result] writes the final stage: the declared Bare symbol as the sum of its outer integral groups and values. InputReport links the upstream integral-results report; OverviewReport links the calculation overview. The physical quantity notation comes from SourceContract Presentation.TeX.";
+WriteBareOuterIntegralReport::usage = "WriteBareOuterIntegralReport[path,result] writes stage 05-masters: the declared Bare symbol as the sum of its outer integral groups and values. InputReport links the upstream integral-results report; OverviewReport links the calculation overview. The physical quantity notation comes from SourceContract Presentation.TeX.";
 WriteBareOrderedExpansionResult::usage = "WriteBareOrderedExpansionResult[path,result] explicitly saves stage 06-outer; existing files are not overwritten.";
 ReadBareOrderedExpansionResult::usage = "ReadBareOrderedExpansionResult[path] explicitly reads a stage 06-outer file as supplied, without re-validation or evaluation.";
 WriteBareOrderedExpansionReport::usage = "WriteBareOrderedExpansionReport[path,result] writes stage 06-outer: the declared Bare symbol as the sum of its integrated outer integral groups, the declared ordered limits and the expansion tree. InputReport links the 05-masters report; OverviewReport links the calculation overview.";
 WriteCalculationReport::usage = "WriteCalculationReport[path,stage,StageReports->links] writes a single-request overview from an existing graph, assembly, reduction, outer-integral or ordered-expansion stage. Each link is an Association with Title and URL. The composition of the result is displayed when the final stage is supplied. It does not read linked files or combine results from other requests.";
-Null;
 CalculationParameter::usage = "CalculationParameter[request, id] returns the uniquely declared scalar parameter after validating the parameter list.";
-Null;
 ScalarParameterExpression::usage = "ScalarParameterExpression[parameter] returns the ordinary scalar expression in a parameter declaration, or Failure for an invalid declaration.";
 ValidateScalarParameter::usage = "ValidateScalarParameter[parameter] validates the structural scalar-parameter declaration and returns the parameter or Failure.";
-Null;
 ValidateExternalVector::usage = "ValidateExternalVector[vector] validates the structural external-vector declaration and returns the vector or Failure.";
 CutMeasurePhaseSpaceFactors::usage = "CutMeasurePhaseSpaceFactors[records] extracts cut phase-space factor declarations from the authoritative per-particle cut-measure records.";
 RapidityPrescriptionFor::usage = "RapidityPrescriptionFor[database, id] returns the compiled rapidity prescription identified by id, or Failure when it is unavailable.";
-Null;
 DeclareAlgebraSpace::usage = "DeclareAlgebraSpace[name, declaration] registers the declaration of an algebra space once and returns the reference <|SpaceName -> name|>. A different declaration under an existing name is a Failure.";
 BuildIBPFamilyInventory::usage = "BuildIBPFamilyInventory[projections] classifies completed family-projection records into exact reduction-family classes with unioned targets and maps for source reconstruction. Source coefficients remain in their projections. It performs no IBP reduction or master evaluation.";
 

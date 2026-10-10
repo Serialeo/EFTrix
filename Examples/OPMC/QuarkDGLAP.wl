@@ -275,11 +275,10 @@ With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
 Module[
   {arguments,order,workers,executables,formDirectory,kiraDirectory,
    input,result,summary,execution,stageDirectory,resume,written,
-   graphLinks,assemblyLinks,itemSeconds,failure},
+   graphLinks,itemSeconds,failure},
   arguments = Drop[$CommandLine, FirstArgument[scriptPosition] + 1];
   executables = EFTrixRuntime`$Configuration["Executables"];
   graphLinks={<|"Title"->"Generated diagrams","URL"->"01-graphs.html"|>};
-  assemblyLinks=Append[graphLinks,<|"Title"->"Integral assembly","URL"->"02-assembly.html"|>];
 
   If[arguments=!={} && FirstArgument[arguments]==="--graphs",
     If[Length[arguments]>3,Print["Usage: QuarkDGLAP.wl --graphs [order>=0] [stageDirectory]"];Exit[64]];

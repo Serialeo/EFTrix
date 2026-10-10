@@ -18,10 +18,10 @@ irPresentationQ[a_Association] :=
 irPresentationQ[_] := False;
 
 (* Parameter declarations and external-input validation *)
-(* Minimal generic semantic IR objects.
-   Structural heads remain inert. Validation is explicit and separate, so IR
-   patterns never acquire hidden constructor behavior. This file performs no
-   EFT-specific inference or calculation-stage work. *)
+(* Scalar parameters and external vectors are declaration records.
+   Validation is explicit and separate, so a record pattern never acquires
+   hidden constructor behavior. This file performs no EFT-specific inference
+   or calculation-stage work. *)
 
 ClearAll[
   irMissingRequiredKeys,

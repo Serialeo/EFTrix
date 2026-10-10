@@ -266,7 +266,7 @@ resolveCalculationOrderedLimits[requestID_, steps_, declared_List] := Module[
   If[!MatchQ[steps, {__Association}],
     Return[Failure["OrderedLimitsListRequired", <|"RequestID" -> requestID|>]]];
   symbols = Association[(FirstArgument[#] -> ScalarParameterExpression[#]) & /@ declared];
-  resolve[step_] := Module[{keys = Sort[Keys[step]], coordinate, known},
+  resolve[step_] := Module[{keys = Sort[Keys[step]], coordinate},
     If[!MemberQ[ids, Lookup[step, "Parameter", None]],
       Return[Failure["OrderedLimitParameterUndeclared", <|"RequestID" -> requestID, "Step" -> step|>], Module]];
     Switch[Lookup[step, "Operation", None],

@@ -70,10 +70,10 @@ familyReportSourceIndex[data_Association,entries_List,inputReport_] := Module[{t
 
 familyReportHTML[result_?(RecordQ["FamilyStage"]),inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},Module[
-  {data=result,declarations,outcomes,familyCounts,offsets,entries,prepared,numbers,label,
+  {data=result,declarations,familyCounts,offsets,entries,prepared,numbers,label,
    navigation,item,summary,completed,unresolved,zeros},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Input integrals"->inputReport|>];
-  declarations=data["Presentation"];outcomes=Values[data["Outcomes"]];
+  declarations=data["Presentation"];
   reportInitialize[declarations];
   familyCounts=Length[Lookup[#["Context"],"Classes",{}]]&/@data["Collections"];
   offsets=Prepend[Accumulate[familyCounts],0];

@@ -124,6 +124,6 @@ graphIRCanonicalIncidenceContent[
   ]
 ];
 
-ForwardGraphCanonicalContent[
+graphIRForwardCanonicalContent[
   (KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))
 ] := data["CanonicalContent"];

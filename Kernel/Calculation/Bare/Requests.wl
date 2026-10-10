@@ -25,8 +25,6 @@ ClearAll[bareExecuteAssemblyQueue,bareExecuteRequest,BuildBareIntegralSources,Ca
    mathematical failure is an item response; unrelated cuts keep running. *)
 bareExecuteAssemblyQueue[cuts_List,shared_Association,workers_Integer,completed_Association,seconds_] := Module[
   {tasks=completed,failures={},started=<||>,sourceShared,pending,prepare,accept,worker,run,recorded},
-  If[!(seconds===Infinity || (NumberQ[seconds] && seconds>0)),
-    Return[Failure["PositiveItemTimeRequired",<|"ItemTimeSeconds"->seconds|>]]];
   sourceShared=Join[KeyTake[shared,{"Problem","SourceContract","Measurement","CutStateKinematics",
     "CliffordBackend","RapidityContext","RequestContract"}],<|"ProblemID"->ObjectPart[shared["Problem"], 1]|>];
   Do[recorded=integralRecordItem["CutCompleted",c,tasks[c]];
@@ -62,9 +60,8 @@ bareExecuteAssemblyQueue[cuts_List,shared_Association,workers_Integer,completed_
 ];
 
 
-bareExecuteRequest[graphs_?(RecordQ["GraphStage"]),requestedWorkers_,cliffordBackend_,assemblyContext_Association,
-    itemSeconds_] := Module[{workers,source,result,progress,partial},
-  workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
+bareExecuteRequest[graphs_?(RecordQ["GraphStage"]),workers_Integer,cliffordBackend_,assemblyContext_Association,
+    itemSeconds_] := Module[{source,result,progress,partial},
   source=barePrepareSourceRequest[graphs,cliffordBackend];If[FailureQ[source],Return[source]];
   progress=Lookup[graphs,"AssemblyProgress",<||>];
   result=Block[{$executionWorkerInitialization=With[

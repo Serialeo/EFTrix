@@ -140,10 +140,8 @@ assemblyIncidentEdgeEndpoints[cutData_Association, rawVertexID_] :=
   Lookup[cutData["AssemblyIncidents"], compileIndexKey[rawVertexID], {}];
 
 assemblyGraphRay[
-  database_?(RecordQ["Rules"]),
   cutData_Association,
-  routing_MomentumRoutingIR,
-  edge : (KeyValuePattern[{"EdgeID" -> edgeID_, "Properties" -> edgeData_Association}]?(RecordQ["GraphEdge"])),
+  (KeyValuePattern[{"EdgeID" -> edgeID_, "Properties" -> edgeData_Association}]?(RecordQ["GraphEdge"])),
   endpoint_
 ] := Module[
   {edgeLabel, rawVertexID, field, momentum, branch},
@@ -176,15 +174,11 @@ assemblyGraphRay[
 ];
 
 assemblyIncidentRays[
-  database_?(RecordQ["Rules"]),
   cutData_Association,
-  routing_MomentumRoutingIR,
   (KeyValuePattern[{"VertexID" -> rawVertexID_, "Properties" -> _Association}]?(RecordQ["GraphVertex"]))
 ] := SortBy[
   assemblyGraphRay[
-    database,
     cutData,
-    routing,
     ObjectPart[#, 1],
     ObjectPart[#, 2]
   ] & /@ assemblyIncidentEdgeEndpoints[
@@ -195,25 +189,11 @@ assemblyIncidentRays[
 ];
 
 assemblyEdgeRays[
-  database_?(RecordQ["Rules"]),
   cutData_Association,
-  routing_MomentumRoutingIR,
-  edge : (KeyValuePattern[{"EdgeID" -> _, "Properties" -> edgeData_Association}]?(RecordQ["GraphEdge"]))
+  edge_?(RecordQ["GraphEdge"])
 ] := {
-  assemblyGraphRay[
-    database,
-    cutData,
-    routing,
-    edge,
-    "Source"
-  ],
-  assemblyGraphRay[
-    database,
-    cutData,
-    routing,
-    edge,
-    "Target"
-  ]
+  assemblyGraphRay[cutData, edge, "Source"],
+  assemblyGraphRay[cutData, edge, "Target"]
 };
 
 assemblySlotID[slot_Association] := slot["SlotID"];
@@ -354,7 +334,6 @@ assemblyOrderedAssignedRays[
 assemblyBulkVertexContributionRecords[
   problemData_Association,
   cutData_Association,
-  routing_MomentumRoutingIR,
   vertex : (KeyValuePattern[{"VertexID" -> rawVertexID_, "Properties" -> vertexData_Association}]?(RecordQ["GraphVertex"]))
 ] := Module[
   {
@@ -372,7 +351,7 @@ assemblyBulkVertexContributionRecords[
     cutData["AssemblyVertexLabels"],
     rawVertexID
   ];
-  rays = assemblyIncidentRays[database, cutData, routing, vertex];
+  rays = assemblyIncidentRays[cutData, vertex];
   memberRuleIDs = vertexData["MemberRuleIDs"];
   records = Flatten@MapIndexed[
     Function[{ruleID, rulePosition},
@@ -443,7 +422,6 @@ assemblyBulkVertexContributionRecords[
 assemblyVirtualEdgeContributionRecords[
   problemData_Association,
   cutData_Association,
-  routing_MomentumRoutingIR,
   edge : (KeyValuePattern[{"EdgeID" -> edgeID_, "Properties" -> edgeData_Association}]?(RecordQ["GraphEdge"]))
 ] := Module[
   {
@@ -461,7 +439,7 @@ assemblyVirtualEdgeContributionRecords[
     edgeID
   ];
   branch = assemblyVertexBranch[cutData, edgeData["Source"]];
-  rays = assemblyEdgeRays[database, cutData, routing, edge];
+  rays = assemblyEdgeRays[cutData, edge];
   memberRuleIDs = edgeData["MemberRuleIDs"];
   records = Flatten@MapIndexed[
     Function[{ruleID, rulePosition},
@@ -574,19 +552,16 @@ assemblySourceContraction[problemData_Association, realization_Association] := M
 assemblySourceContributionRecords[
   problemData_Association,
   cutData_Association,
-  routing_MomentumRoutingIR,
   vertex : (KeyValuePattern[{"VertexID" -> rawVertexID_, "Properties" -> vertexData_Association}]?(RecordQ["GraphVertex"]))
 ] := Module[
   {
-    database,
     rays,
     vertexLabel,
     branch,
     sourceVertexIDs,
     records
   },
-  database = problemData["RuleDatabase"];
-  rays = assemblyIncidentRays[database, cutData, routing, vertex];
+  rays = assemblyIncidentRays[cutData, vertex];
   vertexLabel = assemblyCanonicalLabel[
     cutData["AssemblyVertexLabels"],
     rawVertexID
@@ -737,8 +712,7 @@ assemblyRealizationAt[
 
 assemblyGraphRealizationGroups[
   problemData_Association,
-  (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
-  routing_MomentumRoutingIR
+  (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"]))
 ] := Module[
   {
     vertices,
@@ -786,7 +760,6 @@ assemblyGraphRealizationGroups[
           assemblySourceContributionRecords[
             problemData,
             cutData,
-            routing,
             vertex
           ]
         ]
@@ -809,7 +782,6 @@ assemblyGraphRealizationGroups[
           assemblyBulkVertexContributionRecords[
             problemData,
             cutData,
-            routing,
             vertex
           ]
         ]
@@ -825,7 +797,6 @@ assemblyGraphRealizationGroups[
         assemblyVirtualEdgeContributionRecords[
           problemData,
           cutData,
-          routing,
           assemblyRawEdge[cutData, edgeLabel]
         ]
       ]
@@ -872,13 +843,10 @@ assemblyCutIndexData[
 |>;
 
 assemblyCutContribution[
-  problemData_Association,
   cutData_Association,
-  routing_MomentumRoutingIR,
-  particle : (KeyValuePattern[{"ParticleID" -> particleID_, "State" -> particleData_Association}]?(RecordQ["CutParticle"]))
+  (KeyValuePattern[{"ParticleID" -> particleID_, "State" -> particleData_Association}]?(RecordQ["CutParticle"]))
 ] := Module[
   {
-    database,
     edgeLabel,
     rawEdge,
     edgeData,
@@ -895,7 +863,6 @@ assemblyCutContribution[
     phaseSpaceFactors,
     measure
   },
-  database = problemData["RuleDatabase"];
   edgeLabel = particleData["EdgeID"];
   rawEdge = assemblyRawEdge[cutData, edgeLabel];
   edgeData = ObjectPart[rawEdge, 2];
@@ -991,16 +958,8 @@ assemblyCutContribution[
   |>
 ];
 
-assemblyCutContributions[
-  problemData_Association,
-  cutData_Association,
-  routing_MomentumRoutingIR
-] := assemblyCutContribution[
-      problemData,
-      cutData,
-      routing,
-      #
-    ] & /@ cutData["CutParticles"];
+assemblyCutContributions[cutData_Association] :=
+  assemblyCutContribution[cutData, #] & /@ cutData["CutParticles"];
 
 assemblyCutMeasureData[cutContributions_List] := Map[
   <|
@@ -1159,7 +1118,7 @@ assemblyVirtualMeasureNormalization[routingData_Association] :=
 assemblySharedBareIntegrandData[
   problem : (KeyValuePattern[{"CalculationID" -> problemID_, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
   cutGraph : (KeyValuePattern[{"CutID" -> cutGraphID_, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
-  routing : MomentumRoutingIR[routingID_, routingData_Association],
+  MomentumRoutingIR[_, routingData_Association],
   CompiledMeasurementIR[measurementID_, measurementData_Association],
   compiledKinematics : CompiledCutStateKinematicsIR[_Association]
 ] := Module[
@@ -1178,18 +1137,10 @@ assemblySharedBareIntegrandData[
     cutStateKinematicsFactor,
     parameterDeclarations
   },
-  realizationGroups = assemblyGraphRealizationGroups[
-    problemData,
-    cutGraph,
-    routing
-  ];
+  realizationGroups = assemblyGraphRealizationGroups[problemData, cutGraph];
   If[FailureQ[realizationGroups], Return[realizationGroups]];
   realizationCount = assemblyChoiceCount[realizationGroups];
-  cutContributions = assemblyCutContributions[
-    problemData,
-    cutData,
-    routing
-  ];
+  cutContributions = assemblyCutContributions[cutData];
   cutKernels = Lookup[cutContributions, "Kernel", {}];
   cutMeasureData = assemblyCutMeasureData[cutContributions];
   sourceMomentumFactor = assemblySourceMomentumFactor[

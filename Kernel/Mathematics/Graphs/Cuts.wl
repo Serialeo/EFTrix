@@ -300,7 +300,7 @@ cutGraphMarkedCanonicalization[
   <|
     "Content" -> MarkedCutCanonicalContent[
       markingContext,
-      ForwardGraphCanonicalContent[forwardGraph],
+      graphIRForwardCanonicalContent[forwardGraph],
       colors,
       VertexCount[canonicalGraph],
       canonicalArcs

@@ -20,8 +20,8 @@
    homogeneity/scaleless-subintegral calculation.
    The decisions are returned as records for the stage report. *)
 
-ClearAll[regionModeWeights, CutRegionContext, regionLines, regionSpanQ, regionContainedQ, regionList, regionLess,
-  regionFlagBasis, regionDecision, regionChainTerm, CutIntegrandRegionTerms];
+ClearAll[regionModeWeights, regionCutContext, regionLines, regionSpanQ, regionContainedQ, regionList, regionLess,
+  regionFlagBasis, regionDecision, regionChainTerm, regionIntegrandTerms];
 
 (* The (n.k, nbar.k, transverse) weights of a declared mode, in the order of
    the light-cone basis. *)
@@ -37,7 +37,7 @@ regionModeWeights[definition_Association, basis_Association, mode_] := Module[
 
 (* Per cut: the parent-mode lines in the routing names and the declared
    relative weights. *)
-CutRegionContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), MomentumRoutingIR[_, routingData_Association]] := Module[
+regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), MomentumRoutingIR[_, routingData_Association]] := Module[
   {specification, definition, basis, relative, indexed, fields, edges, lines},
   specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
   definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
@@ -76,7 +76,7 @@ regionContainedQ[small_List, large_List] := small === {} || MatrixRank[Join[larg
 
 (* Each region is one span per parent mode, not all empty. Its label lists
    the lines whose momenta lie in it. *)
-regionList[lines_List, relative_Association, m_Integer] := Module[{modes, flats, choices},
+regionList[lines_List] := Module[{modes, flats, choices},
   modes = Union[Lookup[lines, "Mode", {}]];
   If[modes === {}, Return[{}]];
   flats = Association[Table[mode -> regionSubtractionFlats[Lookup[Select[lines, #["Mode"] === mode &], "Row"]],
@@ -135,7 +135,7 @@ regionChainTerm[records_List, chain_List, context_Association, decide_] := Modul
 
 (* The integrands that remain from one materialized integrand, and the
    records of every decision. *)
-CutIntegrandRegionTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Association], cutContext_Association] := Module[
+regionIntegrandTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Association], cutContext_Association] := Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
    regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
    leadingRecords = <||>, decisions = <||>, lead, decide},
@@ -170,7 +170,7 @@ CutIntegrandRegionTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Associati
     If[KeyExistsQ[decisions, key], decisions[key],
       decisions[key] = regionDecision[current, matrix, weights, context, lead]]];
   lines = regionLines[cutContext, data, sys];
-  regions = regionList[lines, cutContext["Relative"], Length[momenta]];
+  regions = regionList[lines];
   (* Chains grow only through steps that are not zero by their own region. *)
   visit[term_Integer, chain_List] := Module[{next, decision, extended},
     next = If[chain === {}, regions, Select[regions, regionLess[Last[chain], #] &]];

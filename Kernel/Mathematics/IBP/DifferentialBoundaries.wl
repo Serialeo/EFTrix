@@ -115,7 +115,7 @@ ibpPotentialFactor[phi_] := Times@@(Exp/@If[Head[#]===Plus,List@@#,{#}]&[Expand[
    chart. *)
 ibpTangentialIntegral[k_Integer,system_Association,phis_List,references_List,corner_Association,
     letters_List,dependencies_List,depth_Integer,conditions_] := Module[
-  {invariants=system["Invariants"],matrices=system["Matrices"],w=corner["Variables"],toW,sides,signs,
+  {invariants=system["Invariants"],matrices=system["Matrices"],w=corner["Variables"],toW,signs,
    polynomials,chart,u,wOfU,uOfW,direct,forms,exponent,orders,bounds,scale,primitive},
   (* each invariant as the corner variable it is sent to the corner with *)
   toW=Association@Map[Function[l,Module[{rule=SelectFirst[corner["Rules"],First[#]===l[[1]]&,None]},

@@ -168,8 +168,8 @@ ReadBareIntegralReductionResult[path_String] :=
   stageReadResult[path,"BareIntegralReduction"];
 ReadBareIntegralReductionResult[___] := Failure["ExplicitBareIntegralReductionPathRequired",<||>];
 
-(* Final outer-integral handoff *)
-(* Explicit final-stage delivery without evaluation or re-validation. *)
+(* Outer-integral (05-masters) handoff *)
+(* Explicit stage-05 delivery without evaluation or re-validation. *)
 ClearAll[WriteBareOuterIntegralResult,ReadBareOuterIntegralResult];
 WriteBareOuterIntegralResult[path_String,result_?(RecordQ["OuterStage"])] :=
   stageWriteResult[path,result];

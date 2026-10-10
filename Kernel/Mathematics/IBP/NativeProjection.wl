@@ -132,7 +132,7 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
    rows={},constants={},targets={},rank=0,row,constant,polynomial,coefficients,rules={},kernelRules={},
    cuts={},variables={},dimensions={},u=coordinates["UVariables"],polesToLift,symbolic={},markers=<||>,
    symbolicRows={},symbolicCandidates={},symbolicConstants={},jacobian=1,spanRank,projectDependent,
-   future,rewrite,project,affineQ,argument,numerator,denominator,dots,ts,nonlinear,choice},
+   future,rewrite,project,argument,numerator,denominator,dots,ts,nonlinear,choice},
   spanRank[m_List] := If[m==={},0,MatrixRank[m]];
   future=Join[DeleteCases[Lookup[shells,"Momentum",{}],0],Lookup[input["Geometry"],"FutureDirections",{}]];
   (* The value of a projected candidate: an expression in earlier

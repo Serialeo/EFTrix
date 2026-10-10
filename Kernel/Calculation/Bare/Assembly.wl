@@ -26,7 +26,7 @@ bareSourcePrepareCut[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   context=PrepareBareIntegrandAssembly[shared["Problem"],cut,routing,measurement,kinematics,
     "CliffordBackend"->shared["CliffordBackend"]];
   If[FailureQ[context],Return[context]];
-  regions=CutRegionContext[shared["Problem"],cut,routing];
+  regions=regionCutContext[shared["Problem"],cut,routing];
   If[FailureQ[regions],regions,Append[context,"RegionContext"->regions]]
 ];
 
@@ -41,7 +41,7 @@ bareSourceCutWork[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   Do[
     bare=assemblyBareIntegrandAt[ObjectPart[context["CutGraph"], 1],context,i];
     materialized=If[FailureQ[bare],bare,rapidityMaterializeCutPhaseSpaceIntegrand[bare,shared["RapidityContext"]]];
-    region=If[FailureQ[materialized],materialized,CutIntegrandRegionTerms[materialized,context["RegionContext"]]];
+    region=If[FailureQ[materialized],materialized,regionIntegrandTerms[materialized,context["RegionContext"]]];
     separated=If[FailureQ[region],region,calculationSeparateCutPhaseSpace/@region["Integrands"]];
     If[!FreeQ[separated,_Failure|$Failed|$Aborted],Return[
       Failure["BareAssemblyRealizationFailed",<|"RealizationIndex"->i,"Cause"->separated|>],Module]];
