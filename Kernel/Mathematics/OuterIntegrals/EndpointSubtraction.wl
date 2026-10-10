@@ -15,7 +15,7 @@
    that point: the parameters with a principal-part or limit step take their
    point, the Laurent steps are taken under the integral in their order, and
    each coefficient, a rational function times harmonic polylogarithms, is
-   integrated exactly (HarmonicPolylogarithms.wl). The value is the exact
+   integrated exactly (Polylogarithms.wl). The value is the exact
    endpoint part plus the remainder through the declared orders; the
    truncation is stated with it. Another form is not of this module (None). *)
 ClearAll[outerPowerTerms,outerLinePiece,outerLineMaster,outerLocalTerms,outerLimitPoint,outerSeriesSteps,
@@ -152,17 +152,17 @@ outerLineIntegral[f_,x_Symbol,{l_,u_},r_,functions_Association,identities_Associ
   laurent=outerSeriesSteps[q,steps];
   poles=Max[0,-Min[Last/@laurent[[All,1]]]];
   orders=Map[Append[#,"Order"->#["Order"]+If[#===Last[Select[steps,#["Operation"]==="Laurent"&]],poles,0]]&,steps];
-  integrand=Total[#[[1]] xi^#[[2]] (1-xi)^#[[3]]&/@omegaTerms];
-  integrand=If[corner===0,integrand/.xi->t,integrand/.xi->1-t]-
-    Total[If[corner===0,#[[1]] t^#[[2]],#[[1]] t^#[[2]]]&/@singular];
+  integrand=Total[#[[1]] t^#[[2]] (1-t)^#[[3]]&/@omegaTerms]-
+    Total[If[corner===0,#[[1]] t^#[[2]],#[[1]] (1-t)^#[[2]]]&/@singular];
   coordinates=Lookup[#,"Coordinate",#["Parameter"]]&/@Select[steps,#["Operation"]==="Laurent"&];
   monomial[exponents_List] := Times@@MapThread[Power,{coordinates,exponents}];
-  iRegular=Total@Map[Function[item,With[{p=Catch[hplPrimitive[item[[2]],t],hplPrimitive]},
+  (* corner 1: -Integrate[g, {t, xi, 1}] = P(xi) - P(1) for a primitive P *)
+  iRegular=Total@Map[Function[item,With[{p=Catch[mplPrimitive[item[[2]],t],mplPrimitive]},
       If[p===$Failed,Throw[None,outerLineIntegral]];
-      monomial[item[[1]]] If[corner===0,p/.t->xi,-(p/.hplH[w_,t]:>(hplReflect[w]/.hplY->xi)/.t->1-xi)]]],
+      monomial[item[[1]]] ((p-If[corner===0,0,mplFinite1[p,t]])/.mplG[w_,t]:>mplG[w,xi]/.t->xi)]],
     outerSeriesSteps[integrand,orders]];
   regular=outerSeriesSteps[q (iSingular+iRegular)-f0-f1,steps];
-  remainder=Total@Map[Function[item,With[{v=hplIntegrate01[item[[2]],xi]},
+  remainder=Total@Map[Function[item,With[{v=mplIntegrate01[item[[2]],xi]},
       If[v===$Failed,Throw[None,outerLineIntegral]];
       v monomial[item[[1]]]]],regular];
   (* the coordinates of the Laurent steps back in their parameters *)
