@@ -1,10 +1,14 @@
 (* Master values of the already reduced, net source coefficients.
    Source/cut membership is preserved by the collection's existing bindings;
    only equivalent mathematical family data share a job. *)
-ClearAll[ibpSourceMasterEvaluationPrepare,
+ClearAll[ibpSourceMasterEvaluationPrepare,ibpSourceMapEvaluation,
   ibpSourceMasterCollectionPrepare,ibpSourceMasterCollectionEvaluate,ibpSourceMasterAssemblyData,
   ibpSourceMasterCollectionAdvance,ibpSourceMasterItemMembers,ibpSourceMasterAssembleSource,
   ibpSourceMasterExhaustedKey,ibpSourceMasterExhaustedWork];
+
+(* A map between family and source symbols acts on the fields of a master
+   value; its master functions have no free symbols and stay as they are. *)
+ibpSourceMapEvaluation[map_,data_Association] := Join[Map[map,KeyDrop[data,"Definitions"]],KeyTake[data,{"Definitions"}]];
 
 (* One unchanged unresolved source is not re-executed in this request. *)
 ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=
@@ -61,7 +65,7 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
         forward=Function[e,ibpFamilyForwardMap[e/.invariants["ForwardRules"][[source]],member,classes[[c]]]];
         ruleData=prepared[[source,"Reductions",pidx,2]];
         AppendTo[records,<|"Results"->forward[ruleData["Results"]],"Masters"->forward[ruleData["Masters"]]|>];
-        values=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->Map[forward,v[[2]]]|>],prepared[[source,"Known",pidx]]];
+        values=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->ibpSourceMapEvaluation[forward,v[[2]]]|>],prepared[[source,"Known",pidx]]];
         known=Join[known,values],{j,group}];
       reduction=ibpMergeFamilyReductions[problem,records];If[FailureQ[reduction],Return[reduction,Module]];
       known=ibpMapKnownEvaluations[problem,reduction,known,requirements[[First[group]]]];
@@ -173,7 +177,7 @@ ibpSourceMasterAssembleSource[data_Association,{prepared_Association}] := Module
     mapped=Map[back[#,entry]&,KeyTake[red[[2]],{"Results","Masters"}]];
     reductions[[pidx]]=<|"ReductionID"->red[[1]],"Reduction"->mapped|>;
     known=If[ListQ[result["Result"]],result["Result"],result["Result"][[2,"Evaluations"]]];
-    values[[pidx]]=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->Map[back[#,entry]&,v[[2]]]|>],known],
+    values[[pidx]]=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->ibpSourceMapEvaluation[back[#,entry]&,v[[2]]]|>],known],
     {entry,data["Entries"]}];
   {projection,newData}=ibpSourceNetProjection[prepared["Projection"],reductions];
   masterResults=Table[pidx=First@FirstPosition[First/@prepared["Projection"][[2,"Problems"]],problem[[1]]];

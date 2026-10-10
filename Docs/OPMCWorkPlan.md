@@ -152,6 +152,12 @@ Order1 是退化情形：只有一个主积分，DE 是 1×1 的。
   - 05 单位标度后参数表保留已约掉的标度符号，单圈块的 DE 系统被后端拒绝。
   - 模型的未来方向写进 IBP 族数据（`NativeProjection`、族规范化与等价合并）。
 - 提速（不改变结果）：02 区域项按积分去重领头记录与判定，记录检验只判关联或表达式头；03 家族分解按分量标记合并系数，拆分与分组改为线性。Order2 从 01 到 04 由 2 小时 7 分降到约 23 分（02 由 39 分降到 12 分，03 由 77 分降到 8 分，04 约 1.5 分）。
+- 05 阶段文件瘦身（2026-10-10）：Order2 的 05-masters.wxf 由 1.97 GB 降到 36 MB，05 用时由 31 分钟降到约 4 分钟。原因与修改：
+  - 源组装用 `CoefficientRules` 按主积分拆分系数，它把有理系数本身展开（一个 8.5 万叶子的组合变成 214 万叶子）；改为只按主积分结构展开，系数保持原样，两者的单项式与系数逐项精确相等。
+  - 主积分值被代入每个分量，I_k 又嵌入下层主积分的整段值；现在根部字段 `Functions` 只声明一次 M_k -> Function[参数, Φ_k(C_k+I_k)]，外层被积式和 I_k 只写 M_k[实参]，06 读入时代入（85 个函数共约 0.5 MB）。
+  - 生成符号带进程哈希上下文的长名字（原文件中 1.14 GB）；现在写盘时重新编号为短名。
+  - 05、06 的根部不再重复存放 `Expression`（它是各 Outcome 之和）；完整表达式即 Outcomes 中各外层积分组之和。
+  - Order0、Order1 全链重跑：01–04 与修改前相同；05 展开函数后被积式与前因子精确相等；06 除去掉根部 Expression 外相同。
 - 05 的主积分求值只走 DE（`Kernel/Integration/IBP/MasterEvaluation.wl`、`SourceMasterEvaluation.wl`、`SourceAssembly.wl`；族的正伸缩标度在 `Kernel/Mathematics/IBP/FamilyScaling.wl`）。原 `Kernel/AnalyticMasters/` 的 Mellin–Barnes 路线、隔离的 Wolfram 解析后端及只由它产生的 `KampeDeFeriet`、`GammaNormalizedMeijerG` 已删除。Order0、Order1 全链重跑，各阶段文件在统一生成符号编号后与删除前相同。
 - 下一步：
   1. 接入 05 的生产运行，检查阶段文件中的 `Inactive[Integrate]` 与 `Inactive[Limit]` 表示；
@@ -613,7 +619,7 @@ Libra 的逐族耗时仍为数秒，不再列为风险。风险 1–4 均已排�
 
 ## 4. 运行与检查
 
-- 各阶段 WXF 与内存中的阶段相同，只含普通记录（关联）与 System 数学：图阶段的声明直接放在顶层，原编译对象的标识保存在 `ID`；02–06 的阶段结果、积分任务、IBP 问题、主积分组合、约化结果与源结果都是由字段区分的记录，没有 `Head`/`Context`/`Arguments` 包装。待做的标量积分写为 `Inactive[Integrate]`，边界值写在 `Inactive[Limit]` 中。没有 System 函数的数学对象写成惰性 System 头中的记录，在算术中保持原子：族积分为 `Inactive[Integrate][<|"Family"->f,"Powers"->p|>]`，d 维 δ 分布为 `Inactive[DiracDelta][<|"Vector"->v,"Dimension"->d|>]`。EFTrix 上下文的符号写入中性的 `Data` 上下文。代数空间、参数、mode scaling 和处方均以实际定义命名，报告使用相同的物理声明。
+- 各阶段 WXF 与内存中的阶段相同，只含普通记录（关联）与 System 数学：图阶段的声明直接放在顶层，原编译对象的标识保存在 `ID`；02–06 的阶段结果、积分任务、IBP 问题、主积分组合、约化结果与源结果都是由字段区分的记录，没有 `Head`/`Context`/`Arguments` 包装。待做的标量积分写为 `Inactive[Integrate]`，边界值写在 `Inactive[Limit]` 中。没有 System 函数的数学对象写成惰性 System 头中的记录，在算术中保持原子：族积分为 `Inactive[Integrate][<|"Family"->f,"Powers"->p|>]`，d 维 δ 分布为 `Inactive[DiracDelta][<|"Vector"->v,"Dimension"->d|>]`。EFTrix 上下文的符号写入中性的 `Data` 上下文；程序生成的辅助符号（name$n）去掉进程上下文，按文件内首次出现重新编号为 `Data`Generated`name$k`，读回时放入本次读取独占的上下文。05 根部的 `Functions` 只声明一次各主积分函数，结果中写作对它的调用。代数空间、参数、mode scaling 和处方均以实际定义命名，报告使用相同的物理声明。
 
 - 运行（bash，见工具链 `env.sh`）：
 

@@ -37,10 +37,14 @@ stageWriteFile[path_String,value_,format_String] := Module[
    and the largest mathematical expression containing epsilon, outside every
    integral over it, is Inactive[Limit][...,epsilon->0,Direction->"FromAbove"].
    Symbols of EFTrix contexts are written in the neutral data namespace
-   Data`; association keys take part in the renaming. Reading restores the
-   in-memory objects exactly; it does not check them. *)
+   Data`; association keys take part in the renaming. A generated symbol
+   (name$n, its context naming the process that made it) is written as
+   Data`Generated`name$k, numbered per name by first occurrence in the file;
+   reading puts the symbols of one file in a context of their own, so files
+   read into one process never share a generated symbol. Reading restores
+   the in-memory objects up to these names; it does not check them. *)
 ClearAll[stageEpsilon,stageStandardForm,stageAssumptions,stageEncode,stageDecode,stageWrapLimits,stageBoundaryValue,
-  stageSymbols];
+  stageSymbols,stageRename,stageShortNames,stageOwnNames];
 stageEpsilon=Symbol["EFTrix`Generated`boundaryEpsilon"];
 
 stageSymbols[value_,from_String,to_String] := value/.{
@@ -49,12 +53,32 @@ stageSymbols[value_,from_String,to_String] := value/.{
     With[{name=Symbol[to<>StringDrop[Context[symbol]<>SymbolName[symbol],StringLength[from]]]},name/;True]
 };
 
-(* From the root, containers (lists, records and rules) are entered; the
-   first mathematical node that contains epsilon is the largest such
-   expression and is wrapped. *)
+(* Symbol renaming that enters association keys. *)
+stageRename[value_,names_Association] := value/.{
+  a_Association :> With[{data=Association[stageRename[#,names]&/@Normal[a]]},data/;True],
+  symbol_Symbol/;KeyExistsQ[names,Unevaluated[symbol]] :> With[{name=names[Unevaluated[symbol]]},name/;True]};
+
+stageShortNames[value_] := Module[{symbols,bases,counts=<||>},
+  symbols=Select[executionGeneratedSymbols[HoldComplete[value]/.Association->Inactive[Association]],
+    Replace[#,HoldComplete[s_]:>StringStartsQ[Context[Unevaluated[s]],"EFTrix`"]]&];
+  bases=Replace[#,HoldComplete[s_]:>StringDelete[SymbolName[Unevaluated[s]],"$"~~DigitCharacter..~~EndOfString]]&/@symbols;
+  stageRename[value,Association@MapThread[Function[{held,base},
+    counts[base]=Lookup[counts,base,0]+1;
+    Replace[held,HoldComplete[s_]:>(Unevaluated[s]->Symbol["EFTrix`Generated`"<>base<>"$"<>ToString[counts[base]]])]],
+    {symbols,bases}]]];
+
+stageOwnNames[value_] := Module[{context="EFTrix`Generated`R"<>StringDelete[CreateUUID[],"-"]<>"`",symbols},
+  symbols=Select[executionGeneratedSymbols[HoldComplete[value]/.Association->Inactive[Association]],
+    Replace[#,HoldComplete[s_]:>Context[Unevaluated[s]]==="EFTrix`Generated`"]&];
+  stageRename[value,Association@Map[Replace[#,HoldComplete[s_]:>(Unevaluated[s]->Symbol[context<>SymbolName[Unevaluated[s]]])]&,symbols]]];
+
+(* From the root, containers (lists, records, rules and the body of a
+   function) are entered; the first mathematical node that contains epsilon
+   is the largest such expression and is wrapped. *)
 stageWrapLimits[value_] := Which[
   FreeQ[value,stageEpsilon],value,
   MatchQ[Head[value],List|Association|Rule|RuleDelayed],stageWrapLimits/@value,
+  Head[value]===Function && Length[value]===2,Function[Evaluate[value[[1]]],Evaluate[stageWrapLimits[value[[2]]]]],
   True,Inactive[Limit][value,stageEpsilon->0,Direction->"FromAbove"]];
 
 (* Replacements inside an Association are not evaluated afterwards, so every
@@ -70,7 +94,7 @@ stageStandardForm[value_] := value/.{
 (* Recorded collection items hold their associations inactive. *)
 stageAssumptions[properties_Association] := KeyValueMap[Assumptions->#2&,KeyTake[properties,{"ConvergenceConditions"}]];
 stageAssumptions[Inactive[Association][rules___]] := Cases[{rules},("ConvergenceConditions"->c_):>(Assumptions->c)];
-stageEncode[value_] := stageSymbols[stageWrapLimits[stageStandardForm[value]],"EFTrix`","Data`"];
+stageEncode[value_] := stageSymbols[stageShortNames[stageWrapLimits[stageStandardForm[value]]],"EFTrix`","Data`"];
 
 (* The base is linear in epsilon; the sign is the sign of the numeric factor
    of the epsilon coefficient, the remaining positive factor is the width. *)
@@ -85,7 +109,7 @@ stageBoundaryValue[sum_Plus,power_] := Module[{terms=ExpressionArguments[sum],li
 stageDecode[value_] := With[{epsilon=stageEpsilon},Module[{linearQ,decoded},
   linearQ[sum_] := Head[sum]===Plus && With[{linear=Select[ExpressionArguments[sum],!FreeQ[#,epsilon]&]},
     Length[linear]===1 && FreeQ[FirstArgument[linear]/epsilon,epsilon]];
-  decoded=stageSymbols[value,"Data`","EFTrix`"]/.Inactive[Limit][body_,epsilon->0,Direction->"FromAbove"]:>With[{result=body/.{
+  decoded=stageOwnNames[stageSymbols[value,"Data`","EFTrix`"]]/.Inactive[Limit][body_,epsilon->0,Direction->"FromAbove"]:>With[{result=body/.{
       Power[base_,power_]/;linearQ[base]:>With[{boundary=stageBoundaryValue[base,power]},boundary/;True],
       sum_Plus/;linearQ[sum]:>With[{boundary=stageBoundaryValue[sum,1]},boundary/;True]}},result/;True];
   decoded//.Inactive[Integrate][body_,iterators:(_List|_Element)..,options___Rule]:>

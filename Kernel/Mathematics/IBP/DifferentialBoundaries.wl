@@ -12,7 +12,12 @@
    these exponents differ from those of every master M_k depends on by a
    non-integer vector. It is computed from positive parametric charts of
    M_k (ParametricBoundaries.wl). Where the cut support is empty every
-   master is zero. Other systems and charts are not of this form (None). *)
+   master is zero. Other systems and charts are not of this form (None).
+
+   Each master is a function of the invariants and the other symbols of its
+   family (dimension, symbolic powers), M_k -> Function[...]; its value is
+   M_k[...] and a lower master in I_k is M_j at the points of the path, so
+   every master formula is written once. *)
 ClearAll[ibpSignOn,ibpAbelianPotential,ibpConditionVariables,ibpCornerLeading,ibpCorner,ibpCornerPotential,
   ibpCornerPoints,ibpSeparatedExponentsQ,ibpPotentialFactor,ibpMasterPlaceholder,ibpTangentialIntegral,ibpTriangularValues,
   ibpDifferentialMasterValue,ibpDifferentialMasterEvaluations];
@@ -105,9 +110,10 @@ ibpPotentialFactor[phi_] := Times@@(Exp/@If[Head[#]===Plus,List@@#,{#}]&[Expand[
    on, lowered by the orders of the rational coefficients along each
    dependency, and its Mellin pole order is at most the dependency depth.
    The primitive is anchored at the centre of the chart's box with equal
-   positive weights and returned in the invariants. None when the letters
-   have no such chart. *)
-ibpTangentialIntegral[k_Integer,system_Association,phis_List,values_List,corner_Association,
+   positive weights and returned in the invariants; a lower master is its
+   reference at the points of the path. None when the letters have no such
+   chart. *)
+ibpTangentialIntegral[k_Integer,system_Association,phis_List,references_List,corner_Association,
     letters_List,dependencies_List,depth_Integer,conditions_] := Module[
   {invariants=system["Invariants"],matrices=system["Matrices"],w=corner["Variables"],toW,sides,signs,
    polynomials,chart,u,wOfU,uOfW,direct,forms,exponent,orders,bounds,scale,primitive},
@@ -140,15 +146,16 @@ ibpTangentialIntegral[k_Integer,system_Association,phis_List,values_List,corner_
   scale=ConstantArray[chart["Radius"]/2,Length[u]];
   primitive=tangentialPrimitive[forms,scale,ConstantArray[1,Length[u]],bounds,depth]/.
     ScalarIntegral[x_,d_,body_,p_]:>ScalarIntegral[x,d,Collect[body,ibpMasterPlaceholder[_][___],Together],p];
-  primitive=primitive/.ibpMasterPlaceholder[l_][arguments__]:>(values[[l]]/.Thread[invariants->{arguments}]);
+  primitive=primitive/.ibpMasterPlaceholder[l_][arguments__]:>(references[[l]]/.Thread[invariants->{arguments}]);
   (* back to the invariants: u from w, then w = (v - c)/side *)
   primitive/.uOfW/.Map[#[[1]]->Together[(#[[4]]-(#[[2]]/.#[[1]]->0))/#[[3]]]&,
     Select[KeyValueMap[Append[#2,#1]&,toW],#[[1]]=!=#[[4]]&]]
 ];
 
 (* Values of the masters of a triangular system on one chamber, a list of
-   zeros where the cut support is empty, or None. *)
-ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_List,conditions_] := Catch[Module[
+   zeros where the cut support is empty, or None; references are the
+   masters as functions of the invariants. *)
+ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_List,conditions_,references_List] := Catch[Module[
   {masters=system["Masters"],invariants=system["Invariants"],matrices=Values[system["Matrices"]],n,coupling,
    graph,dependencies,depths,order={},charts,phis,sequences,values},
   n=Length[masters];
@@ -174,7 +181,7 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
         constant=parametricCornerConstant[charts[[k]],corner,own,invariants];
         If[constant===None,Continue[]];
         primitive=If[dependencies[[k]]==={},0,
-          ibpTangentialIntegral[k,system,phis,values,corner,letters,dependencies[[k]],depths[[k]],conditions]];
+          ibpTangentialIntegral[k,system,phis,references,corner,letters,dependencies[[k]],depths[[k]],conditions]];
         If[primitive===None,Continue[]];
         found=ibpPotentialFactor[phis[[k]]] (constant+primitive);Break[]],
       {limits,sequences}];
@@ -184,10 +191,13 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
 
 (* Every master of a triangular system as a piecewise function on the
    chambers of its letters (signs of the irreducible denominator factors),
-   each split by the signs of the factors that decide its cut support, or
-   None. *)
+   each split by the signs of the factors that decide its cut support:
+   <|"Values" -> master -> M_k[parameters], "Definitions" -> {M_k ->
+   Function[...]}|>, or None. The parameters are the invariants and the
+   other symbols of the family's dimension and powers. *)
 ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,conditions_] := Module[
-  {masters=system["Masters"],invariants=system["Invariants"],letters,nonempty,chambers,values},
+  {masters=system["Masters"],invariants=system["Invariants"],data=problem[[2]],letters,nonempty,chambers,
+   parameters,functions,references,values,bound},
   letters=Select[DeleteDuplicates@Flatten[(First/@FactorList[Denominator[Together[#]]])&/@
       Flatten[Values[system["Matrices"]]]],!FreeQ[#,Alternatives@@invariants]&];
   letters=DeleteDuplicatesBy[letters,Abs[#]&];
@@ -197,18 +207,27 @@ ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,c
   chambers=Flatten@Map[Function[chamber,With[{factors=parametricSupportFactors[problem,First[masters],chamber,invariants]},
     If[factors===None || factors==={},{chamber},
       Select[(chamber&&And@@MapThread[#1 #2>0&,{#,factors}])&/@Tuples[{1,-1},Length[factors]],nonempty]]]],chambers];
-  values=ibpTriangularValues[problem,system,letters,#]&/@chambers;
+  parameters=Join[invariants,Complement[analyticExpressionScalarSymbols[
+    {data["Dimension"],ibpIntegralEffectivePowers[#,data]&/@masters}],invariants]];
+  functions=Table[executionSymbol["master"],Length[masters]];
+  references=(#@@parameters)&/@functions;
+  values=ibpTriangularValues[problem,system,letters,#,references]&/@chambers;
   If[MemberQ[values,None],Return[None]];
-  AssociationThread[masters,Table[Piecewise[Select[Transpose[{values[[All,k]],chambers}],#[[1]]=!=0&],0],
-    {k,Length[masters]}]]
+  bound=Table[executionSymbol["argument"],Length[parameters]];
+  <|"Values"->AssociationThread[masters,references],
+    "Definitions"->Table[functions[[k]]->Function[Evaluate[bound],Evaluate[
+      Piecewise[Select[Transpose[{values[[All,k]],chambers}],#[[1]]=!=0&],0]/.Thread[parameters->bound]]],
+      {k,Length[masters]}]|>
 ];
 
 (* Master values of one family by its differential equations in its
    kinematic invariants, with the IBP backend of the execution context:
-   integral -> FamilyIntegralEvaluation for every master solved; <||> when
-   the family is not of this form. Backend failures propagate. *)
+   integral -> FamilyIntegralEvaluation for every master solved, its
+   Expression in the family's master functions and its Definitions those
+   functions; <||> when the family is not of this form. Backend failures
+   propagate. *)
 ibpDifferentialMasterEvaluations[problem_?(RecordQ["IBPProblem"]),masters_List,requirements_Association,execution_Association] := Module[
-  {backend=Lookup[execution,"IBPBackend",None],data=problem[[2]],invariants,conditions,system,values},
+  {backend=Lookup[execution,"IBPBackend",None],data=problem[[2]],invariants,conditions,system,solved,values},
   If[backend===None || masters==={},Return[<||>]];
   invariants=Select[Keys[data["KinematicInvariantDimensions"]],
     !FreeQ[{data["Propagators"],data["ScalarProducts"]},#]&];
@@ -217,11 +236,12 @@ ibpDifferentialMasterEvaluations[problem_?(RecordQ["IBPProblem"]),masters_List,r
     <|"ReductionID"->{problem[[1]],"DifferentialMasters"},"Reduction"-><|"Results"->{},"Masters"->masters|>|>,invariants,backend];
   If[FailureQ[system],Return[system]];
   If[system===None,Return[<||>]];
-  values=ibpDifferentialMasterValue[problem,system,conditions];
-  If[values===None,Return[<||>]];
+  solved=ibpDifferentialMasterValue[problem,system,conditions];
+  If[solved===None,Return[<||>]];
   (* Requested masters are rows on the closed basis. *)
-  values=(#.Lookup[values,system["Masters"]]&)/@system["Requested"];
+  values=(#.Lookup[solved["Values"],system["Masters"]]&)/@system["Requested"];
   Association@KeyValueMap[#1-><|"EvaluationID"->{problem[[1]],#1},"Evaluation"-><|"ProblemID"->problem[[1]],"Integral"->#1,
-      "Expression"->#2,"KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
+      "Expression"->#2,"Definitions"->solved["Definitions"],
+      "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
       "AnalyticContinuation"->"DifferentialEquationWithParametricCornerBoundary"|>|>&,values]
 ];

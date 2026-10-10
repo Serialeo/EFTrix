@@ -110,14 +110,15 @@ ibpOrderMasterEvaluations[masters_List,evaluations_List] :=
 
 (* A value of the representative integral is a value of every member under
    the bijection of their canonical symbol lists. Conditions are expressed in
-   the member's symbols and joined with the member's own requirements. *)
+   the member's symbols and joined with the member's own requirements; the
+   master functions of the value have no free symbols and are shared. *)
 ibpMapCanonicalEvaluation[value_?(RecordQ["FamilyIntegralEvaluation"]),from_List,to_List,
     problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],requirements_Association] := Module[
   {rules=Thread[from->to],data},
   data=value[[2]];
   <|"EvaluationID"->{problem[[1]],integral},"Evaluation"-><|
     "ProblemID"->problem[[1]],"Integral"->integral,
-    "Expression"->(data["Expression"]/.rules),
+    "Expression"->(data["Expression"]/.rules),"Definitions"->Lookup[data,"Definitions",{}],
     "KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],
       data["KinematicConditions"]/.rules],
     "ConvergenceDomain"->(data["ConvergenceDomain"]/.rules),

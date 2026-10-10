@@ -298,6 +298,9 @@ reportTeX[x:(Log|Abs|Sin|Cos|Tan|ArcSin|Gamma|Beta|BesselJ|BesselK|DiracDelta|He
     ArcSin,"\\arcsin",Gamma,"\\Gamma",Beta,"\\mathrm B",BesselJ,"J",BesselK,"K",DiracDelta,"\\delta",
     HeavisideTheta,"\\theta",Conjugate,"\\operatorname{conj}",Re,"\\operatorname{Re}",Im,"\\operatorname{Im}"],ExpressionArguments[x]];
 reportTeX[PolyGamma[0,x_]] := reportFunction["\\psi",{x}];
+(* A master function declared in Functions is shown by a local name M_k. *)
+reportTeX[x:(f_Symbol[__])] /; StringMatchQ[SymbolName[f],"master$"~~DigitCharacter..] :=
+  reportFunction[reportLocalName[f,"M"],ExpressionArguments[x]];
 reportTeX[PolyGamma[n_,x_]] := reportFunction["\\psi^{("<>reportTeX[n]<>")}",{x}];
 reportTeX[ScalarIntegral[variables_List,domains_List,integrand_,p_Association]] :=
  Block[{$reportLocalNames=$reportLocalNames,$reportLocalCounts=$reportLocalCounts},Module[{measure},

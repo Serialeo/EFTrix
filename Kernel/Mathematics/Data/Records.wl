@@ -153,13 +153,17 @@ $recordFields=<|
      shared collection is classified but not executed.
    ReductionStage: source outcomes; the IBPMasterCombination goal adds the
      MasterCatalog of actual master problems and member maps.
-   OuterStage: 05-masters of the OuterIntegrals goal. Expression sums the
-     Outcomes (Normalization 1); Parameters, Assumptions, Definitions,
+   OuterStage: 05-masters of the OuterIntegrals goal. The sum of the
+     Outcomes is the Bare contribution (Normalization 1); Parameters,
+     Assumptions, Definitions,
      Geometry, Regulators, BranchConventions and FunctionDefinitions specify
-     the problem. Each Remainder is one linear group of outer integrals.
-   ExpansionStage: 06-outer. Each outer group is integrated as one item;
-     Expression is the exact sum of the Outcomes. OrderedExpansion is the tree
-     of Request.OrderedLimits, a Failure, or None while integrals remain. *)
+     the problem, and Functions declares once each master function
+     f -> Function[...] that the outcomes and other functions refer to as
+     f[...]. Each Remainder is one linear group of outer integrals.
+   ExpansionStage: 06-outer. Each outer group is integrated as one item; the
+     exact value is the sum of the Outcomes, Functions the master functions
+     they still refer to. OrderedExpansion is the tree of
+     Request.OrderedLimits, a Failure, or None while integrals remain. *)
 $recordForms=Association@KeyValueMap[Sort[#2]->#1&,$recordFields];
 (* A stage result is the record of its calculation stage, recognized by the
    fields that only this stage holds. *)

@@ -17,10 +17,12 @@ outerIntegralReportLead[data_Association,dataFile_String] := Catch[
     ", the sum of the outcomes below. Each outer integral group is one integral over shared "<>
     "binders and domains of evaluated masters, combined by linearity; "<>
     "the outer integrations are not performed. All source normalization factors are already in the terms; "<>
-    "the overall Normalization is 1. Import the companion WXF to obtain the complete Expression, "<>
-    "the mathematical Parameters, Assumptions, Definitions, Geometry, Regulators and BranchConventions, "<>
+    "the overall Normalization is 1. Import the companion WXF to obtain the outer integral groups (Outcomes), "<>
+    "whose sum is the complete expression, the mathematical Parameters, Assumptions, Definitions, Geometry, "<>
+    "Regulators and BranchConventions, "<>
     "and each outcome's analytic domain and conditions. Definitions express the scalar invariants in the "<>
-    "declared geometry; FunctionDefinitions defines any non-System mathematical functions used. "<>
+    "declared geometry; Functions declares once each master function, shown here as M_k, that the outcomes "<>
+    "refer to; FunctionDefinitions defines any non-System mathematical functions used. "<>
     "No physical model is needed to interpret or continue this mathematical problem. "<>
     "Its inactive limits specify the original i0 signs with epsilon approaching zero "<>
     "from above; take those limits after the enclosing integrations.</p>"<>
@@ -81,7 +83,7 @@ orderedExpansionReportLead[data_Association,dataFile_String] := Catch[Module[{ex
       "LoopOrder"->data["Request"]["LoopOrder"]|>]<>"=\\sum_k I_k"]<>
     ", the sum of the outcomes below. Every outer integral group of the masters stage is integrated as one item; "<>
     "its value is the meromorphic continuation from the convergence domain stated in its analytic context. "<>
-    "Import the companion WXF for the exact Expression, the OrderedExpansion tree, the Parameters, "<>
+    "Import the companion WXF for the exact outcomes, whose sum is the value, the OrderedExpansion tree, the Parameters, "<>
     "Assumptions, Definitions and BranchConventions; no physical model is needed to interpret them.</p>"<>
     "<p><a href='"<>graphReportEscape[dataFile]<>"' download>Download the exact value and its ordered expansion</a>.</p>"<>
     "<section id='ordered-expansion'><h2>Ordered expansion</h2><ol>"<>
