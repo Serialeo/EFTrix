@@ -22,7 +22,9 @@ outerIntegralReportLead[data_Association,dataFile_String] := Catch[
     "Regulators and BranchConventions, "<>
     "and each outcome's analytic domain and conditions. Definitions express the scalar invariants in the "<>
     "declared geometry; Functions declares once each master function, shown here as M_k, that the outcomes "<>
-    "refer to; FunctionDefinitions defines any non-System mathematical functions used. "<>
+    "refer to, and FunctionIdentities states for each of them its differential equations and its scalings "<>
+    "f[lambda^w a] == lambda^d f[a] (lambda > 0); FunctionDefinitions defines any non-System "<>
+    "mathematical functions used. "<>
     "No physical model is needed to interpret or continue this mathematical problem. "<>
     "Its inactive limits specify the original i0 signs with epsilon approaching zero "<>
     "from above; take those limits after the enclosing integrations.</p>"<>

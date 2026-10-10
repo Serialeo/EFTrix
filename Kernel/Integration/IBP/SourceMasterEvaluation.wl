@@ -7,8 +7,10 @@ ClearAll[ibpSourceMasterEvaluationPrepare,ibpSourceMapEvaluation,
   ibpSourceMasterExhaustedKey,ibpSourceMasterExhaustedWork];
 
 (* A map between family and source symbols acts on the fields of a master
-   value; its master functions have no free symbols and stay as they are. *)
-ibpSourceMapEvaluation[map_,data_Association] := Join[Map[map,KeyDrop[data,"Definitions"]],KeyTake[data,{"Definitions"}]];
+   value; its master functions and their identities have no free symbols and
+   stay as they are. *)
+ibpSourceMapEvaluation[map_,data_Association] :=
+  Join[Map[map,KeyDrop[data,{"Definitions","Identities"}]],KeyTake[data,{"Definitions","Identities"}]];
 
 (* One unchanged unresolved source is not re-executed in this request. *)
 ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=

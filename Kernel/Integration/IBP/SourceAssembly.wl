@@ -65,7 +65,7 @@ ibpSourceEvaluationData[
     projection:(KeyValuePattern[{"Projection"->data_Association}]?(RecordQ["IntegralFamilyProjection"])),
     components_List,evaluations_List] := Module[
   {used,evaluationIndex,selected,
-   outerRules=data["ExternalKinematics"],masterRules,sourceExpression,domains,functions},
+   outerRules=data["ExternalKinematics"],masterRules,sourceExpression,domains,functions,identities},
   used=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination",{}],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   evaluationIndex=AssociationThread[ibpSourceEvaluationIntegral/@evaluations,evaluations];
   selected=Lookup[evaluationIndex,used];
@@ -80,7 +80,9 @@ ibpSourceEvaluationData[
     "KinematicConditions"->scalarSubstituteCoordinates[value[[2,"KinematicConditions"]],outerRules],
     "AnalyticContinuation"->value[[2,"AnalyticContinuation"]]|>],selected];
   functions=Association@DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Definitions",{}]&/@selected],First];
-  <|"SourceIntegratedExpression"->sourceExpression,"AnalyticDomain"->DeleteDuplicates[domains],"Functions"->functions|>
+  identities=Association@DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Identities",{}]&/@selected],First];
+  <|"SourceIntegratedExpression"->sourceExpression,"AnalyticDomain"->DeleteDuplicates[domains],
+    "Functions"->functions,"FunctionIdentities"->identities|>
 ];
 
 ibpSourceEvaluationContextAdditions[
@@ -109,8 +111,8 @@ ibpSourceEvaluationContextAdditions[
 
 (* A source with an integral left, in its expression or in a master
    function it refers to, is an integral whose master functions are declared
-   in its field Functions; otherwise it is a value with the functions
-   substituted. *)
+   in its field Functions and their identities in FunctionIdentities; otherwise
+   it is a value with the functions substituted. *)
 ibpFinishSourceEvaluation[projection_?(RecordQ["IntegralFamilyProjection"]),masterResults_List,remainingData_Association] :=
  Module[{source,expression,additions,remaining,functions},
   source=ibpSourceEvaluationData[projection,projection[[2,"Components"]],Flatten[masterResults,1]];
@@ -122,7 +124,8 @@ ibpFinishSourceEvaluation[projection_?(RecordQ["IntegralFamilyProjection"]),mast
   functions=integralReferencedFunctions[expression,source["Functions"]];
   If[FreeQ[{expression,Values[functions]},_ScalarIntegral]&&remaining["Integration"]["Variables"]==={}&&remaining["Constraints"]==={},
     IntegralReductionValue[integralExpandFunctions[expression,functions],additions],
-    IntegralReductionRemainder[If[functions===<||>,remaining,Append[remaining,"Functions"->functions]],additions]]
+    IntegralReductionRemainder[If[functions===<||>,remaining,Join[remaining,<|"Functions"->functions,
+      "FunctionIdentities"->KeyTake[source["FunctionIdentities"],Keys[functions]]|>]],additions]]
 ];
 
 (* Mapping completed values into the master basis *)
@@ -132,7 +135,7 @@ ClearAll[ibpMapKnownEvaluations];
    basis members already determined by these equations become new values. *)
 ibpMapKnownEvaluations[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPReductionResult"]),
     evaluations_List,requirements_Association] := Module[
-  {masters=reduction[[2,"Masters"]],known,index,eqs,vars,solution,values={},expr,conditions,definitions,domain},
+  {masters=reduction[[2,"Masters"]],known,index,eqs,vars,solution,values={},expr,conditions,definitions,identities,domain},
   If[evaluations==={},Return[{}]];
   known=DeleteDuplicatesBy[evaluations,#[[2,"Integral"]]&];
   If[ContainsAll[reduction[[2,"Masters"]],ibpMasterEvaluationIntegral/@known],
@@ -145,12 +148,13 @@ ibpMapKnownEvaluations[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBP
   solution=Quiet@Solve[eqs,vars];If[!MatchQ[solution,{{___Rule}}],Return[{}]];
   conditions=DeleteDuplicates@Flatten[#[[2,"KinematicConditions"]]&/@known,1];
   definitions=DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Definitions",{}]&/@known],First];
+  identities=DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Identities",{}]&/@known],First];
   domain=And@@(#[[2,"ConvergenceDomain"]]&/@known);
   Do[expr=(master/.Thread[reduction[[2,"Masters"]]->vars])/.First[solution];
     If[!FreeQ[expr,Alternatives@@vars] || !completedFamilyIntegralExpressionQ[expr],Continue[]];
     AppendTo[values,<|"EvaluationID"->{problem[[1]],master},"Evaluation"-><|
       "ProblemID"->problem[[1]],"Integral"->master,
-      "Expression"->expr,"Definitions"->definitions,
+      "Expression"->expr,"Definitions"->definitions,"Identities"->identities,
       "KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],conditions],
       "ConvergenceDomain"->domain,"AnalyticContinuation"->
         "ExactLinearCombinationOfTheDeclaredAnalyticFamilies"|>|>],{master,masters}];values

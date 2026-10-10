@@ -15,12 +15,13 @@
    master is zero. Other systems and charts are not of this form (None).
 
    Each master is a function of the invariants and the other symbols of its
-   family (dimension, symbolic powers), M_k -> Function[...]; its value is
-   M_k[...] and a lower master in I_k is M_j at the points of the path, so
-   every master formula is written once. *)
+   family (dimension, symbolic powers), M_k -> Function[...], piecewise on
+   disjoint chambers; its value is M_k[...] and a lower master in I_k is M_j
+   at the points of the path, so every master formula is written once. Its
+   differential equations and Euler scalings are stated beside it. *)
 ClearAll[ibpSignOn,ibpAbelianPotential,ibpConditionVariables,ibpCornerLeading,ibpCorner,ibpCornerPotential,
   ibpCornerPoints,ibpSeparatedExponentsQ,ibpPotentialFactor,ibpMasterPlaceholder,ibpTangentialIntegral,ibpTriangularValues,
-  ibpDifferentialMasterValue,ibpDifferentialMasterEvaluations];
+  ibpEulerScalings,ibpDifferentialMasterValue,ibpDifferentialMasterEvaluations];
 
 ibpSignOn[x_,conditions_] := Which[TrueQ[Simplify[x>0,conditions]],1,TrueQ[Simplify[x<0,conditions]],-1,True,0];
 
@@ -189,15 +190,51 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
     values[[k]]=found],{k,order}];
   values],ibpTriangularValues];
 
+(* Euler scalings of the masters of a system: rational weights w on the
+   invariants for which Omega = sum_i w_i s_i A_(s_i) is a constant diagonal
+   matrix, so that sum_i w_i s_i dM_k/ds_i = Omega_kk M_k. For master k each
+   chamber where it is not zero must also be a cone: its inequalities that
+   are not weighted homogeneous follow from those that are (inequations
+   exclude sets of measure zero). The orbit lambda^w s (lambda > 0) then
+   stays in its chamber, and M_k(lambda^w s) = lambda^Omega_kk M_k(s). For
+   each master, the weights with its degree; {} when there is none, the
+   system has no invariant, or the weights are not unique up to scale. *)
+ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
+  {invariants=system["Invariants"],n=Length[system["Masters"]],weight,w,omega,coefficients,equations,basis,vector,
+   homogeneousQ,coneQ},
+  If[invariants==={},Return[ConstantArray[{},n]]];
+  w=Array[weight,Length[invariants]];
+  omega=Total[MapThread[#1 #2 system["Matrices"][#2]&,{w,invariants}]];
+  coefficients[p_] := Values[CoefficientRules[p,Select[Variables[p],FreeQ[#,weight]&]]];
+  equations=DeleteCases[Flatten[Table[If[k===l,
+      Table[coefficients[Numerator[Together[D[omega[[k,k]],s]]]],{s,invariants}],
+      coefficients[Numerator[Together[omega[[k,l]]]]]],{k,n},{l,n}]],0];
+  basis=If[equations==={},IdentityMatrix[Length[w]],NullSpace[D[equations,{w}]]];
+  If[Length[basis]=!=1,Return[ConstantArray[{},n]]];
+  vector=First[basis]/SelectFirst[First[basis],#=!=0&];
+  homogeneousQ[c_] := With[{p=Together[c[[1]]-c[[2]]]},AllTrue[{Numerator[p],Denominator[p]},
+    Length[DeleteDuplicates[Keys[CoefficientRules[#,invariants]].vector]]<=1&]];
+  coneQ[chamber_] := Module[{inequalities=Cases[If[Head[chamber]===And,List@@chamber,{chamber}],
+      (Greater|Less|GreaterEqual|LessEqual|Equal)[_,_]],homogeneous},
+    homogeneous=Select[inequalities,homogeneousQ];
+    AllTrue[Complement[inequalities,homogeneous],TrueQ[Simplify[#,And@@homogeneous]]&]];
+  Table[If[AllTrue[Pick[chambers,#=!=0&/@values[[All,k]]],coneQ],
+    {vector->Together[omega[[k,k]]/.Thread[w->vector]]},{}],{k,n}]
+];
+
 (* Every master of a triangular system as a piecewise function on the
    chambers of its letters (signs of the irreducible denominator factors),
    each split by the signs of the factors that decide its cut support:
    <|"Values" -> master -> M_k[parameters], "Definitions" -> {M_k ->
-   Function[...]}|>, or None. The parameters are the invariants and the
-   other symbols of the family's dimension and powers. *)
+   Function[...]}, "Identities" -> {M_k -> {ForAll[...], ..}}|>, or None.
+   The parameters are the invariants and the other symbols of the family's
+   dimension and powers. The identities of M_k are its differential
+   equations D[M_k[a], a_i] == sum_j A_kj M_j[a] for every invariant a_i,
+   and its scalings M_k[lambda^w1 a1, ..] == lambda^d M_k[a1, ..] for every
+   lambda > 0. *)
 ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,conditions_] := Module[
   {masters=system["Masters"],invariants=system["Invariants"],data=problem[[2]],letters,nonempty,chambers,
-   parameters,functions,references,values,bound},
+   parameters,functions,references,values,bound,scalings,lambda},
   letters=Select[DeleteDuplicates@Flatten[(First/@FactorList[Denominator[Together[#]]])&/@
       Flatten[Values[system["Matrices"]]]],!FreeQ[#,Alternatives@@invariants]&];
   letters=DeleteDuplicatesBy[letters,Abs[#]&];
@@ -214,9 +251,19 @@ ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,c
   values=ibpTriangularValues[problem,system,letters,#,references]&/@chambers;
   If[MemberQ[values,None],Return[None]];
   bound=Table[executionSymbol["argument"],Length[parameters]];
+  scalings=ibpEulerScalings[system,chambers,values];
+  lambda=executionSymbol["scale"];
   <|"Values"->AssociationThread[masters,references],
     "Definitions"->Table[functions[[k]]->Function[Evaluate[bound],Evaluate[
       Piecewise[Select[Transpose[{values[[All,k]],chambers}],#[[1]]=!=0&],0]/.Thread[parameters->bound]]],
+      {k,Length[masters]}],
+    "Identities"->Table[functions[[k]]->Join[
+      MapThread[Function[{invariant,argument},ForAll@@{bound,Element[bound,Reals],
+        D[functions[[k]]@@bound,argument]==(system["Matrices"][invariant][[k]].((#@@bound)&/@functions)/.
+          Thread[parameters->bound])}],{invariants,Take[bound,Length[invariants]]}],
+      Map[Function[scaling,ForAll@@{Prepend[bound,lambda],lambda>0 && Element[bound,Reals],
+        (functions[[k]]@@MapThread[lambda^#1 #2&,{PadRight[First[scaling],Length[bound]],bound}])==
+          lambda^(Last[scaling]/.Thread[parameters->bound]) (functions[[k]]@@bound)}],scalings[[k]]]],
       {k,Length[masters]}]|>
 ];
 
@@ -241,7 +288,7 @@ ibpDifferentialMasterEvaluations[problem_?(RecordQ["IBPProblem"]),masters_List,r
   (* Requested masters are rows on the closed basis. *)
   values=(#.Lookup[solved["Values"],system["Masters"]]&)/@system["Requested"];
   Association@KeyValueMap[#1-><|"EvaluationID"->{problem[[1]],#1},"Evaluation"-><|"ProblemID"->problem[[1]],"Integral"->#1,
-      "Expression"->#2,"Definitions"->solved["Definitions"],
+      "Expression"->#2,"Definitions"->solved["Definitions"],"Identities"->solved["Identities"],
       "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
       "AnalyticContinuation"->"DifferentialEquationWithParametricCornerBoundary"|>|>&,values]
 ];

@@ -201,9 +201,10 @@ bareOuterGroup[outcomes_List] := Module[{integral},
 
 (* All normalization factors already occur in the source expressions; the
    Bare contribution is the sum of the outcomes. The master functions of all
-   outcomes are declared once, in Functions. *)
+   outcomes are declared once, in Functions, and the identities they satisfy
+   in FunctionIdentities. *)
 bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
-  {outer,groups,outcomes,inputs,mathematics,functions},
+  {outer,groups,outcomes,inputs,mathematics,functions,identities},
   outer=Select[data["Outcomes"],bareOutcomeStage[#]==="Outer"&];
   groups=bareOuterGroup[outer[[#]]]&/@
     integralLinearGroups[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outer];
@@ -214,13 +215,14 @@ bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
     Append[outcome[[2,"Integral"]],"AnalyticContext"->outcome[[2,"AnalyticContext"]]]]],outcomes];
   mathematics=integralRepresentationData[inputs,data["Declarations"]];
   functions=Join@@Lookup[mathematics["Inputs"],"Functions",<||>];
+  identities=Join@@Lookup[mathematics["Inputs"],"FunctionIdentities",<||>];
   outcomes=MapThread[Function[{outcome,input},<|"Method"->outcome[[1]],"Outcome"->
     Join[outcome[[2]],<|"AnalyticContext"->input["AnalyticContext"]|>,
       If[outcome[[2,"Kind"]]==="Value",KeyTake[input,{"Expression"}],
-        <|"Integral"->KeyDrop[input,{"AnalyticContext","Functions"}]|>]]|>],{outcomes,mathematics["Inputs"]}];
+        <|"Integral"->KeyDrop[input,{"AnalyticContext","Functions","FunctionIdentities"}]|>]]|>],{outcomes,mathematics["Inputs"]}];
   Join[KeyDrop[data,{"ReductionProgress","ItemResults","Declarations"}],
     KeyDrop[mathematics,"Inputs"],<|
-    "Outcomes"->outcomes,"Normalization"->1,"Functions"->functions,
+    "Outcomes"->outcomes,"Normalization"->1,"Functions"->functions,"FunctionIdentities"->identities,
     "Request"->KeyDrop[data["Request"],"Regulators"],"Regulators"->data["Request"]["Regulators"],
     "FunctionDefinitions"->integralRepresentationFunctions[integralRepresentationExpression/@mathematics["Inputs"]],
     "Presentation"->Append[data["Presentation"],"Symbols"->Join[data["Presentation"]["Symbols"],
@@ -248,9 +250,12 @@ bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_As
     !IntersectingQ[Lookup[outcome[[2,"Sources"]],"ID"],Join[done,Lookup[run,"Exclude",{}]]];
   pending=Select[data["Outcomes"],waitingQ];
   held=Select[data["Outcomes"],!waitingQ[#] && !SubsetQ[done,Lookup[#[[2,"Sources"]],"ID"]]&];
-  (* An item integrates its group with the master functions substituted. *)
-  inputs=<|"Input"-><|"OuterIntegral"->Append[#[[2,"Integral"]],"Expression"->
-      integralExpandFunctions[#[[2,"Integral"]]["Expression"],Lookup[data,"Functions",<||>]]],
+  (* An item integrates its group with the master functions it refers to,
+     their identities and the declared ordered limits. *)
+  inputs=<|"Input"-><|"OuterIntegral"->With[{functions=integralReferencedFunctions[#[[2,"Integral"]]["Expression"],
+        Lookup[data,"Functions",<||>]]},Join[#[[2,"Integral"]],<|"Functions"->functions,
+        "FunctionIdentities"->KeyTake[Lookup[data,"FunctionIdentities",<||>],Keys[functions]],
+        "OrderedLimits"->Lookup[data["Request"],"OrderedLimits",{}]|>]],
       "AnalyticContext"->#[[2,"AnalyticContext"]]|>,
     "Origin"->KeyTake[#[[2]],{"Sources","AnalyticContext"}]|>&/@pending;
   executed=If[inputs==={},<|"Evaluations"-><||>,"Failures"->{},"FailedIndices"->{}|>,
@@ -263,16 +268,18 @@ bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_As
     "Failures"->executed["Failures"],"Used"->{}|>
 ];
 
-bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expression,result},
+bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expression,functions,result},
   terms=If[#[[2,"Kind"]]==="Value",#[[2,"Expression"]],#[[2,"Integral"]]["Expression"]]&/@outcomes;
   expression=Total[terms];
-  result=Join[KeyDrop[data,{"Outcomes","FunctionDefinitions","Functions"}],<|
+  functions=integralReferencedFunctions[expression,Lookup[data,"Functions",<||>]];
+  result=Join[KeyDrop[data,{"Outcomes","FunctionDefinitions","Functions","FunctionIdentities"}],<|
     "Outcomes"->outcomes,
-    "Functions"->integralReferencedFunctions[expression,Lookup[data,"Functions",<||>]],
+    "Functions"->functions,"FunctionIdentities"->KeyTake[Lookup[data,"FunctionIdentities",<||>],Keys[functions]],
     "FunctionDefinitions"->integralRepresentationFunctions[expression],
     "BranchConventions"->Join[data["BranchConventions"],<|
       "OuterIntegrals"->"The value of each integrated outer integral group is the meromorphic continuation from the ConvergenceDomain stated in the BranchConventions of its AnalyticContext.",
       "OrderedLimits"->"The steps of Request.OrderedLimits act in order. Laurent: the series in its coordinate about its point up to its order, all other parameters fixed. PrincipalParts: the principal parts at the poles in the parameter that coincide with its point when every later Laurent coordinate is at its point. Limit: the parameter at its point in the remainder of its principal parts."|>]|>];
+  expression=integralExpandFunctions[expression,functions];
   Append[result,"OrderedExpansion"->If[FreeQ[expression,_ScalarIntegral],
     orderedLimitExpansion[expression,data["Request"]["OrderedLimits"]],None]]
 ];

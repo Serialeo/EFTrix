@@ -13,9 +13,10 @@ ClearAll[integralLinearCombine,integralKeyCoordinate,integralLinearKeys,integral
   integralExpandFunctions,integralReferencedFunctions];
 
 (* Master functions: an expression refers to f[arguments] for a function
-   f -> Function[...] declared once (field Functions); a function may refer
-   to others. Expanding substitutes them; the functions an expression refers
-   to are those it reaches through the definitions. *)
+   f -> Function[...] declared once (field Functions, the identities it
+   satisfies in FunctionIdentities); a function may refer to others. Expanding substitutes
+   them; the functions an expression refers to are those it reaches through
+   the definitions. *)
 integralExpandFunctions[expression_,functions_Association] :=
   If[functions===<||>,expression,expression//.Normal[functions]];
 integralReferencedFunctions[expression_,functions_Association] := Module[{reached={},next},
@@ -37,8 +38,8 @@ integralLinearRenameInput[input_Association,variables_List] := Module[{integrals
   rules=DeleteDuplicates@Flatten[Thread[#[[1]]->Take[variables,Length[#[[1]]]]]&/@integrals,1];
   free=analyticExpressionScalarSymbols[input["Expression"]];
   local=Select[rules,!MemberQ[free,First[#]]&];
-  declarations=Join[integralRenameBound[KeyDrop[input,{"Expression","Functions"}]/.Association->Inactive[Association],local]/.
-    Inactive[Association]->Association,KeyTake[input,{"Functions"}]];
+  declarations=Join[integralRenameBound[KeyDrop[input,{"Expression","Functions","FunctionIdentities"}]/.
+    Association->Inactive[Association],local]/.Inactive[Association]->Association,KeyTake[input,{"Functions","FunctionIdentities"}]];
   bound=integralMergeData[Map[Function[integral,
     integralRenameBound[KeyTake[input["Parameters"],integral[[1]]]/.Association->Inactive[Association],
       Thread[integral[[1]]->Take[variables,Length[integral[[1]]]]]]/.Inactive[Association]->Association],integrals]];
@@ -81,7 +82,7 @@ integralLinearKeys[input_Association] := Module[{expression=input["Expression"],
   conditions=input["Assumptions"];
   context=KeySort[input["AnalyticContext"]];
   domain=If[input["Integration"]["Variables"]==={} && input["Constraints"]==={},"Closed",
-    KeySort@Join[KeyDrop[input,{"Expression","AnalyticDomain","Functions"}],<|
+    KeySort@Join[KeyDrop[input,{"Expression","AnalyticDomain","Functions","FunctionIdentities"}],<|
       "Integration"->KeySort[input["Integration"]],"Assumptions"->analyticDomainCondition[conditions]|>]];
   DeleteDuplicates@Map[Function[term,Module[{integrals,key,rules,declarations},
     integrals=Cases[If[Head[term]===Times,List@@term,{term}],_ScalarIntegral];
@@ -121,7 +122,8 @@ integralLinearJoin[inputs_List] := Module[{variables,renamed},
     "Geometry"->integralMergeData[Lookup[renamed,"Geometry"]],
     "Parameters"->integralMergeData[Lookup[renamed,"Parameters"]],
     "AnalyticDomain"->DeleteDuplicates@Flatten[Lookup[renamed,"AnalyticDomain"],1]|>,
-    With[{functions=Join@@Lookup[renamed,"Functions",<||>]},If[functions===<||>,<||>,<|"Functions"->functions|>]]]
+    With[{functions=Join@@Lookup[renamed,"Functions",<||>]},If[functions===<||>,<||>,
+      <|"Functions"->functions,"FunctionIdentities"->Join@@Lookup[renamed,"FunctionIdentities",<||>]|>]]]
 ];
 
 (* Geometry, free parameters and mathematical definitions *)

@@ -32,7 +32,10 @@
   {"Mathematics", "OuterIntegrals", "Support.wl"},
   {"Mathematics", "OuterIntegrals", "GeneratingIntegral.wl"},
   {"Mathematics", "OuterIntegrals", "ChamberMellin.wl"},
+  {"Mathematics", "OuterIntegrals", "ScaleIntegration.wl"},
+  {"Mathematics", "OuterIntegrals", "EndpointSubtraction.wl"},
   {"Mathematics", "OuterIntegrals", "IteratedIntegration.wl"},
+  {"Mathematics", "Expansions", "HarmonicPolylogarithms.wl"},
   {"Mathematics", "Expansions", "OrderedLimits.wl"},
 
   (* IBP collections and external solver protocols. *)
