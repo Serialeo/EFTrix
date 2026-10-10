@@ -118,15 +118,18 @@ ibpNativeBoundaryDirection[pole_BoundaryValuePower,coordinates_Association] := M
 
    Regulated powers. With a first declared ordered limit that is a Laurent
    expansion of a parameter p at p0, a power whose exponent vanishes at p0 is
-   regulated: its scalar products are not projected. One expressed by the
-   projections is replaced by them; otherwise each positive scalar product d
-   of its base enters as d^s through a marker, resolved per family by
-   ibpFamilySymbolicLines. *)
+   regulated: its scalar products are not projected, except that the
+   symbolic bases of one integral are kept independent on its support, so a
+   base affine in the projections and the symbolic bases before it (such as
+   d' = c0 - d) is projected. One expressed by the projections is replaced
+   by them; otherwise each positive scalar product d of its base enters as
+   d^s through a marker, resolved per family by ibpFamilySymbolicLines. *)
 ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,shells_List,regulator_] := Module[
   {body=input["Expression"],weights,regulated,kernels,candidates,regulatedCandidates,poles,groups,polynomials,
    rows={},constants={},targets={},rank=0,row,constant,polynomial,coefficients,rules={},kernelRules={},
    cuts={},variables={},dimensions={},u=coordinates["UVariables"],polesToLift,symbolic={},markers=<||>,
-   future,rewrite,project,affineQ,argument,numerator,denominator,dots,ts,nonlinear,choice},
+   symbolicRows={},spanRank,future,rewrite,project,affineQ,argument,numerator,denominator,dots,ts,nonlinear,choice},
+  spanRank[m_List] := If[m==={},0,MatrixRank[m]];
   (* The value of a projected candidate: an expression in earlier
      projections, or a new parameter; None when it is not affine. *)
   project[candidate_] := Module[{parameter},
@@ -184,6 +187,15 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
   Do[
     polynomial=ibpNativeToCoordinates[candidate,coordinates];
     If[!PolynomialQ[polynomial,u]||AnyTrue[First/@CoefficientRules[polynomial,u],Total[#]>1&],Return[None,Module]];
+    row=Coefficient[polynomial,u];
+    Which[
+      MatrixRank[Append[rows,row]]===rank,Null,
+      spanRank[Join[rows,symbolicRows,{row}]]===spanRank[Join[rows,symbolicRows]],
+        If[project[candidate]===None,Return[None,Module]],
+      True,AppendTo[symbolicRows,row]],{candidate,regulatedCandidates}];
+  Do[
+    If[KeyExistsQ[Association[rules],candidate],Continue[]];
+    polynomial=ibpNativeToCoordinates[candidate,coordinates];
     row=Coefficient[polynomial,u];constant=polynomial/.Thread[u->0];
     If[MatrixRank[Append[rows,row]]===rank,
       coefficients=LinearSolve[Transpose[rows],row];
@@ -279,7 +291,7 @@ ibpNativeParameterDimensions[parameters_List,input_Association] := Association@M
 ibpNativeProjection[source_Association,limits_List:{}] := Module[{step,regulator=None,result=None},
   If[limits=!={} && limits[[1,"Operation"]]==="Laurent",
     step=limits[[1]];
-    regulator=<|"Parameter"->step["Parameter"],"Order"->step["Order"],
+    regulator=<|"Parameter"->step["Parameter"],
       "Point"->(Lookup[step,"Relation",step["Parameter"]]/.Lookup[step,"Coordinate",step["Parameter"]]->step["Point"])|>];
   If[regulator=!=None,result=ibpNativeProjectionWith[source,regulator]];
   If[result===None,ibpNativeProjectionWith[source,None],result]
@@ -329,8 +341,6 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
     Join[coordinates,<|"DenominatorVariables"->denominators["DenominatorVariables"],
       "ComponentMarkers"->componentMarkers,"SymbolicRecords"->denominators["SymbolicRecords"]|>]];
   If[decompositionData===None||FailureQ[decompositionData],Return[decompositionData]];
-  (* A family taken at the regulator limit differs at first order in it. *)
-  If[AnyTrue[decompositionData["Subfamilies"],#["Approximate"]&] && regulator["Order"]>=1,Return[None]];
   rawSubfamilies = decompositionData["Subfamilies"];
   (* Integral labels distinguish subfamilies within this projection. Reduction
      results are bound to the complete problem definition and target set. *)
@@ -504,7 +514,6 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
         (Indexed[#["BackendMomentum"],1]->vectorIntegralEnergy[#["Scale"](#["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}])]&/@externalRecords)]
     |>|>;
   <|"Projection"->ibpProjectionCollectComponents[projection],
-    "RegulatorLimit"->If[AnyTrue[decompositionData["Subfamilies"],#["Approximate"]&],regulator,None],
     "SourceIntegrationData"->Join[KeyTake[sourceInput,{"Constraints","Assumptions","Geometry","Parameters"}],
       <|"Integration"->Append[input["Integration"],"Variables"->
         Select[input["Integration"]["Variables"],MemberQ[held,#["Variable"]]&]]|>]|>

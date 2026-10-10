@@ -24,11 +24,12 @@
    their signs on each connected component; on the support it is one
    component of {g > 0}.
 
-   Elliptic support. When two coordinates remain, g is quadratic,
+   Elliptic support. When n = 1 or 2 coordinates remain, g is quadratic,
    g = gamma - (z-c).K.(z-c). If K is not positive definite, every
    component of {g > 0} is unbounded and the bounded support is empty. If K
-   is positive definite the support is the ellipse when gamma, the minors
-   and q.T are positive at its centre c, and empty otherwise. These
+   is positive definite the support is the interval (n = 1) or the ellipse
+   (n = 2) when gamma, the minors and q.T are positive at its centre c, and
+   empty otherwise. These
    conditions are decided on the whole chamber: all of them hold there, or
    the chamber and all of them have no common real point. The integral is an angular integral over a
    sphere, every line a product V_i.k with a future causal V_i; Feynman
@@ -204,26 +205,28 @@ pbParabolaRep[rep_Association,conditions_] := Catch[Module[
     "Minors"->(Together[#/.rules]&/@rep["Minors"]),"Thetas"->(Together[#/.rules]&/@rep["Thetas"]),
     "Product"->Function[{p,q},Together[rep["Product"][p,q]/.rules]]|>]],pbParabolaRep];
 
-(* Elliptic support. z = c + A^-1 zeta, A^T A = K/gamma, maps it to the unit
-   disk, and
-     Integral[g^gp f, d^2 z] = gamma^(gp+1) det(K)^(-1/2) Integral[(1-zeta^2)^gp f, d^2 zeta].
-   The disk with weight (1-zeta^2)^gp is the projection of the sphere
-   S^(2gp+3); a line l_i = a_i + beta_i.zeta, a_i = l_i(c), is V_i.k with
-   k = (1, omega) and V_i = (a_i, -beta_i). Lines without zeros inside are
-   future causal: M_ij = V_i.V_j = a_i a_j - gamma grad l_i.K^-1.grad l_j,
+(* Elliptic support in n = 1 or 2 coordinates. z = c + A^-1 zeta,
+   A^T A = K/gamma, maps it to the unit ball, and
+     Integral[g^gp f, d^n z] = gamma^(gp+n/2) det(K)^(-1/2) Integral[(1-zeta^2)^gp f, d^n zeta].
+   The ball with weight (1-zeta^2)^gp is the projection of the sphere
+   S^(d-1), d = 2 gp + n + 2; a line l_i = a_i + beta_i.zeta, a_i = l_i(c),
+   is V_i.k with k = (1, omega) and V_i = (a_i, -beta_i). Lines without
+   zeros inside are future causal: M_ij = V_i.V_j = a_i a_j - gamma grad l_i.K^-1.grad l_j,
    M_ii >= 0. With Feynman parameters, V = sum t_i V_i, N = sum nu_i,
      Integral[dOmega (V.k)^-N] over S^(d-1) = Omega_(d-1) a^-N
        2F1(N/2,(N+1)/2;d/2;1-V^2/a^2),
    and the Euler integral of 2F1, rho = r/(1+r), gives
-     Integral[(1-zeta^2)^gp prod l_i^-nu_i, d^2 zeta]
-       = Pi/(gp+1) Gamma[N]/prod Gamma[nu_i] Gamma[gp+2]/(Gamma[(N+1)/2] Gamma[gp+2-(N+1)/2])
-         Integral[prod t_i^(nu_i-1) r^((N-1)/2) (1+r)^(N/2-gp-2) (a^2 + r V^2)^(-N/2)],
-   t_n = 1 and t_1..t_(n-1), r in (0, oo). Every polynomial has positive
-   coefficients. Collinear limits are faces of the Feynman simplex. For
-   N = 2 gp + 3 the 2F1 is elementary, (1 - z)^(-N/2), and no r remains. *)
+     Integral[(1-zeta^2)^gp prod l_i^-nu_i, d^n zeta]
+       = Pi^(n/2) Gamma[gp+1]/Gamma[d/2] Gamma[N]/prod Gamma[nu_i]
+         Gamma[d/2]/(Gamma[(N+1)/2] Gamma[d/2-(N+1)/2])
+         Integral[prod t_i^(nu_i-1) r^((N-1)/2) (1+r)^(N/2-d/2) (a^2 + r V^2)^(-N/2)],
+   t_m = 1 and t_1..t_(m-1) for m lines, r in (0, oo). Every polynomial has
+   positive coefficients. Collinear limits are faces of the Feynman simplex.
+   For N = d - 1 the 2F1 is elementary, (1 - z)^(-N/2), and no r remains. *)
 pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditions_] := Catch[Module[
-  {z=rep["Variables"],gp=rep["GramExponent"],signs,lines,nu,n,a,grads,m,t,r=executionSymbol["sphere"],
+  {z=rep["Variables"],gp=rep["GramExponent"],half,signs,lines,nu,n,a,grads,m,t,r=executionSymbol["sphere"],
    big,constant,bases,f},
+  half=gp+1+Length[z]/2;
   signs=pbSign[#[[1]]/.center,conditions]&/@rep["Lines"];
   If[MemberQ[signs,0] || AnyTrue[Transpose[{signs,rep["Lines"]}],#[[1]]===-1 && !IntegerQ[#[[2,2]]]&],
     Throw[None,pbSphereCharts]];
@@ -234,23 +237,23 @@ pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditio
   m=Table[Together[a[[i]] a[[j]]-gamma grads[[i]].Inverse[kernel].grads[[j]]],{i,n},{j,n}];
   If[!AllTrue[Diagonal[m],Together[#]===0 || pbSign[#,conditions]===1&],Throw[None,pbSphereCharts]];
   big=Total[nu];
-  constant=Join[rep["Prefactor"],{{gamma,gp+1},{Det[kernel],-1/2},{Pi/(gp+1),1}},
+  constant=Join[rep["Prefactor"],{{gamma,gp+Length[z]/2},{Det[kernel],-1/2},{Simplify[Pi^(Length[z]/2) Gamma[gp+1]/Gamma[half]],1}},
     Select[Transpose[{signs,-nu}],#[[1]]===-1&]];
   If[n===0,
     f=pbFactors[constant,{},invariants,conditions];
     Throw[If[f===None,None,{<|"Variables"->{},"Constant"->f[[1]],"Factors"->f[[2]]|>}],pbSphereCharts]];
   t=Append[Table[executionSymbol["feynman"],{n-1}],1];
-  (* N = 2 gp + 3 (projectively invariant integrand): the 2F1 is
+  (* N = d - 1 (projectively invariant integrand): the 2F1 is
      (V^2/a^2)^(-N/2) and the sphere average is (V^2)^(-N/2) *)
-  If[Together[gp+2-(big+1)/2]===0,
+  If[Together[half-(big+1)/2]===0,
     bases=Join[constant,{{Gamma[big]/Times@@(Gamma/@nu),1}},Table[{t[[i]],nu[[i]]-1},{i,n-1}],
       {{Expand[t.m.t],-big/2}}];
     f=pbFactors[bases,Most[t],invariants,conditions];
     If[f===None,Throw[None,pbSphereCharts]];
     Throw[{<|"Variables"->Most[t],"Constant"->f[[1]],"Factors"->f[[2]]|>},pbSphereCharts]];
-  bases=Join[constant,{{Gamma[gp+2]/(Gamma[(big+1)/2] Gamma[gp+2-(big+1)/2]),1},{Gamma[big]/Times@@(Gamma/@nu),1}},
+  bases=Join[constant,{{Gamma[half]/(Gamma[(big+1)/2] Gamma[half-(big+1)/2]),1},{Gamma[big]/Times@@(Gamma/@nu),1}},
     Table[{t[[i]],nu[[i]]-1},{i,n-1}],
-    {{r,(big-1)/2},{1+r,big/2-gp-2},{Expand[(t.a)^2+r Expand[t.m.t]],-big/2}}];
+    {{r,(big-1)/2},{1+r,big/2-half},{Expand[(t.a)^2+r Expand[t.m.t]],-big/2}}];
   f=pbFactors[bases,Append[Most[t],r],invariants,conditions];
   If[f===None,Throw[None,pbSphereCharts]];
   {<|"Variables"->Append[Most[t],r],"Constant"->f[[1]],"Factors"->f[[2]]|>}],pbSphereCharts];
@@ -292,7 +295,7 @@ pbTrivialCut[data_Association,powers_List] := <|"Variables"->{},"Gram"->1,"Minor
    data and the ellipse: <|"Representation", "Sphere", "Virtual", "Data",
    "Powers", "Functions"|>, or None. The cut energies sum to the declared
    final state, so their sum T is future; the support is nonempty exactly
-   where T^2 > 0 and, for two remaining coordinates, K is positive definite,
+   where T^2 > 0 and, for one or two remaining coordinates, K is positive definite,
    gamma > 0 and the minors and q.T are positive at the centre. A virtual
    loop momentum needs a pointlike cut support. *)
 pbSupport[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],conditions_] := Module[
@@ -305,7 +308,7 @@ pbSupport[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(Recor
   Switch[Length[rep["Variables"]],
     0,<|"Representation"->rep,"Sphere"->None,"Virtual"->split[[3]],"Data"->data,"Powers"->powers,
       "Functions"->Join[{rep["Total"],rep["Gram"]},rep["Minors"],rep["Thetas"]]|>,
-    2,sphere=pbSphereData[rep];
+    1|2,sphere=pbSphereData[rep];
       If[sphere===None && !rep["Bounded"],
         rep=pbParabolaRep[rep,conditions];If[rep===None,Return[None]];sphere=pbSphereData[rep]];
       If[sphere===None || (!rep["Bounded"] &&
