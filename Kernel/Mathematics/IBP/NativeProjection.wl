@@ -220,11 +220,14 @@ ibpNativeSummands[e_Times] := Times@@@Tuples[ibpNativeSummands/@(List@@e)];
 ibpNativeSummands[e_] := {e};
 ibpNativeFactors[e_Times] := List@@e;
 ibpNativeFactors[e_] := {e};
-ibpNativeComponents[expression_,loops_List] := Module[{terms},
+(* A marker stands for a symbolic power of a loop-dependent base; its value
+   depends on the subfamily, so it stays with the loop integrand. *)
+ibpNativeComponents[expression_,loops_List,markers_List] := Module[{terms,loopQ},
   terms=ibpNativeSummands[expression];
+  loopQ=vectorIntegralContainsQ[#,loops] || !FreeQ[#,Alternatives@@markers]&;
   Map[Function[term,With[{factors=ibpNativeFactors[term]},
-    <|"ExternalFactor"->Times@@Select[factors,!vectorIntegralContainsQ[#,loops]&],
-      "LoopIntegrand"->Times@@Select[factors,vectorIntegralContainsQ[#,loops]&]|>]],terms]
+    <|"ExternalFactor"->Times@@Select[factors,!loopQ[#]&],
+      "LoopIntegrand"->Times@@Select[factors,loopQ]|>]],terms]
 ];
 
 ibpNativeDenominators[components_List,cuts_List,symbolic_List,loops_List,coordinates_Association] := Module[
@@ -313,7 +316,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
   input=Append[input,"Expression"->ibpNativeFixedSignBoundaries[input["Expression"],
     Join[cutMomenta,Lookup[input["Geometry"],"FutureDirections",{}]],Keys[input["Geometry"]["Vectors"]]]];
   lifted=ibpNativeProjectWeights[input,loops,coordinates,shells,regulator];If[!AssociationQ[lifted],Return[lifted]];
-  factorComponents=ibpNativeComponents[lifted["Expression"],loops];
+  factorComponents=ibpNativeComponents[lifted["Expression"],loops,Lookup[lifted["Symbolic"],"Marker",{}]];
   componentExternalFactors=vectorIntegralNormalize[#/.Lookup[input["Geometry"],"VectorDefinitions",{}]/.planeRules]&/@
     Lookup[factorComponents,"ExternalFactor"];
   componentMarkers=Table[executionSymbol["component"],Length[factorComponents]];
