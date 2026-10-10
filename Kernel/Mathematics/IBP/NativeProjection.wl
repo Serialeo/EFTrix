@@ -120,16 +120,21 @@ ibpNativeBoundaryDirection[pole_BoundaryValuePower,coordinates_Association] := M
    expansion of a parameter p at p0, a power whose exponent vanishes at p0 is
    regulated: its scalar products are not projected, except that the
    symbolic bases of one integral are kept independent on its support, so a
-   base affine in the projections and the symbolic bases before it (such as
-   d' = c0 - d) is projected. One expressed by the projections is replaced
-   by them; otherwise each positive scalar product d of its base enters as
-   d^s through a marker, resolved per family by ibpFamilySymbolicLines. *)
+   base affine in the projections and the symbolic bases before it is
+   projected: for d' = c0 - d with one earlier base d, both positive on the
+   support, as the fraction t = d'/c0 of (0, 1) with delta(c0 t - d') and
+   the Jacobian c0; otherwise as the scalar product itself. One expressed by
+   the projections is replaced by them; otherwise each positive scalar
+   product d of its base enters as d^s through a marker, resolved per family
+   by ibpFamilySymbolicLines. *)
 ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,shells_List,regulator_] := Module[
   {body=input["Expression"],weights,regulated,kernels,candidates,regulatedCandidates,poles,groups,polynomials,
    rows={},constants={},targets={},rank=0,row,constant,polynomial,coefficients,rules={},kernelRules={},
    cuts={},variables={},dimensions={},u=coordinates["UVariables"],polesToLift,symbolic={},markers=<||>,
-   symbolicRows={},spanRank,future,rewrite,project,affineQ,argument,numerator,denominator,dots,ts,nonlinear,choice},
+   symbolicRows={},symbolicCandidates={},symbolicConstants={},jacobian=1,spanRank,projectDependent,
+   future,rewrite,project,affineQ,argument,numerator,denominator,dots,ts,nonlinear,choice},
   spanRank[m_List] := If[m==={},0,MatrixRank[m]];
+  future=Join[DeleteCases[Lookup[shells,"Momentum",{}],0],Lookup[input["Geometry"],"FutureDirections",{}]];
   (* The value of a projected candidate: an expression in earlier
      projections, or a new parameter; None when it is not affine. *)
   project[candidate_] := Module[{parameter},
@@ -147,6 +152,24 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
       AppendTo[cuts,<|"Base"->parameter-candidate,"CutMomentum"->0|>];
       AppendTo[rows,row];AppendTo[constants,constant];AppendTo[targets,parameter];rank++];
     Last[Last[rules]]];
+  (* A regulated base d' affine in the projections and the earlier
+     symbolic bases: with exactly one earlier base d, d' = c0 - d, and both
+     positive on the support, the fraction t = d'/c0 is the new variable
+     (delta(c0 t - d') and the Jacobian c0); otherwise d' is projected. *)
+  projectDependent[candidate_,row_,constant_] := Module[{solution,a,b,k,c0,parameter},
+    solution=LinearSolve[Transpose[Join[rows,symbolicRows]],row];
+    a=solution[[;;Length[rows]]];b=solution[[Length[rows]+1;;]];
+    k=Flatten@Position[b,x_/;x=!=0,{1},Heads->False];
+    If[Length[k]===1 && b[[First[k]]]===-1 &&
+        ibpNativeConeSign[candidate,future,Keys[input["Geometry"]["Vectors"]]]===1 &&
+        ibpNativeConeSign[symbolicCandidates[[First[k]]],future,Keys[input["Geometry"]["Vectors"]]]===1,
+      c0=Together[constant+symbolicConstants[[First[k]]]+a.(targets-constants)];
+      parameter=executionSymbol["fraction"];
+      AppendTo[rules,candidate->c0 parameter];AppendTo[dimensions,0];AppendTo[variables,parameter];
+      AppendTo[cuts,<|"Base"->c0 parameter-candidate,"CutMomentum"->0|>];
+      AppendTo[rows,row];AppendTo[constants,constant];AppendTo[targets,c0 parameter];rank++;
+      jacobian*=c0;c0 parameter,
+      project[candidate]]];
   weights=Cases[body,
     w:Power[_,p_]/;!IntegerQ[p]&&vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
   regulated=If[regulator===None,{},Select[weights,
@@ -187,12 +210,13 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
   Do[
     polynomial=ibpNativeToCoordinates[candidate,coordinates];
     If[!PolynomialQ[polynomial,u]||AnyTrue[First/@CoefficientRules[polynomial,u],Total[#]>1&],Return[None,Module]];
-    row=Coefficient[polynomial,u];
+    row=Coefficient[polynomial,u];constant=polynomial/.Thread[u->0];
     Which[
       MatrixRank[Append[rows,row]]===rank,Null,
       spanRank[Join[rows,symbolicRows,{row}]]===spanRank[Join[rows,symbolicRows]],
-        If[project[candidate]===None,Return[None,Module]],
-      True,AppendTo[symbolicRows,row]],{candidate,regulatedCandidates}];
+        If[projectDependent[candidate,row,constant]===None,Return[None,Module]],
+      True,AppendTo[symbolicRows,row];AppendTo[symbolicCandidates,candidate];AppendTo[symbolicConstants,constant]],
+    {candidate,regulatedCandidates}];
   Do[
     If[KeyExistsQ[Association[rules],candidate],Continue[]];
     polynomial=ibpNativeToCoordinates[candidate,coordinates];
@@ -202,10 +226,9 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
       AppendTo[rules,candidate->Together[constant+coefficients.(targets-constants)]],
       AppendTo[symbolic,candidate]],{candidate,regulatedCandidates}];
   body=body/.Join[(#["Distribution"]->1&/@shells),(#["Support"]->1&/@Select[shells,#["Support"]=!=None&])];
-  body=(body/.kernelRules)/.rules;
+  body=jacobian ((body/.kernelRules)/.rules);
   (* b^s = rest^s prod d_i^(m_i s) for the positive symbolic products d_i of
      b and a positive rest. *)
-  future=Join[DeleteCases[Lookup[shells,"Momentum",{}],0],Lookup[input["Geometry"],"FutureDirections",{}]];
   rewrite[w:Power[b_,s_]] := Module[{ds=Select[symbolic,!FreeQ[b,#]&],ts,b1,m,rest},
     If[ds==={},Return[w,Module]];
     If[!AllTrue[ds,ibpNativeConeSign[#,future,Keys[input["Geometry"]["Vectors"]]]===1&],Throw[None,ibpNativeProjectWeights]];

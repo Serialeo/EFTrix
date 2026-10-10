@@ -260,14 +260,14 @@ pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditio
 
 (* Whether conditions f_i > 0 hold on the whole chamber (1), nowhere on it
    (-1, no real solution of the chamber and all of them), or neither (0).
-   An exhausted real decision is undecided, never a conclusion. *)
+   The real decision comes first, since most chambers are empty; an
+   exhausted real decision is undecided, never a conclusion. *)
 pbSupportSign[functions_List,invariants_List,conditions_] := Module[{signs,system,instance},
-  signs=pbSign[#,conditions]&/@functions;
-  If[AllTrue[signs,#===1&],Return[1]];
-  If[MemberQ[signs,-1],Return[-1]];
   system=conditions && And@@(Numerator[Together[#]] Denominator[Together[#]]>0&/@functions);
   instance=MemoryConstrained[TimeConstrained[FindInstance[system,invariants,Reals],600,$Aborted],2*1024^3,$Aborted];
-  Which[instance==={},-1,True,0]];
+  If[instance==={},Return[-1]];
+  signs=pbSign[#,conditions]&/@functions;
+  Which[AllTrue[signs,#===1&],1,MemberQ[signs,-1],-1,True,0]];
 
 (* Loop momenta absent from every cut line are virtual: {cut data, cut
    powers, virtual} with the data restricted to the other loop momenta and
