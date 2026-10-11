@@ -34,7 +34,8 @@
    (Polylogarithms.wl), each piece with finite parts at the ends: the finite
    parts of the pieces add up to the convergent integral of their sum. *)
 ClearAll[eulerSign,eulerFactorize,eulerStrata,eulerFaceZerosQ,eulerLocal,eulerStrip,eulerMonomialUnitQ,
-  eulerResolutionRays,eulerChecks,eulerDivergence,eulerEndShift,eulerParts,eulerMerge,eulerResolve];
+  eulerResolutionRays,eulerChecks,eulerDivergence,eulerEndShift,eulerParts,eulerMerge,eulerNumeratorFactors,eulerMergeFactors,
+  eulerResolve];
 
 (* The sign of a polynomial without zero in the open cube, read at its
    centre; 0 when it vanishes inside. *)
@@ -125,20 +126,24 @@ eulerResolutionRays[ps_List,u_List] := Module[{go},
    (strata),
    those of a resolution of these units in y_S (the other coordinates
    parameters), w zero off S; and the coordinate rays at the ends of the
-   coordinates whose end face meets such a face. *)
+   coordinates whose end face meets such a face. Coordinates of v outside
+   the support of w do not affect the scaling degree or Euler field; set
+   them to zero before merging equal rays. *)
 eulerChecks[units_List,x_List,strata_List] := Module[{n=Length[x]},
-  DeleteDuplicates@Join[
+  DeleteDuplicates[Function[ray,{MapThread[If[#2===0,0,#1]&,ray],ray[[2]]}]/@Join[
     Flatten[Map[Function[F,With[{local=Select[eulerLocal[#,x,F[[2]]]&/@units,(#/.Thread[x[[F[[1]]]]->0])===0&]},
       Map[{F[[2]],ReplacePart[ConstantArray[0,n],Thread[F[[1]]->#]]}&,eulerResolutionRays[local,x[[F[[1]]]]]]]],strata],1],
     Flatten[Table[If[AnyTrue[strata,!MemberQ[#[[1]],i] || #[[2,i]]===c&],
-      {{ReplacePart[ConstantArray[0,n],i->c],UnitVector[n,i]}},{}],{i,n},{c,{0,1}}],2]]];
+      {{ReplacePart[ConstantArray[0,n],i->c],UnitVector[n,i]}},{}],{i,n},{c,{0,1}}],2]]]];
 
 (* The exponent |w| + d_w of a term along w at v: the integral converges in
    that direction at the point of the ordered limits when it is positive.
-   degree[p, v, w] is the w-degree of the lowest part of p at v. *)
+   degree[p, v, w] is the w-degree of the lowest part of p at v; the lowest
+   parts of polynomials multiply, so the degree of the numerator is the sum
+   over its factors. *)
 eulerDivergence[t_Association,{v_List,w_List},degree_] := With[{x=t["Variables"]},
   Total[w]+Sum[w[[i]] If[v[[i]]===0,t["Low"],t["High"]][x[[i]]],{i,Length[x]}]+
-    Total[#[[2]] degree[#[[1]],v,w]&/@t["Units"]]+degree[t["Numerator"],v,w]];
+    Total[#[[2]] degree[#[[1]],v,w]&/@t["Units"]]+Total[#[[2]] degree[#[[1]],v,w]&/@t["NumeratorFactors"]]];
 
 (* A term with the exponent of the end of x_i at v_i (near) or at 1 - v_i
    (far) raised by k. *)
@@ -153,10 +158,14 @@ eulerEndShift[t_Association,i_Integer,v_List,side_,k_] := With[{key=If[(v[[i]]==
    The terms of (D - d_w) f have |w| + d_w higher by at least one and no
    lower exponent at the faces with x_i = v_i wherever w_i > 0; they keep
    the polynomials and shift their exponents. Interior terms and raw face
-   terms. *)
-eulerParts[t_Association,{v_List,w_List},degree_,f0_] := Module[{x=t["Variables"],c=t["Coefficient"],n=t["Numerator"],
+   terms. The numerator is a product of factors f_k^m_k; by the Leibniz rule
+     (D - d_w) prod f_k^m_k = Sum[m_k (prod f^m / f_k) (D f_k - d_w(f_k) f_k)],
+   one product for each factor, and the unit terms multiply it by one
+   factor, so every interior numerator stays a product. *)
+eulerParts[t_Association,{v_List,w_List},degree_,f0_] := Module[{x=t["Variables"],c=t["Coefficient"],nf=t["NumeratorFactors"],n,
    field,interior={},faces={}},
   field[p_] := Expand[Sum[w[[i]] (x[[i]]-v[[i]]) D[p,x[[i]]],{i,Length[x]}]];
+  n=Times@@(Power@@@nf);
   Do[If[w[[i]]>0,With[{far=If[v[[i]]===0,t["High"],t["Low"]][x[[i]]],at=1-v[[i]]},
       If[far=!=0,AppendTo[interior,eulerEndShift[eulerEndShift[<|t,"Coefficient"->c w[[i]] far/f0|>,i,v,"Near",1],i,v,"Far",-1]]];
       Which[
@@ -165,13 +174,23 @@ eulerParts[t_Association,{v_List,w_List},degree_,f0_] := Module[{x=t["Variables"
             {#,t["Low"][#]}&/@Delete[x,i],{1-#,t["High"][#]}&/@Delete[x,i]]|>],
         NumericQ[far] && far<0,Throw[None,eulerIntegrate]]]],
     {i,Length[x]}];
-  Do[With[{q=Expand[n (field[t["Units"][[j,1]]]-degree[t["Units"][[j,1]],v,w] t["Units"][[j,1]])]},
-      If[q=!=0,AppendTo[interior,<|t,"Coefficient"->-c t["Units"][[j,2]]/f0,"Numerator"->q,
+  Do[With[{g=Expand[field[t["Units"][[j,1]]]-degree[t["Units"][[j,1]],v,w] t["Units"][[j,1]]]},
+      If[g=!=0,AppendTo[interior,<|t,"Coefficient"->-c t["Units"][[j,2]]/f0,"NumeratorFactors"->eulerMergeFactors[Append[nf,{g,1}]],
         "Units"->ReplacePart[t["Units"],{j,2}->Expand[t["Units"][[j,2]]-1]]|>]]],
     {j,Length[t["Units"]]}];
-  With[{q=Expand[field[n]-degree[n,v,w] n]},If[q=!=0,AppendTo[interior,<|t,"Coefficient"->-c/f0,"Numerator"->q|>]]];
+  Do[With[{g=Expand[field[nf[[k,1]]]-degree[nf[[k,1]],v,w] nf[[k,1]]]},
+      If[g=!=0,AppendTo[interior,<|t,"Coefficient"->-c nf[[k,2]]/f0,
+        "NumeratorFactors"->eulerMergeFactors[Append[ReplacePart[nf,{k,2}->nf[[k,2]]-1],{g,1}]]|>]]],
+    {k,Length[nf]}];
   {interior,faces}
 ];
+
+(* A numerator as {coefficient free of the variables, factors {f, m}}; equal
+   factors are combined and factors of power 0 dropped. *)
+eulerNumeratorFactors[n_,x_List] := With[{fs=If[Head[n]===Times,List@@n,{n}]},
+  {Times@@Select[fs,FreeQ[#,Alternatives@@x]&],
+   eulerMergeFactors[Replace[Select[fs,!FreeQ[#,Alternatives@@x]&],{Power[b_,k_Integer?Positive]:>{b,k},b_:>{b,1}},{1}]]}];
+eulerMergeFactors[factors_List] := Sort@Select[List@@@Normal@Merge[Rule@@@factors,Total],#[[2]]=!=0&];
 
 (* Terms of one shape merged: their coefficients go into the numerator. *)
 eulerMerge[terms_List] := With[{x=If[terms==={},{},First[terms]["Variables"]]},
@@ -182,30 +201,61 @@ eulerMerge[terms_List] := With[{x=If[terms==={},{},First[terms]["Variables"]]},
 (* Integration by parts, after a split by 1 = y_i + (1 - y_i) when the far
    side of x_i has a ray of a singular face with too little margin for
    the fall of at most w'_i there, until every ray converges at the point:
-   the terms of the same variables and the raw face terms. *)
-eulerResolve[root_Association,checks_List,val0_] := Module[{work={root},done={},faces={},cache=<||>,exponents,degree,count=0},
+   the terms of the same variables and the raw face terms. While resolving,
+   numerators are factor lists. A term is its shape and numerator factors;
+   its parts are linear in its coefficient, so every distinct term is
+   resolved once, with coefficient 1, into its children and their
+   coefficient ratios, and the coefficients are then carried from the root
+   through these terms in an order in which every term follows all terms
+   that produce it. A term among its own descendants is not of this form.
+   The resolved terms of one shape are merged at the end. *)
+eulerResolve[root_Association,checks_List,val0_] := Module[{cache=<||>,degrees=<||>,exponents,degree,count=0,
+   ids=<||>,id,state=<||>,edges=<||>,faceEdges=<||>,done=<||>,closed=<||>,expand,first,coefficients,c,parts},
   (* the exponents of a polynomial at a face, expanded once for every
      direction there and every term that keeps the polynomial; the w-degree
-     of its lowest part is their lowest w-weight *)
+     of its lowest part is their lowest w-weight, also cached for each ray *)
   exponents[p_,v_] := Lookup[cache,Key[{p,v}],
     cache[{p,v}]=CoefficientRules[eulerLocal[p,root["Variables"],v],root["Variables"]][[All,1]]];
-  degree[p_,v_,w_] := Min[w.#&/@exponents[p,v]];
-  While[work=!={},
+  degree[p_,v_,w_] := Lookup[degrees,Key[{p,v,w}],degrees[{p,v,w}]=Min[w.#&/@exponents[p,v]]];
+  id[t_] := With[{key={t["Low"],t["High"],t["Units"],t["NumeratorFactors"]}},Lookup[ids,Key[key],ids[key]=Length[ids]+1]];
+  (* a term of coefficient 1, numbered k: its children {k', ratio} and its
+     face terms *)
+  expand[t_,k_] := Which[
+    Lookup[state,k,None]==="Open",Throw[None,eulerIntegrate],
+    KeyExistsQ[state,k],Null,
+    True,
+    state[k]="Open";
     If[++count>20000,Throw[None,eulerIntegrate]];
-    With[{t=First[work]},work=Rest[work];
-      Module[{f,regulated,check,tight},
-        f=eulerDivergence[t,#,degree]&/@checks;
-        regulated=!FreeQ[#,_Symbol]&/@f;
-        check=SelectFirst[Range[Length[checks]],regulated[[#]] && val0[f[[#]]]<=0&,None];
-        If[check===None,AppendTo[done,t];Continue[]];
+    Module[{f,regulated,check,tight,children={}},
+      f=eulerDivergence[t,#,degree]&/@checks;
+      regulated=!FreeQ[#,_Symbol]&/@f;
+      check=SelectFirst[Range[Length[checks]],regulated[[#]] && val0[f[[#]]]<=0&,None];
+      If[check===None,done[k]=t,
         With[{v=checks[[check,1]],w=checks[[check,2]]},
           tight=SelectFirst[Flatten@Position[w,_?Positive],Function[i,AnyTrue[Range[Length[checks]],
             regulated[[#]] && checks[[#,1,i]]=!=v[[i]] && checks[[#,2,i]]>0 && val0[f[[#]]]-checks[[#,2,i]]<=0&]],None];
           If[tight=!=None,
-            work=Join[{eulerEndShift[t,tight,v,"Near",1],eulerEndShift[t,tight,v,"Far",1]},work],
-            With[{parts=eulerParts[t,checks[[check]],degree,f[[check]]]},
-              work=eulerMerge[Join[parts[[1]],work]];faces=Join[faces,parts[[2]]]]]]]]];
-  {eulerMerge[done],faces}
+            children={eulerEndShift[t,tight,v,"Near",1],eulerEndShift[t,tight,v,"Far",1]},
+            parts=eulerParts[t,checks[[check]],degree,f[[check]]];
+            children=parts[[1]];faceEdges[k]=parts[[2]]]]];
+      edges[k]={id[#],#["Coefficient"]}&/@children;
+      MapThread[expand[<|#1,"Coefficient"->1|>,#2[[1]]]&,{children,edges[k]}]];
+    state[k]="Closed";closed[Length[closed]+1]=k];
+  first=With[{split=eulerNumeratorFactors[root["Numerator"],root["Variables"]]},
+    {<|KeyDrop[root,"Numerator"],"Coefficient"->1,"NumeratorFactors"->split[[2]]|>,root["Coefficient"] split[[1]]}];
+  Block[{$RecursionLimit=Infinity},expand[first[[1]],id[first[[1]]]]];
+  (* coefficients in reverse order of completion: every term after all
+     terms that produce it *)
+  coefficients=<|id[first[[1]]]->{first[[2]]}|>;
+  parts=Reap[Do[With[{k=closed[n]},
+      c=Together[Total[Lookup[coefficients,k,{}]]];
+      If[c=!=0,
+        If[KeyExistsQ[done,k],
+          Sow[<|KeyDrop[done[k],"NumeratorFactors"],"Coefficient"->c,"Numerator"->Times@@(Power@@@done[k]["NumeratorFactors"])|>,"Done"]];
+        Scan[(coefficients[#[[1]]]=Append[Lookup[coefficients,#[[1]],{}],c #[[2]]])&,edges[k]];
+        Scan[Sow[<|#,"Coefficient"->c #["Coefficient"]|>,"Faces"]&,Lookup[faceEdges,k,{}]]]],
+    {n,Length[closed],1,-1}],{"Done","Faces"}][[2]];
+  {eulerMerge[Join@@parts[[1]]],Join@@parts[[2]]}
 ];
 
 ClearAll[eulerPowers,eulerExpression,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
