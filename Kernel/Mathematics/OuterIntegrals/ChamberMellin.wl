@@ -16,6 +16,7 @@ outerChamberFactor[q_,xi_Symbol,assumptions_] := Module[{base,e,m=0,n=0,constant
   {base,e}=If[MatchQ[q,Power[_,_]],List@@q,{q,1}];
   If[!FreeQ[e,xi],Return[None]];
   base=Together[base];
+  If[!PolynomialQ[Numerator[base],xi] || !PolynomialQ[Denominator[base],xi],Return[None]];
   (* A rational base of fixed sign is the quotient of its numerator and
      denominator, each of fixed sign on the chamber. *)
   If[!PolynomialQ[base,xi],

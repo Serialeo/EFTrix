@@ -44,7 +44,7 @@ ibpNativeCoordinates[input_Association,loops_List] := Module[
   {g=First[input["Integration"]["Variables"]]["Metric"],vectors,available,external={},scale,scales,
    loopSymbols,externalSymbols,u,externalRules={},invariants={},scalarRules={},value,
    invariant,forward={},problemBasis,l=Length[loops],e,conditions={},definitions,rows,
-   coefficients,quad,linearRules,gram,bases,decided,basis},
+   coefficients,quad,linearRules,gram,solve,signedQ,first=None,basis=None},
   vectors=Keys[input["Geometry"]["Vectors"]];
   definitions=Lookup[input["Geometry"],"VectorDefinitions",{}];
   available=Select[Complement[vectors,loops],!FreeQ[input["Expression"],#]&];
@@ -56,12 +56,17 @@ ibpNativeCoordinates[input_Association,loops_List] := Module[
      of these coefficients. The basis is the first independent set, in the
      order above, in which every denominator has a sign under the
      assumptions; an outer coordinate of either sign is then a coefficient,
-     never a denominator. *)
-  bases=Select[Subsets[Range[Length[available]],{e}],MatrixRank[rows[[#]]]===e&];
-  decided[set_] := With[{c=LinearSolve[Transpose[rows[[set]]],#]&/@rows},
-    If[AllTrue[Flatten[c],MemberQ[{-1,1},Refine[Sign[Denominator[Together[#]]],input["Assumptions"]]]&],c,None]];
-  basis=SelectFirst[bases,(coefficients=decided[#])=!=None&,None];
-  If[basis===None,basis=First[bases];coefficients=LinearSolve[Transpose[rows[[basis]]],#]&/@rows];
+     never a denominator. Candidate sets are tried in order until one
+     qualifies; all rows are solved on a set at once. *)
+  solve[set_] := Transpose[LinearSolve[Transpose[rows[[set]]],Transpose[rows]]];
+  signedQ[c_] := AllTrue[Flatten[c],
+    MemberQ[{-1,1},Refine[Sign[Denominator[Together[#]]],input["Assumptions"]]]&];
+  Do[If[MatrixRank[rows[[set]]]=!=e,Continue[]];
+    coefficients=solve[set];
+    If[first===None,first={set,coefficients}];
+    If[signedQ[coefficients],basis=set;Break[]],
+    {set,Subsets[Range[Length[available]],{e}]}];
+  If[basis===None,{basis,coefficients}=first];
   external=available[[basis]];
   coefficients=AssociationThread[available,coefficients];
   scale=SelectFirst[Keys[input["Parameters"]],input["Parameters"][#]["MassDimension"]===1&&
@@ -191,11 +196,15 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
     While[True,
       {numerator,denominator}=Through[{Numerator,Denominator}[Together[argument/.rules]]];
       If[!vectorIntegralContainsQ[numerator,loops],Break[]];
+      (* the integration momenta enter only through scalar products, each
+         projection removing one; another dependence is not of this form *)
       If[vectorIntegralContainsQ[denominator,loops],
-        Do[If[project[d]===None,Return[None,Module]],
-          {d,DeleteDuplicates@Cases[denominator,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}]}];
+        dots=DeleteDuplicates@Cases[denominator,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}];
+        If[dots==={},Return[None,Module]];
+        Do[If[project[d]===None,Return[None,Module]],{d,dots}];
         Continue[]];
       dots=DeleteDuplicates@Cases[numerator,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}];
+      If[dots==={},Return[None,Module]];
       ts=Table[executionSymbol["dot"],Length[dots]];
       nonlinear=Select[CoefficientRules[Expand[numerator/.Thread[dots->ts]],ts],Total[First[#]]>1&];
       If[nonlinear==={},

@@ -3,7 +3,7 @@
 (* Real intervals and affine domain cells *)
 (* Real interval scopes, affine support cells and conditional expressions.
    These are exact mathematical representations used by master assembly. *)
-ClearAll[integralIntervalScope,integralStrictSupport,integralAffineIntervals,analyticConditionalData];
+ClearAll[integralIntervalScope,integralStrictSupport,integralAffineInterval,analyticConditionalData];
 
 integralIntervalScope[variable_,{lower_,upper_}] := Module[{inside},
   inside[lo_,hi_] := And[
@@ -25,9 +25,12 @@ integralStrictSupport[condition_Inequality] := Module[{parts=List@@condition},
 ];
 integralStrictSupport[_] := None;
 
-integralAffineIntervals[arguments_List,variable_Symbol,domain_List,conditions_] := Module[
+(* The single interval cell of the affine supports in the variable on the
+   domain, <|"Domain" -> {lower, upper}, "Condition" -> ..|>, or None when
+   there is none or more than one; enumeration stops at a second cell. *)
+integralAffineInterval[arguments_List,variable_Symbol,domain_List,conditions_] := Module[
   {branches={{ {First[domain]}, {Last[domain]}, True}},next,c0,c1,sectors,lo,hi,
-   guard,lower,upper,pieces={},ordering,faces,clauses},
+   guard,lower,upper,pieces={},ordering,face,weak},
   If[!AllTrue[arguments,PolynomialQ[#,variable]&&Exponent[#,variable]<=1&],Return[None]];
   Do[
     c0=Coefficient[argument,variable,0];c1=Coefficient[argument,variable,1];
@@ -52,14 +55,15 @@ integralAffineIntervals[arguments_List,variable_Symbol,domain_List,conditions_] 
         Table[If[k>j,upper<hi[[k]],upper<=hi[[k]]],{k,Length[hi]}]];
       ordering=Refine[guard&&ordering&&lower<upper,conditions];
       If[ordering=!=False,
-        faces={ordering};clauses=If[Head[ordering]===And,List@@ordering,{ordering}];
-        Do[faces=Flatten[({#/.weak->Apply[If[Head[weak]===LessEqual,Less,Greater],List@@weak],
-              #/.weak->Apply[Equal,List@@weak]}&/@faces),1],
-          {weak,Select[clauses,MatchQ[#,_LessEqual|_GreaterEqual]&]}];
-        faces=DeleteCases[Refine[#,conditions]&/@faces,False];
-        pieces=Join[pieces,(<|"Domain"->{lower,upper},"Condition"->#|>&/@faces)]],
+        (* each weak clause is either strict or an equality *)
+        weak=Select[If[Head[ordering]===And,List@@ordering,{ordering}],MatchQ[#,_LessEqual|_GreaterEqual]&];
+        Do[face=Refine[ordering/.MapThread[#1->If[#2,Apply[If[Head[#1]===LessEqual,Less,Greater],List@@#1],
+              Apply[Equal,List@@#1]]&,{weak,choice}],conditions];
+          If[face=!=False,AppendTo[pieces,<|"Domain"->{lower,upper},"Condition"->face|>];
+            If[Length[pieces]>1,Return[None,Module]]],
+          {choice,Tuples[{True,False},Length[weak]]}]],
       {i,Length[lo]},{j,Length[hi]}],{branch,branches}];
-  pieces
+  If[pieces==={},None,First[pieces]]
 ];
 
 analyticConditionalData[expression_] := Module[{parts,used=False,guard,pieces,rest,head=Head[expression]},
@@ -90,8 +94,10 @@ ClearAll[analyticConditionList,analyticDomainCondition];
 analyticConditionList[conditions_] := DeleteCases[DeleteDuplicates@FixedPoint[
   Flatten[Replace[#,value_And:>List@@value,{1}],1]&,
   If[ListQ[conditions],conditions,{conditions}]],True];
+(* Each clause is expanded on its own and the clauses are ordered; their
+   conjunction is never distributed into one disjunctive normal form. *)
 analyticDomainCondition[conditions_] := Block[{$Assumptions=True},
-  Simplify[LogicalExpand[And@@analyticConditionList[conditions]]]];
+  Simplify[And@@Sort[LogicalExpand/@analyticConditionList[conditions]]]];
 
 
 (* Support normalization *)
@@ -158,7 +164,7 @@ integralConditionClauses[_] := {};
 integralSupportCells[support_List,variables_List,initialDomains_List,conditions_] :=
  Block[{$Assumptions=True},Module[
   {arguments=support,domains=initialDomains,previous,scope,independent,coordinate,
-   candidates,intervals,interval,guard,extra,curvature,center,height,changed=True,endpoints},
+   candidates,interval,guard,extra,curvature,center,height,changed=True,endpoints},
   While[changed,
     previous={arguments,domains};
     scope=conditions&&Element[variables,Reals]&&And@@MapThread[
@@ -191,9 +197,9 @@ integralSupportCells[support_List,variables_List,initialDomains_List,conditions_
         FreeQ[#,Alternatives@@Drop[variables,position]]&&
         PolynomialQ[#,coordinate]&&Exponent[#,coordinate]<=1&];
       If[candidates==={},Continue[]];
-      intervals=integralAffineIntervals[candidates,coordinate,domains[[position]],scope];
-      If[!ListQ[intervals]||Length[intervals]=!=1,Continue[]];
-      interval=First[intervals];guard=integralStrictSupport[interval["Condition"]];
+      interval=integralAffineInterval[candidates,coordinate,domains[[position]],scope];
+      If[interval===None,Continue[]];
+      guard=integralStrictSupport[interval["Condition"]];
       If[!FreeQ[guard,None]||!FreeQ[guard,Alternatives@@Drop[variables,position-1]],Continue[]];
       extra=Cases[guard,HeavisideTheta[a_]:>a,{0,Infinity}];
       domains[[position]]=interval["Domain"];

@@ -108,26 +108,23 @@ ibpManifestRationalFunctionQ[_, _List] := False;
 (* Decompose an expression as constant + Sum[coefficient_i master_i] without
    distributing scalar parameter expressions. A product is affine only when
    at most one factor depends on the master variables; all remaining factors
-   stay together as its scalar coefficient. *)
+   stay together as its scalar coefficient. Coefficients are collected by
+   master position and form one row at the end. *)
 ibpAffineMasterDecomposition[expression_, variables_List] := Module[
-  {count, zero, variablePattern, walk},
-  count = Length[variables];
-  zero = ConstantArray[0, count];
+  {index, variablePattern, walk, result},
+  index = First /@ PositionIndex[variables];
   variablePattern = Alternatives @@ variables;
   walk[value_] := Module[
-    {position, parts, factors, dependent, scalar, part},
-    position = FirstPosition[variables, value, Missing["NotFound"], {1}];
-    If[! MissingQ[position],
-      Return[{0, UnitVector[count, First[position]]}, Module]
-    ];
-    If[FreeQ[value, variablePattern], Return[{value, zero}, Module]];
+    {parts, factors, dependent, scalar, part},
+    If[KeyExistsQ[index, value], Return[{0, <|index[value] -> 1|>}, Module]];
+    If[FreeQ[value, variablePattern], Return[{value, <||>}, Module]];
     Switch[Head[value],
       Plus,
         parts = walk /@ (List @@ value);
         If[MemberQ[parts, $Failed], Return[$Failed, Module]];
         {
           Total[parts[[All, 1]]],
-          Total /@ Transpose[parts[[All, 2]]]
+          Merge[parts[[All, 2]], Total]
         },
       Times,
         factors = List @@ value;
@@ -144,7 +141,9 @@ ibpAffineMasterDecomposition[expression_, variables_List] := Module[
         $Failed
     ]
   ];
-  walk[expression]
+  result = walk[expression];
+  If[result === $Failed, $Failed,
+    {First[result], Lookup[Last[result], Range[Length[variables]], 0]}]
 ];
 
 (* Complete affine propagator bases and coefficient rows *)

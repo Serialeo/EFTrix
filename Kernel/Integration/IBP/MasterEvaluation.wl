@@ -131,19 +131,19 @@ ibpMapCanonicalEvaluation[value_?(RecordQ["FamilyIntegralEvaluation"]),from_List
    masters without a value; each class takes the value of the first item, in
    item order, that solves it. *)
 ibpMasterEvaluationBase[originalItems_List] := Module[
-  {items,scaled,scalings,masters,forms=<||>,classes=<||>,classValues=<||>,key,form,
+  {items,scaled,scalings,masters,forms=<||>,classes=<||>,classValues=<||>,key,
    member},
   scaled=ibpMasterScaleInput/@originalItems;
   If[AnyTrue[scaled,FailureQ],Return[SelectFirst[scaled,FailureQ]]];
   items=#["Item"]&/@scaled;scalings=#["Scaling"]&/@scaled;
   (* Zero rows and unused basis members create no analytic master work. *)
   masters=ibpRequiredMasters[#["Problem"],#["Reduction"]]&/@items;
-  Do[Do[
-    form=ibpIntegralCanonicalForm[items[[i,"Problem"]],master,items[[i,"Requirements","KinematicConditions"]]];
+  Do[MapThread[Function[{master,form},
     key=form["Key"];
     AssociateTo[forms,{i,master}-><|"Key"->key,"Symbols"->form["Symbols"]|>];
     If[!KeyExistsQ[classes,key],AssociateTo[classes,key->{}]];
-    classes[key]=Append[classes[key],{i,master}],{master,masters[[i]]}];
+    classes[key]=Append[classes[key],{i,master}]],
+    {masters[[i]],ibpIntegralCanonicalForms[items[[i,"Problem"]],masters[[i]],items[[i,"Requirements","KinematicConditions"]]]}];
     Do[member=Lookup[forms,Key[{i,ibpMasterEvaluationIntegral[value]}],None];
       If[member=!=None && !KeyExistsQ[classValues,member["Key"]],
         AssociateTo[classValues,member["Key"]-><|"Value"->value,"Symbols"->member["Symbols"]|>]],

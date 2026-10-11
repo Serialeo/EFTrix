@@ -48,22 +48,30 @@ outerSupportCellBounds[cell_,order_List,facts_] := Module[{conjuncts,bounds=<||>
   If[!AllTrue[Select[conjuncts,FreeQ[#,Alternatives@@order]&],TrueQ[Simplify[#,facts]]&],Return[None]];
   Do[own=Select[conjuncts,!FreeQ[#,v] && FreeQ[#,Alternatives@@Drop[order,First@FirstPosition[order,v]]]&];
     If[MemberQ[own,Equal[___]],Return[Nothing,Module]];
-    interval=Which[own==={},{-Infinity,Infinity},Length[own]===1,outerSupportInterval[First[own],v],True,None];
-    If[interval===None,Return[None,Module]];
+    (* one-sided conditions combine into one interval *)
+    interval=outerSupportInterval[#,v]&/@own;
+    If[MemberQ[interval,None],Return[None,Module]];
+    interval={DeleteCases[interval[[All,1]],-Infinity],DeleteCases[interval[[All,2]],Infinity]};
+    If[Length[interval[[1]]]>1 || Length[interval[[2]]]>1,Return[None,Module]];
+    interval={If[interval[[1]]==={},-Infinity,First[interval[[1]]]],If[interval[[2]]==={},Infinity,First[interval[[2]]]]};
     AssociateTo[bounds,v->interval],{v,order}];
   <|"Bounds"->bounds,"Condition"->And@@Select[conjuncts,!FreeQ[#,Alternatives@@order]&]|>
 ];
 
 (* Cells of a support in a variable order, outermost first; {} for an empty
    support, None when a cell is not of interval form. *)
-outerSupportCells[condition_,order_List,facts_] := Module[{relevant,reduced,cells},
-  relevant=And@@Select[Flatten[{facts}/.And->List],
+outerSupportCells[condition0_,order_List,facts_] := Module[{condition,relevant,reduced,cells},
+  (* inequations and real domains exclude sets of measure zero *)
+  condition=condition0/.{Element[_,Reals]->True,_Unequal->True};
+  relevant=And@@Select[Flatten[{facts/.{Element[_,Reals]->True,_Unequal->True}}/.And->List],
     IntersectingQ[analyticExpressionScalarSymbols[#],analyticExpressionScalarSymbols[condition]]&];
   reduced=TimeConstrained[MemoryConstrained[Quiet@Reduce[condition&&relevant,order,Reals],
     $outerSupportLimits["Bytes"],$Aborted],$outerSupportLimits["Seconds"],$Aborted];
   If[reduced===$Aborted || !FreeQ[reduced,Reduce],Return[None]];
   If[reduced===False,Return[{}]];
-  cells=outerSupportCellBounds[#,order,facts]&/@If[Head[reduced]===Or,List@@reduced,{reduced}];
+  reduced=LogicalExpand[reduced];
+  (* a disjunct with an equation is of measure zero *)
+  cells=outerSupportCellBounds[#,order,facts]&/@Select[If[Head[reduced]===Or,List@@reduced,{reduced}],FreeQ[#,Equal]&];
   If[MemberQ[cells,None],None,cells]
 ];
 

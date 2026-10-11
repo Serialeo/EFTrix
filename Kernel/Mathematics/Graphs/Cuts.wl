@@ -136,12 +136,19 @@ cutGraphColoringAdmissibleQ[
     cutGraphBranchConnectedQ[antiTVertices, antiTEdges]
 ];
 
+(* Same-color components are internally connected, so a branch is connected
+   exactly when its components are connected in the graph of components.
+   With connected branches required, the T branch is grown as a connected
+   set of components and kept when the AntiT rest is connected too; no
+   disconnected coloring is built. Results follow the order of Tuples over
+   the branch choices. *)
 cutGraphEnumeratePartitions[
   forwardGraph_?(RecordQ["ForwardGraph"]),
   cuttableEdgeIDs_List,
   anchors_List,
   requireConnectedBranches_?BooleanQ
-] := Module[{components, componentBranches, branchChoices, assignments},
+] := Module[{components, componentBranches, branchChoices, n, owner, links, neighbors,
+   connectedQ, fixedT, allowed, sets = {}, grow, roots, choices},
   components = cutGraphSameColorComponents[forwardGraph, cuttableEdgeIDs];
   componentBranches = cutGraphComponentAnchorBranch[#, anchors] & /@ components;
   If[MemberQ[componentBranches, $Failed], Return[{}]];
@@ -150,16 +157,36 @@ cutGraphEnumeratePartitions[
     {None -> {"T", "AntiT"}, branch_ :> {branch}},
     {1}
   ];
-  assignments = cutGraphComponentAssignment[components, #] & /@
-    Tuples[branchChoices];
-  Select[
-    assignments,
-    cutGraphColoringAdmissibleQ[
-      forwardGraph,
-      #,
-      requireConnectedBranches
-    ] &
-  ]
+  If[! requireConnectedBranches,
+    Return[cutGraphComponentAssignment[components, #] & /@ Tuples[branchChoices]]];
+  n = Length[components];
+  owner = Association@Flatten[MapIndexed[Function[{component, position},
+    (# -> First[position]) & /@ component], components]];
+  links = DeleteDuplicates[Sort /@ Select[
+    {owner[cutGraphEdgeData[#]["Source"]], owner[cutGraphEdgeData[#]["Target"]]} & /@
+      cutGraphForwardData[forwardGraph]["Edges"], Apply[UnsameQ]]];
+  neighbors = Association@Table[i -> Union[Cases[links, {i, j_} :> j], Cases[links, {j_, i} :> j]], {i, n}];
+  connectedQ[set_List] := set =!= {} && Length@ConnectedComponents@Graph[set,
+    UndirectedEdge @@@ Select[links, SubsetQ[set, #] &]] === 1;
+  fixedT = Flatten@Position[componentBranches, "T"];
+  allowed = Complement[Range[n], Flatten@Position[componentBranches, "AntiT"]];
+  (* Each connected set containing the root is reached once: a candidate
+     passed over is excluded from that whole subtree. *)
+  grow[set_List, extension_List, excluded_List] := (
+    If[SubsetQ[set, fixedT], AppendTo[sets, set]];
+    Do[grow[Append[set, extension[[i]]],
+        Union[Drop[extension, i], Complement[neighbors[extension[[i]]],
+          set, excluded, extension, {extension[[i]]}]],
+        Union[excluded, Take[extension, i - 1]]],
+      {i, Length[extension]}]);
+  roots = If[fixedT === {}, allowed, {First[fixedT]}];
+  Do[With[{excluded = Union[Complement[Range[n], allowed], TakeWhile[roots, # =!= root &]]},
+      grow[{root}, Complement[neighbors[root], excluded, {root}], excluded]],
+    {root, roots}];
+  choices = Select[Map[Function[set, ReplacePart[ConstantArray["AntiT", n], Thread[set -> "T"]]], sets],
+    connectedQ[Flatten@Position[#, "AntiT"]] &];
+  cutGraphComponentAssignment[components, #] & /@
+    SortBy[choices, Function[choice, Boole[# === "AntiT"] & /@ choice]]
 ];
 
 (* Close the momentum flow with one auxiliary edge between the T and AntiT

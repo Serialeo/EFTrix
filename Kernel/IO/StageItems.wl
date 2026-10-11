@@ -6,7 +6,7 @@
    current stage result, the collection item results offered by identity. *)
 ClearAll[bareStageItemLabel,bareStageItemWrite,bareStageItemRecorder,bareStageAssemblyRecorder,
   bareStageRank,bareStageItemsRank,bareStageRead,bareStageReadItems,bareStageFold,
-  bareStageOfferResults,bareStageCompleteCollection,
+  bareStageOfferResults,bareStageCoverage,bareStageCompleteCollection,
   ReadBareCalculationStages];
 
 (* Items are named by the integrals I_k of the stage reports. *)
@@ -106,20 +106,34 @@ bareStageFold[data_?(RecordQ["AssemblyStage"]),read_Association] := Module[
     Append[offered,"FamilyProgress"-><|"Completed"->completed|>]]]
 ];
 
+(* covered[sources, after] says whether one item after position `after`
+   replaces all of the given sources; candidates are the items holding the
+   first source. *)
+bareStageCoverage[items_List] := Module[{ids,owners},
+  ids=integralSourceIDs[#["Replaces"]]&/@items;
+  owners=GroupBy[Flatten[MapIndexed[Function[{list,position},{#,First[position]}&/@list],ids],1],First->Last];
+  Function[{sources,after},If[sources==={},Length[ids]>after,
+    AnyTrue[Lookup[owners,Key[First[sources]],{}],#>after && SubsetQ[ids[[#]],sources]&]]]
+];
+
 (* Recorded source outcomes complete their owning member positions. Keep the
    remaining collection and its original numbering until every member is done. *)
-bareStageCompleteCollection[record_Association,members_List,ids_List] := Module[{completed},
+bareStageCompleteCollection[record_Association,members_List,covered_] := Module[{completed},
   completed=Union[Lookup[record,"Completed",{}],
-    Select[Range[Length[members]],SubsetQ[ids,integralSourceIDs[ObjectPart[members, #]]]&]];
+    Select[Range[Length[members]],covered[integralSourceIDs[ObjectPart[members, #]],0]&]];
   If[Length[completed]===Length[members],Nothing,Append[record,"Completed"->completed]]
 ];
 
+(* An outcome is replaced by an item that covers its sources; an item's own
+   outcome by a later one. *)
 bareStageFold[result_?(RecordQ["ReductionStage"]),read_Association] := Module[
-  {data=result,outcomes,collections,ids,progress},
-  outcomes=data["Outcomes"];collections=Lookup[data,"Collections",{}];
-  Do[ids=integralSourceIDs[item["Replaces"]];
-    outcomes=Append[Select[outcomes,!SubsetQ[ids,Lookup[ObjectPart[#, 2, "Sources"],"ID"]]&],item["Value"]];
-    collections=bareStageCompleteCollection[#,#["MemberSources"],ids]&/@collections,{item,read["Items"]}];
+  {data=result,outcomes,collections,covered,sources,progress},
+  covered=bareStageCoverage[read["Items"]];
+  sources=integralSourceIDs[ObjectPart[#, 2, "Sources"]]&;
+  outcomes=Join[Select[data["Outcomes"],!covered[sources[#],0]&],
+    MapIndexed[If[covered[sources[#1],First[#2]],Nothing,#1]&,#["Value"]&/@read["Items"]]];
+  collections=Lookup[data,"Collections",{}];
+  If[read["Items"]=!={},collections=bareStageCompleteCollection[#,#["MemberSources"],covered]&/@collections];
   data=bareStageOfferResults[data,read];
   (* Recorded outcomes have finished this round, not the next one. Carry
      their scheduling position until the unfinished round is completed. *)
@@ -132,13 +146,13 @@ bareStageFold[result_?(RecordQ["ReductionStage"]),read_Association] := Module[
 (* In the family inventory, completed sources join its outcomes and a paused
    collection all of whose members completed is complete. *)
 bareStageFold[data_?(RecordQ["FamilyStage"]),read_Association] := Module[
-  {index,evaluations,collections,ids},
+  {index,evaluations,collections,covered},
   index=Association@Flatten[KeyValueMap[Function[{i,sources},(#->i)&/@integralSourceIDs[sources]],data["Bindings"]]];
-  evaluations=data["Outcomes"];collections=data["Collections"];
-  Do[ids=integralSourceIDs[item["Replaces"]];
-    AssociateTo[evaluations,Sort[DeleteDuplicates[Lookup[index,ids]]]->item["Value"]];
-    collections=Map[Function[record,bareStageCompleteCollection[record,
-      Lookup[data["Bindings"],#]&/@record["SourceGroups"],ids]],collections],{item,read["Items"]}];
+  evaluations=data["Outcomes"];covered=bareStageCoverage[read["Items"]];
+  Do[AssociateTo[evaluations,Sort[DeleteDuplicates[Lookup[index,integralSourceIDs[item["Replaces"]]]]]->item["Value"]],
+    {item,read["Items"]}];
+  collections=If[read["Items"]==={},data["Collections"],Map[Function[record,bareStageCompleteCollection[record,
+    Lookup[data["Bindings"],#]&/@record["SourceGroups"],covered]],data["Collections"]]];
   Join[bareStageOfferResults[data,read],<|"Outcomes"->evaluations,"Collections"->collections|>]
 ];
 (* The outer integral groups an unfinished stage 06 completed; a later

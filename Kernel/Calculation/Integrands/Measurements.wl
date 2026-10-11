@@ -8,7 +8,7 @@ ClearAll[
   measurementPredicateValue,
   measurementDomain,
   measurementElementKey,
-  measurementDistinctTupleQ,
+  measurementDistinctTuples,
   measurementBind,
   measurementCompileExpression,
   measurementReduce,measurementValidateDeclaration,measurementCompileForCut
@@ -270,7 +270,7 @@ measurementDomain[
 ] := Module[{base},
   base = measurementDomain[domain, particles, routing];
   If[! ListQ[base], Return[base]];
-  Select[Tuples[base, 2], measurementDistinctTupleQ]
+  measurementDistinctTuples[base, 2]
 ];
 
 measurementDomain[
@@ -290,7 +290,7 @@ measurementDomain[
 ] := Module[{base},
   base = measurementDomain[domain, particles, routing];
   If[! ListQ[base], Return[base]];
-  Select[Tuples[base, arity], measurementDistinctTupleQ]
+  measurementDistinctTuples[base, arity]
 ];
 
 measurementDomain[
@@ -322,8 +322,17 @@ measurementElementKey[
   measurementParticleView[ordinal_, (_?(RecordQ["CutParticle"]))]
 ] := ordinal;
 
-measurementDistinctTupleQ[elements_List] := DuplicateFreeQ[
-  measurementElementKey /@ elements
+(* The tuples of Tuples[base, arity] whose elements have distinct keys, in
+   the same order, built by extending only distinct prefixes. *)
+measurementDistinctTuples[base_List, arity_Integer] := Module[
+  {keys = measurementElementKey /@ base, extend},
+  If[arity > CountDistinct[keys], Return[{}]];
+  extend[prefix_List, used_List, 0] := {prefix};
+  extend[prefix_List, used_List, remaining_Integer] := Join @@ Table[
+    If[MemberQ[used, keys[[i]]], {},
+      extend[Append[prefix, base[[i]]], Append[used, keys[[i]]], remaining - 1]],
+    {i, Length[base]}];
+  extend[{}, {}, arity]
 ];
 
 measurementBind[
@@ -343,11 +352,14 @@ measurementCompileExpression[
 ] := Module[{elements, terms},
   elements = measurementDomain[domain, particles, routing];
   If[! ListQ[elements], Return[elements]];
-  terms = measurementCompileExpression[
+  (* A body free of its binder has one value for every element. *)
+  terms = If[FreeQ[body, binder],
+    ConstantArray[measurementCompileExpression[body, particles, routing], Length[elements]],
+    measurementCompileExpression[
       measurementBind[body, binder, #],
       particles,
       routing
-    ] & /@ elements;
+    ] & /@ elements];
   If[
     ! FreeQ[terms, _Failure | $Failed],
     Return[Failure[
@@ -387,7 +399,9 @@ measurementCompileExpression[
 
 measurementReduce[MeasurementSum, {}] := (0);
 
-measurementReduce[MeasurementSum, terms_List] := Inactive[Total][terms];
+(* Equal summands are one term times their multiplicity. *)
+measurementReduce[MeasurementSum, terms_List] := Inactive[Total][
+  Replace[Tally[terms], {{term_, 1} :> term, {term_, n_} :> Inactive[Apply][Times, {n, term}]}, {1}]];
 
 measurementReduce[MeasurementProduct, {}] := (1);
 

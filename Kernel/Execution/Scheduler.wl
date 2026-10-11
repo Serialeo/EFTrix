@@ -57,9 +57,11 @@ executionInitializeWorker[kernel_, threads_] :=
    Temporary attributes of symbols actually present in the returned value;
    this is transport metadata, never a scientific field or a stored stage.
    Held symbols are inspected without evaluating any owned definitions.
-   Association keys require their own traversal. *)
+   Keys of atomic associations require their own traversal; an unevaluated
+   Association[...] is an ordinary held expression, already traversed. *)
 executionWorkerPacket[value_] := Module[{keys,symbols,temporary},
-  keys=Cases[HoldComplete[value],a_Association :> Keys[a],{0,Infinity},Heads->True];
+  keys=Cases[HoldComplete[value],a_Association /; AtomQ[Unevaluated[a]] :> Keys[a,HoldComplete],
+    {0,Infinity},Heads->True];
   symbols=DeleteDuplicates@Join[
     Cases[HoldComplete[value],s_Symbol :> HoldComplete[s],{0,Infinity},Heads->True],
     Cases[keys,s_Symbol :> HoldComplete[s],{0,Infinity},Heads->True]];

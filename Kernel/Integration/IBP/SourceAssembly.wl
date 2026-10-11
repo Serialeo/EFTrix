@@ -135,7 +135,8 @@ ClearAll[ibpMapKnownEvaluations];
    basis members already determined by these equations become new values. *)
 ibpMapKnownEvaluations[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPReductionResult"]),
     evaluations_List,requirements_Association] := Module[
-  {masters=reduction[[2,"Masters"]],known,index,eqs,vars,solution,values={},expr,conditions,definitions,identities,domain},
+  {masters=reduction[[2,"Masters"]],known,index,eqs,vars,solution,values={},expr,conditions,definitions,identities,domain,
+   dependencies},
   If[evaluations==={},Return[{}]];
   known=DeleteDuplicatesBy[evaluations,#[[2,"Integral"]]&];
   If[ContainsAll[reduction[[2,"Masters"]],ibpMasterEvaluationIntegral/@known],
@@ -150,11 +151,15 @@ ibpMapKnownEvaluations[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBP
   definitions=DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Definitions",{}]&/@known],First];
   identities=DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Identities",{}]&/@known],First];
   domain=And@@(#[[2,"ConvergenceDomain"]]&/@known);
+  dependencies=integralFunctionDependencies[Association[definitions]];
   Do[expr=(master/.Thread[reduction[[2,"Masters"]]->vars])/.First[solution];
     If[!FreeQ[expr,Alternatives@@vars] || !completedFamilyIntegralExpressionQ[expr],Continue[]];
     AppendTo[values,<|"EvaluationID"->{problem[[1]],master},"Evaluation"-><|
       "ProblemID"->problem[[1]],"Integral"->master,
-      "Expression"->expr,"Definitions"->definitions,"Identities"->identities,
+      "Expression"->expr,
+      Sequence@@With[{used=integralReferencedFunctions[expr,Association[definitions],dependencies]},
+        {"Definitions"->Select[definitions,KeyExistsQ[used,First[#]]&],
+          "Identities"->Select[identities,KeyExistsQ[used,First[#]]&]}],
       "KinematicConditions"->DeleteDuplicates@Join[requirements["KinematicConditions"],conditions],
       "ConvergenceDomain"->domain,"AnalyticContinuation"->
         "ExactLinearCombinationOfTheDeclaredAnalyticFamilies"|>|>],{master,masters}];values

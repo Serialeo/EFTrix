@@ -10,21 +10,37 @@
    momentum domains are equal or closed; a group is combined into one input. *)
 ClearAll[integralLinearCombine,integralKeyCoordinate,integralLinearKeys,integralLinearGroups,
   integralMergeData,integralLinearJoin,integralLinearRenameInput,integralLinearTopIntegrals,
-  integralExpandFunctions,integralReferencedFunctions];
+  integralExpandFunctions,integralFunctionIndex,integralFunctionReferences,integralFunctionDependencies,
+  integralReferencedFunctions];
 
 (* Master functions: an expression refers to f[arguments] for a function
    f -> Function[...] declared once (field Functions, the identities it
    satisfies in FunctionIdentities); a function may refer to others. Expanding substitutes
    them; the functions an expression refers to are those it reaches through
-   the definitions. *)
+   the definitions. The direct references of every definition can be built
+   once and passed to each closure of the same functions. *)
 integralExpandFunctions[expression_,functions_Association] :=
   If[functions===<||>,expression,expression//.Normal[functions]];
-integralReferencedFunctions[expression_,functions_Association] := Module[{reached={},next},
-  next=Select[Keys[functions],!FreeQ[expression,#]&];
+integralFunctionIndex[functions_Association] := With[{names=Keys[functions]},
+  <|"Symbols"->Association[(HoldComplete[#]->#)&/@Select[names,Head[#]===Symbol&]],
+    "Other"->Select[names,Head[#]=!=Symbol&]|>];
+integralFunctionReferences[expression_,functions_Association] :=
+  integralFunctionReferences[expression,functions,integralFunctionIndex[functions]];
+integralFunctionReferences[expression_,functions_Association,index_Association] := Join[
+  DeleteDuplicates@Lookup[index["Symbols"],
+    Cases[expression,s_Symbol:>HoldComplete[s],{0,Infinity},Heads->True],Nothing],
+  Select[index["Other"],!FreeQ[expression,#]&]];
+integralFunctionDependencies[functions_Association] := With[{index=integralFunctionIndex[functions]},
+  Association@KeyValueMap[#1->integralFunctionReferences[#2,functions,index]&,functions]];
+integralReferencedFunctions[expression_,functions_Association] :=
+  integralReferencedFunctions[expression,functions,integralFunctionDependencies[functions]];
+integralReferencedFunctions[expression_,functions_Association,dependencies_Association] := Module[
+  {reached=<||>,next},
+  next=integralFunctionReferences[expression,functions];
   While[next=!={},
-    reached=Union[reached,next];
-    next=Complement[Select[Keys[functions],!FreeQ[Values[KeyTake[functions,reached]],#]&],reached]];
-  KeyTake[functions,reached]];
+    Scan[(reached[#]=True)&,next];
+    next=Select[DeleteDuplicates[Flatten[dependencies[#]&/@next,1]],!KeyExistsQ[reached,#]&]];
+  KeyTake[functions,Sort[Keys[reached]]]];
 
 integralLinearTopIntegrals[expression_] := DeleteDuplicates@Flatten[
   Cases[If[Head[#]===Times,List@@#,{#}],_ScalarIntegral,{1}]&/@
@@ -78,12 +94,13 @@ integralLinearCombine[expression_,_List] := expression;
    with renamed binders and its integrand replaced by 1, the renamed
    assumptions, and the remaining momentum domain. Keys of different inputs
    rename to the same inert coordinates. *)
-integralLinearKeys[input_Association] := Module[{expression=input["Expression"],conditions,domain,context},
+integralLinearKeys[input_Association] := Module[{expression=input["Expression"],conditions,domain,context,free},
   conditions=input["Assumptions"];
   context=KeySort[input["AnalyticContext"]];
   domain=If[input["Integration"]["Variables"]==={} && input["Constraints"]==={},"Closed",
     KeySort@Join[KeyDrop[input,{"Expression","AnalyticDomain","Functions","FunctionIdentities"}],<|
       "Integration"->KeySort[input["Integration"]],"Assumptions"->analyticDomainCondition[conditions]|>]];
+  free=analyticExpressionScalarSymbols[expression];
   DeleteDuplicates@Map[Function[term,Module[{integrals,key,rules,declarations},
     integrals=Cases[If[Head[term]===Times,List@@term,{term}],_ScalarIntegral];
     If[Length[integrals]=!=1,Nothing,
@@ -92,7 +109,7 @@ integralLinearKeys[input_Association] := Module[{expression=input["Expression"],
       rules=Thread[First[integrals][[1]]->key[[1]]];
       declarations=integralRenameBound[KeyTake[input["Parameters"],First[integrals][[1]]]/.
           Association->Inactive[Association],rules]/.Inactive[Association]->Association;
-      rules=Select[rules,!MemberQ[analyticExpressionScalarSymbols[expression],First[#]]&];
+      rules=Select[rules,!MemberQ[free,First[#]]&];
       {domain,key,analyticDomainCondition[integralRenameBound[conditions,rules]],
         integralRenameBound[context,rules],KeySort[declarations]}]]],
     If[Head[expression]===Plus,List@@expression,{expression}]]
@@ -163,8 +180,9 @@ integralRepresentationData[inputs_List,declarations_Association] := Module[
   rules=(#->executionSymbol["s"])&/@invariants;
   renamed=Map[Function[input,Join[input,Map[integralRenameBound[#,rules]&,
     KeyTake[input,{"Expression","Assumptions","AnalyticContext","AnalyticDomain"}]]]],inputs];
-  rules=Select[rules,MemberQ[analyticExpressionScalarSymbols[
-    KeyTake[#,{"Expression","Assumptions","AnalyticContext","AnalyticDomain"}]&/@renamed],Last[#]]&];
+  free=analyticExpressionScalarSymbols[
+    KeyTake[#,{"Expression","Assumptions","AnalyticContext","AnalyticDomain"}]&/@renamed];
+  rules=Select[rules,MemberQ[free,Last[#]]&];
   invariants=First/@rules;
   definitions=Reverse/@rules;
   conditions=vectorIntegralScope[<|"Geometry"->geometry,"Parameters"->parameters|>,

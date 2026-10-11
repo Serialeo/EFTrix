@@ -5,11 +5,11 @@
    and a nonzero coefficient is integrated at its root; the variable along
    the orbits of a scaling is integrated next (ScaleIntegration.wl). Master
    functions with an integral or another function in their definition then
-   stay references. One variable left with one such reference is integrated
-   on the cells of its support by endpoint subtraction under the declared
-   ordered limits (EndpointSubtraction.wl), its truncation stated; another
-   class in which they depend on every remaining variable stays an
-   integral. Otherwise the other master functions are substituted,
+   stay references. Under declared ordered limits such a class is a sum of
+   Euler integrals (MasterEulerForms.wl, EulerIntegrals.wl), their
+   truncation stated; without, a class in which they depend on every
+   remaining variable stays an integral. Otherwise the other master
+   functions are substituted,
    each Piecewise on disjoint chambers as a sum over its pieces, and the
    terms are classed again by their support. The support gives cylindrical
    cells (Support.wl); in each cell a variable is integrated innermost when
@@ -19,9 +19,10 @@
    variable. Each form states the conditions under which its integral
    converges; the value is the meromorphic continuation from there. A cell in
    which no form accepts any remaining variable stays an integral over its
-   remaining variables, its support a Boole factor. *)
+   remaining variables, its support a Boole factor; under declared ordered
+   limits the class is then a sum of Euler integrals instead. *)
 ClearAll[outerOneDimensional,outerDiracDelta,outerIntegrateCell,outerTermClasses,outerElementaryFunctions,
-  outerIntegrateSupport,outerIntegrateLine,outerIntegrateClass,outerIntegrateScalar,
+  outerIntegrateSupport,outerIntegrateClass,outerIntegrateScalar,
   outerGammaOffset,outerGammaCanonical,outerIntegrateExpression,$outerOneDimensionalForms];
 $outerOneDimensionalForms={outerGeneratingIntegral,outerChamberMellin};
 
@@ -117,25 +118,9 @@ outerIntegrateSupport[inner_,validity_,variables_List,domains_Association,proper
   {Total[results[[All,1]]],Join@@results[[All,2]]}
 ];
 
-(* {value, conditions, truncation} of a one-dimensional integral of a term
-   linear in one reference, summed over the cells of the reference's
-   pieces, or None. *)
-outerIntegrateLine[f_,x_Symbol,domain_List,validity_,r_,functions_Association,identities_Association,facts_,limits_List] :=
- Catch[Module[{def=functions[Head[r]],pieces,cells,results},
-  If[!FreeQ[f/.r->1,(Boole|HeavisideTheta|Piecewise|DiracDelta)[a___]/;!FreeQ[{a},x]],Throw[None,outerIntegrateLine]];
-  pieces=If[Head[def[[2]]]===Piecewise,def[[2,1,All,2]],{True}];
-  cells=Flatten[Map[Function[c,With[{found=outerSupportCells[(c/.Thread[def[[1]]->List@@r]) && domain[[1]]<x<domain[[2]],{x},facts]},
-    If[found===None,Throw[None,outerIntegrateLine],found]]],pieces]];
-  results=Map[Function[cell,Module[{bounds=cell["Bounds"][x],line},
-      If[!FreeQ[bounds,Infinity] || !TrueQ[Simplify[validity,facts && bounds[[1]]<x<bounds[[2]]]],Throw[None,outerIntegrateLine]];
-      line=outerLineIntegral[f,x,bounds,r,functions,identities,facts,limits];
-      If[line===None,Throw[None,outerIntegrateLine]];
-      {line["Exact"]+line["Remainder"],line["Conditions"],line["Truncation"]}]],cells];
-  {Total[results[[All,1]]],Join@@results[[All,2]],DeleteDuplicates[Join@@results[[All,3]]]}],outerIntegrateLine];
-
 outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties_,facts_,
     functions_Association,identities_Association,limits_List] := Module[
-  {variables=variables0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,line,parts},
+  {variables=variables0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts},
   While[True,
     delta=None;
     Do[delta=outerDiracDelta[inner,v,domains[v],facts];If[delta=!=None,Break[]],{v,variables}];
@@ -149,19 +134,27 @@ outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties
   If[variables==={},Return[{If[TrueQ[Simplify[validity,facts]],inner,ConditionalExpression[inner,validity]],conditions,{}}]];
   remaining=KeyDrop[functions,Select[Keys[functions],FreeQ[functions[#][[2]],ScalarIntegral|Inactive|Alternatives@@Keys[functions]]&]];
   references=DeleteDuplicates@Cases[inner,g_Symbol[___]/;KeyExistsQ[remaining,g],{0,Infinity}];
-  If[Length[variables]===1 && Length[references]===1 && limits=!={},
-    line=outerIntegrateLine[inner,First[variables],domains[First[variables]],validity,First[references],
-      functions,identities,facts && And@@conditions,limits];
-    If[line=!=None,Return[{line[[1]],Join[conditions,line[[2]]],line[[3]]}]]];
-  If[AllTrue[variables,!FreeQ[references,#]&],
-    Return[{ScalarIntegral[variables,Lookup[domains,variables],ConditionalExpression[inner,validity],properties],conditions,{}}]];
+  (* Euler integrals through the declared ordered limits; the inequations
+     and real domains of the validity exclude sets of measure zero *)
+  euler[g_] := If[limits==={} || !TrueQ[Simplify[validity/.{_Unequal->True,Element[_,Reals]->True},facts && And@@conditions &&
+      And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables)]],None,
+    outerEulerIntegral[g,variables,domains,facts && And@@conditions,functions,identities,limits]];
+  If[references=!={},
+    value=euler[inner];
+    If[value=!=None,Return[{value,conditions,{eulerTruncation}}]];
+    If[AllTrue[variables,!FreeQ[references,#]&],
+      Return[{ScalarIntegral[variables,Lookup[domains,variables],ConditionalExpression[inner,validity],properties],conditions,{}}]]];
+  original=inner;
   inner=Expand[outerElementaryFunctions[inner,functions],_Boole];
   parts=KeyValueMap[(Times@@#1) Total[#2/.Thread[#1->1]]&,
     GroupBy[If[Head[inner]===Plus,List@@inner,{inner}],Sort@DeleteDuplicates@Cases[#,_Boole,{0,Infinity}]&]];
   (* the convergence conditions of the scale integral hold for the
      integrations that follow *)
   parts=outerIntegrateSupport[#,validity,variables,domains,properties,facts && And@@conditions]&/@parts;
-  {Total[parts[[All,1]]],Join[conditions,Join@@parts[[All,2]]],{}}
+  value=Total[parts[[All,1]]];
+  (* a class with references has had its Euler integrals tried above *)
+  If[references==={} && !FreeQ[value,ScalarIntegral],With[{e=euler[original]},If[e=!=None,Return[{e,conditions,{eulerTruncation}}]]]];
+  {value,Join[conditions,Join@@parts[[All,2]]],{}}
 ];
 
 outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,properties_],facts_,

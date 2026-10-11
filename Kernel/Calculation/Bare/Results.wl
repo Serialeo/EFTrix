@@ -240,7 +240,7 @@ bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
    in place of the tree. *)
 ClearAll[bareIntegrateOuterRound,bareOrderedExpansionResult];
 bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_Association,run_Association] := Module[
-  {completed,done,recorded,waitingQ,pending,held,inputs,executed,failed},
+  {completed,done,recorded,waitingQ,pending,held,dependencies,inputs,executed,failed},
   (* Completed groups are recorded again in this invocation's round. *)
   completed=Lookup[Lookup[data,"OuterProgress",<||>],"Completed",{}];
   done=integralSourceIDs[Lookup[completed,"Replaces",{}]];
@@ -252,8 +252,9 @@ bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_As
   held=Select[data["Outcomes"],!waitingQ[#] && !SubsetQ[done,Lookup[#[[2,"Sources"]],"ID"]]&];
   (* An item integrates its group with the master functions it refers to,
      their identities and the declared ordered limits. *)
+  dependencies=integralFunctionDependencies[Lookup[data,"Functions",<||>]];
   inputs=<|"Input"-><|"OuterIntegral"->With[{functions=integralReferencedFunctions[#[[2,"Integral"]]["Expression"],
-        Lookup[data,"Functions",<||>]]},Join[#[[2,"Integral"]],<|"Functions"->functions,
+        Lookup[data,"Functions",<||>],dependencies]},Join[#[[2,"Integral"]],<|"Functions"->functions,
         "FunctionIdentities"->KeyTake[Lookup[data,"FunctionIdentities",<||>],Keys[functions]],
         "OrderedLimits"->Lookup[data["Request"],"OrderedLimits",{}]|>]],
       "AnalyticContext"->#[[2,"AnalyticContext"]]|>,
@@ -279,7 +280,8 @@ bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expr
     "BranchConventions"->Join[data["BranchConventions"],<|
       "OuterIntegrals"->"The value of each integrated outer integral group is the meromorphic continuation from the ConvergenceDomain stated in the BranchConventions of its AnalyticContext.",
       "OrderedLimits"->"The steps of Request.OrderedLimits act in order. Laurent: the series in its coordinate about its point up to its order, all other parameters fixed. PrincipalParts: the principal parts at the poles in the parameter that coincide with its point when every later Laurent coordinate is at its point. Limit: the parameter at its point in the remainder of its principal parts."|>]|>];
-  expression=integralExpandFunctions[expression,functions];
-  Append[result,"OrderedExpansion"->If[FreeQ[expression,_ScalarIntegral],
-    orderedLimitExpansion[expression,data["Request"]["OrderedLimits"]],None]]
+  (* An integral left in the expression or in a function it reaches leaves the
+     value incomplete; only a complete value is expanded. *)
+  Append[result,"OrderedExpansion"->If[FreeQ[{expression,Values[functions]},_ScalarIntegral],
+    orderedLimitExpansion[integralExpandFunctions[expression,functions],data["Request"]["OrderedLimits"]],None]]
 ];

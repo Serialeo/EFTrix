@@ -1,6 +1,7 @@
 (* Multiple polylogarithms of one variable,
      G(0^n; x) = Log[x]^n/n!,  G(a, w; x) = Integrate[G(w; t)/(t - a), {t, 0, x}],
-   written mplG[w, x], with letters free of x. Products are shuffles. The
+   written mplG[w, x], with letters free of x; a letter on the path is
+   a - I 0 (the path passes above it). Products are shuffles. The
    primitive from 0 of a rational function of x whose denominator factors
    into linear factors, times an MPL of x, is again such a combination;
    every boundary value is the finite part of the asymptotic expansion at
@@ -9,31 +10,52 @@
    finite parts of its primitive. Values at 1 with letters depending on
    another variable y become MPLs of y by the total differential
      dG(a_1..a_n; a_0) = Sum[G(.. a_i omitted ..)(dlog(a_(i-1) - a_i) - dlog(a_(i+1) - a_i))],
-   a_0 = 1, a_(n+1) = 0, integrated from a base point 0 or 1 of y at which
-   no letter tends to 0 or the first letter to 1 (a letter tending to
-   infinity removes its word); otherwise None. Values with letters 0 and 1
+   a_0 = 1, a_(n+1) = 0, integrated from y = 0 with the regularized limit
+   there as the constant (mplRegularLimit). Values with letters 0 and 1
    are multiple zeta values
      zeta(s1,..,sk) = Sum[1/(n1^s1 .. nk^sk), n1 > .. > nk > 0],
    G(0^(s1-1) 1 .. 0^(sk-1) 1; 1) = (-1)^k zeta(s1,..,sk),
    reduced to products of single zeta values by the finite double shuffle
    and Hoffman relations, which give them all up to weight 7. *)
-ClearAll[mplShuffle,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
-  mplRegularValue,mplPrimitive,mplIntegrate01,mplLinearFactors,mplFibrate,mplFibrateWord,mplConstant,
-  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce];
+ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
+  mplPrimitive,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
+  mplFibrationCached,$mplFibrationCache];
+$mplIntegrals=None;
 
 mplG[{},_] := 1;
 
-mplShuffle[{},v_List] := {v};
-mplShuffle[u_List,{}] := {u};
-mplShuffle[u_List,v_List] := mplShuffle[u,v] = Join[Prepend[#,First[u]]&/@mplShuffle[Rest[u],v],
-  Prepend[#,First[v]]&/@mplShuffle[u,Rest[v]]];
+(* The shuffles depend only on the lengths: they are computed once on
+   positions and filled with the letters, so no letter enters a cache. *)
+mplShuffle[u_List,v_List] := With[{letters=Join[u,v]},
+  Map[letters[[#]]&,mplShufflePositions[Length[u],Length[v]]]];
+mplShufflePositions[m_Integer,n_Integer] := mplShufflePositions[m,n] =
+  mplShuffleWords[Range[m],m+Range[n]];
+mplShuffleWords[{},v_List] := {v};
+mplShuffleWords[u_List,{}] := {u};
+mplShuffleWords[u_List,v_List] := mplShuffleWords[u,v] = Join[Prepend[#,First[u]]&/@mplShuffleWords[Rest[u],v],
+  Prepend[#,First[v]]&/@mplShuffleWords[u,Rest[v]]];
 
-(* Products of MPLs of x become sums of single MPLs; the logarithm of a
-   linear function c + d x of x is Log[c] + G(-c/d; x), c the positive value
-   at 0. *)
-mplNormal[e_,x_Symbol] := Module[{f=Expand[e/.Log[p_]/;!FreeQ[p,x] && PolynomialQ[p,x] && Exponent[p,x]===1:>
-    With[{c=p/.x->0,d=Coefficient[p,x]},If[c===0,Log[d]+mplG[{0},x],Log[c]+mplG[{-c/d},x]]]]},
-  f=Expand[f/.Power[mplG[u_,x],n_Integer/;n>1]:>Total[mplG[#,x]&/@Nest[Join@@(mplShuffle[u,#]&/@#)&,{u},n-1]]];
+(* The logarithm of a positive rational function of x, the sum of the
+   logarithms of the absolute values of its factors; a linear factor c + d x
+   without zero in (0, 1) gives Log[Abs[c]] + G(-c/d; x), or Log[Abs[d]] +
+   G(0; x) when c = 0. A factor of higher degree stays. *)
+mplLog[p_,x_Symbol] := With[{r=Together[p]},
+  Total[Map[Function[pe,With[{f=pe[[1]],m=pe[[2]]},m Which[
+      FreeQ[f,x] || Exponent[f,x]>1,Log[Abs[f]],
+      (f/.x->0)===0,Log[Abs[Coefficient[f,x]]]+mplG[{0},x],
+      True,Log[Abs[f/.x->0]]+mplG[{-(f/.x->0)/Coefficient[f,x]},x]]]],
+    Join[FactorList[Numerator[r]],{#[[1]],-#[[2]]}&/@FactorList[Denominator[r]]]]]];
+
+(* The n-th shuffle power of a word as word -> multiplicity, equal words
+   merged after every factor. *)
+mplShufflePower[u_List,n_Integer] := Nest[Function[counts,
+  Merge[KeyValueMap[Function[{w,m},m Counts[mplShuffle[w,u]]],counts],Total]],<|u->1|>,n-1];
+
+(* Products of MPLs of x become sums of single MPLs; logarithms of positive
+   functions of x, or of absolute values, become MPLs of x (mplLog). *)
+mplNormal[e_,x_Symbol] := Module[{f=Expand[e/.Log[p_]/;!FreeQ[p,x]:>mplLog[p/.Abs[a_]:>a,x]]},
+  f=Expand[f/.Power[mplG[u_,x],n_Integer/;n>1]:>Total[KeyValueMap[#2 mplG[#1,x]&,mplShufflePower[u,n]]]];
   FixedPoint[Expand[#/.mplG[u_,x] mplG[v_,x]:>Total[mplG[#,x]&/@mplShuffle[u,v]]]&,f]];
 
 (* Expansion of G(w; t) at t -> 0 to order t^n as a polynomial in t = mplT
@@ -100,15 +122,17 @@ mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
 
 (* The primitive from 0 of a combination of rational functions of x, whose
    denominators factor into linear factors, times MPLs of x: the simple
-   poles give MPLs of one more letter; the rest is integrated by parts. *)
+   poles give MPLs of one more letter; the rest is integrated by parts.
+   Throw[$Failed] for another dependence on x. *)
 mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
   groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Total[#]/.mplG[_,x]->1&];
   Expand@Total@KeyValueMap[Function[{words,r},Module[{w=If[words==={},{},First[words]],parts,simple,rest,restPrimitive},
     parts=With[{a=Apart[Together[r],x]},If[Head[a]===Plus,List@@a,{a}]];
-    simple=Select[parts,PolynomialQ[Denominator[#],x] && Exponent[Denominator[#],x]===1 && FreeQ[Numerator[#],x]&];
+    If[!AllTrue[parts,PolynomialQ[Numerator[#],x] && PolynomialQ[Denominator[#],x]&],Throw[$Failed,mplPrimitive]];
+    simple=Select[parts,Exponent[Denominator[#],x]===1 && FreeQ[Numerator[#],x]&];
     rest=Total[Complement[parts,simple]];
     restPrimitive=If[rest===0,0,Integrate[rest,x]];
-    If[!FreeQ[restPrimitive,(Log|ArcTan|RootSum)[a___]/;!FreeQ[{a},x]],Throw[$Failed,mplPrimitive]];
+    If[!FreeQ[restPrimitive,Integrate|(Log|ArcTan|RootSum)[a___]/;!FreeQ[{a},x]],Throw[$Failed,mplPrimitive]];
     Total[Map[Function[term,With[{den=Factor[Denominator[term]]},With[{root=x/.First@Solve[den==0,x]},
       Together[term (x-root)] mplG[Prepend[w,root],x]]]],simple]]+
     If[restPrimitive===0,0,
@@ -117,15 +141,29 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
           mplPrimitive[restPrimitive/(x-First[w]) mplG[Rest[w],x],x]]]]],groups]
 ];
 
-(* Integral over (0, 1) of a convergent combination. *)
-mplIntegrate01[e_,x_Symbol] := With[{p=Catch[mplPrimitive[e,x],mplPrimitive]},
-  If[p===$Failed,$Failed,Expand[mplFinite1[p,x]-mplFinite0[p,x]]]];
+(* Integral over (0, 1) of a convergent combination, by linearity the sum
+   over its terms c s(x), c free of x: each distinct s is integrated once,
+   as the finite parts of its primitive at the ends, and the finite parts
+   of the terms add up to the integral of their sum. Where $mplIntegrals is
+   an association, the integrals of s are shared by all calls, keyed with
+   x -> mplX. $Failed when a primitive is not of this form. *)
+mplIntegrate01[e_,x_Symbol] := Catch[Module[{f=mplNormal[e,x],factors,shapes},
+  factors[t_] := If[Head[t]===Times,List@@t,{t}];
+  shapes=GroupBy[If[Head[f]===Plus,List@@f,{f}],
+    (Times@@Select[factors[#],!FreeQ[#,x]&]&)->(Times@@Select[factors[#],FreeQ[#,x]&]&),Total];
+  Expand[Total[KeyValueMap[#2 mplShapeIntegral[#1,x]&,shapes]]]],mplIntegrate01];
+mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
+  If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
+mplShapeValue[s_,x_Symbol] := With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},
+  If[p===$Failed,Throw[$Failed,mplIntegrate01],Expand[mplFinite1[p,x]-mplFinite0[p,x]]]];
 
-(* A value at 1 with letters 0 and 1 as multiple zeta values; any other
-   value stays mplG[w, 1]. *)
+(* A value at 1 with letters 0 and 1 as multiple zeta values, one real
+   letter as a logarithm; any other value stays mplG[w, 1]. *)
 mplComposition[w_List] := Length/@Split[w,#1===0&];
 mplCompositionWord[s_List] := Flatten[Append[ConstantArray[0,#-1],1]&/@s];
 mplConstant[w_List] := Which[
+  (* G(a; 1) = Log[1 - 1/a], at a - I 0 on the path *)
+  MatchQ[w,{a_/;NumericQ[a] && Im[a]==0 && a=!=0 && a=!=1}],Log[Abs[1-1/First[w]]]-If[0<First[w]<1,I Pi,0],
   !SubsetQ[{0,1},w],mplG[w,1],
   (* trailing zeros: H(u)H(0) = sum of shuffles, H(0; 1) = 0 *)
   Last[w]===0,With[{m=Length[w]-Length[w/.{a___,1,0..}:>{a,1}],others=DeleteCases[mplShuffle[Most[w],{0}],w]},
@@ -138,7 +176,7 @@ mplStuffle[s_List,t_List] := mplStuffle[s,t] = Join[Prepend[#,First[s]]&/@mplStu
   Prepend[#,First[t]]&/@mplStuffle[s,Rest[t]],Prepend[#,First[s]+First[t]]&/@mplStuffle[Rest[s],Rest[t]]];
 mplHoffman[s_List] := Total[Table[mplZ[ReplacePart[s,i->s[[i]]+1]],{i,Length[s]}]]-
   Total[Flatten[Table[mplZ[Join[Take[s,i-1],{s[[i]]-j,j+1},Drop[s,i]]],{i,Length[s]},{j,0,s[[i]]-2}]]];
-mplMZVTable[n_Integer] := mplMZVTable[n] = Module[{admissible,unknowns,relations,solution,lower,lowerReduce},
+mplMZVTable[n_Integer] := mplMZVTable[n] = Module[{admissible,unknowns,relations,solution,lowerReduce},
   admissible[k_] := Select[Join@@Permutations/@IntegerPartitions[k],First[#]>=2&];
   unknowns=mplZ/@Select[admissible[n],Length[#]>=2&];
   lowerReduce[e_] := e/.mplZ[s_]:>mplMZVReduce[s];
@@ -165,30 +203,104 @@ mplLinearFactors[d_,y_Symbol] := Module[{p=Together[d],factors},
   {#[[2]],Together[-(#[[1]]/.y->0)/Coefficient[#[[1]],y]]}&/@factors
 ];
 
-(* G(w(y); 1) as MPLs of y with letters free of y, from a base point 0 or 1
-   of y; Throw[None] when neither base point is regular. *)
-mplFibrateWord[w_List,y_Symbol] := mplFibrateWord[w,y] = Module[{n=Length[w],limit,base,start,terms,integrate},
-  If[FreeQ[w,y],Return[mplValue1[w]]];
-  limit[a_,y0_] := Module[{s=Series[a,{y,y0,0}]},
-    Which[FreeQ[a,y],a,Head[s]=!=SeriesData,s,s[[4]]<0,Infinity,s[[4]]>0,0,True,SeriesCoefficient[s,0]]];
-  base=SelectFirst[{0,1},Function[y0,Module[{l=limit[#,y0]&/@w},
-    AllTrue[Range[n],Function[i,l[[i]]===Infinity || FreeQ[w[[i]],y] ||
-      (l[[i]]=!=0 && (i>1 || Together[l[[i]]-1]=!=0))]]]],None];
-  If[base===None,Throw[None,mplFibrateWord]];
-  start=With[{l=limit[#,base]&/@w},If[MemberQ[l,Infinity],0,mplValue1[l]]];
+(* The leading term {c, k} of a(y) ~ c y^k at y -> 0. *)
+mplLeading[a_,y_Symbol] := Module[{s},
+  If[FreeQ[a,y],Return[{a,0}]];
+  Do[s=Series[a,{y,0,n}];If[Head[s]=!=SeriesData,Return[{s,0},Module]];If[s[[3]]=!={},Break[]],{n,0,12}];
+  If[Head[s]=!=SeriesData || s[[3]]==={},Throw[None,mplFibrateWord]];
+  {s[[3,1]],s[[4]]/s[[6]]}
+];
+
+(* The regularized limit at y -> 0 of G(w(y); 1): its expansion in Log[y]
+   taken at Log[y] -> 0, a multiplicative operation. A word with a letter
+   tending to infinity tends to 0. Trailing zeros and a trailing block of
+   letters tending to 0 after a regular letter are moved out by the shuffle
+   with them. A word whose letters all tend to 0 is rescaled
+   (mplRegularLarge). A leading block of letters tending to 1 is moved out
+   by the shuffle with it; a word whose letters all tend to 1 is reflected,
+   G(a_1..a_n; 1) = (-1)^n G(1 - a_n..1 - a_1; 1), which takes a - I 0 to
+   1 - a + I 0, and for real letters a word at + I 0 is the complex
+   conjugate of the word at - I 0 (mplConjugate). Otherwise the word
+   converges and is continuous in its letters there. *)
+mplRegularLimit[{},_Symbol] := 1;
+mplRegularLimit[w_List,y_Symbol] := mplFibrationCached[{"RegularLimit",w,y},Module[{n=Length[w],lead,small,block},
+  lead=mplLeading[#,y]&/@w;
+  small=MapThread[#1===0 || #2[[2]]>0&,{w,lead}];
+  block=LengthWhile[Reverse[small],TrueQ];
+  Which[
+    AnyTrue[lead,#[[2]]<0&],0,
+    Last[w]===0,mplRegularShuffle[Most[w],{0},w,0,y],
+    0<block<n,mplRegularShuffle[Take[w,n-block],Take[w,-block],w,mplRegularLimit[Take[w,-block],y],y],
+    block===n,mplRegularLarge[w,lead,y],
+    Together[lead[[1,1]]-1]===0 && lead[[1,2]]===0,
+      With[{m=LengthWhile[lead,Together[#[[1]]-1]===0 && #[[2]]===0&]},
+        If[m===n,(-1)^n mplConjugate[mplRegularLimit[Reverse[Together[1-#]&/@w],y]],
+          mplRegularShuffle[Take[w,m],Drop[w,m],w,mplRegularLimit[Drop[w,m],y],y]]],
+    True,mplValue1[If[#[[2]]>0,0,#[[1]]]&/@lead]]
+]];
+
+(* The complex conjugate of a value with real letters: a word at - I 0
+   conjugates to the word at + I 0, its reflection. *)
+mplConjugate[e_] := e/.{Complex[a_,b_]:>Complex[a,-b],
+  mplG[u_List,1]:>(-1)^Length[u] mplValue1[Reverse[Together[1-#]&/@u]]};
+
+(* G(u) G(v) is the sum of their shuffles; w with its multiplicity. *)
+mplRegularShuffle[u_List,v_List,w_List,value_,y_Symbol] := With[{shuffles=mplShuffle[u,v]},
+  (mplRegularLimit[u,y] value-Total[mplRegularLimit[#,y]&/@DeleteCases[shuffles,w]])/Count[shuffles,w]];
+
+(* A word whose letters all tend to 0, none identically 0 at its end, the
+   largest as b y^K: G(w; 1) = G(w/y^K; Z), Z = y^-K, split at c, half the
+   least positive b (1 when there is none or a b is not a number), so that
+   no letter lies at c: on (0, c) the word w/(c y^K) at 1, on (c, Z) under
+   u = c/tau (the path reversed) the form dlog(u - a) is
+   dlog(tau - c/a) - dlog(tau) for a letter of the largest order and
+   -dlog(tau) for a smaller one, with the limit Z -> oo as the value at
+   tau -> 0: the lower limit c y^K leaves Log[c] for its logarithm, so a
+   word W in tau is Sum[R(W without its last k letters 0) (-Log[c])^k/k!]
+   over its trailing zeros, R the value from 0. A letter b - I 0 there is
+   c/b + I 0 in tau, so R is taken by the reflection, which turns a + I 0
+   into 1 - a - I 0 and holds for letters off the path. *)
+mplRegularLarge[w_List,lead_List,y_Symbol] := Module[{n=Length[w],rate,largest,c,a,eta,tau},
+  rate=Min[Cases[MapThread[If[#1===0,Nothing,#2[[2]]]&,{w,lead}],_?NumericQ]];
+  largest=MapThread[#1=!=0 && #2[[2]]===rate&,{w,lead}];
+  c=With[{b=Pick[lead[[All,1]],largest]},If[AllTrue[b,NumericQ[#] && Im[#]==0&] && AnyTrue[b,Positive],Min[Select[b,Positive]]/2,1]];
+  a=Together[#/(c y^rate)]&/@w;
+  (* the forms on (c, Z) in tau, as {sign, letter} sums *)
+  eta=MapThread[If[#2,{{1,c/#1[[1]]},{-1,0}},{{-1,0}}]&,{lead,largest}];
+  tau[word_] := Sum[(-1)^(Length[word]-k) mplValue1[Reverse[Together[1-#]&/@Drop[word,-k]]] If[k===0,1,(-Log[c])^k/k!],
+    {k,0,LengthWhile[Reverse[word],#===0&]}];
+  (* the path (c, Z) runs backwards in tau *)
+  Sum[(-1)^j Total[Map[Function[choice,Times@@choice[[All,1]] tau[choice[[All,2]]]],
+      Tuples[Reverse[Take[eta,j]]]]]*
+    mplRegularLimit[Drop[a,j],y],{j,0,n}]
+];
+
+(* G(w(y); 1) as MPLs of y with letters free of y, from the base point 0 by
+   the total differential and the regularized limit there; Throw[None] when
+   a letter difference has a factor not linear in y. *)
+mplFibrateWord[w_List,y_Symbol] := mplFibrationCached[{"Word",w,y},Module[{n=Length[w],start,terms},
+  If[FreeQ[w,y],Return[mplValue1[w],Module]];
+  start=mplRegularLimit[w,y];
   (* {multiplicity, root, lower word}: +dlog(a_(i-1) - a_i) - dlog(a_(i+1) - a_i) *)
   terms=Flatten[Table[With[{d=If[side===-1,If[i===1,1,w[[i-1]]]-w[[i]],If[i===n,0,w[[i+1]]]-w[[i]]]},
       If[Together[d]===0 || FreeQ[d,y],Nothing,
         With[{factors=mplLinearFactors[d,y]},
           If[factors===None,Throw[None,mplFibrateWord]];
           {-side #[[1]],#[[2]],Delete[w,i]}&/@factors]]],{i,n},{side,{-1,1}}],2];
-  (* Integrate[G(u; t)/(t - r), {t, base, y}] *)
-  integrate[r_,u_List] := mplG[Prepend[u,r],y]-If[base===1,mplValue1[Prepend[u,r]],0];
+  (* Integrate[G(u; t)/(t - r), {t, 0, y}] = G(r, u; y) *)
   Expand[start+Total[Map[Function[term,With[{lower=mplNormal[mplFibrateWord[term[[3]],y],y]},
     term[[1]] Total[Map[Function[part,With[{u=Cases[{part},mplG[v_,y]:>v,{0,Infinity}]},
-      (part/.mplG[_,y]->1) integrate[term[[2]],If[u==={},{},First[u]]]]],
+      (part/.mplG[_,y]->1) mplG[Prepend[If[u==={},{},First[u]],term[[2]]],y]]],
       If[Head[lower]===Plus,List@@lower,{lower}]]]]],terms]]]
-];
+]];
+
+(* Values of words in the variable of one fibration are shared within that
+   fibration only; the variable is local to it, so nothing is kept after. *)
+SetAttributes[mplFibrationCached,HoldRest];
+mplFibrationCached[key_,value_] := If[!AssociationQ[$mplFibrationCache],value,
+  If[KeyExistsQ[$mplFibrationCache,key],$mplFibrationCache[key],
+    With[{result=value},AssociateTo[$mplFibrationCache,key->result];result]]];
 
 (* Every value at 1 whose letters depend on y as MPLs of y, or None. *)
-mplFibrate[e_,y_Symbol] := Catch[e/.mplG[w_,1]/;!FreeQ[w,y]:>mplFibrateWord[w,y],mplFibrateWord];
+mplFibrate[e_,y_Symbol] := Block[{$mplFibrationCache=<||>},
+  Catch[e/.mplG[w_,1]/;!FreeQ[w,y]:>mplFibrateWord[w,y],mplFibrateWord]];

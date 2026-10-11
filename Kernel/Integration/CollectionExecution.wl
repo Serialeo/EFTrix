@@ -24,7 +24,7 @@ ClearAll[integralExecutionState,integralExecutionSourcePackets,integralExecution
   integralExecutionNoteFailure,integralSourceIDs,integralExecutionAddEntry,integralExecutionPartialQ,
   integralExecutionPendingIndices,integralItemForm,
   integralItemKey,integralItemCanonicalResult,integralItemRestoreResult,
-  integralExecutionItemPackets,integralExecutionItemsReturned,integralExecutionReadyMembers,$integralItemRecorder];
+  integralExecutionItemPackets,integralExecutionItemsReturned,integralExecutionReadyMembers,integralExecutionMemberItems,$integralItemRecorder];
 SetAttributes[{integralExecutionSourcePackets,integralExecutionSealSources,
   integralExecutionRegister,integralExecutionAccept,integralExecutionPlan,integralExecutionCollect,
   integralExecutionComplete,integralExecutionAcceptCollection,
@@ -209,13 +209,18 @@ integralExecutionAssemblePackets[state_,id_Integer,members_List] := Module[{grou
 
 (* A terminal collection with declared dependencies can assemble a member as
    soon as its own items have returned, while unrelated items keep running. *)
-integralExecutionReadyMembers[group_Association] := Module[{dependencies,pending},
-  dependencies=$integralReductionModules[group["Method"]]["Collection"]["ItemMembers"][group["Context"]];
+integralExecutionReadyMembers[group_Association] := Module[{pending,items},
   pending=Complement[Range[Length[group["Works"]]],Lookup[group,"Completed",{}],
     Flatten[Values[group["AssemblyMembers"]]]];
-  Select[pending,Function[member,ContainsAll[Keys[group["Results"]],
-    Select[Range[Length[dependencies]],MemberQ[dependencies[[#]],member]&]]]]
+  items=Lookup[group,"MemberItems",integralExecutionMemberItems[group]];
+  Select[pending,Function[member,AllTrue[Lookup[items,member,{}],KeyExistsQ[group["Results"],#]&]]]
 ];
+
+(* The items each member needs, the inverse of ItemMembers; the context of
+   a terminal collection does not change. *)
+integralExecutionMemberItems[group_Association] := With[
+  {dependencies=$integralReductionModules[group["Method"]]["Collection"]["ItemMembers"][group["Context"]]},
+  GroupBy[Flatten[MapIndexed[Function[{members,item},{#,First[item]}&/@members],dependencies],1],First->Last]];
 
 (* Incremental operations append only newly ready mathematical items. A
    source is assembled as soon as the operation reports its dependencies
@@ -281,6 +286,9 @@ integralExecutionItemsReturned[state_,id_Integer] := Module[{group=state[["Activ
     Return[If[FailureQ[ready] && TrueQ[state["Isolate"]] && !integralExecutionRecordFailureQ[ready],
       integralExecutionFailCollection[state,id,ready],ready]]];
   If[integralExecutionPartialQ[group],
+    If[!KeyExistsQ[group,"MemberItems"],
+      group=Append[group,"MemberItems"->integralExecutionMemberItems[group]];
+      AssociateTo[state[["ActiveCollections"]],id->group]];
     ready=integralExecutionAssemblePackets[state,id,integralExecutionReadyMembers[group]];
     If[FailureQ[ready],Return[If[TrueQ[state["Isolate"]] && !integralExecutionRecordFailureQ[ready],
       integralExecutionFailCollection[state,id,ready],ready]]];

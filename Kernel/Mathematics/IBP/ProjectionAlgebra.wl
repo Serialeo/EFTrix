@@ -217,17 +217,22 @@ ibpProjectionIndependentLoopBlockData[
 ibpProjectionFactorIndependentLoopBlocks[
   problems_List,
   components_List
-] := Module[{factorizations, rules, transformed},
+] := Module[{factorizations, rules, split, transformed},
   factorizations = ibpProjectionIndependentLoopBlockData /@ problems;
   rules = Flatten[Lookup[factorizations, "Rules", {}], 1];
-  transformed = If[rules === {},
-    components,
-    Map[
+  split = Association[Thread[First /@ rules -> True]];
+  (* Only a combination containing a split integral changes; products of
+     block integrals are distributed over the integrals alone, so scalar
+     coefficients keep their form. *)
+  transformed = Map[
+    If[NoneTrue[Cases[#["IntegralCombination"], Inactive[Integrate][_?(RecordQ["FamilyIntegral"])], {0, Infinity}],
+        KeyExistsQ[split, #] &],
+      #,
       Join[#, <|
-        "IntegralCombination" -> Expand[#["IntegralCombination"] /. rules]
-      |>] &,
-      components
-    ]
+        "IntegralCombination" -> Expand[#["IntegralCombination"] /. rules,
+          Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]]
+      |>]] &,
+    components
   ];
   <|
     "Problems" -> Flatten[Lookup[factorizations, "Problems", {}], 1],

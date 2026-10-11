@@ -19,8 +19,9 @@ ClearAll[
   ibpFamilyMapPowers,
   ibpFamilyMapIntegrals,
   ibpFamilyDirectionMap,
-  ibpIntegralCanonicalForm,
-  ibpIntegralCanonicalCandidate
+  ibpIntegralCanonicalForms,
+  ibpIntegralCanonicalCandidate,
+  ibpUnimodularSignMatrices
 ];
 
 ibpFamilyCanonicalString[value_] := ToString[FullForm[Unevaluated[value]], InputForm];
@@ -288,24 +289,26 @@ ibpFamilyInverseMomentumRules[rules_List] := Map[
   Function[rule,With[{symbol=ibpFamilySignedMomentumSymbol[Last[rule]]},
     symbol -> If[SameQ[symbol,Last[rule]],First[rule],-First[rule]]]],rules];
 
-(* Canonical form of ONE integral of a family: its active propagators with
-   effective powers, cut flags, prescriptions and cut energy momenta, the
-   scalar products of the externals they use, and the domain conditions on
-   their symbols. Loop momenta are rewritten in a unimodular basis of cut
-   energy momenta (all unimodular sign/permutation bases without cuts), and
-   every other non-System symbol is renamed in order of appearance. Equal
-   keys therefore define the same integral under the bijection of the
+(* Canonical forms of integrals of one family: each integral's active
+   propagators with effective powers, cut flags, prescriptions and cut
+   energy momenta, the scalar products of the externals they use, and the
+   domain conditions on their symbols. Loop momenta are rewritten in a
+   unimodular basis of cut energy momenta (all unimodular sign/permutation
+   bases without cuts), and every other non-System symbol is renamed in
+   order of appearance; each integral takes the least key over the bases.
+   Equal keys therefore define the same integral under the bijection of the
    returned symbol lists. Pure inequalities only exclude measure-zero points
    and do not enter the key. A tie in the sorting order can only leave two
-   equal integrals apart, never identify different ones. *)
-ibpIntegralCanonicalCandidate[records_List,dimension_,rules_List,scalars_List,conditions_List,directions_List] := Module[
-  {mapped,placeholder,symbols,renamed,local,rename,products,domain,key},
+   equal integrals apart, never identify different ones. The bases of the
+   integrals' cut energy momenta and the family's propagators and cut
+   energy momenta in each basis are formed once for all of them. *)
+ibpIntegralCanonicalCandidate[records_List,dimension_,scalars_List,conditions_List,directions_List] := Module[
+  {mapped=records,placeholder,symbols,renamed,local,rename,products,domain,key},
   local=Function[expression,DeleteDuplicates@Cases[expression,
     s_Symbol/;Context[s]=!="System`",{0,Infinity},Heads->False]];
   placeholder=Function[expression,expression/.
     s_Symbol/;Context[s]=!="System`" && s=!=ibpCanonicalLoopMomentum:>ibpCanonicalSymbol];
   rename=Function[expression,expression/.Thread[symbols->(ibpCanonicalSymbol/@Range[Length[symbols]])]];
-  mapped=Map[Function[record,MapAt[Expand[#/.rules]&,record,{{1},{5}}]],records];
   mapped=SortBy[mapped,ToString[placeholder[#],InputForm]&];
   symbols=local[{dimension,mapped,directions}];
   products=Select[scalars,SubsetQ[symbols,local[First[#]]]&];
@@ -319,23 +322,29 @@ ibpIntegralCanonicalCandidate[records_List,dimension_,rules_List,scalars_List,co
   <|"Key"->key,"Symbols"->symbols|>
 ];
 
-ibpIntegralCanonicalForm[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],conditions_List] := Module[
-  {data=problem[[2]],powers,active,loops,energy,records,momenta,subsets,candidates,canonical,bases},
-  powers=ibpIntegralEffectivePowers[integral,data];
-  active=Union[Flatten@Position[data["Cut"],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];
+(* The unimodular matrices with entries -1, 0, 1. *)
+ibpUnimodularSignMatrices[n_Integer] := ibpUnimodularSignMatrices[n]=Select[Tuples[{-1,0,1},{n,n}],Abs[Det[#]]===1&];
+
+ibpIntegralCanonicalForms[problem_?(RecordQ["IBPProblem"]),integrals_List,conditions_List] := Module[
+  {data=problem[[2]],loops,energy,canonical,bases=<||>,transformed=<||>,basesOf,transformedIn},
   loops=data["LoopMomenta"];
   energy=Lookup[data,"CutEnergyMomenta",ConstantArray[0,Length[data["Propagators"]]]];
-  records=Table[{data["Propagators"][[i]],powers[[i]],data["Cut"][[i]],data["Prescription"][[i]],energy[[i]]},{i,active}];
   canonical=Table[ibpCanonicalLoopMomentum[i],{i,Length[loops]}];
-  momenta=DeleteDuplicates@Select[Expand/@energy[[active]],#=!=0 && !FreeQ[#,Alternatives@@loops]&];
-  subsets=Select[Flatten[Permutations/@Subsets[momenta,{Length[loops]}],1],
-    Abs[Det[Outer[Coefficient,#,loops]]]===1&];
-  bases=If[subsets=!={},
-    Map[Function[subset,With[{m=Outer[Coefficient,subset,loops],shift=Expand[subset/.Thread[loops->0]]},
-      Thread[loops->Expand[Inverse[m].(canonical-shift)]]]],subsets],
-    Map[Thread[loops->#.canonical]&,Select[Tuples[{-1,0,1},{Length[loops],Length[loops]}],
-      Abs[Det[#]]===1&]]];
-  candidates=ibpIntegralCanonicalCandidate[records,data["Dimension"],#,data["ScalarProducts"],conditions,
-    Lookup[data,"FutureDirections",{}]]&/@bases;
-  First@SortBy[candidates,#["Key"]&]
+  basesOf[momenta_] := Lookup[bases,Key[momenta],bases[momenta]=With[{subsets=Select[Flatten[Permutations/@
+        Subsets[momenta,{Length[loops]}],1],Abs[Det[Outer[Coefficient,#,loops]]]===1&]},
+    If[subsets=!={},
+      Map[Function[subset,With[{m=Outer[Coefficient,subset,loops],shift=Expand[subset/.Thread[loops->0]]},
+        Thread[loops->Expand[Inverse[m].(canonical-shift)]]]],subsets],
+      Map[Thread[loops->#.canonical]&,ibpUnimodularSignMatrices[Length[loops]]]]]];
+  (* the propagators and cut energy momenta of the family in a basis *)
+  transformedIn[rules_] := Lookup[transformed,Key[rules],transformed[rules]=
+    {Expand[#/.rules]&/@data["Propagators"],Expand[#/.rules]&/@energy}];
+  Map[Function[integral,Module[{powers,active,momenta},
+    powers=ibpIntegralEffectivePowers[integral,data];
+    active=Union[Flatten@Position[data["Cut"],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];
+    momenta=DeleteDuplicates@Select[Expand/@energy[[active]],#=!=0 && !FreeQ[#,Alternatives@@loops]&];
+    First@SortBy[Map[Function[rules,With[{t=transformedIn[rules]},
+        ibpIntegralCanonicalCandidate[Table[{t[[1,i]],powers[[i]],data["Cut"][[i]],data["Prescription"][[i]],t[[2,i]]},{i,active}],
+          data["Dimension"],data["ScalarProducts"],conditions,Lookup[data,"FutureDirections",{}]]]],
+      basesOf[momenta]],#["Key"]&]]],integrals]
 ];

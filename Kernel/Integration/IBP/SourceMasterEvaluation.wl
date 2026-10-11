@@ -99,7 +99,12 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
       "InputItems"->inputItems,"Plan"->plan,"MemberItems"->memberItems,"ItemMembers"->itemMembers,
       "PreparationTasks"->AssociationThread[(#["Item"]&/@inputItems),Range[Length[inputItems]]],
       "Tasks"->(<|"Phase"->"Inputs","Item"->#["Item"],"Members"->dependencies[#["Item"]]|>&/@inputItems),
-      "Selections"-><||>,"Restorations"-><||>|>|>
+      "Selections"-><||>,"Restorations"-><||>,
+      "ClassOrder"->AssociationThread[Keys[plan["Classes"]],Range[Length[plan["Classes"]]]],
+      "KeyItems"->GroupBy[Flatten[Table[{plan["Forms"][{i,#}]["Key"],i}&/@
+          Select[plan["Masters"][[i]],!MemberQ[ibpMasterEvaluationIntegral/@plan["OriginalItems"][[i,"Known"]],#]&],
+        {i,Length[plan["OriginalItems"]]}],1],First->Last,DeleteDuplicates],
+      "Fresh"->True,"Seen"-><||>,"Blocked"-><||>,"Delivered"-><||>|>|>
 ];
 
 ibpSourceMasterCollectionEvaluate[input_Association] := Switch[input["Phase"],
@@ -110,23 +115,38 @@ ibpSourceMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks
 
 (* Each class takes the value of the first item, in family order, that
    solved it; only an earlier item still being solved can delay it. New
-   work is appended, so item indices remain stable throughout the graph. *)
+   work is appended, so item indices remain stable throughout the graph.
+   Advancing is incremental: a class is reconsidered when the task it waits
+   for returns, an item when one of its classes is decided, a member when
+   one of its items is restored; a member is reported ready once. *)
 ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := integralWithEvaluationScope[Module[
-  {context=initial,plan=initial["Plan"],inputs={},add,key,members,i,k,id,prepared,selection,waiting,
-   required,keys,values,value,symbols,ready},
+  {context=initial,plan=initial["Plan"],inputs={},add,fresh,new,blocked,classes,decided={},items,touched,
+   members,ready,key,classMembers,i,k,id,prepared,selection,waiting,required,keys,values,value,symbols,restoredQ},
   add[input_,metadata_] := (AppendTo[inputs,input];
     context["Tasks"]=Append[context["Tasks"],metadata];Length[context["Tasks"]]);
+  fresh=TrueQ[context["Fresh"]];context["Fresh"]=False;
+  new=Select[Keys[results],!KeyExistsQ[context["Seen"],#]&];
+  context["Seen"]=Join[context["Seen"],AssociationThread[new,True]];
+  blocked=context["Blocked"];
+  classes=If[fresh,Keys[plan["Classes"]],
+    SortBy[DeleteDuplicates@Flatten[Lookup[blocked,new,{}],1],context["ClassOrder"]]];
+  blocked=KeyDrop[blocked,new];
   Do[If[KeyExistsQ[plan["ClassValues"],key] || KeyExistsQ[context["Selections"],key],Continue[]];
-    members=plan["Classes"][key];selection=None;waiting=False;
+    classMembers=plan["Classes"][key];selection=None;waiting=False;
     Do[i=First[member];id=context["PreparationTasks"][i];
-      If[!KeyExistsQ[results,id],waiting=True;Break[]];
+      If[!KeyExistsQ[results,id],waiting=True;
+        blocked[id]=Append[Lookup[blocked,id,{}],key];Break[]];
       prepared=results[id];If[FailureQ[prepared],Continue[]];
       k=First@FirstPosition[context["InputItems"][[id,"Integrals"]],Last[member]];
       If[!AssociationQ[prepared[[k]]],Continue[]];
       selection=<|"Item"->i,"Integral"->Last[member],"Task"->id,"Position"->k|>;
-      Break[],{member,members}];
+      Break[],{member,classMembers}];
     If[waiting,Continue[]];
-    AssociateTo[context[["Selections"]],key->selection],{key,Keys[plan["Classes"]]}];
+    AssociateTo[context[["Selections"]],key->selection];AppendTo[decided,key],{key,classes}];
+  context["Blocked"]=blocked;
+  items=If[fresh,Range[Length[plan["OriginalItems"]]],
+    Union@Flatten[Lookup[context["KeyItems"],Key/@decided,{}],1]];
+  touched={};
   Do[If[KeyExistsQ[context["Restorations"],i],Continue[]];
     required=Select[plan["Masters"][[i]],
       !MemberQ[ibpMasterEvaluationIntegral/@plan["OriginalItems"][[i,"Known"]],#]&];
@@ -142,10 +162,16 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
         "TargetSymbols"->plan["Forms"][{i,integral}]["Symbols"]|>],{integral,required}];
     id=If[values==={},None,add[ibpMasterEvaluationRestoreInput[plan,i,values],
       <|"Phase"->"Restore","Item"->i,"Members"->context["ItemMembers"][[i]]|>]];
-    AssociateTo[context[["Restorations"]],i->id],{i,Length[plan["OriginalItems"]]}];
-  ready=Select[Range[Length[context["MemberItems"]]],Function[n,
-    AllTrue[context["MemberItems"][[n]],KeyExistsQ[context["Restorations"],#] &&
-      (context["Restorations"][#]===None || KeyExistsQ[results,context["Restorations"][#]])&]]];
+    AssociateTo[context[["Restorations"]],i->id];AppendTo[touched,i],{i,items}];
+  (* items whose restoration returned in this advance *)
+  touched=Union[touched,Cases[context["Tasks"][[Select[new,IntegerQ[#] && #<=Length[context["Tasks"]]&]]],
+    task_Association/;task["Phase"]==="Restore":>task["Item"]]];
+  restoredQ[item_] := KeyExistsQ[context["Restorations"],item] &&
+    (context["Restorations"][item]===None || KeyExistsQ[results,context["Restorations"][item]]);
+  members=If[fresh,Range[Length[context["MemberItems"]]],
+    Union@Flatten[context["ItemMembers"][[touched]],1]];
+  ready=Select[members,!KeyExistsQ[context["Delivered"],#] && AllTrue[context["MemberItems"][[#]],restoredQ]&];
+  context["Delivered"]=Join[context["Delivered"],AssociationThread[ready,True]];
   <|"Inputs"->inputs,"Context"->context,"ReadyMembers"->ready,
     "UnresolvedWork"->Keys[$integralUnresolvedWork]|>
 ]];

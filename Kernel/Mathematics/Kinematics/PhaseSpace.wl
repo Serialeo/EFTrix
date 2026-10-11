@@ -229,7 +229,8 @@ phaseSpaceOuterCombination[argument_, cuts_List] := Module[{terms, cutTerms},
   cutTerms = Select[terms, MemberQ[cuts, ObjectPart[#, 1]] &];
   Which[
     cutTerms === {}, Nothing,
-    ! SameQ @@ ObjectPart[cutTerms, All, 2],
+    With[{first = ObjectPart[cutTerms, 1, 2]},
+      ! AllTrue[ObjectPart[cutTerms, All, 2], SameQ[#, first] || Expand[# - first] === 0 &]],
       Failure["UnequalOuterMomentumCombination", <|"Argument" -> HoldForm[argument]|>],
     True, Sort[ObjectPart[cutTerms, All, 1]]
   ]

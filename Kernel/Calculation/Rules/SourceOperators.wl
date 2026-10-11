@@ -594,22 +594,28 @@ compileSourceOperatorExpression[
   ]
 ];
 
-(* Convolve only prefixes which can still meet the declared budget. The
-   suffix lower bound comes from the actual remaining factors, so a later
-   negative grade is not incorrectly discarded. Prefix kernels are shared;
-   factor order and the left-associated noncommutative product are unchanged. *)
+(* Convolve only prefixes which can still meet the declared budget: some
+   order reachable by the remaining factors must complete the prefix within
+   it. Only the componentwise minimal reachable orders matter, so each
+   suffix keeps those, jointly in all couplings; a later negative grade is
+   kept. Prefix kernels are shared; factor order and the left-associated
+   noncommutative product are unchanged. *)
 combineSourceProduct[factors_List, target_Association] := Module[
-  {names=Keys[target], orders, lower, states, next, bound, value, harvested},
+  {names=Keys[target], budget, orders, minimal, reach, states, next, value, harvested},
   If[AnyTrue[factors, SameQ[#, {}]&], Return[{}]];
+  budget = Lookup[target, names];
   orders = Map[Lookup[#["PerturbativeOrder"], names]&, factors, {2}];
-  lower = Reverse@FoldList[Plus, ConstantArray[0, Length[names]],
-    Reverse[(Min /@ Transpose[#])& /@ orders]];
+  minimal[vectors_List] := With[{distinct = DeleteDuplicates[vectors]},
+    Select[distinct, Function[a, NoneTrue[distinct, # =!= a && And@@Thread[# <= a] &]]]];
+  reach = ConstantArray[{}, Length[factors] + 1];
+  reach[[-1]] = {ConstantArray[0, Length[names]]};
+  Do[reach[[i]] = minimal[Flatten[Outer[Plus, ObjectPart[orders, i], reach[[i + 1]], 1], 1]],
+    {i, Length[factors], 1, -1}];
   states = {<|"Order"->ConstantArray[0, Length[names]], "Value"->None|>};
   Do[
-    bound = Lookup[target,names] - ObjectPart[lower, i+1];
     harvested = ObjectPart[Reap[Do[
       next = state["Order"] + ObjectPart[orders, i, j];
-      If[And@@MapThread[LessEqual,{next,bound}],
+      If[AnyTrue[reach[[i + 1]], And@@Thread[next + # <= budget] &],
         value = If[i===1, ObjectPart[factors, i, j], combineOrderedPair[state["Value"],ObjectPart[factors, i, j]]];
         If[FailureQ[value], Return[value,Module]];
         Sow[<|"Order"->next,"Value"->value|>]],

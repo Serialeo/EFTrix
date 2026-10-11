@@ -124,24 +124,33 @@ lcValue[sys_Association, e_] := Module[{parts, base},
 
 lcRational[value_] := With[{t = Together[value]}, {Expand[Numerator[t]], Expand[Denominator[t]]}];
 
-(* The integrand as a sum of products. A sum is distributed only when it is
-   not one ordinary rational value, so polynomial numerators stay whole. *)
+(* The integrand as a sum of products, each split into its sorted
+   nonordinary and ordinary factors with a multiplicity. A sum is distributed
+   only when it is not one ordinary rational value, so polynomial numerators
+   stay whole; equal products merge as they are formed. *)
 lcTermProducts[sys_Association, e_] := Which[
-  MatchQ[e, Inactive[Total][_List]] && lcValue[sys, e] === $Failed, Join @@ (lcTermProducts[sys, #] & /@ ObjectPart[e, 1]),
-  MatchQ[e, Inactive[Apply][Times, _List]], Join @@@ Tuples[lcTermProducts[sys, #] & /@ ObjectPart[e, 1]],
-  True, {{e}}
+  MatchQ[e, Inactive[Total][_List]] && lcValue[sys, e] === $Failed,
+    Merge[lcTermProducts[sys, #] & /@ ObjectPart[e, 1], Total],
+  MatchQ[e, Inactive[Apply][Times, _List]],
+    Fold[Function[{left, right}, Merge[Flatten[Outer[
+        {Sort[Join[ObjectPart[#1, 1, 1], ObjectPart[#2, 1, 1]]],
+          Sort[Join[ObjectPart[#1, 1, 2], ObjectPart[#2, 1, 2]]]} -> ObjectPart[#1, 2] ObjectPart[#2, 2] &,
+        Normal[left], Normal[right], 1], 1], Total]],
+      <|{{}, {}} -> 1|>, lcTermProducts[sys, #] & /@ ObjectPart[e, 1]],
+  lcValue[sys, e] === $Failed, <|{{e}, {}} -> 1|>,
+  True, <|{{}, {e}} -> 1|>
 ];
 
 (* Collect only ordinary coefficients of exactly identical nonordinary
    factors. In particular, different pole prescriptions remain different
    groups. This keeps a polynomial numerator whole before region expansion,
    including cancellations between its monomials. *)
-lcTerms[sys_Association, e_] := Module[{parts, groups},
-  parts = Map[Function[term, With[{ordinary = (lcValue[sys, #] =!= $Failed &) /@ term},
-    {Sort[Pick[term, ordinary, False]], Inactive[Apply][Times, Pick[term, ordinary, True]]}]],
-    lcTermProducts[sys, e]];
-  groups = GatherBy[parts, FirstArgument];
-  Map[Function[group, Append[ObjectPart[group, 1, 1], Inactive[Total][ObjectPart[group, All, 2]]]], groups]
+lcTerms[sys_Association, e_] := Module[{groups},
+  groups = GatherBy[Normal[lcTermProducts[sys, e]], ObjectPart[#, 1, 1] &];
+  Map[Function[group, Append[ObjectPart[group, 1, 1, 1], Inactive[Total][Map[
+    Function[term, With[{ordinary = ObjectPart[term, 1, 2], count = ObjectPart[term, 2]},
+      Which[ordinary === {}, count, count === 1, Inactive[Apply][Times, ordinary],
+        True, Inactive[Apply][Times, Prepend[ordinary, count]]]]], group]]]], groups]
 ];
 
 lcSymbolQ[x_] := MatchQ[x, _lcA | _lcC | _lcG | _lcE | _lcGT | _lcET];

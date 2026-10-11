@@ -98,6 +98,12 @@ ibpFamilyDifferentialSystem[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ
   Do[
     terms=Table[ibpDerivativeTerms[problem,m,differential["Derivatives"][[r]],differential["PropagatorSymbols"]],
       {r,Length[invariants]},{m,basis}];
+    (* the requested masters have vanishing derivatives: they are the closed
+       basis and every matrix is zero *)
+    If[basis===requested && AllTrue[Flatten[terms,1],#==={}&],
+      Return[<|"Invariants"->invariants,"Masters"->requested,
+        "Matrices"->AssociationThread[invariants,ConstantArray[ConstantArray[0,{Length[requested],Length[requested]}],Length[invariants]]],
+        "Requested"->AssociationThread[requested,IdentityMatrix[Length[requested]]]|>,Module]];
     targets=DeleteDuplicates@Join[requested,basis,Inactive[Integrate][<|"Family"->data["Family"],"Powers"->#[[2]]|>]&/@Flatten[terms,2]];
     job=ibpCompileReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]],"Differential",round}],"-"],
       <|"ProblemID"->{problem[[1]],"Differential"},"Specification"->Append[data,"Targets"->targets]|>,backend];

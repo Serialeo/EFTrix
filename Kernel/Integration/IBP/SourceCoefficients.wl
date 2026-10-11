@@ -30,8 +30,12 @@ ibpReducedSourceComponents[components_List,rules_List] := Module[
     {component,components}];
   normalized=Select[normalized,#["IntegralCombination"]=!=0&];
   groups=GatherBy[normalized,{#["ExternalFactor"],#["ParameterIntegral"]}&];
+  (* Single components keep their form when no rule changes an integral
+     they contain; this is read off the integrals, without substituting. *)
   If[AllTrue[groups,Length[#]===1&] &&
-      SameQ[Lookup[normalized,"IntegralCombination",{}],Lookup[normalized,"IntegralCombination",{}]/.rules],
+      With[{changed=Association[Thread[First/@Select[DeleteDuplicatesBy[rules,First],First[#]=!=Last[#]&]->True]]},
+        NoneTrue[DeleteDuplicates@Cases[Lookup[normalized,"IntegralCombination",{}],
+          Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}],KeyExistsQ[changed,#]&]],
     Return[normalized]];
   (* The combination is polynomial in the family integrals. Components of a
      group are first combined per target integral, then the reduction rules are

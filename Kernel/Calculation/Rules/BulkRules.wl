@@ -19,9 +19,12 @@ bulkFamilyMultiplicities[id_, data_Association, target_Association] := Module[
 ];
 
 (* A full Bose vertex has one assignment. Permute each leg's momentum and all
-   of its indices together, once, inside the kernel. No factorial is inserted. *)
+   of its indices together, once, inside the kernel. No factorial is inserted.
+   The kernel changes only through the legs it refers to: a permutation is
+   determined by their images, and the remaining legs' arrangements give
+   equal terms, counted once with their multiplicity. *)
 bulkSymmetrizeKernel[kernel_, bindings_List, slots_List, positions_List] := Module[
-  {group, signatures, terms, rules},
+  {group, signatures, referenced, multiplicity, terms, rules},
   If[! DuplicateFreeQ[positions] ||
       ! AllTrue[positions, IntegerQ[#] && 1 <= # <= Length[slots] &],
     Return[Failure["InvalidBulkSymmetricSlots", <|"Positions" -> positions|>]]];
@@ -29,15 +32,22 @@ bulkSymmetrizeKernel[kernel_, bindings_List, slots_List, positions_List] := Modu
   signatures = {#["Field"], #["Orientation"], {ObjectPart[#, 2], ObjectPart[#, 3]} & /@ #["Indices"]} & /@ group;
   If[Length[DeleteDuplicates[signatures]] > 1,
     Return[Failure["NonidenticalBulkSymmetricSlots", <|"Slots" -> group|>]]];
-  terms = Map[Function[permuted,
+  referenced = Select[group, Function[slot,
+    ! FreeQ[{kernel, bindings}, (KeyValuePattern[{"Ray" -> slot["SlotID"]}]?(RecordQ["RayMomentum"]))] ||
+      AnyTrue[slot["Indices"], ! FreeQ[{kernel, bindings}, #] &]]];
+  multiplicity = Factorial[Length[group] - Length[referenced]];
+  terms = Map[Function[images,
     rules = Join[
       MapThread[(KeyValuePattern[{"Ray" -> #1["SlotID"]}]?(RecordQ["RayMomentum"])) -> <|"Ray" -> #2["SlotID"]|> &,
-        {group, permuted}],
-      Flatten[MapThread[Thread[#1["Indices"] -> #2["Indices"]] &, {group, permuted}], 1]
+        {referenced, images}],
+      Flatten[MapThread[Thread[#1["Indices"] -> #2["Indices"]] &, {referenced, images}], 1]
     ];
-    If[bindings === {}, kernel /. rules,
-      <|"Expression" -> kernel, "Bindings" -> bindings|> /. rules]
-  ], Permutations[group]];
+    Which[
+      bindings === {} && multiplicity === 1, kernel /. rules,
+      bindings === {}, Inactive[Apply][Times, {multiplicity, kernel /. rules}],
+      multiplicity === 1, <|"Expression" -> kernel, "Bindings" -> bindings|> /. rules,
+      True, <|"Expression" -> Inactive[Apply][Times, {multiplicity, kernel}], "Bindings" -> bindings|> /. rules]
+  ], Permutations[group, {Length[referenced]}]];
   If[Length[terms] === 1, FirstArgument[terms], Inactive[Total][terms]]
 ];
 

@@ -1148,10 +1148,6 @@ assemblySharedBareIntegrandData[
   ];
   measurementExpression = measurementData["Expression"] /.
     assemblyMeasurementIndexRules[cutContributions];
-  measuredCutKernel = ApplyCutStateMeasurement[
-    cutKernels,
-    measurementExpression
-  ];
   virtualMeasureNormalization =
     assemblyVirtualMeasureNormalization[routingData];
   cutStateKinematicsFactor = ObjectPart[compiledKinematics, 1, "Factor"];
@@ -1168,6 +1164,12 @@ assemblySharedBareIntegrandData[
     FreeQ[scalarSpectators, (_?(RecordQ["NCProduct"])) | (_?(RecordQ["MatrixElement"])) | (_?(RecordQ["Trace"])) | (_?(RecordQ["BoundExpression"]))] &&
     ! colorAlgebraRelevantQ[scalarSpectators] &&
     ! diracAlgebraRelevantQ[scalarSpectators];
+  (* The reusable path reduces the matrix element and the measurement
+     separately and keeps the measurement factorized; only the full measured
+     path distributes the cut kernels over the measurement terms. *)
+  measuredCutKernel = If[matrixElementReusableQ,
+    Inactive[Apply][Times, Join[cutKernels, {measurementExpression}]],
+    ApplyCutStateMeasurement[cutKernels, measurementExpression]];
   parameterDeclarations=DeleteDuplicatesBy[Cases[Join[problemData["ParameterDeclarations"],
     irParameterDeclarations[measurementData["Parameters"]]],(_?(RecordQ["ScalarParameter"]))],irParameterDeclarationKey];
   <|

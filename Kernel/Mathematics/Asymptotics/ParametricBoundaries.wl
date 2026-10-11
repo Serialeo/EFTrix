@@ -73,7 +73,9 @@
    this form (None). *)
 ClearAll[pbS,pbLinear,pbSign,pbBaikov,pbFactors,pbPointChart,pbSphereData,pbSphereCharts,
   pbSupportSign,pbSplit,pbTrivialCut,pbSupport,pbVirtualLine,pbConeSplit,pbVirtualCharts,parametricSupportFactors,pbExponents,pbVertices,pbMinkowski,pbFacetNormals,pbInitial,pbCornerStep,pbMonomialSplit,
-  pbFacetValue,pbFacetValueRecursive,parametricBoundaryCharts,parametricCornerConstant,pbParabolaRep,pbAuxiliaryLimit];
+  pbFacetValue,pbFacetValueOf,pbFacetValueRecursive,parametricBoundaryCharts,parametricCornerConstant,pbParabolaRep,pbAuxiliaryLimit,
+  $pbFacetValues];
+$pbFacetValues=None;
 
 pbS[a_,b_] := pbS[b,a] /; !OrderedQ[{a,b}];
 
@@ -462,14 +464,38 @@ pbVertices[points_List] := Module[{all=DeleteDuplicates[points]},
 pbMinkowski[sets_List] := Fold[pbVertices[DeleteDuplicates@Flatten[Outer[Plus,#1,pbVertices[#2],1],1]]&,
   {ConstantArray[0,Length[First[First[sets]]]]},sets];
 
-(* Inward primitive normals of the facets of a full-dimensional polytope:
-   the hyperplanes through affinely independent vertices that support it. *)
-pbFacetNormals[points_List] := Module[{vertices=pbVertices[points],d=Length[First[points]],normals={}},
-  Do[With[{kernel=If[d===1,{{1}},NullSpace[(#-First[s])&/@Rest[s]]]},
-      If[Length[kernel]===1,With[{n=First[kernel]/(GCD@@First[kernel]),values=(#-First[s]).First[kernel]&/@vertices},
-        Which[AllTrue[values,#>=0&],AppendTo[normals,n],AllTrue[values,#<=0&],AppendTo[normals,-n]]]]],
-    {s,Subsets[vertices,{d}]}];
-  DeleteDuplicates[normals]];
+(* Inward primitive normals of the facets of a full-dimensional polytope,
+   built incrementally from a simplex of its vertices (beneath-beyond): a
+   new vertex replaces the facets it sees by the hyperplanes through it and
+   the ridges between a seen and an unseen facet (two facets whose common
+   vertices span dimension d - 2); every facet lists the vertices added so
+   far on its hyperplane. The facets are listed in the order of the
+   lexicographically first d vertices spanning them. *)
+pbFacetNormals[points_List] := Module[{vertices=pbVertices[points],d=Length[First[points]],rank,simplex,rest,centre,
+   facet,facets,added,seen,unseen,ridges,basis},
+  If[d===1,Return[{{1},{-1}}]];
+  rank[s_] := MatrixRank[(#-First[s])&/@s];
+  simplex={First[vertices]};
+  Do[If[Length[simplex]<=d && rank[Append[simplex,v]]>rank[simplex],AppendTo[simplex,v]],{v,Rest[vertices]}];
+  rest=Complement[vertices,simplex];centre=Mean[simplex];added=simplex;
+  (* the facet spanned by s, its normal pointing into the polytope *)
+  facet[s_] := With[{n=#/(GCD@@#)&[First[NullSpace[(#-First[s])&/@Rest[s]]]]},
+    With[{inward=If[n.(centre-First[s])>0,n,-n]},
+      <|"Normal"->inward,"Offset"->inward.First[s],"Vertices"->Select[added,inward.#===inward.First[s]&]|>]];
+  facets=facet[Delete[simplex,#]]&/@Range[d+1];
+  Do[added=Append[added,p];
+    seen=Select[facets,#["Normal"].p<#["Offset"]&];
+    unseen=Map[If[#["Normal"].p===#["Offset"],Append[#,"Vertices"->Append[#["Vertices"],p]],#]&,
+      Select[facets,#["Normal"].p>=#["Offset"]&]];
+    ridges=Select[Flatten[Outer[{#1,Intersection[#1["Vertices"],#2["Vertices"]]}&,unseen,seen,1],1],
+      Length[#[[2]]]>=d-1 && rank[#[[2]]]===d-2 && #[[1]]["Normal"].p=!=#[[1]]["Offset"]&];
+    facets=Join[unseen,DeleteDuplicatesBy[facet[Append[#[[2]],p]]&/@ridges,#["Normal"]&]],
+    {p,rest}];
+  (* the first spanning vertices of a facet, greedily in vertex order *)
+  basis[f_] := Module[{s={}},
+    Do[If[s==={} || rank[Append[s,v]]>rank[s],AppendTo[s,v]],{v,Select[vertices,MemberQ[f["Vertices"],#]&]}];
+    Flatten[Position[vertices,#,{1},1]&/@s]];
+  #["Normal"]&/@SortBy[facets,basis]];
 
 pbInitial[f_,vars_List,r_List] := Module[{rules=CoefficientRules[f,vars],low},
   low=Min[(r.First[#])&/@rules];
@@ -505,7 +531,12 @@ pbMonomialSplit[f_,vars_List] := Module[{rules=CoefficientRules[f,vars],low},
   low=Min/@Transpose[First/@rules];
   {low,FromCoefficientRules[((First[#]-low)->Last[#])&/@rules,vars]}];
 
-pbFacetValue[factors_List,vars_List] := Module[{constant=1,exponents=ConstantArray[0,Length[vars]],rest={}},
+(* A facet integral's value, or None; within one evaluation every
+   subproblem, None included, is solved once ($pbFacetValues). *)
+pbFacetValue[factors_List,vars_List] := If[AssociationQ[$pbFacetValues],
+  Lookup[$pbFacetValues,Key[{factors,vars}],$pbFacetValues[{factors,vars}]=pbFacetValueOf[factors,vars]],
+  Block[{$pbFacetValues=<||>},pbFacetValue[factors,vars]]];
+pbFacetValueOf[factors_List,vars_List] := Module[{constant=1,exponents=ConstantArray[0,Length[vars]],rest={}},
   Do[If[FreeQ[g[[1]],Alternatives@@vars],constant*=g[[1]]^g[[2]],
       With[{split=pbMonomialSplit[g[[1]],vars]},
         exponents+=g[[2]] split[[1]];

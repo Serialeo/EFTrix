@@ -164,7 +164,10 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
   graph=Graph[Range[n],Flatten@Table[If[coupling[[i,j]]===1,DirectedEdge[i,j],Nothing],{i,n},{j,n}]];
   dependencies=Table[Complement[VertexOutComponent[graph,k],{k}],{k,n}];
   If[AnyTrue[Range[n],MemberQ[dependencies[[#]],#]&] || !AcyclicGraphQ[graph],Throw[None,ibpTriangularValues]];
-  depths=Table[If[dependencies[[k]]==={},0,Max[Length/@FindPath[graph,k,#,Infinity,All]&/@dependencies[[k]]]-1],{k,n}];
+  (* the longest dependency chain of each master, from its direct dependencies *)
+  depths=ConstantArray[0,n];
+  Do[With[{next=Select[Range[n],coupling[[k,#]]===1&]},depths[[k]]=If[next==={},0,1+Max[depths[[next]]]]],
+    {k,Reverse[TopologicalSort[graph]]}];
   While[Length[order]<n,order=Join[order,Select[Complement[Range[n],order],SubsetQ[order,dependencies[[#]]]&]]];
   charts=parametricBoundaryCharts[problem,#,conditions,invariants]&/@masters;
   If[AllTrue[charts,#==="Empty"&],Throw[ConstantArray[0,n],ibpTriangularValues]];
@@ -274,7 +277,8 @@ ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,c
    functions; <||> when the family is not of this form. Backend failures
    propagate. *)
 ibpDifferentialMasterEvaluations[problem_?(RecordQ["IBPProblem"]),masters_List,requirements_Association,execution_Association] := Module[
-  {backend=Lookup[execution,"IBPBackend",None],data=problem[[2]],invariants,conditions,system,solved,values},
+  {backend=Lookup[execution,"IBPBackend",None],data=problem[[2]],invariants,conditions,system,solved,values,
+   definitions,dependencies},
   If[backend===None || masters==={},Return[<||>]];
   invariants=Select[Keys[data["KinematicInvariantDimensions"]],
     !FreeQ[{data["Propagators"],data["ScalarProducts"]},#]&];
@@ -287,8 +291,13 @@ ibpDifferentialMasterEvaluations[problem_?(RecordQ["IBPProblem"]),masters_List,r
   If[solved===None,Return[<||>]];
   (* Requested masters are rows on the closed basis. *)
   values=(#.Lookup[solved["Values"],system["Masters"]]&)/@system["Requested"];
-  Association@KeyValueMap[#1-><|"EvaluationID"->{problem[[1]],#1},"Evaluation"-><|"ProblemID"->problem[[1]],"Integral"->#1,
-      "Expression"->#2,"Definitions"->solved["Definitions"],"Identities"->solved["Identities"],
+  (* Each value carries only the master functions it reaches. *)
+  definitions=Association[solved["Definitions"]];
+  dependencies=integralFunctionDependencies[definitions];
+  Association@KeyValueMap[With[{used=integralReferencedFunctions[#2,definitions,dependencies]},
+    #1-><|"EvaluationID"->{problem[[1]],#1},"Evaluation"-><|"ProblemID"->problem[[1]],"Integral"->#1,
+      "Expression"->#2,"Definitions"->Select[solved["Definitions"],KeyExistsQ[used,First[#]]&],
+      "Identities"->Select[solved["Identities"],KeyExistsQ[used,First[#]]&],
       "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
-      "AnalyticContinuation"->"DifferentialEquationWithParametricCornerBoundary"|>|>&,values]
+      "AnalyticContinuation"->"DifferentialEquationWithParametricCornerBoundary"|>|>]&,values]
 ];

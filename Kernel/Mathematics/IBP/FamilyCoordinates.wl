@@ -8,7 +8,7 @@ ClearAll[
   ibpFamilyDenominatorKey,
   ibpFamilyUnitNumerator,
   ibpFamilyRestoreNumerator,
-  ibpFamilyDecomposeLaurentTerm,
+  ibpFamilyLaurentDecomposer,
   ibpFamilyDecomposeLaurentTerms,
   ibpFamilyIndependentDenominatorSetQ,
   ibpFamilyGroupIndependentTerms,
@@ -126,8 +126,10 @@ ibpFamilyRestoreNumerator[
   |>]
 ];
 
-ibpFamilyDecomposeLaurentTerm[
-  term_Association,
+(* A decomposer for one set of denominators. Its state and dependency caches
+   live as long as the returned function, so every term decomposed by it
+   shares the overlapping subproblems. *)
+ibpFamilyLaurentDecomposer[
   denominatorRecords_List,
   uVariables_List
 ] := Module[{decompose, decomposeUnit, stateCache=<||>, dependencyCache=<||>},
@@ -203,7 +205,7 @@ ibpFamilyDecomposeLaurentTerm[
       ]
     |>
   ];
-  decompose[term]
+  decompose
 ];
 
 ibpFamilyDecomposeLaurentTerms[
@@ -211,12 +213,11 @@ ibpFamilyDecomposeLaurentTerms[
   denominatorRecords_List,
   uVariables_List
 ] := Module[
-  {states, representatives, transformations, failure, position},
+  {states, representatives, decompose, transformations, failure, position},
   states = PositionIndex[ibpFamilyDenominatorKey /@ terms];
   representatives = terms[[First /@ Values[states]]];
-  transformations = ibpFamilyDecomposeLaurentTerm[
-      ibpFamilyUnitNumerator[#], denominatorRecords, uVariables
-    ] & /@ representatives;
+  decompose = ibpFamilyLaurentDecomposer[denominatorRecords, uVariables];
+  transformations = decompose[ibpFamilyUnitNumerator[#]] & /@ representatives;
   If[MemberQ[transformations, None], Return[None, Module]];
   failure = SelectFirst[transformations, FailureQ, Missing["NotFound"]];
   If[FailureQ[failure], Return[failure, Module]];
@@ -248,7 +249,12 @@ ibpFamilyGroupIndependentTerms[
   terms_List,
   denominatorRecords_List,
   uVariables_List
-] := Module[{ordered, groups = {}, active, position, merged, runs},
+] := Module[{ordered, groups = {}, active, position, merged, runs, independent = <||>, independentQ},
+  (* The rank is at most the number of coordinates; each union is decided once. *)
+  independentQ[indices_List] := (If[!KeyExistsQ[independent, indices],
+    independent[indices] = Length[indices] <= Length[uVariables] &&
+      ibpFamilyIndependentDenominatorSetQ[indices, denominatorRecords, uVariables]];
+    independent[indices]);
   ordered = SortBy[
     terms,
     {(-Length[#["ActiveDenominatorIndices"]]) &,
@@ -261,11 +267,7 @@ ibpFamilyGroupIndependentTerms[
     position = SelectFirst[
       Range[Length[groups]],
       Function[index,
-        ibpFamilyIndependentDenominatorSetQ[
-            Union[groups[[index, "ActiveDenominatorIndices"]], active],
-            denominatorRecords,
-            uVariables
-          ]
+        independentQ[Union[groups[[index, "ActiveDenominatorIndices"]], active]]
       ],
       Missing["NotFound"]
     ];

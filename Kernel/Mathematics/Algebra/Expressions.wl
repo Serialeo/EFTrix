@@ -13,7 +13,7 @@ ClearAll[
    algebraProductIndexComponents,
   algebraFreeIndexSignature, algebraIndexSignature, algebraIndexProductSignature,
   flattenIRSumTerms, flattenIRProductFactors, flattenIRNCFactors,
-  canonicalizeIR, canonicalizeIRSum, canonicalizeIRProduct, canonicalizeIRProductValue,
+  canonicalizeIR, algebraNumericPart, algebraCoefficientSum, canonicalizeIRSum, canonicalizeIRProduct, canonicalizeIRProductValue,
   canonicalizeIRNCProduct, canonicalizeIRPower, alphaRenameAlgebraIR,
   algebraBindingRules, resolveAlgebraIRBindings, CanonicalizeAlgebraIR,
   ReduceAlgebraIR
@@ -136,14 +136,21 @@ algebraTermData[Inactive[Apply][Times, factors_List]] := {
 };
 algebraTermData[term_] := {1, term};
 
+algebraNumericPart[c_Times] /; NumericQ[First[c]] := {First[c], Rest[c]};
+algebraNumericPart[c_?NumericQ] := {c, 1};
+algebraNumericPart[c_] := {1, c};
+(* Numeric multiples of one coefficient add as a multiple, which keeps a
+   factored coefficient factored; only distinct ones are expanded to decide
+   an exact cancellation. *)
+algebraCoefficientSum[coefficients_List] := With[
+  {parts = GroupBy[algebraNumericPart /@ coefficients, Last -> First, Total]},
+  If[Length[parts] === 1, First[Values[parts]] First[Keys[parts]],
+    Expand[Total[KeyValueMap[#1 #2 &, parts]]]]];
 canonicalizeIRSum[terms_List] := Module[{data, combined},
   algebraCheck[terms];
   data = algebraTermData /@ flattenIRSumTerms[terms];
   combined = Map[
-    (* A singleton group is not an addition. Expanding its coefficient
-       would undo selective distribution even in a color-free product. *)
-    canonicalizeIRProduct[{(If[Length[#] === 1,
-      ObjectPart[#, 1, 1], Expand[Total[ObjectPart[#, All, 1]]]]), ObjectPart[#, 1, 2]}] &,
+    canonicalizeIRProduct[{algebraCoefficientSum[ObjectPart[#, All, 1]], ObjectPart[#, 1, 2]}] &,
     GatherBy[data, Last]];
   combined = Sort[DeleteCases[combined, 0]];
   Switch[Length[combined], 0, (0), 1, FirstArgument[combined], _, Inactive[Total][combined]]

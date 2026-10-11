@@ -131,7 +131,7 @@ reductionReportCatalog[data_Association] := Module[
       masterMap=<||>;masterNumber=0;
       Do[masterNumber++;powers=ibpIntegralEffectivePowers[master,problemData];
         AppendTo[masters,<|"Family"->familyNumber,"Powers"->powers,
-          "Name"->{familyNumber,masterNumber},"SourceFamily"->info|>];
+          "Name"->{familyNumber,masterNumber}|>];
         AssociateTo[masterMap,master->Length[masters]],{master,family["Masters"]}];
       Do[sourceIndex=masterCatalog["SourceOutcomeIndices"][[member["InputIndex"]]];
         sourceData=sources[sourceIndex];
@@ -157,7 +157,7 @@ reductionReportCatalog[data_Association] := Module[
         AppendTo[families,Append[info,"Kinematics"->familyNumber]];
         masterNumber=0;masterMap=<||>;Do[masterNumber++;powers=ibpIntegralEffectivePowers[master,problemData];
           AppendTo[masters,<|"Family"->familyNumber,"Powers"->powers,
-            "Name"->{familyNumber,masterNumber},"SourceFamily"->info|>],
+            "Name"->{familyNumber,masterNumber}|>],
           {master,Select[sourceData["Masters"],#[[1,"Family"]]===problemData["Family"]&]}];
         masterMap=AssociationThread[Select[sourceData["Masters"],#[[1,"Family"]]===problemData["Family"]&],
           Range[Length[masters]-Length[Select[sourceData["Masters"],#[[1,"Family"]]===problemData["Family"]&]]+1,Length[masters]]];
@@ -210,13 +210,18 @@ reductionReportCombination[input_?(RecordQ["MasterIntegralCombination"]),data_As
 ];
 
 (* In a backend polynomial a product of two momentum symbols is a scalar
-   product. Render it as such rather than as multiplication of vectors. *)
-reductionReportPolynomial[p_,momenta_List] := Module[{terms},
+   product. Render it as such rather than as multiplication of vectors.
+   Only the momenta are distributed; each coefficient keeps its form. *)
+reductionReportPolynomial[p_,momenta_List] := Module[{terms,rules},
+  terms=Expand[p,Alternatives@@momenta];
+  terms=DeleteCases[If[Head[terms]===Plus,List@@terms,{terms}],0];
+  rules=Normal@GroupBy[terms,Exponent[#,momenta]&,Total[#/(Times@@(momenta^Exponent[#,momenta]))&/@#]&];
+  rules=Reverse@SortBy[DeleteCases[rules,_->0],First];
   terms=Map[Function[rule,With[{vectors=Flatten@MapThread[ConstantArray,{momenta,First[rule]}]},
     reportTeX[Last[rule]]<>If[vectors==={},"", "\\,"<>
       If[Length[vectors]===2,"\\left("<>reportTeX[vectors[[1]]]<>"\\cdot "<>
         reportTeX[vectors[[2]]]<>"\\right)",StringRiffle[reportTeX/@vectors,"\\,"]]]]],
-    CoefficientRules[Expand[p],momenta]];
+    rules];
   StringReplace[StringRiffle[terms," + "],"+ -"->"- "]
 ];
 reductionReportDefinitionNames[info_Association,body_Function] := Block[
@@ -257,7 +262,7 @@ reductionReportFamily[info_Association,n_Integer] := reductionReportDefinitionNa
 ]]];
 reductionReportDefinitions[catalog_Association] := Module[{rows},
   If[catalog["Masters"]==={},Return[""]];
-  rows=Map[Function[master,reductionReportDefinitionNames[master["SourceFamily"],Function[Null,
+  rows=Map[Function[master,reductionReportDefinitionNames[catalog["Families"][[master["Family"]]],Function[Null,
     {"<span id='"<>reductionReportMasterAnchor[master["Name"]]<>"'>"<>reportMath[reductionReportMasterName[master["Name"]]]<>"</span>",
      "<a href='#family-"<>ToString[master["Family"]]<>"'>"<>reportMath["\\mathcal F_{"<>ToString[master["Family"]]<>"}"]<>"</a>",
      reportMath["("<>StringRiffle[reportTeX/@master["Powers"],","]<>")"]}]]],catalog["Masters"]];

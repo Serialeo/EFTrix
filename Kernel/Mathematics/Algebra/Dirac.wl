@@ -9,7 +9,7 @@ ClearAll[
   cliffordSpaceData, cliffordGamma, cliffordSlash,
   cliffordPair, cliffordContainsQ, cliffordPolynomial, cliffordCollect,
   cliffordMultiply, cliffordScale, cliffordTensorPolynomial,
-  cliffordNormalWord, cliffordNormalPolynomial, cliffordWordExpression,
+  cliffordNormalWord, cliffordNormalPolynomial, cliffordNormalBody, cliffordWordExpression,
   cliffordPolynomialExpression, cliffordTraceWord, cliffordTrace,
   cliffordTraceEvaluateWord, cliffordTraceScaledWord, cliffordTraceRepeatedPair,
   diracEarlyMetricStep, diracReduceProductComponents,
@@ -87,8 +87,12 @@ cliffordTensorPolynomial[t_?(RecordQ["Tensor"]), space_] := Module[{data, vector
 
 cliffordPolynomial[Inactive[Total][terms_List], space_] :=
   cliffordCollect[Flatten[cliffordPolynomial[#, space] & /@ terms, 1]];
+(* In normal-form mode each partial product is reduced before the next
+   factor, so repeated compound slashes never form all raw words first. *)
 cliffordPolynomial[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"])), space_] :=
-  Fold[cliffordMultiply, {{(1), {}}}, cliffordPolynomial[#, space] & /@ factors];
+  Fold[If[TrueQ[$cliffordNormalizeProducts],
+      cliffordNormalPolynomial[cliffordMultiply[#1, #2], space], cliffordMultiply[#1, #2]] &,
+    {{(1), {}}}, cliffordPolynomial[#, space] & /@ factors];
 cliffordPolynomial[Inactive[Apply][Times, factors_List], space_] := Module[{elements, coefficients},
   elements = Select[factors, cliffordContainsQ[#, space] &];
   coefficients = Select[factors, ! cliffordContainsQ[#, space] &];
@@ -116,14 +120,19 @@ cliffordNormalWord[space_, word_List] := Module[{position, left, right, rest, sw
   pair = cliffordPair[space, left, right];
   If[SameQ[left, right] || (MatchQ[left, (_?(RecordQ["Index"]))] && MatchQ[right, (_?(RecordQ["Index"]))] &&
       algebraIndexPairQ[left, right]),
-    Return[cliffordScale[pair, cliffordNormalWord[space, rest]]]];
+    Return[If[pair === (0), {}, cliffordScale[pair, cliffordNormalWord[space, rest]]]]];
   swapped = ReplaceObjectPart[word, {position -> right, position + 1 -> left}];
+  (* A vanishing anticommutator leaves only the swap; the shortened word
+     would be multiplied by zero, so it is never reduced. *)
+  If[pair === (0), Return[cliffordScale[(-1), cliffordNormalWord[space, swapped]]]];
   cliffordCollect[Join[
     cliffordScale[(-1), cliffordNormalWord[space, swapped]],
     cliffordScale[canonicalizeIRProduct[{(2), pair}], cliffordNormalWord[space, rest]]]]
 ];
 cliffordNormalPolynomial[terms_List, space_] := cliffordCollect[Flatten[
   cliffordScale[ObjectPart[#, 1], cliffordNormalWord[space, ObjectPart[#, 2]]] & /@ terms, 1]];
+cliffordNormalBody[body_, space_] := Block[{$cliffordNormalizeProducts = True},
+  cliffordNormalPolynomial[cliffordPolynomial[body, space], space]];
 cliffordWordExpression[space_, word_List] := <|"AlgebraSpace" -> space, "OrderedFactors" -> (If[MatchQ[#, (_?(RecordQ["Index"]))], cliffordGamma[space, #], cliffordSlash[space, #]] & /@ word)|>;
 cliffordPolynomialExpression[terms_List, space_] := canonicalizeIRSum[
   canonicalizeIRProduct[{ObjectPart[#, 1], cliffordWordExpression[space, ObjectPart[#, 2]]}] & /@ terms];
@@ -134,7 +143,7 @@ cliffordPolynomialExpression[terms_List, space_] := canonicalizeIRSum[
    physical projectors reuse the same Dirac words with different central
    Lorentz factors; recomputing those traces is unnecessary. No cache survives
    the call, and neither formulas nor index identities are changed. *)
-Clear[$cliffordTraceCache, $cliffordPreserveSlashSums];
+Clear[$cliffordTraceCache, $cliffordPreserveSlashSums, $cliffordNormalizeProducts];
 
 (* A contracted pair is eliminated before generating Wick pairings. For a
    trace, cyclicity lets us use the shorter arc between equal tokens. The
@@ -292,7 +301,7 @@ diracPrepareExpression[e_, ancestors_List : {}] :=
 (* Distribute central coefficients outside a matrix element. This makes its
    endpoint incidence explicit in every monomial before joining the matrices. *)
 diracMatrixElement[space_, indices_List, body_] := Module[{terms},
-  terms = cliffordNormalPolynomial[cliffordPolynomial[body, space], space];
+  terms = cliffordNormalBody[body, space];
   canonicalizeIRSum[canonicalizeIRProduct[{ObjectPart[#, 1],
     <|"MatrixSpace" -> space, "Indices" -> indices, "Matrix" -> cliffordWordExpression[space, ObjectPart[#, 2]]|>}] & /@ terms]
 ];
@@ -353,13 +362,21 @@ diracClosedMatrixNetwork[factors_List] := Module[{current, next},
   Inactive[Apply][Times, current]
 ];
 
-diracReduceFORMProductComponents[factors_List] := Module[{flat, components},
+(* A closed network depends only on its own component; equal networks of one
+   reducer invocation share a single FORM run through the call-local cache. *)
+diracReduceFORMProductComponents[factors_List] := Module[{flat, components, network},
   flat = flattenIRProductFactors[factors];
   components = algebraProductIndexComponents[flat];
+  network[block_] := Module[{key, value},
+    key = {"FORMNetwork", diracClosedMatrixNetwork[block], $cliffordBackend};
+    If[AssociationQ[$cliffordTraceCache] && KeyExistsQ[$cliffordTraceCache, key],
+      Return[$cliffordTraceCache[key], Module]];
+    value = algebraCheck[formReduceClosedCliffordNetwork[key[[2]], $cliffordBackend]];
+    If[AssociationQ[$cliffordTraceCache], AssociateTo[$cliffordTraceCache, key -> value]];
+    value];
   canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
     If[! FreeQ[block, (_?(RecordQ["MatrixElement"])) | (_?(RecordQ["Trace"]))],
-      algebraCheck[formReduceClosedCliffordNetwork[
-        diracClosedMatrixNetwork[block], $cliffordBackend]],
+      network[block],
       canonicalizeIRProduct[diracReduceExpression /@ block]]
   ]], components]]
 ];
@@ -442,8 +459,8 @@ diracReduceExpression[(KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> in
     diracMatrixElement[space, indices, body]];
 diracReduceExpression[word:(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] /;
     algebraSpaceKind[word["AlgebraSpace"]] === "Clifford" :=
-  cliffordPolynomialExpression[cliffordNormalPolynomial[
-    cliffordPolynomial[<|"AlgebraSpace" -> space, "OrderedFactors" -> factors|>, space], space], space];
+  cliffordPolynomialExpression[cliffordNormalBody[
+    <|"AlgebraSpace" -> space, "OrderedFactors" -> factors|>, space], space];
 diracReduceProductComponents[factors_List] := Module[{flat, components, reduced},
   If[MatchQ[$cliffordBackend, _FORMBackend],
     Return[diracReduceFORMProductComponents[factors]]];

@@ -286,16 +286,23 @@ colorStructureGeneratorStep[factors_List] := Catch[Module[
 
 (* The double commutator gives sum_a T^a T^b T^a =
    (C_R + kappa^2 C_A/2) T^b. This is an ordered, open-matrix identity;
-   it requires both adjacency wires and the repeated adjoint wire. *)
+   it requires both adjacency wires and the repeated adjoint wire.
+   Candidates come from these wires: the middle generator starts where the
+   left one ends, the right one repeats its adjoint index. Each generator's
+   data is read once; positions keep their order in every candidate list. *)
 colorGeneratorSandwichStep[factors_List] := Catch[Module[
-  {positions, left, middle, right, consumed, coefficient, casimir, adjointCasimir, scalar},
+  {positions, data, wire, byLeft, byAdjoint, left, middle, right, consumed,
+   coefficient, casimir, adjointCasimir, scalar},
   positions = Select[Range[Length[factors]],
     algebraTensorRole[ObjectPart[factors, #]] === "LieGenerator" &];
+  data = AssociationMap[colorGeneratorData[ObjectPart[factors, #]] &, positions];
+  wire[index_?(RecordQ["Index"])] := algebraIndexKey[index];
+  wire[_] := Missing["NotIndex"];
+  byLeft = GroupBy[positions, wire[data[#]["Left"]] &];
+  byAdjoint = GroupBy[positions, wire[data[#]["Adjoint"]] &];
   Do[
     If[! DuplicateFreeQ[{first, second, third}], Continue[]];
-    left = colorGeneratorData[ObjectPart[factors, first]];
-    middle = colorGeneratorData[ObjectPart[factors, second]];
-    right = colorGeneratorData[ObjectPart[factors, third]];
+    left = data[first]; middle = data[second]; right = data[third];
     If[Length[DeleteDuplicates[Lookup[{left, middle, right}, "Space"]]] =!= 1 ||
         Length[DeleteDuplicates[Lookup[{left, middle, right}, "AdjointSpace"]]] =!= 1 ||
         ! algebraSameIndexQ[left["Adjoint"], right["Adjoint"]] ||
@@ -319,7 +326,9 @@ colorGeneratorSandwichStep[factors_List] := Catch[Module[
     Throw[Join[Delete[factors, List /@ Sort[{first, second, third}]],
       {scalar, colorGeneratorTensor[left["Space"], left["AdjointSpace"],
         middle["Adjoint"], left["Left"], right["Right"]]}], colorStepTag],
-    {first, positions}, {second, positions}, {third, positions}];
+    {first, positions},
+    {second, If[MissingQ[wire[data[first]["Right"]]], {}, Lookup[byLeft, Key[wire[data[first]["Right"]]], {}]]},
+    {third, If[MissingQ[wire[data[first]["Adjoint"]]], {}, Lookup[byAdjoint, Key[wire[data[first]["Adjoint"]]], {}]]}];
   factors
 ], colorStepTag];
 
@@ -390,11 +399,14 @@ colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator}
   canonicalizeIRProduct[current]
 ];
 
-colorReduceExpression[Inactive[Apply][Times, factors_List]] := canonicalizeIRSum[
-  colorReduceMonomial /@ algebraProductTermsSelective[
-    flattenIRProductFactors[factors],
-    colorAlgebraRelevantQ
-  ]
+(* Factors that share no index wire reduce independently: only the sums of
+   one connected component are distributed, then the components multiply. *)
+colorReduceExpression[Inactive[Apply][Times, factors_List]] := Module[{flat},
+  flat = flattenIRProductFactors[factors];
+  canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
+    If[AnyTrue[block, colorAlgebraRelevantQ],
+      canonicalizeIRSum[colorReduceMonomial /@ algebraProductTermsSelective[block, colorAlgebraRelevantQ]],
+      canonicalizeIRProduct[block]]]], algebraProductIndexComponents[flat]]]
 ];
 colorReduceExpression[Inactive[Total][terms_List]] := canonicalizeIRSum[colorReduceExpression /@ terms];
 colorReduceExpression[t_?(RecordQ["Tensor"])] := Which[

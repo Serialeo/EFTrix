@@ -70,10 +70,11 @@ coefficientDomainToOrdinary[_] := Missing["Unsupported"];
 
 ClearAll[physicalCombineVectorTerms, physicalVectorTerms];
 
+(* Coefficients keep their form; only those of one vector are added. *)
 physicalCombineVectorTerms[terms_List] := Module[{groups},
   groups = GatherBy[terms, FirstArgument];
   DeleteCases[
-    ({ObjectPart[#, 1, 1], Expand[Total[ObjectPart[#, All, 2]]]} &) /@ groups,
+    ({ObjectPart[#, 1, 1], algebraCoefficientSum[ObjectPart[#, All, 2]]} &) /@ groups,
     {_, 0}
   ]
 ];
@@ -108,7 +109,7 @@ physicalVectorTerms[expression_, loop_] := Module[
       ];
       nested = physicalVectorTerms[ObjectPart[factors, FirstArgument[vectorPositions]], loop];
       If[FailureQ[nested], nested,
-        physicalCombineVectorTerms[({ObjectPart[#, 1], Expand[converted ObjectPart[#, 2]]} &) /@ nested]],
+        physicalCombineVectorTerms[({ObjectPart[#, 1], converted ObjectPart[#, 2]} &) /@ nested]],
     True,
       Failure[
         "IBPProjectionLinearMomentumExpressionRequired",
