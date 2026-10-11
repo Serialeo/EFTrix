@@ -69,7 +69,8 @@ outerIntegrationCollectionPrepare[prepared_List] := Module[{items,index,memberIt
   index=AssociationThread[items,Range[Length[items]]];
   memberItems=Map[Function[group,Lookup[index,Key[#]]&/@group["Items"]],prepared];
   <|"Inputs"->items,"Context"-><|"MemberItems"->memberItems,
-    "ItemMembers"->Table[Select[Range[Length[memberItems]],MemberQ[memberItems[[#]],i]&],{i,Length[items]}]|>|>
+    "ItemMembers"->Lookup[GroupBy[Flatten[MapIndexed[Function[{group,k},{#,First[k]}&/@group],memberItems],1],
+      First->Last,DeleteDuplicates],Range[Length[items]]]|>|>
 ];
 
 outerIntegrationEvaluateScalar[input_Association] := AssociationThread[{"Value","Conditions","Truncation"},

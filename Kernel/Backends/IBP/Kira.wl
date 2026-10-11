@@ -388,14 +388,15 @@ kiraParseMasters[
   text_String,
   aliasData_Association,
   problem_?(RecordQ["IBPProblem"])
-] := Module[{lines, expressions},
+] := Module[{lines},
   lines = DeleteCases[
     StringTrim[First[StringSplit[#, "#"]]] & /@ StringSplit[text, {"\r\n", "\n"}],
     ""
   ];
-  expressions = kiraParseOutputExpression[#, aliasData, problem] & /@ lines;
-  If[AnyTrue[expressions, FailureQ], Return[SelectFirst[expressions, FailureQ]]];
-  expressions
+  (* One master per line, parsed together as one list: the aliases are
+     resolved once for the whole list. *)
+  If[lines === {}, {},
+    kiraParseOutputExpression["{" <> StringRiffle[lines, ","] <> "}", aliasData, problem]]
 ];
 
 (* Kira writes no reduction rule for a requested integral that is itself a

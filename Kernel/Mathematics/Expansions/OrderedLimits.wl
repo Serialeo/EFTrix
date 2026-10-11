@@ -46,11 +46,13 @@ orderedLimitPoles[e_,p_Symbol,point_,later_List] := Module[{target=point/.later,
   If[offending=!={},Return[Failure["OrderedLimitPolesUndetermined",<|"Functions"->DeleteDuplicates[offending]|>]]];
   If[!FreeQ[e,Power[b_,k_]/;!FreeQ[b,p] && !IntegerQ[k]],
     Return[Failure["OrderedLimitPolesUndetermined",<|"BranchPoint"->p|>]]];
-  arguments=Join[Cases[e,Gamma[a_]/;!FreeQ[a,p]:>a,{0,Infinity}],Cases[e,PolyGamma[_,a_]/;!FreeQ[a,p]:>a,{0,Infinity}]];
+  (* Each distinct argument and denominator is solved once. *)
+  arguments=DeleteDuplicates@Join[Cases[e,Gamma[a_]/;!FreeQ[a,p]:>a,{0,Infinity}],
+    Cases[e,PolyGamma[_,a_]/;!FreeQ[a,p]:>a,{0,Infinity}]];
   Do[If[!PolynomialQ[a,p] || Exponent[a,p]=!=1,Return[Failure["OrderedLimitPolesUndetermined",<|"Argument"->a|>],Module]];
     linear=Together[(a/.p->target)/.later];
     If[IntegerQ[linear] && linear<=0,AppendTo[locations,Together[(linear-(a/.p->0))/Coefficient[a,p]]]],{a,arguments}];
-  denominators=Cases[e,Power[b_,k_Integer?Negative]/;!FreeQ[b,p]:>b,{0,Infinity}];
+  denominators=DeleteDuplicates@Cases[e,Power[b_,k_Integer?Negative]/;!FreeQ[b,p]:>b,{0,Infinity}];
   Do[If[!PolynomialQ[b,p],Return[Failure["OrderedLimitPolesUndetermined",<|"Denominator"->b|>],Module]];
     Do[If[Together[(r/.later)-target]===0,AppendTo[locations,Together[r]]],{r,p/.Solve[b==0,p]}],{b,denominators}];
   DeleteDuplicatesBy[locations,Together]
