@@ -33,7 +33,7 @@
    polylogarithms in a linearly reducible variable order
    (Polylogarithms.wl), each piece with finite parts at the ends: the finite
    parts of the pieces add up to the convergent integral of their sum. *)
-ClearAll[eulerSign,eulerFactorize,eulerStrata,eulerFaceZerosQ,eulerLocal,eulerLocalDegree,eulerStrip,eulerMonomialUnitQ,
+ClearAll[eulerSign,eulerFactorize,eulerStrata,eulerFaceZerosQ,eulerLocal,eulerStrip,eulerMonomialUnitQ,
   eulerResolutionRays,eulerChecks,eulerDivergence,eulerEndShift,eulerParts,eulerMerge,eulerResolve];
 
 (* The sign of a polynomial without zero in the open cube, read at its
@@ -97,9 +97,6 @@ eulerFaceZerosQ[u_,x_List,faces_List] := (
    and 1 - x_i for v_i = 1, written in the same symbols. *)
 eulerLocal[p_,x_List,v_List] := Expand[p/.Thread[x->MapThread[If[#2===0,#1,1-#1]&,{x,v}]]];
 
-(* The w-degree of the lowest part of p at v. *)
-eulerLocalDegree[p_,x_List,v_List,w_List] := Min[w.#&/@CoefficientRules[eulerLocal[p,x,v],x][[All,1]]];
-
 (* A polynomial divided by its monomial content; whether it is a monomial
    times a polynomial not vanishing at the origin. *)
 eulerStrip[q_,u_List] := With[{e=CoefficientRules[Expand[q],u][[All,1]]},Expand[q/Times@@(u^(Min/@Transpose[e]))]];
@@ -137,10 +134,11 @@ eulerChecks[units_List,x_List,strata_List] := Module[{n=Length[x]},
       {{ReplacePart[ConstantArray[0,n],i->c],UnitVector[n,i]}},{}],{i,n},{c,{0,1}}],2]]];
 
 (* The exponent |w| + d_w of a term along w at v: the integral converges in
-   that direction at the point of the ordered limits when it is positive. *)
+   that direction at the point of the ordered limits when it is positive.
+   degree[p, v, w] is the w-degree of the lowest part of p at v. *)
 eulerDivergence[t_Association,{v_List,w_List},degree_] := With[{x=t["Variables"]},
   Total[w]+Sum[w[[i]] If[v[[i]]===0,t["Low"],t["High"]][x[[i]]],{i,Length[x]}]+
-    Total[#[[2]] degree[#[[1]],v,w]&/@t["Units"]]+eulerLocalDegree[t["Numerator"],x,v,w]];
+    Total[#[[2]] degree[#[[1]],v,w]&/@t["Units"]]+degree[t["Numerator"],v,w]];
 
 (* A term with the exponent of the end of x_i at v_i (near) or at 1 - v_i
    (far) raised by k. *)
@@ -171,7 +169,7 @@ eulerParts[t_Association,{v_List,w_List},degree_,f0_] := Module[{x=t["Variables"
       If[q=!=0,AppendTo[interior,<|t,"Coefficient"->-c t["Units"][[j,2]]/f0,"Numerator"->q,
         "Units"->ReplacePart[t["Units"],{j,2}->Expand[t["Units"][[j,2]]-1]]|>]]],
     {j,Length[t["Units"]]}];
-  With[{q=Expand[field[n]-eulerLocalDegree[n,x,v,w] n]},If[q=!=0,AppendTo[interior,<|t,"Coefficient"->-c/f0,"Numerator"->q|>]]];
+  With[{q=Expand[field[n]-degree[n,v,w] n]},If[q=!=0,AppendTo[interior,<|t,"Coefficient"->-c/f0,"Numerator"->q|>]]];
   {interior,faces}
 ];
 
@@ -185,8 +183,13 @@ eulerMerge[terms_List] := With[{x=If[terms==={},{},First[terms]["Variables"]]},
    side of x_i has a ray of a singular face with too little margin for
    the fall of at most w'_i there, until every ray converges at the point:
    the terms of the same variables and the raw face terms. *)
-eulerResolve[root_Association,checks_List,val0_] := Module[{work={root},done={},faces={},cache=<||>,degree,count=0},
-  degree[p_,v_,w_] := Lookup[cache,Key[{p,v,w}],cache[{p,v,w}]=eulerLocalDegree[p,root["Variables"],v,w]];
+eulerResolve[root_Association,checks_List,val0_] := Module[{work={root},done={},faces={},cache=<||>,exponents,degree,count=0},
+  (* the exponents of a polynomial at a face, expanded once for every
+     direction there and every term that keeps the polynomial; the w-degree
+     of its lowest part is their lowest w-weight *)
+  exponents[p_,v_] := Lookup[cache,Key[{p,v}],
+    cache[{p,v}]=CoefficientRules[eulerLocal[p,root["Variables"],v],root["Variables"]][[All,1]]];
+  degree[p_,v_,w_] := Min[w.#&/@exponents[p,v]];
   While[work=!={},
     If[++count>20000,Throw[None,eulerIntegrate]];
     With[{t=First[work]},work=Rest[work];
