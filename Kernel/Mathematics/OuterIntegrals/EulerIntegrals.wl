@@ -192,11 +192,14 @@ eulerNumeratorFactors[n_,x_List] := With[{fs=If[Head[n]===Times,List@@n,{n}]},
    eulerMergeFactors[Replace[Select[fs,!FreeQ[#,Alternatives@@x]&],{Power[b_,k_Integer?Positive]:>{b,k},b_:>{b,1}},{1}]]}];
 eulerMergeFactors[factors_List] := Sort@Select[List@@@Normal@Merge[Rule@@@factors,Total],#[[2]]=!=0&];
 
-(* Terms of one shape merged: their coefficients go into the numerator. *)
-eulerMerge[terms_List] := With[{x=If[terms==={},{},First[terms]["Variables"]]},
+(* Terms of one shape merged: their coefficients go into the numerator.
+   Keep its products intact; endpoint and regulator expansion below act on
+   the sum directly, without expanding in the integration variables and
+   putting every resulting coefficient over a common denominator. *)
+eulerMerge[terms_List] :=
   Select[Values@GroupBy[terms,{#["Low"],#["High"],#["Units"]}&,Function[g,If[Length[g]===1,First[g],
-    <|First[g],"Coefficient"->1,"Numerator"->Collect[Total[#["Coefficient"] #["Numerator"]&/@g],x,Together]|>]]],
-    #["Numerator"]=!=0&]];
+    <|First[g],"Coefficient"->1,"Numerator"->Total[#["Coefficient"] #["Numerator"]&/@g]|>]]],
+    #["Numerator"]=!=0&];
 
 (* Integration by parts, after a split by 1 = y_i + (1 - y_i) when the far
    side of x_i has a ray of a singular face with too little margin for
