@@ -18,7 +18,7 @@
    reduced to products of single zeta values by the finite double shuffle
    and Hoffman relations, which give them all up to weight 7. *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
-  mplPrimitive,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplLinearApart,mplPrimitive,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
@@ -120,6 +120,33 @@ mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
     groups]
 ];
 
+(* Partial fractions of a rational function whose denominator factors
+   linearly in x. At a pole of multiplicity m, only the first m Taylor
+   coefficients of the other factors enter its principal part. Form these
+   coefficients by truncated convolutions of the numerator polynomial and
+   the binomial series of the other poles; parameters remain coefficients.
+   None when the denominator is not of this form. *)
+mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,fl,poles,constant,bases,powers,slopes,roots,q=0,z,part},
+  n=Numerator[rat];d=Denominator[rat];
+  If[!PolynomialQ[n,x] || !PolynomialQ[d,x],Return[None]];
+  If[FreeQ[d,x],Return[rat]];
+  fl=FactorList[d];poles=Select[fl,!FreeQ[First[#],x]&];
+  If[!AllTrue[poles,Exponent[#[[1]],x]===1&],Return[None]];
+  constant=Times@@Power@@@Select[fl,FreeQ[First[#],x]&];n=n/constant;
+  bases=poles[[All,1]];powers=poles[[All,2]];
+  slopes=Coefficient[#,x]&/@bases;roots=-Coefficient[#,x,0]/Coefficient[#,x]&/@bases;
+  d=Times@@Power@@@poles;
+  If[Exponent[n,x]>=Exponent[d,x],q=PolynomialQuotient[n,d,x];n=PolynomialRemainder[n,d,x]];
+  part[i_] := Module[{m=powers[[i]],root=roots[[i]],cs,a,co},
+    cs=PadRight[CoefficientList[n/.x->root+z,z],m]/slopes[[i]]^m;
+    Do[a=Together[bases[[j]]/.x->root];
+      co=Table[Binomial[-powers[[j]],k] slopes[[j]]^k a^(-powers[[j]]-k),{k,0,m-1}];
+      cs=Table[Sum[cs[[l+1]] co[[k-l+1]],{l,0,k}],{k,0,m-1}],
+      {j,Delete[Range[Length[poles]],i]}];
+    Total[MapIndexed[Together[#1]/(x-root)^(m+1-First[#2])&,cs]]];
+  q+Total[part/@Range[Length[poles]]]
+];
+
 (* The primitive from 0 of a combination of rational functions of x, whose
    denominators factor into linear factors, times MPLs of x: the simple
    poles give MPLs of one more letter; the rest is integrated by parts.
@@ -127,7 +154,8 @@ mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
 mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
   groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Total[#]/.mplG[_,x]->1&];
   Expand@Total@KeyValueMap[Function[{words,r},Module[{w=If[words==={},{},First[words]],parts,simple,rest,restPrimitive},
-    parts=With[{a=Apart[Together[r],x]},If[Head[a]===Plus,List@@a,{a}]];
+    parts=mplLinearApart[r,x];If[parts===None,parts=Apart[Together[r],x]];
+    parts=If[Head[parts]===Plus,List@@parts,{parts}];
     If[!AllTrue[parts,PolynomialQ[Numerator[#],x] && PolynomialQ[Denominator[#],x]&],Throw[$Failed,mplPrimitive]];
     simple=Select[parts,Exponent[Denominator[#],x]===1 && FreeQ[Numerator[#],x]&];
     rest=Total[Complement[parts,simple]];
