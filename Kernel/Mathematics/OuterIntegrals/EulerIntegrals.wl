@@ -78,18 +78,20 @@ eulerFactorize[term_Association] := Module[{x=term["Variables"],c=term["Coeffici
 ];
 
 (* The faces x_S = v_S of the cube, |S| >= 2, on which a unit vanishes
-   identically: {S, v} with v_i = 0 off S. Without units there is none. *)
+   identically, each with the units that do: {{S, v}, vanishes}, v_i = 0 off
+   S, vanishes[[k]] for unit k. Without units there is none. *)
 eulerStrata[{},_List] := {};
-eulerStrata[units_List,x_List] := Flatten[Table[With[{v=ReplacePart[ConstantArray[0,Length[x]],Thread[S->vs]]},
-    If[AnyTrue[units,Together[#/.Thread[x[[S]]->vs]]===0&],{{S,v}},{}]],
+eulerStrata[units_List,x_List] := Flatten[Table[With[{v=ReplacePart[ConstantArray[0,Length[x]],Thread[S->vs]],
+      vanishes=(Together[#/.Thread[x[[S]]->vs]]===0&)/@units},
+    If[Or@@vanishes,{{{S,v},vanishes}},{}]],
   {S,Select[Subsets[Range[Length[x]]],Length[#]>=2&]},{vs,Tuples[{0,1},Length[S]]}],2];
 
-(* A unit vanishes on the closed cube only on faces on which it vanishes
+(* A unit vanishes on the closed cube only on the faces on which it vanishes
    identically. *)
-eulerFaceZerosQ[u_,x_List] := With[{faces=eulerStrata[{u},x]},
+eulerFaceZerosQ[u_,x_List,faces_List] := (
   TimeConstrained[Quiet@FindInstance[u==0 && And@@(0<=#<=1&/@x) &&
       And@@Map[Function[F,Or@@(x[[#]]!=F[[2,#]]&/@F[[1]])],faces],x,Reals],
-    $outerSupportLimits["Seconds"],$Aborted]==={}];
+    $outerSupportLimits["Seconds"],$Aborted]==={});
 
 (* A polynomial in the local coordinates at a face, y_i = x_i for v_i = 0
    and 1 - x_i for v_i = 1, written in the same symbols. *)
@@ -122,11 +124,12 @@ eulerResolutionRays[ps_List,u_List] := Module[{go},
   DeleteDuplicates[#/(GCD@@#)&/@Join[go[ps,IdentityMatrix[Length[u]],0],IdentityMatrix[Length[u]]]]
 ];
 
-(* The rays {v, w}: at every face x_S = v_S where units vanish identically,
+(* The rays {v, w}: at every face x_S = v_S where units vanish identically
+   (strata),
    those of a resolution of these units in y_S (the other coordinates
    parameters), w zero off S; and the coordinate rays at the ends of the
    coordinates whose end face meets such a face. *)
-eulerChecks[units_List,x_List] := Module[{strata=eulerStrata[units,x],n=Length[x]},
+eulerChecks[units_List,x_List,strata_List] := Module[{n=Length[x]},
   DeleteDuplicates@Join[
     Flatten[Map[Function[F,With[{local=Select[eulerLocal[#,x,F[[2]]]&/@units,(#/.Thread[x[[F[[1]]]]->0])===0&]},
       Map[{F[[2]],ReplacePart[ConstantArray[0,n],Thread[F[[1]]->#]]}&,eulerResolutionRays[local,x[[F[[1]]]]]]]],strata],1],
@@ -344,11 +347,13 @@ eulerZeroTreeQ[tree_] := Which[
 (* The integral of a factorized term through the declared ordered limits:
    resolution, endpoint expansion of the resolved terms, leaf integrals and
    the face terms' integrals. *)
-eulerResolved[f_Association,steps_List,val0_] := Module[{x=f["Variables"],units=f["Units"][[All,1]],resolved,sets=<||>,reduce,leaf},
+eulerResolved[f_Association,steps_List,val0_] := Module[{x=f["Variables"],units=f["Units"][[All,1]],strata,resolved,sets=<||>,reduce,leaf},
   If[x==={},Return[With[{l=eulerLeaf[f["Coefficient"],eulerExpression[<|f,"Coefficient"->1|>],{},None&,steps]},
     If[l===None,Throw[None,eulerIntegrate],l]]]];
-  If[!AllTrue[units,eulerFaceZerosQ[#,x]&],Throw[None,eulerIntegrate]];
-  resolved=eulerResolve[<|f,"Coefficient"->1|>,eulerChecks[units,x],val0];
+  strata=eulerStrata[units,x];
+  If[!AllTrue[Range[Length[units]],eulerFaceZerosQ[units[[#]],x,Pick[strata[[All,1]],strata[[All,2,#]]]]&],
+    Throw[None,eulerIntegrate]];
+  resolved=eulerResolve[<|f,"Coefficient"->1|>,eulerChecks[units,x,strata[[All,1]]],val0];
   (* the polynomials after an order prefix of the leaf variables, reduced
      once for all leaves with these variables *)
   reduce[vars_,prefix_] := Lookup[sets,Key[{vars,prefix}],sets[{vars,prefix}]=If[prefix==={},

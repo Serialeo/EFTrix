@@ -19,7 +19,7 @@ transversePlaneWaveVectors[expression_,definitions_List] := With[{vectors=Keys[$
 transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,Module[
   {expression=input["Expression"],definitions=Lookup[input["Geometry"],"VectorDefinitions",{}],
    phases,candidates,w,metric,parent,basis,dimension,others,tau,coefficients,
-   vectorsW,square,gram,projected,invariant,conditions,rules,averaged},
+   vectorsW,square,gram,inverse,projected,invariant,conditions,rules,averaged},
   phases=DeleteDuplicates@Cases[expression,Power[E,x_]/;vectorIntegralContainsQ[x,loops]:>x,{0,Infinity}];
   If[phases==={},Return[None]];
   candidates=Select[Keys[$vectorGeometry["Vectors"]],Function[v,
@@ -33,6 +33,12 @@ transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,M
   others=Complement[transversePlaneWaveVectors[{expression/.(Power[E,x_]/;!FreeQ[x,w]:>1),
     input["Constraints"]},definitions],Join[loops,{w}]];
   If[!SubsetQ[basis,others] || !SubsetQ[basis,Lookup[$vectorGeometry,"FutureDirections",{}]],Return[None]];
+  (* Products of the parts orthogonal to B, through the inverse Gram matrix
+     of B formed once. *)
+  gram=Table[vectorIntegralDot[parent,a,b],{a,basis},{b,basis}];
+  inverse=Inverse[gram];
+  projected[a_,b_] := vectorIntegralDot[parent,a,b]-(vectorIntegralDot[parent,a,#]&/@basis).inverse.
+    (vectorIntegralDot[parent,#,b]&/@basis);
   (* Each phase exponent is linear in w: I w.W plus a w-free remainder. *)
   rules=Map[Function[x,Module[{normal,marked,tauSymbols},
     normal=vectorIntegralNormalize[x/.definitions];
@@ -42,9 +48,6 @@ transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,M
       Return[None,Module]];
     coefficients=Coefficient[marked,#]/I&/@tauSymbols;
     vectorsW=First/@tauSymbols;
-    gram=Table[vectorIntegralDot[parent,a,b],{a,basis},{b,basis}];
-    projected[a_,b_] := vectorIntegralDot[parent,a,b]-(vectorIntegralDot[parent,a,#]&/@basis).Inverse[gram].
-      (vectorIntegralDot[parent,#,b]&/@basis);
     square=Together@Sum[coefficients[[i]] coefficients[[j]] projected[vectorsW[[i]],vectorsW[[j]]],
       {i,Length[vectorsW]},{j,Length[vectorsW]}];
     {x,marked/.tau[_]->0,square}]],phases];

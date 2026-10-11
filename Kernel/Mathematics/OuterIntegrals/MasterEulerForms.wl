@@ -52,12 +52,12 @@ outerLocalExponent[expr_,v_] := Module[{f=Together[expr],order},
   Total[order/@If[Head[f]===Times,List@@f,{f}]]
 ];
 
-(* The argument index k of the primitive and the derivative along it: 0 at
-   the corner of the radial integral, the path from a_k = 0 in the support
-   (decided exactly), and the other components of omega have non-integer
-   exponents at a_k -> 0. *)
+(* The first argument index k, in the order of the moving arguments, of the
+   primitive and the derivative along it: 0 at the corner of the radial
+   integral, the path from a_k = 0 in the support (decided exactly), and the
+   other components of omega have non-integer exponents at a_k -> 0. *)
 outerPrimitiveDirection[g_,piece_Association,functions_Association,identities_Association,moving_List] := Module[
-  {bound=functions[g][[1]],corner,derivative,support,inside,candidates},
+  {bound=functions[g][[1]],corner,derivative,support,inside,direction},
   corner=First@DeleteDuplicates@Cases[piece["Radial"][[2]],h_Symbol[a___]/;KeyExistsQ[functions,h]:>
     ({a}/.piece["Radial"][[1]]->0),{0,Infinity}];
   derivative[i_] := First@With[{f=g},Cases[identities[g],HoldPattern[ForAll[b_,_,Equal[Derivative[n__][f][___],rhs_]]]/;
@@ -69,12 +69,12 @@ outerPrimitiveDirection[g_,piece_Association,functions_Association,identities_As
   (* the path from a_k = 0 stays in the support *)
   inside[k_] := With[{tau=executionSymbol["tau"]},TrueQ@TimeConstrained[
     Simplify[Resolve[ForAll@@{tau,0<tau<bound[[k]],support/.bound[[k]]->tau},Reals],support],$outerSupportLimits["Seconds"],False]];
-  candidates=Select[moving,Function[k,corner[[k]]===0 && inside[k] && AllTrue[DeleteCases[moving,k],Function[j,
+  direction=SelectFirst[moving,Function[k,corner[[k]]===0 && inside[k] && AllTrue[DeleteCases[moving,k],Function[j,
     With[{alpha=outerLocalExponent[(derivative[j]/.g[___]->0/.
         h_Symbol[c___]/;KeyExistsQ[functions,h]:>outerElementaryValue[h[c],functions])/piece["Phi"],bound[[k]]]},
-      !IntegerQ[alpha] && !FreeQ[alpha,_Symbol]]]]]];
-  If[candidates==={},Throw[None,outerEulerTerms]];
-  {First[candidates],derivative[First[candidates]]}
+      !IntegerQ[alpha] && !FreeQ[alpha,_Symbol]]]]],None];
+  If[direction===None,Throw[None,outerEulerTerms]];
+  {direction,derivative[direction]}
 ];
 
 (* Euler terms of an integrand on one cylindrical cell: x_j = l_j + (u_j -

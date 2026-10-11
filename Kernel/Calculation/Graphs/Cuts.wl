@@ -306,7 +306,8 @@ EnumeratePhysicalCuts[
     series = cutGraphCutLegInSeriesQ[forwardGraph, #, anchors] & /@ partitions;
     partitions = Pick[partitions, series, False]];
   If[vanishingSourceSubgraphs,
-    attached = cutGraphSingleSourceSubgraphQ[forwardGraph, #, anchors] & /@ partitions;
+    attached = With[{subgraphs = cutGraphSourceSubgraphs[forwardGraph, anchors]},
+      cutGraphSingleSourceSubgraphQ[forwardGraph, subgraphs, #] & /@ partitions];
     partitions = Pick[partitions, attached, False]];
   Module[{candidates, failure},
     candidates = Flatten[

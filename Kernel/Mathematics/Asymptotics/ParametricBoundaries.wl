@@ -226,7 +226,7 @@ pbParabolaRep[rep_Association,conditions_] := Catch[Module[
    positive coefficients. Collinear limits are faces of the Feynman simplex.
    For N = d - 1 the 2F1 is elementary, (1 - z)^(-N/2), and no r remains. *)
 pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditions_] := Catch[Module[
-  {z=rep["Variables"],gp=rep["GramExponent"],half,signs,lines,nu,n,a,grads,m,t,r=executionSymbol["sphere"],
+  {z=rep["Variables"],gp=rep["GramExponent"],half,signs,lines,nu,n,a,grads,inverse,m,t,r=executionSymbol["sphere"],
    big,constant,bases,f},
   half=gp+1+Length[z]/2;
   signs=pbSign[#[[1]]/.center,conditions]&/@rep["Lines"];
@@ -236,7 +236,8 @@ pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditio
   nu=-rep["Lines"][[All,2]];n=Length[lines];
   If[AnyTrue[nu,IntegerQ[#] && #<=0&],Throw[None,pbSphereCharts]];
   a=Together[lines/.center];grads=Table[D[l,v],{l,lines},{v,z}];
-  m=Table[Together[a[[i]] a[[j]]-gamma grads[[i]].Inverse[kernel].grads[[j]]],{i,n},{j,n}];
+  inverse=Inverse[kernel];
+  m=Table[Together[a[[i]] a[[j]]-gamma grads[[i]].inverse.grads[[j]]],{i,n},{j,n}];
   If[!AllTrue[Diagonal[m],Together[#]===0 || pbSign[#,conditions]===1&],Throw[None,pbSphereCharts]];
   big=Total[nu];
   constant=Join[rep["Prefactor"],{{gamma,gp+Length[z]/2},{Det[kernel],-1/2},{Simplify[Pi^(Length[z]/2) Gamma[gp+1]/Gamma[half]],1}},
@@ -364,13 +365,15 @@ pbConeSplit[generators_List,signs_List,form_,alpha_List] := Module[{plus,minus,z
    form on a cone are cancelled exactly before their signs are read. *)
 pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module[
   {rep=support["Representation"],data=support["Data"],powers=support["Powers"],virtual=support["Virtual"],
-   dimension,k,others,product,dot,lines,decompositions,prescriptions,nu,quadratic,linear,tau,phase=1,scale=1,
+   dimension,k,others,product,gram,dot,lines,decompositions,prescriptions,nu,quadratic,linear,tau,phase=1,scale=1,
    b,c,bz,cz,n,alpha,bsum,u,f0,h,split,auxiliary,big,nz,lambda,coefficientSigns,cones,charts},
   dimension=data["Dimension"];k=virtual["Loop"];
   others=DeleteCases[Join[data["LoopMomenta"],data["ExternalMomenta"]],k];
   product=rep["Product"];
+  (* the Gram matrix of the other momenta is built once, before the first
+     product *)
   dot[x_,y_] := With[{cx=Coefficient[Expand[x],others],cy=Coefficient[Expand[y],others]},
-    Together[cx.Outer[product,others,others].cy]];
+    Together[cx.gram.cy]];
   lines=Select[virtual["Lines"],powers[[#]]=!=0&];
   decompositions=pbVirtualLine[data["Propagators"][[#]],k,others,product]&/@lines;
   prescriptions=data["Prescription"][[lines]];nu=powers[[lines]];
@@ -385,6 +388,7 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
   Do[With[{sq=decompositions[[q,1]]},scale*=Abs[sq]^-nu[[q]];If[sq<0,phase*=Exp[I tau Pi nu[[q]]]]],{q,quadratic}];
   b=decompositions[[quadratic,2]]/decompositions[[quadratic,1]];c=decompositions[[quadratic,3]]/decompositions[[quadratic,1]];
   bz=(tau prescriptions[[#]] decompositions[[#,2]])&/@linear;cz=(tau prescriptions[[#]] decompositions[[#,3]])&/@linear;
+  gram=Outer[product,others,others];
   If[!AllTrue[Flatten[Outer[dot,bz,bz]],#===0&],Throw[None,pbVirtualCharts]];
   n=Length[quadratic];alpha=Table[executionSymbol["schwinger"],{n}];
   bsum=alpha.b;u=Total[alpha];

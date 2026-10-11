@@ -27,6 +27,7 @@ ClearAll[
   cutGraphBranchLoopOrder,
   cutGraphEnumeratePartitions,
   cutGraphCutLegInSeriesQ,
+  cutGraphSourceSubgraphs,
   cutGraphSingleSourceSubgraphQ,
   cutGraphCanonicalizeMarking
 ];
@@ -148,7 +149,7 @@ cutGraphEnumeratePartitions[
   anchors_List,
   requireConnectedBranches_?BooleanQ
 ] := Module[{components, componentBranches, branchChoices, n, owner, links, neighbors,
-   connectedQ, fixedT, allowed, sets = {}, grow, roots, choices},
+   connectedQ, fixedT, fixedAntiT, reach, allowed, sets = {}, grow, roots, choices},
   components = cutGraphSameColorComponents[forwardGraph, cuttableEdgeIDs];
   componentBranches = cutGraphComponentAnchorBranch[#, anchors] & /@ components;
   If[MemberQ[componentBranches, $Failed], Return[{}]];
@@ -169,16 +170,27 @@ cutGraphEnumeratePartitions[
   connectedQ[set_List] := set =!= {} && Length@ConnectedComponents@Graph[set,
     UndirectedEdge @@@ Select[links, SubsetQ[set, #] &]] === 1;
   fixedT = Flatten@Position[componentBranches, "T"];
-  allowed = Complement[Range[n], Flatten@Position[componentBranches, "AntiT"]];
+  fixedAntiT = Flatten@Position[componentBranches, "AntiT"];
+  allowed = Complement[Range[n], fixedAntiT];
+  (* The connected AntiT branch holds the AntiT anchors, so a component that
+     reaches none of them without crossing a T anchor is in T. *)
+  reach[start_List, blocked_List] := Module[{seen = start, frontier = start},
+    While[frontier =!= {},
+      frontier = Complement[Union @@ Lookup[neighbors, frontier], seen, blocked];
+      seen = Union[seen, frontier]];
+    seen];
+  If[fixedAntiT =!= {},
+    fixedT = Union[fixedT, Complement[Range[n], fixedT, reach[fixedAntiT, fixedT]]]];
   (* Each connected set containing the root is reached once: a candidate
-     passed over is excluded from that whole subtree. *)
-  grow[set_List, extension_List, excluded_List] := (
+     passed over is excluded from that whole subtree, which then holds no set
+     containing a T component it excludes. *)
+  grow[set_List, extension_List, excluded_List] := If[! IntersectingQ[excluded, fixedT],
     If[SubsetQ[set, fixedT], AppendTo[sets, set]];
     Do[grow[Append[set, extension[[i]]],
         Union[Drop[extension, i], Complement[neighbors[extension[[i]]],
           set, excluded, extension, {extension[[i]]}]],
         Union[excluded, Take[extension, i - 1]]],
-      {i, Length[extension]}]);
+      {i, Length[extension]}]];
   roots = If[fixedT === {}, allowed, {First[fixedT]}];
   Do[With[{excluded = Union[Complement[Range[n], allowed], TakeWhile[roots, # =!= root &]]},
       grow[{root}, Complement[neighbors[root], excluded, {root}], excluded]],
@@ -222,28 +234,35 @@ cutGraphCutLegInSeriesQ[
 
 (* A subgraph attached to the rest only through one source vertex, reaching
    no other source and containing no cut edge, including a self-loop at that
-   vertex.  Momentum conservation gives it zero net momentum from the source. *)
+   vertex.  Momentum conservation gives it zero net momentum from the source.
+   The subgraphs depend on the graph and its sources only: for each source,
+   True for a self-loop, else the edge IDs of each component of the graph
+   without that source that reaches no other source. A partition has such a
+   subgraph when one of them contains no edge it cuts. *)
+cutGraphSourceSubgraphs[
+  forwardGraph_?(RecordQ["ForwardGraph"]),
+  anchors_List
+] := Module[{edges, sources},
+  edges = {ObjectPart[#, 1], cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]} & /@
+    cutGraphForwardData[forwardGraph]["Edges"];
+  sources = Cases[anchors, (KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> _}]?(RecordQ["BranchAssignment"])) :> vertexID];
+  Map[Function[source, If[MemberQ[edges, {_, source, source}], True,
+    Module[{rest, components},
+      rest = Select[edges, ObjectPart[#, 2] =!= source && ObjectPart[#, 3] =!= source &];
+      components = ConnectedComponents@Graph[
+        DeleteCases[cutGraphVertexIDs[forwardGraph], source],
+        UndirectedEdge[ObjectPart[#, 2], ObjectPart[#, 3]] & /@ rest];
+      Map[Function[component, ObjectPart[Select[edges, IntersectingQ[ObjectPart[#, 2 ;; 3], component] &], All, 1]],
+        Select[components, ! IntersectingQ[#, sources] &]]]]],
+    sources]
+];
+
 cutGraphSingleSourceSubgraphQ[
   forwardGraph_?(RecordQ["ForwardGraph"]),
-  assignments_List,
-  anchors_List
-] := Module[{data, edges, cross, sources, attached},
-  data = cutGraphForwardData[forwardGraph];
-  edges = {ObjectPart[#, 1], cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]} & /@
-    data["Edges"];
-  cross = ObjectPart[cutGraphCrossEdges[data["Edges"], assignments], All, 1];
-  sources = Cases[anchors, (KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> _}]?(RecordQ["BranchAssignment"])) :> vertexID];
-  attached[source_] := Module[{rest, components},
-    rest = Select[edges, ObjectPart[#, 2] =!= source && ObjectPart[#, 3] =!= source &];
-    components = ConnectedComponents@Graph[
-      DeleteCases[cutGraphVertexIDs[forwardGraph], source],
-      UndirectedEdge[ObjectPart[#, 2], ObjectPart[#, 3]] & /@ rest];
-    MemberQ[edges, {_, source, source}] ||
-      AnyTrue[components, Function[component,
-        ! IntersectingQ[component, sources] &&
-          NoneTrue[Select[edges, IntersectingQ[ObjectPart[#, 2 ;; 3], component] &],
-            MemberQ[cross, ObjectPart[#, 1]] &]]]];
-  AnyTrue[sources, attached]
+  subgraphs_List,
+  assignments_List
+] := With[{cross = ObjectPart[cutGraphCrossEdges[cutGraphForwardData[forwardGraph]["Edges"], assignments], All, 1]},
+  AnyTrue[subgraphs, # === True || AnyTrue[#, Function[ids, ! IntersectingQ[ids, cross]]] &]
 ];
 
 cutGraphMarkForEdge[marks_List, edgeID_] := FirstArgument@Cases[
