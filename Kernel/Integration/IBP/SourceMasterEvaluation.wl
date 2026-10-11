@@ -44,7 +44,8 @@ ibpSourceMasterEvaluationPrepare[input_?(RecordQ["MasterIntegralCombination"]),c
 
 ibpSourceMasterCollectionPrepare[prepared_List] := Module[
   {invariants,inventory,classes,items={},groups,requirements,member,source,pidx,problem,records,known,
-   reduction,indices,ruleData,values,conditions,forward,event,masterCounts,plan,inputItems,memberItems,itemMembers,dependencies},
+   reduction,indices,ruleData,values,conditions,forward,event,masterCounts,plan,inputItems,memberItems,itemMembers,dependencies,
+   memberPositions},
   invariants=ibpCommonFamilyInvariants[#["Projection"]&/@prepared];
   inventory=BuildIBPFamilyInventory[invariants["Projections"]];
   classes=inventory[[2,"Classes"]];
@@ -86,17 +87,19 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
      master values and its scale restoration are separate items. *)
   plan=ibpMasterEvaluationBase[items];If[FailureQ[plan],Return[plan]];
   inputItems=ibpMasterEvaluationInputItems[plan];
-  memberItems=ConstantArray[{},Length[prepared]];
-  Do[member=classes[[c,"Members",j]];
-    AppendTo[memberItems[[member["InputIndex"]]],classes[[c,"EvaluationIndices",j]]],
-    {c,Length[classes]},{j,Length[classes[[c,"Members"]]]}];
-  memberItems=DeleteDuplicates/@memberItems;
-  itemMembers=Table[Select[Range[Length[prepared]],MemberQ[memberItems[[#]],i]&],{i,Length[items]}];
+  (* The class member positions {c, j} of each source, in class order. *)
+  memberPositions=GroupBy[Flatten[Table[{classes[[c,"Members",j,"InputIndex"]],{c,j}},
+    {c,Length[classes]},{j,Length[classes[[c,"Members"]]]}],1],First->Last];
+  memberItems=Table[DeleteDuplicates[classes[[#[[1]],"EvaluationIndices",#[[2]]]]&/@Lookup[memberPositions,k,{}]],
+    {k,Length[prepared]}];
+  itemMembers=Lookup[GroupBy[Flatten[MapIndexed[Function[{list,k},{#,First[k]}&/@list],memberItems],1],First->Last],
+    Range[Length[items]],{}];
   dependencies[i_] := Union@Flatten[itemMembers[[DeleteDuplicates@Flatten[
     (First/@plan["Classes"][plan["Forms"][{i,#}]["Key"]])&/@plan["Masters"][[i]]]]],1];
   <|"Inputs"->(ibpMasterEvaluationInput/@inputItems),
     "Context"-><|"Classes"->classes,"InverseRules"->invariants["InverseRules"],
       "InputItems"->inputItems,"Plan"->plan,"MemberItems"->memberItems,"ItemMembers"->itemMembers,
+      "MemberPositions"->memberPositions,
       "PreparationTasks"->AssociationThread[(#["Item"]&/@inputItems),Range[Length[inputItems]]],
       "Tasks"->(<|"Phase"->"Inputs","Item"->#["Item"],"Members"->dependencies[#["Item"]]|>&/@inputItems),
       "Selections"-><||>,"Restorations"-><||>,
@@ -176,20 +179,21 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
     "UnresolvedWork"->Keys[$integralUnresolvedWork]|>
 ]];
 
-(* Each source needs only the shared evaluations of its own member problems. *)
+(* Each source needs only the shared evaluations of its own member problems,
+   found through its member positions. *)
 ibpSourceMasterAssemblyData[context_Association,results_Association,members_List] := Module[
   {entries=AssociationThread[members,ConstantArray[{},Length[members]]],classes=context["Classes"],
-   member,index,itemResults=<||>,items=context["Plan"]["OriginalItems"],needed,id,value},
+   member,itemResults=<||>,items=context["Plan"]["OriginalItems"],needed,id,value,c,j},
   needed=Union@Flatten[context["MemberItems"][[members]],1];
   Do[id=context["Restorations"][i];value=If[id===None,{},results[id]];
     AssociateTo[itemResults,i->If[FailureQ[value],value,
       ibpMasterEvaluationItemResult[items[[i]],context["Plan"]["Masters"][[i]],value]]],{i,needed}];
-  Do[member=classes[[c,"Members",j]];index=member["InputIndex"];
-    If[KeyExistsQ[entries,index],AssociateTo[entries,index->Append[entries[index],<|"Member"->member,
+  Do[{c,j}=position;member=classes[[c,"Members",j]];
+    AssociateTo[entries,index->Append[entries[index],<|"Member"->member,
       "RepresentativeCore"->classes[[c,"RepresentativeCore"]],
       "Result"-><|"Reduction"->items[[classes[[c,"EvaluationIndices",j]],"Reduction"]],
-        "Result"->itemResults[classes[[c,"EvaluationIndices",j]]]|>|>]]],
-    {c,Length[classes]},{j,Length[classes[[c,"Members"]]]}];
+        "Result"->itemResults[classes[[c,"EvaluationIndices",j]]]|>|>]],
+    {index,members},{position,Lookup[context["MemberPositions"],index,{}]}];
   Table[<|"Members"->{k},"Data"-><|"Entries"->entries[k],
     "InverseRules"->context["InverseRules"][[k]]|>|>,{k,members}]
 ];

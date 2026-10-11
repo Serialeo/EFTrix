@@ -457,13 +457,14 @@ ibpFamilyDecomposeDenominators[
         If[resolved === None, Return[None, Module]];
         lines = resolved["Lines"];
         lineRecords = ibpFamilyFlipRecords[records, resolved["Flips"]];
-        (* A combined coefficient is already canonical; only one that carries
-           a resolved symbolic power is brought to canonical form again. *)
+        (* A combined coefficient is already canonical and stays factored;
+           only one that carries a resolved symbolic power is brought to
+           canonical form again. *)
         componentTerms = Select[Map[
           Function[term, With[{sign = (-1)^Total[term["DenominatorPowers"][[resolved["Flips"]]]],
               coefficient = term["Coefficient"]},
-            Append[term, "Coefficient" -> Expand[If[FreeQ[coefficient, Alternatives @@ Keys[resolved["Values"]]],
-              sign coefficient, Cancel[Together[sign coefficient /. resolved["Values"]]]]]]]],
+            Append[term, "Coefficient" -> If[FreeQ[coefficient, Alternatives @@ Keys[resolved["Values"]]],
+              sign coefficient, Cancel[Together[sign coefficient /. resolved["Values"]]]]]]],
           group["Terms"]], #["Coefficient"] =!= 0 &];
         basis = ibpFamilyMonomialBasis[componentTerms, uVariables, lineRecords];
         familyData = ibpFamilyCompleteCoordinates[

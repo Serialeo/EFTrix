@@ -79,8 +79,9 @@ outerPrimitiveDirection[g_,piece_Association,functions_Association,identities_As
 
 (* Euler terms of an integrand on one cylindrical cell: x_j = l_j + (u_j -
    l_j) s_j in the order of the cell; terms grouped by their powers with
-   symbolic exponents, each group's rational part combined, each multiplied
-   by the auxiliary regulator Prod[s_j^delta (1 - s_j)^delta]. *)
+   symbolic exponents, each group's rational part combined (a group whose
+   parts cancel has no term), each multiplied by the auxiliary regulator
+   Prod[s_j^delta (1 - s_j)^delta]. *)
 outerCubeTerms[integrand_,cell_Association,order_List,facts_,delta_] := Module[{s=Table[executionSymbol["s"],{Length[order]}],
    rules={},jacobian=1,e,terms,signature,groups},
   (* a finite interval maps affinely, (l, Infinity) by x = l/(1 - s) for
@@ -98,11 +99,11 @@ outerCubeTerms[integrand_,cell_Association,order_List,facts_,delta_] := Module[{
   terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[e,Power[b_,p_]/;!FreeQ[b,Alternatives@@s] && !IntegerQ[p]]];
   signature[t_] := Sort@Cases[If[Head[t]===Times,List@@t,{t}],Power[b_,p_]/;!FreeQ[b,Alternatives@@s] && !IntegerQ[p]];
   groups=GroupBy[terms,signature,Together[jacobian Total[#/.Power[b_,p_]/;!FreeQ[b,Alternatives@@s] && !IntegerQ[p]->1]]&];
-  KeyValueMap[Function[{sig,rational},<|"Variables"->s,"Coefficient"->1,
+  KeyValueMap[Function[{sig,rational},If[rational===0,Nothing,<|"Variables"->s,"Coefficient"->1,
     "Numerator"->Numerator[rational],
     "Factors"->Join[{{Denominator[rational],-1}},
       Flatten[{{Numerator[Together[#[[1]]]],#[[2]]},{Denominator[Together[#[[1]]]],-#[[2]]}}&/@sig,1],
-      {#,delta}&/@s,{1-#,delta}&/@s]|>],groups]
+      {#,delta}&/@s,{1-#,delta}&/@s]|>]],groups]
 ];
 
 (* Euler terms of an integrand f over the variables, linear in the master

@@ -203,7 +203,7 @@ eulerResolve[root_Association,checks_List,val0_] := Module[{work={root},done={},
 ];
 
 ClearAll[eulerPowers,eulerExpression,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
-  eulerIntegrate];
+  eulerTermValue,eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
 eulerPowers[e_] := e//.Power[q_,p_]/;!NumericQ[p] && p=!=Expand[p]:>Power[q,Expand[p]];
@@ -358,8 +358,13 @@ eulerResolved[f_Association,steps_List,val0_] := Module[{x=f["Variables"],units=
     If[l===None,Throw[None,eulerIntegrate],l]];
   Total[Map[Function[t,Total[leaf[f["Coefficient"] #[[1]],#[[2]],#[[3]]]&/@
       eulerExpand[eulerExpression[t],x,{},t["Low"],t["High"],val0]]],resolved[[1]]]]+
-    Total[eulerResolved[eulerFactorize[<|#,"Coefficient"->f["Coefficient"] #["Coefficient"]|>],steps,val0]&/@resolved[[2]]]
+    Total[eulerTermValue[<|#,"Coefficient"->f["Coefficient"] #["Coefficient"]|>,steps,val0]&/@resolved[[2]]]
 ];
+
+(* A term with a zero coefficient or numerator is zero; any other term is
+   factorized and resolved. *)
+eulerTermValue[t_Association,steps_List,val0_] := If[t["Coefficient"]===0 || t["Numerator"]===0,0,
+  eulerResolved[eulerFactorize[t],steps,val0]];
 
 (* The point of the ordered limits: the value of every parameter there. *)
 eulerLimitPoint[steps_List] := Module[{rules={}},
@@ -380,5 +385,5 @@ eulerTruncation=<|"Definition"->"EulerIntegrals","Remainder"->
    the term is not of this form. *)
 eulerIntegrate[term_Association,steps_List] := Catch[Module[{point=eulerLimitPoint[steps],val0},
   val0[e_] := With[{v=Together[e/.point]},If[NumericQ[v] && Im[v]==0,v,Throw[None,eulerIntegrate]]];
-  eulerResolved[eulerFactorize[term],steps,val0]
+  eulerTermValue[term,steps,val0]
 ],eulerIntegrate];

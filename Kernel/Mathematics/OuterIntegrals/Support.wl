@@ -98,5 +98,5 @@ outerPowerSplit[b_,e_,assumptions_] := Module[{sign,list,content,factors,signs},
 ];
 outerPositivePowers[expression_,assumptions_] := expression//.{
   Power[Power[b_,e1_],e2_]/;!IntegerQ[e2] && outerSignOn[b,assumptions]===1:>Power[b,e1 e2],
-  Power[b_,e_]/;!IntegerQ[e] && !FreeQ[b,_Symbol] && !MatchQ[b,_Symbol] &&
-      !SameQ[outerPowerSplit[b,e,assumptions],Power[b,e]]:>outerPowerSplit[b,e,assumptions]};
+  Power[b_,e_]/;!IntegerQ[e] && !FreeQ[b,_Symbol] && !MatchQ[b,_Symbol]:>
+    With[{split=outerPowerSplit[b,e,assumptions]},split/;!SameQ[split,Power[b,e]]]};

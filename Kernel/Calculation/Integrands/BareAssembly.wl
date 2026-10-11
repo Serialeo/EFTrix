@@ -1041,14 +1041,16 @@ assemblyStatisticsSign[context_Association, realization_Association] := Module[
     "ContractionOrders" -> contractionOrders, "Occurrences" -> occurrences|>]
 ];
 
-assemblyStateSums[0, _List] := (0);
-
-assemblyStateSums[expression_, cutContributions_List] := Fold[
-  Function[{body, contribution},
-    canonicalizeIRSum[(body/.contribution["StateVariable"]->#)&/@contribution["StateDomain"]]
-  ],
-  expression,
-  Select[cutContributions, #1["ResolvedState"] &]
+(* A sum that vanishes ends the state sums; a body free of a state variable
+   is the same for each of its states. *)
+assemblyStateSums[expression_, cutContributions_List] := Module[{body = expression},
+  Do[
+    If[body === 0, Break[]];
+    body = canonicalizeIRSum[If[FreeQ[body, contribution["StateVariable"]],
+      ConstantArray[body, Length[contribution["StateDomain"]]],
+      (body/.contribution["StateVariable"]->#)&/@contribution["StateDomain"]]],
+    {contribution, Select[cutContributions, #1["ResolvedState"] &]}];
+  body
 ];
 
 (* Dummy momenta are numbered by first occurrence in the coupled scope. The
