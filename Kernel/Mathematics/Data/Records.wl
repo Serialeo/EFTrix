@@ -160,9 +160,10 @@ $recordFields=<|
      the problem, and Functions declares once each master function
      f -> Function[...] that the outcomes and other functions refer to as
      f[...]. Each Remainder is one linear group of outer integrals.
-   ExpansionStage: 06-outer. Each outer group is integrated as one item; the
-     exact value is the sum of the Outcomes, Functions the master functions
-     they still refer to. OrderedExpansion is the tree of
+   ExpansionStage: 06-outer. The outer groups are integrated in items, one
+     for the scalar integral of each term class of their outermost
+     integrals; the exact value is the sum of the Outcomes, Functions the
+     master functions they still refer to. OrderedExpansion is the tree of
      Request.OrderedLimits, a Failure, or None while integrals remain. *)
 $recordForms=Association@KeyValueMap[Sort[#2]->#1&,$recordFields];
 (* A stage result is the record of its calculation stage, recognized by the

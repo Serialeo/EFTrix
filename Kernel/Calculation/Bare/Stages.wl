@@ -7,8 +7,8 @@
    05-masters evaluates the masters and groups the outer integrals by
    linearity in memory, which ends the OuterIntegrals goal with the analytic
    integral representation; for the OrderedExpansion goal 06-outer
-   integrates each group as one item and expands the exact sum in the
-   declared ordered limits.
+   integrates the scalar integrals of the term classes of the groups, one
+   item each, and expands the exact sum in the declared ordered limits.
    02-assembly, 03-families and every reduction round execute independent items: each
    completed item writes its own new result at once to the round's -items
    directory, which is removed when the stage file containing it is written;
@@ -67,7 +67,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     ObjectPart[input, "CalculationSpecification", 2, "Goal"],ObjectPart[input, "Request", "Goal"]];
   offered=If[ExpressionForm[input]==="GraphStage",<||>,Lookup[input,"ItemResults",<||>]];
   withOffered[value_] := If[offered===<||> ||
-      !MemberQ[{"AssemblyStage","FamilyStage","ReductionStage"},ExpressionForm[value]],value,
+      !MemberQ[{"AssemblyStage","FamilyStage","ReductionStage","OuterStage"},ExpressionForm[value]],value,
     Append[value,"ItemResults"->offered]];
   (* The ordered limits of the request reach the mathematical modules of a round. *)
   roundContext[value_] := bareExecutionContext[Join[ObjectPart[value, "IntegrationContext"],
@@ -108,18 +108,21 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     If[!StringQ[Quiet@Check[CreateDirectory[items],$Failed]],
       Return[Failure["StageDirectoryCreationFailed",<|"Directory"->items|>],Module]];
     AppendTo[openItems,items];
-    out=Block[{$integralItemRecorder=bareStageItemRecorder[items,failureDirectory,labels,roundName],
+    (* A 06 group refers to the master functions declared once at its stage:
+       only its items are recorded. *)
+    out=Block[{$integralItemRecorder=If[stage==="Outer",KeyDrop[#,"SourceCompleted"],#]&[
+          bareStageItemRecorder[items,failureDirectory,labels,roundName]],
         $executionLogContext=Join[$executionLogContext,<|"Round"->roundName|>]},
       bareReduceRound[value,workers,roundContext[value],stage,<|"Exclude"->exclude,"ItemTimeSeconds"->itemSeconds,
         "ItemResults"->offered|>]];
     If[FailureQ[out],Return[out,Module]];
     offered=KeyDrop[offered,out["Used"]];
-    itemFailures=Join[itemFailures,MapIndexed[<|"Stage"->roundName,
-      "Sources"->bareStageItemLabel[labels,#1["Sources"]],
+    itemFailures=Join[itemFailures,MapIndexed[Join[<|"Stage"->roundName,
+      "Sources"->bareStageItemLabel[labels,#1["Sources"]]|>,KeyTake[#1,{"Collection","Item"}],<|
       "Integrals"->Sort@DeleteDuplicates@Lookup[labels,integralSourceIDs[#1["Sources"]]],"Kind"->#1["Kind"],
       "Method"->Replace[#1["Method"],Except[_String]->"None"],
       "Failure"->integralExecutionFailureTags[#1["Failure"]],
-      "File"->FileNameJoin[{failureDirectory,roundName<>"-"<>ToString[FirstArgument[#2]]<>".wxf"}]|>&,out["Failures"]]];
+      "File"->FileNameJoin[{failureDirectory,roundName<>"-"<>ToString[FirstArgument[#2]]<>".wxf"}]|>]&,out["Failures"]]];
     exclude=Union[exclude,integralSourceIDs[Lookup[Select[out["Failures"],#["Kind"]=!="CollectionItem"&],"Sources",{}]]];
     out["Result"]];
   waitingQ[sources_List] := !IntersectingQ[integralSourceIDs[sources],exclude];
@@ -239,12 +242,11 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
       If[FailureQ[written],Return[failWithOverview[written]]]]]];
   If[FailureQ[final],Return[failWithOverview[final]]];
   If[ExpressionForm[final]==="OuterStage",
-    With[{stage=KeyDrop[final,"OuterProgress"]},
-      written=stageWrite["05-masters",stage,WriteBareOuterIntegralResult,
-        WriteBareOuterIntegralReport,<|"InputReport"->previous,"OverviewReport"->overview|>];
-      If[FailureQ[written],Return[failWithOverview[written]]];
-      summary=writeStageSummary[FileNameJoin[{directory,"05-masters-summary.json"}],stage,"05-masters",itemFailures];
-      If[FailureQ[summary],AppendTo[failures,<|"Stage"->"05-masters-summary","Cause"->summary|>]]];
+    written=stageWrite["05-masters",final,WriteBareOuterIntegralResult,
+      WriteBareOuterIntegralReport,<|"InputReport"->previous,"OverviewReport"->overview|>];
+    If[FailureQ[written],Return[failWithOverview[written]]];
+    summary=writeStageSummary[FileNameJoin[{directory,"05-masters-summary.json"}],final,"05-masters",itemFailures];
+    If[FailureQ[summary],AppendTo[failures,<|"Stage"->"05-masters-summary","Cause"->summary|>]];
     previous="05-masters.html"];
   (* Stage 06: one round of outer integration items, then the ordered expansion. *)
   If[ExpressionForm[final]==="OuterStage" && goal==="OrderedExpansion",

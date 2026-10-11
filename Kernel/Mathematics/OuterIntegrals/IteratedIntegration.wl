@@ -23,7 +23,8 @@
    limits the class is then a sum of Euler integrals instead. *)
 ClearAll[outerOneDimensional,outerDiracDelta,outerIntegrateCell,outerTermClasses,outerElementaryFunctions,
   outerIntegrateSupport,outerIntegrateClass,outerIntegrateScalar,
-  outerGammaOffset,outerGammaCanonical,outerIntegrateExpression,$outerOneDimensionalForms];
+  outerGammaOffset,outerGammaCanonical,outerScalarIntegrals,outerScalarClasses,outerSubstituteIntegrals,
+  $outerOneDimensionalForms];
 $outerOneDimensionalForms={outerGeneratingIntegral,outerChamberMellin};
 
 (* Only the parts that depend on v are distributed; a coefficient free of v
@@ -187,14 +188,23 @@ outerGammaCanonical[expression_] := Module[{arguments,classes,rules},
   Collect[Expand[expression/.Gamma[a_]:>Gamma[Expand[a]]/.rules,_Gamma],_Gamma,Together]
 ];
 
-(* Every outermost scalar integral of an expression is integrated, with the
-   master functions it refers to, their identities and the declared ordered
-   limits. *)
-outerIntegrateExpression[expression_,facts_,functions_Association,identities_Association,limits_List] := Module[
-  {integrals,results,value},
-  integrals=DeleteDuplicates@Cases[expression,_ScalarIntegral,{0,Infinity}];
-  integrals=Select[integrals,Function[i,NoneTrue[integrals,!SameQ[#,i] && !FreeQ[#,i]&]]];
-  results=outerIntegrateScalar[#,facts,functions,identities,limits]&/@integrals;
+(* The outermost scalar integrals of an expression are independent, and so
+   by linearity are the integrals of their term classes: each is integrated
+   by outerIntegrateScalar with the master functions it refers to, their
+   identities and the declared ordered limits, and their
+   {value, conditions, truncation} are substituted into the expression. *)
+outerScalarIntegrals[expression_] := With[{integrals=DeleteDuplicates@Cases[expression,_ScalarIntegral,{0,Infinity}]},
+  Select[integrals,Function[i,NoneTrue[integrals,!SameQ[#,i] && !FreeQ[#,i]&]]]];
+
+(* The integrals of the term classes of an integral over intervals; their
+   sum is the integral. *)
+outerScalarClasses[integral:ScalarIntegral[variables_List,domains_List,body_,properties_],functions_Association] :=
+  If[!MatchQ[domains,{{_,_}..}],{integral},
+    With[{validity=If[Head[body]===ConditionalExpression,body[[2]],True]},
+      ScalarIntegral[variables,domains,If[validity===True,#,ConditionalExpression[#,validity]],properties]&/@
+        outerTermClasses[If[Head[body]===ConditionalExpression,body[[1]],body],variables,functions]]];
+
+outerSubstituteIntegrals[expression_,integrals_List,results_List,facts_] := Module[{value},
   value=expression/.Thread[integrals->results[[All,1]]];
   value=value/.(head:Gamma|PolyGamma)[arguments__]:>head@@(Together/@{arguments});
   If[FreeQ[value,_ScalarIntegral],value=outerGammaCanonical[value]];

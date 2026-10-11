@@ -37,7 +37,7 @@ OPMC 的有序极限（`Examples/OPMC/QuarkDGLAP.wl`）：
 | M1 | 平面波转动平均；非整数权重投影成切割参数 | `Kernel/Mathematics/Integrals/TransversePlaneWave.wl`、`Kernel/Mathematics/IBP/NativeProjection.wl` |
 | M2 | Kira 导数约化得到 dM/ds = A_s M，主积分基对求导闭合 | `Kernel/Mathematics/IBP/DifferentialSystems.wl` |
 | M3 | 对角（阿贝尔）系统解为字母幂次之积；边界取参数区域的角点渐近（早先为动量空间光锥区域展开，已删除） | `Kernel/Mathematics/IBP/DifferentialBoundaries.wl`、`Kernel/Mathematics/Asymptotics/ParametricBoundaries.wl` |
-| M4 | 06：每个外层积分组为一项；生成积分和腔室 Mellin 积分；有序展开 | `Kernel/Mathematics/OuterIntegrals/`、`Kernel/Mathematics/Expansions/OrderedLimits.wl`、`Kernel/Integration/Reductions/OuterIntegration.wl` |
+| M4 | 06：每个外层标量积分（各组最外层积分的每个项类）为一项；生成积分和腔室 Mellin 积分；有序展开 | `Kernel/Mathematics/OuterIntegrals/`、`Kernel/Mathematics/Expansions/OrderedLimits.wl`、`Kernel/Integration/Reductions/OuterIntegration.wl` |
 
 验证：
 
@@ -209,7 +209,9 @@ Order1 是退化情形：只有一个主积分，DE 是 1×1 的。
 - 现状与待做（2026-10-10，提交 26221c3 后）：
   - Order2 的 06 尚未完整运行；RV 组经 Euler 路线在 38 分钟内未算完，未核对；剪枝（有序极限为零的部分不积分）只在软族第 1 项上核对过。
   - 主要耗时：构造 Euler 项时各组有理部分的 `Together`（RR 与软族合组 15 个标量积分、681 项共约 58 分钟）；部分 RR 项的分部积分与叶积分（如积分 10 第 3 项：分解 64 s，2000 多个不同形状）。
-  - 06 目前每个外层积分组为一项，Order2 只有两项，无法并行。已决定改为每个外层标量积分一项（实现时同步修改 `AGENTS.md` §四）。
+  - 06 已改为每个外层标量积分一项（2026-10-11，见下一条），`AGENTS.md` §四已同步。
+- 06 的项（2026-10-11）：05 的每组只有一个最外层积分（Order2：RR+软组 4 维、RV 组 2 维），按组划分只有两项。现按线性把每个最外层积分拆成各项类（相同的 δ 分布与主积分引用）的标量积分，每个类积分为一项：Order2 共 31 项（RR+软组 15、RV 组 16），拆分约 1 s。各组组成一个共享集合（`OuterIntegration.wl`，与 04/05 的集合同一执行器）：项并行执行，完成即按身份落盘到 `06-outer-items/`；某组的项全部返回后即装配（代入值、Gamma 规范化、收敛条件合并）。失败或超时的项把它的积分原样留在组中（组成为部分积分的余项），失败照常写入 `failures/`，其他项不受影响。组引用 05 根部只声明一次的主积分函数，而每个阶段文件读入时生成符号各自独立，组的结果不能单独落盘，只落盘项；中断后从 05 加 `06-outer-items/` 续跑时，每组重新准备与装配，已落盘的项结果按身份直接沿用（换回当前输入的符号）。
+- 核对（2026-10-11）：Order0、Order1 的 06 与 c233c1c 逐字段相同（各一项）。Order2 从 05 续跑，单项限时 120 s、4 进程：31 项并行，06 墙钟 991 s，峰值 2.6 GB；RV 组 6 项在限时内完成，其余 25 项超时后积分原样留在组中、失败逐项上报，有序展开因仍有积分而为 None。限时 60 s 跑到 3 项完成后强杀，再从 05 加 `06-outer-items/` 续跑：3 项按身份沿用，未重算（与在另一进程中新算的值逐字相同），其余 28 项重算；RV 组的余项与未中断运行逐字相同。控制端开销（4 进程）：31 项身份散列约 15 s，集合准备包（约 2000 万叶）发送约 16 s，RR+软组装配包发送约 16 s、阶段写出约 16 s。RR+软组 15 项在 120 s 内都未算完（此前单独测得 Euler 项构造每个类 1–1082 s），完整的 Order2 06 尚待以生产限时（3600 s）运行。
   - Euler 路线留下的 `mplG[w, 1]` 常数尚未在 06 阶段文件中声明定义（或约化为标准常数），这部分暂不满足"阶段文件只含标准数学"。
 ### 3.5 风险核查（2026-10-09）
 

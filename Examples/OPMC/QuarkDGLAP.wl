@@ -379,7 +379,8 @@ Module[
     Print["Failure: ", ObjectPart[failure, 1]];
     Which[
       ObjectPart[failure, 1] === "BareItemsFailed",
-        Scan[Print["  ", #["Stage"], "  ", #["Sources"], "  ", #["Kind"], "  ", #["Method"], ": ",
+        Scan[Print["  ", #["Stage"], "  ", #["Sources"], "  ", #["Kind"],
+          If[KeyExistsQ[#, "Item"], " " <> ToString[#["Collection"]] <> "." <> ToString[#["Item"]], ""], "  ", #["Method"], ": ",
           #["Failure"], "  (", #["File"], ")"] &, ObjectPart[failure, 2, "Failures"]],
       ExpressionForm[input] === "GraphStage",
         summary = BareCalculationFailureSummary[failure] /.

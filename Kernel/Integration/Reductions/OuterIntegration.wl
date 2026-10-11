@@ -1,20 +1,30 @@
-(* Outer integration of a grouped outer integral of 05 (stage 06). The
-   integral has no vector binder or constraint left; its scalar integrals
-   are integrated by Kernel/Mathematics/OuterIntegrals under the facts of its
-   declared parameters, its assumptions and the conditions of its analytic
-   context, with the master functions it refers to (Functions), their
-   identities (FunctionIdentities) and the ordered limits of the request
-   (OrderedLimits) for an expansion under the integral. The value is the
-   meromorphic continuation from the convergence domain the integrations
-   state, with any truncation stated in its branch conventions; a part no
-   form accepts stays an integral. The functions stay declared at the
-   stage. *)
-ClearAll[outerIntegrationFacts,outerVectorComponents,outerIntegrationPrepare,outerIntegrationEvaluate];
+(* Outer integration of the grouped outer integrals of 05 (stage 06). A
+   group has no vector binder or constraint left. By linearity it is a sum
+   of independent scalar integrals, one for each term class (the same Dirac
+   distributions and master function references) of each outermost scalar
+   integral. The groups form one collection whose items are these distinct
+   scalar integrals, each integrated by
+   Kernel/Mathematics/OuterIntegrals under the facts of its group's declared
+   parameters, assumptions and analytic-context conditions, with the master
+   functions it refers to (Functions), their identities
+   (FunctionIdentities) and the ordered limits of the request
+   (OrderedLimits) for an expansion under the integral. A group is assembled
+   as soon as its items have returned: the values are substituted, and the
+   group's value is the meromorphic continuation from the convergence domain
+   the integrations state, with any truncation stated in its branch
+   conventions. A part no form accepts stays an integral; an item that failed
+   leaves its integral in place, its failure reported with the item. The
+   functions stay declared at the stage. *)
+ClearAll[outerIntegrationFacts,outerVectorComponents,outerIntegrationPrepare,outerIntegrationCollectionPrepare,
+  outerIntegrationEvaluateScalar,outerIntegrationItemMembers,outerIntegrationAssemblyData,outerIntegrationAssemble];
 
 DefineIntegralReduction["OuterIntegration",<|
   "Input"->"OuterIntegration",
   "Prepare"->outerIntegrationPrepare,
-  "Evaluate"->outerIntegrationEvaluate|>];
+  "Collection"-><|"Prepare"->outerIntegrationCollectionPrepare,
+    "Evaluate"->outerIntegrationEvaluateScalar,"ItemMembers"->outerIntegrationItemMembers,
+    "AssemblyData"->outerIntegrationAssemblyData,"Assemble"->outerIntegrationAssemble,
+    "FailedItems"->"Route"|>|>];
 
 (* The facts include the positive time component of every declared future
    direction in the realization whose time direction their sum fixes. *)
@@ -31,16 +41,53 @@ outerVectorComponents[expression_,vectors_List] := If[vectors==={},expression,
       Expand[e/.Thread[vectors->0]]===0:>
     Total[(Coefficient[Expand[e],#] Indexed[#,i])&/@vectors]];
 
-outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),_Association] := With[{integral=data["OuterIntegral"]},
-  If[integral["Integration"]["Variables"]==={} && integral["Constraints"]==={} &&
-      !FreeQ[integral["Expression"],ScalarIntegral[_,{{_,_}..},_,_]],data,None]];
+(* A group, written as the sum of the integrals of the term classes of its
+   outermost scalar integrals, and the item of each class integral. *)
+outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),_Association] := Module[
+  {integral=data["OuterIntegral"],expression,facts,functions,dependencies,integrals,classes},
+  If[integral["Integration"]["Variables"]=!={} || integral["Constraints"]=!={} ||
+    FreeQ[integral["Expression"],ScalarIntegral[_,{{_,_}..},_,_]],Return[None]];
+  expression=outerVectorComponents[integral["Expression"],
+    Keys[Lookup[Lookup[integral,"Geometry",<||>],"Vectors",<||>]]];
+  facts=outerIntegrationFacts[integral,data["AnalyticContext"]];
+  functions=Lookup[integral,"Functions",<||>];
+  dependencies=integralFunctionDependencies[functions];
+  integrals=outerScalarIntegrals[expression];
+  classes=outerScalarClasses[#,functions]&/@integrals;
+  <|"Integral"->KeyDrop[integral,{"Functions","FunctionIdentities","OrderedLimits"}],
+    "Expression"->expression/.Thread[integrals->Total/@classes],
+    "Facts"->facts,"Items"->Map[Function[scalar,With[{used=integralReferencedFunctions[scalar,functions,dependencies]},
+      <|"Integral"->scalar,"Facts"->facts,"Functions"->used,
+        "FunctionIdentities"->KeyTake[Lookup[integral,"FunctionIdentities",<||>],Keys[used]],
+        "OrderedLimits"->Lookup[integral,"OrderedLimits",{}]|>]],Join@@classes]|>
+];
 
-outerIntegrationEvaluate[data_?(RecordQ["OuterIntegration"])] := Module[{integral=data["OuterIntegral"],result,continuation},
-  result=outerIntegrateExpression[outerVectorComponents[integral["Expression"],
-      Keys[Lookup[Lookup[integral,"Geometry",<||>],"Vectors",<||>]]],outerIntegrationFacts[integral,data["AnalyticContext"]],
-    Lookup[integral,"Functions",<||>],Lookup[integral,"FunctionIdentities",<||>],Lookup[integral,"OrderedLimits",{}]];
-  integral=KeyDrop[integral,{"Functions","FunctionIdentities","OrderedLimits"}];
-  If[result["Expression"]===integral["Expression"],Return[IntegralReductionRemainder[integral]]];
+(* The distinct items of all groups; MemberItems lists the items of each
+   group, ItemMembers the groups that need each item. *)
+outerIntegrationCollectionPrepare[prepared_List] := Module[{items,index,memberItems},
+  items=DeleteDuplicates[Join@@Lookup[prepared,"Items"]];
+  index=AssociationThread[items,Range[Length[items]]];
+  memberItems=Map[Function[group,Lookup[index,Key[#]]&/@group["Items"]],prepared];
+  <|"Inputs"->items,"Context"-><|"MemberItems"->memberItems,
+    "ItemMembers"->Table[Select[Range[Length[memberItems]],MemberQ[memberItems[[#]],i]&],{i,Length[items]}]|>|>
+];
+
+outerIntegrationEvaluateScalar[input_Association] := AssociationThread[{"Value","Conditions","Truncation"},
+  outerIntegrateScalar[input["Integral"],input["Facts"],input["Functions"],input["FunctionIdentities"],
+    input["OrderedLimits"]]];
+
+outerIntegrationItemMembers[context_Association] := context["ItemMembers"];
+
+outerIntegrationAssemblyData[context_Association,results_Association,members_List] :=
+  Table[<|"Members"->{k},"Data"-><|"Results"->Lookup[results,context["MemberItems"][[k]]]|>|>,{k,members}];
+
+(* A group none of whose integrals changed keeps its integral. *)
+outerIntegrationAssemble[data_Association,{prepared_Association}] := Module[
+  {integral=prepared["Integral"],integrals=Lookup[prepared["Items"],"Integral"],values,result,continuation},
+  values=MapThread[If[FailureQ[#2],{#1,{},{}},Lookup[#2,{"Value","Conditions","Truncation"}]]&,
+    {integrals,data["Results"]}];
+  If[values[[All,1]]===integrals,Return[IntegralReductionRemainder[integral]]];
+  result=outerSubstituteIntegrals[prepared["Expression"],integrals,values,prepared["Facts"]];
   continuation=<|"BranchConventions"->Join[{<|"Definition"->"MeromorphicContinuationOfTheOuterIntegrals",
     "ConvergenceDomain"->And@@result["Conditions"]|>},result["Truncation"]]|>;
   If[result["Complete"],IntegralReductionValue[result["Expression"],continuation],

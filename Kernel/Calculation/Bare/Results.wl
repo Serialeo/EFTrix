@@ -231,27 +231,26 @@ bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
 ];
 
 (* Outer integration and ordered expansion *)
-(* Stage 06 integrates each outer integral group of 05 as one item. A group
-   whose item failed keeps its integral; a group whose integrations no form
-   completes keeps its integrated part as an outer integral. OuterProgress of
-   a 05 stage holds the groups an interrupted 06 completed; they are not
-   executed again. When the exact sum of the outcomes has no integral left,
-   the declared ordered limits act on it; an expansion that fails is returned
-   in place of the tree. *)
+(* Stage 06 integrates the outer integral groups of 05 in one collection
+   whose items are the scalar integrals of the term classes of their
+   outermost integrals (Integration/Reductions/OuterIntegration.wl). A group
+   whose integrations no form completes, or one of whose items failed, keeps
+   the integrals left in its integrated part; a group whose admission or
+   assembly failed keeps its integral. A group refers to the master functions
+   declared once at the stage, so only its items are recorded; a continued
+   06 assembles every group again, with the recorded item results offered by
+   identity. When the exact sum of the outcomes has no integral left, the
+   declared ordered limits act on it; an expansion that fails is returned in
+   place of the tree. *)
 ClearAll[bareIntegrateOuterRound,bareOrderedExpansionResult];
 bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_Association,run_Association] := Module[
-  {completed,done,recorded,waitingQ,pending,held,dependencies,inputs,executed,failed},
-  (* Completed groups are recorded again in this invocation's round. *)
-  completed=Lookup[Lookup[data,"OuterProgress",<||>],"Completed",{}];
-  done=integralSourceIDs[Lookup[completed,"Replaces",{}]];
-  recorded=SelectFirst[integralRecordItem["SourceCompleted",#["Replaces"],#["Value"]]&/@completed,FailureQ,Null];
-  If[FailureQ[recorded],Return[recorded]];
+  {waitingQ,pending,held,dependencies,inputs,executed,failed},
   waitingQ[outcome_] := outcome[[2,"Kind"]]==="Remainder" &&
-    !IntersectingQ[Lookup[outcome[[2,"Sources"]],"ID"],Join[done,Lookup[run,"Exclude",{}]]];
+    !IntersectingQ[Lookup[outcome[[2,"Sources"]],"ID"],Lookup[run,"Exclude",{}]];
   pending=Select[data["Outcomes"],waitingQ];
-  held=Select[data["Outcomes"],!waitingQ[#] && !SubsetQ[done,Lookup[#[[2,"Sources"]],"ID"]]&];
-  (* An item integrates its group with the master functions it refers to,
-     their identities and the declared ordered limits. *)
+  held=Select[data["Outcomes"],!waitingQ[#]&];
+  (* A group is integrated with the master functions it refers to, their
+     identities and the declared ordered limits. *)
   dependencies=integralFunctionDependencies[Lookup[data,"Functions",<||>]];
   inputs=<|"Input"-><|"OuterIntegral"->With[{functions=integralReferencedFunctions[#[[2,"Integral"]]["Expression"],
         Lookup[data,"Functions",<||>],dependencies]},Join[#[[2,"Integral"]],<|"Functions"->functions,
@@ -259,14 +258,14 @@ bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_As
         "OrderedLimits"->Lookup[data["Request"],"OrderedLimits",{}]|>]],
       "AnalyticContext"->#[[2,"AnalyticContext"]]|>,
     "Origin"->KeyTake[#[[2]],{"Sources","AnalyticContext"}]|>&/@pending;
-  executed=If[inputs==={},<|"Evaluations"-><||>,"Failures"->{},"FailedIndices"->{}|>,
+  executed=If[inputs==={},<|"Evaluations"-><||>,"Failures"->{},"FailedIndices"->{},"UsedItemResults"->{}|>,
     integralExecuteCollection[inputs,context,workers,False,<|"Isolate"->True,
-      "ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity]|>]];
+      "ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity],"ItemResults"->Lookup[run,"ItemResults",<||>]|>]];
   If[FailureQ[executed],Return[executed]];
   failed=pending[[Select[executed["FailedIndices"],#<=Length[pending]&]]];
-  <|"Result"->bareOrderedExpansionResult[KeyDrop[data,"OuterProgress"],
-      Join[held,Lookup[completed,"Value",{}],failed,Values[executed["Evaluations"]]]],
-    "Failures"->executed["Failures"],"Used"->{}|>
+  <|"Result"->bareOrderedExpansionResult[KeyDrop[data,"ItemResults"],
+      Join[held,failed,Values[executed["Evaluations"]]]],
+    "Failures"->executed["Failures"],"Used"->executed["UsedItemResults"]|>
 ];
 
 bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expression,functions,result},

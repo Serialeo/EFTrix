@@ -385,10 +385,11 @@ integralExecutionRecordFailure[state_,indices_List,kind_,method_,failure_] := Mo
   If[FailureQ[recorded],recorded,Null]
 ];
 
-(* A routed item failure is reported while its collection goes on. *)
-integralExecutionNoteFailure[state_,indices_List,kind_,method_,failure_] := Module[
+(* A routed item failure is reported while its collection goes on; a
+   collection item is named by its collection and index, as in the log. *)
+integralExecutionNoteFailure[state_,indices_List,kind_,method_,failure_,item_Association:<||>] := Module[
   {n=Length[state["Failures"]]+1,entry,recorded},
-  entry=<|"Kind"->kind,"Method"->method,"Sources"->integralExecutionSourcesOf[state,indices],"Failure"->failure|>;
+  entry=Join[<|"Kind"->kind,"Method"->method,"Sources"->integralExecutionSourcesOf[state,indices],"Failure"->failure|>,item];
   AssociateTo[state[["Failures"]],n->entry];
   recorded=integralRecordItem["ItemFailed",n,entry];
   If[FailureQ[recorded],recorded,Null]
@@ -423,7 +424,8 @@ integralExecutionItemFailed[state_,binding_Association,failure_] := Module[
           indices=If[KeyExistsQ[$integralReductionModules[group["Method"]]["Collection"],"ItemMembers"],Flatten[group["SourceGroups"][[
             $integralReductionModules[group["Method"]]["Collection"]["ItemMembers"][group["Context"]][[binding["ItemIndex"]]]]],1],
             integralExecutionPendingIndices[group]];
-          recorded=integralExecutionNoteFailure[state,indices,"CollectionItem",group["Method"],failure];
+          recorded=integralExecutionNoteFailure[state,indices,"CollectionItem",group["Method"],failure,
+            <|"Collection"->id,"Item"->binding["ItemIndex"]|>];
           If[FailureQ[recorded],Return[recorded,Module]];
           If[integralExecutionRouteQ[group["Method"]],
             AssociateTo[group[["Results"]],binding["ItemIndex"]->failure],

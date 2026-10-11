@@ -155,14 +155,9 @@ bareStageFold[data_?(RecordQ["FamilyStage"]),read_Association] := Module[
     Lookup[data["Bindings"],#]&/@record["SourceGroups"],covered]],data["Collections"]]];
   Join[bareStageOfferResults[data,read],<|"Outcomes"->evaluations,"Collections"->collections|>]
 ];
-(* The outer integral groups an unfinished stage 06 completed; a later
-   invocation's item supersedes the same sources' earlier one. *)
-bareStageFold[data_?(RecordQ["OuterStage"]),read_Association] := Module[{completed},
-  completed=Join[Select[Lookup[Lookup[data,"OuterProgress",<||>],"Completed",{}],
-    With[{ids=integralSourceIDs[#["Replaces"]]},
-      NoneTrue[read["Items"],IntersectingQ[integralSourceIDs[#["Replaces"]],ids]&]]&],read["Items"]];
-  If[completed==={},KeyDrop[data,"OuterProgress"],Append[data,"OuterProgress"-><|"Completed"->completed|>]]
-];
+(* An unfinished stage 06 offers the results of its scalar integral items by
+   identity; its groups are assembled again. *)
+bareStageFold[data_?(RecordQ["OuterStage"]),read_Association] := bareStageOfferResults[data,read];
 bareStageFold[result_,_Association] := result;
 
 ReadBareCalculationStages[directory_String] := Module[{stages,latest,result,rank,rounds,read},
