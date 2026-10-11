@@ -146,12 +146,16 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    as the finite parts of its primitive at the ends, and the finite parts
    of the terms add up to the integral of their sum. Where $mplIntegrals is
    an association, the integrals of s are shared by all calls, keyed with
-   x -> mplX. $Failed when a primitive is not of this form. *)
-mplIntegrate01[e_,x_Symbol] := Catch[Module[{f=mplNormal[e,x],factors,shapes},
+   x -> mplX. $Failed when a primitive is not of this form. The factors
+   free of x are separated before normalization and keep their form. *)
+mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts},
   factors[t_] := If[Head[t]===Times,List@@t,{t}];
-  shapes=GroupBy[If[Head[f]===Plus,List@@f,{f}],
+  parts=GroupBy[If[Head[#]===Plus,List@@#,{#}]&[Expand[e,x]],
     (Times@@Select[factors[#],!FreeQ[#,x]&]&)->(Times@@Select[factors[#],FreeQ[#,x]&]&),Total];
-  Expand[Total[KeyValueMap[#2 mplShapeIntegral[#1,x]&,shapes]]]],mplIntegrate01];
+  Total[KeyValueMap[Function[{part,coefficient},coefficient Module[{f=mplNormal[part,x],shapes},
+    shapes=GroupBy[If[Head[f]===Plus,List@@f,{f}],
+      (Times@@Select[factors[#],!FreeQ[#,x]&]&)->(Times@@Select[factors[#],FreeQ[#,x]&]&),Total];
+    Expand[Total[KeyValueMap[#2 mplShapeIntegral[#1,x]&,shapes]]]]],parts]]],mplIntegrate01];
 mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
   If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
 mplShapeValue[s_,x_Symbol] := With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},

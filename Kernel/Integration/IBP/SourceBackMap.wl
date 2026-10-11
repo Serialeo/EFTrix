@@ -23,6 +23,6 @@ ibpFamilySourceBackMap[expression_, member_Association, class_Association] := Mo
   ];
   (* Integral labels contain only family names and integer powers, so their
      mapped RHS cannot expose a momentum relabelling. Apply both independent
-     maps in one tree traversal. *)
-  expression /. Join[Thread[integrals -> mapped], inverseRules]
+     maps in one tree traversal, the rules compiled once for it. *)
+  expression /. Dispatch[Join[Thread[integrals -> mapped], inverseRules]]
 ];

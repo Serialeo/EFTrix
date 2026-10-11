@@ -144,19 +144,33 @@ outerEulerTerms[f_,variables_List,domains_Association,facts_,functions_Associati
           lambda=Together[args[[k]]/xm];
           If[!FreeQ[lambda,Alternatives@@variables],Throw[None,outerEulerTerms]];
           (* omega on each side at the point x_m -> x' *)
-          Do[Module[{at=args/.xm->xprime,omega,lower},
+          Do[Module[{at=args/.xm->xprime,omega,lower,lowerPieces,markers,linear,base,piece},
               omega=(rhs/.g[___]->0)/q["Phi"]/.Thread[bound->at];
               lower=DeleteDuplicates@Cases[omega,h_Symbol[___]/;KeyExistsQ[functions,h],{0,Infinity}];
               (* lower masters elementary, piece by piece *)
-              Do[Module[{sub=omega,condition=q["Condition"]/.Thread[bound->at]},
-                  Do[With[{h=lower[[i]],pc=choice[[i]]},
-                    sub=sub/.h->(pc[[1]]/.Thread[functions[Head[h]][[1]]->List@@h]);
-                    condition=condition && (pc[[2]]/.Thread[functions[Head[h]][[1]]->List@@h])],{i,Length[lower]}];
-                  parts=Join[parts,cells[coefficient phi lambda sub,support && cond && condition && 0<xprime<xm,
-                    Append[variables,xprime]]]],
-                {choice,Tuples[Map[Function[h,With[{def=functions[Head[h]]},
-                  If[!FreeQ[def,ScalarIntegral|Inactive],Throw[None,outerEulerTerms]];
-                  If[Head[def[[2]]]===Piecewise,def[[2,1]],{{def[[2]],True}}]]],lower]]}]],
+              lowerPieces=Map[Function[h,With[{def=functions[Head[h]]},
+                If[!FreeQ[def,ScalarIntegral|Inactive],Throw[None,outerEulerTerms]];
+                If[Head[def[[2]]]===Piecewise,def[[2,1]],{{def[[2]],True}}]]],lower];
+              piece[h_,pc_] := pc/.Thread[functions[Head[h]][[1]]->List@@h];
+              base=support && cond && (q["Condition"]/.Thread[bound->at]) && 0<xprime<xm;
+              markers=Table[executionSymbol["lower"],Length[lower]];
+              linear=omega/.Thread[lower->markers];
+              If[AllTrue[Flatten[Outer[D[linear,#1,#2]&,markers,markers]],#===0&],
+                (* omega is linear in the lower masters: each term takes the
+                   pieces of its own master only, and the terms on one piece
+                   condition are integrated together *)
+                KeyValueMap[Function[{condition,integrand},
+                    parts=Join[parts,cells[coefficient phi lambda integrand,base && condition,Append[variables,xprime]]]],
+                  GroupBy[DeleteCases[Join[{{True,linear/.Thread[markers->0]}},
+                      Flatten[Table[With[{c=D[linear,markers[[i]]]},If[c===0,{},
+                        Map[With[{value=piece[lower[[i]],#]},{value[[2]],c value[[1]]}]&,lowerPieces[[i]]]]],
+                        {i,Length[lower]}],1]],{_,0}],
+                    First->Last,Total]],
+                Do[Module[{sub=omega,condition=base},
+                    Do[With[{value=piece[lower[[i]],choice[[i]]]},
+                      sub=sub/.lower[[i]]->value[[1]];condition=condition && value[[2]]],{i,Length[lower]}];
+                    parts=Join[parts,cells[coefficient phi lambda sub,condition,Append[variables,xprime]]]],
+                  {choice,Tuples[lowerPieces]}]]],
             {q,pieces}]]]],{p,pieces}]]]]],groups];
   parts
 ],outerEulerTerms];

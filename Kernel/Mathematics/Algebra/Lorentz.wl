@@ -585,11 +585,14 @@ lorentzAlgebraRelevantQ[expression_] :=
     ]
   ];
 
-lorentzReduceExpression[Inactive[Apply][Times, factors_List]] := canonicalizeIRSum[
-  lorentzReduceMonomial /@ algebraProductTermsSelective[
-    flattenIRProductFactors[factors],
-    lorentzAlgebraRelevantQ
-  ]
+(* Factors that share no index wire reduce independently: only the sums of
+   one connected component are distributed, then the components multiply. *)
+lorentzReduceExpression[Inactive[Apply][Times, factors_List]] := Module[{flat},
+  flat = flattenIRProductFactors[factors];
+  canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
+    If[AnyTrue[block, lorentzAlgebraRelevantQ],
+      canonicalizeIRSum[lorentzReduceMonomial /@ algebraProductTermsSelective[block, lorentzAlgebraRelevantQ]],
+      canonicalizeIRProduct[block]]]], algebraProductIndexComponents[flat]]]
 ];
 lorentzReduceExpression[Inactive[Total][terms_List]] := canonicalizeIRSum[lorentzReduceExpression /@ terms];
 lorentzReduceExpression[t_?(RecordQ["Tensor"])] /; algebraTensorRole[t] === "Metric" :=

@@ -188,11 +188,12 @@ integralRenameBound[expression_,rules_List] := Module[
      analytic coefficients when only a few integration coordinates change. *)
   If[rules==={} || FreeQ[expression,Alternatives@@(Verbatim/@(First/@rules))],Return[expression]];
   (* A subtree without binding constructs is an ordinary simultaneous
-     substitution. Keep the scope-aware walk for subtrees with binders. *)
-  If[AllTrue[rules,MatchQ[First[#],_Symbol]&] &&
-      DisjointQ[First/@rules,{Association,Rule,RuleDelayed}] &&
+     substitution of the literal left sides, symbols or compound coordinates
+     alike. Keep the scope-aware walk for subtrees with binders. *)
+  If[DisjointQ[First/@rules,{Association,Rule,RuleDelayed}] &&
       FreeQ[expression,_ScalarIntegral|_Function|_Integrate|_Sum|_Product|
-        _Limit|_ImplicitRegion|_ForAll|_Exists|_Inactive],Return[expression/.rules]];
+        _Limit|_ImplicitRegion|_ForAll|_Exists|_Inactive],
+    Return[expression/.(MapAt[Verbatim,#,1]&/@rules)]];
   replacement=SelectFirst[rules,First[#]===expression&,None];
   If[replacement=!=None,Return[Last[replacement]]];
   If[AssociationQ[expression],

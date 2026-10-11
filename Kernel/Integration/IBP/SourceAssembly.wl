@@ -18,13 +18,21 @@ ClearAll[
   ibpFinishSourceEvaluation
 ];
 
-(* The terms of a combination as master exponents -> coefficient. Only the
-   products with masters are expanded; the coefficients stay as they are
-   (CoefficientRules would expand the rational coefficients themselves). *)
-ibpMasterMonomialTerms[combination_,masters_List] := Module[{expanded=Expand[combination,Alternatives@@masters]},
+(* The terms of a combination as master monomial -> coefficient, the
+   monomial a sorted list of master position -> exponent. Only the products
+   with masters are expanded; the coefficients stay as they are
+   (CoefficientRules would expand the rational coefficients themselves).
+   Each factor is read once against an index of the masters. *)
+ibpMasterMonomialTerms[combination_,masters_List] := Module[
+  {pattern=Alternatives@@masters,index=First/@PositionIndex[masters],expanded,exponents},
+  expanded=Expand[combination,pattern];
+  exponents[factor_] := Which[
+    KeyExistsQ[index,factor],{{index[factor],1}},
+    MatchQ[factor,Power[m_,_Integer]/;KeyExistsQ[index,m]],{{index[factor[[1]]],factor[[2]]}},
+    True,{index[#],Exponent[factor,#]}&/@Select[masters,!FreeQ[factor,#]&]];
   Normal@GroupBy[Map[Function[term,With[{factors=If[Head[term]===Times,List@@term,{term}]},
-      (Exponent[Times@@Select[factors,!FreeQ[#,Alternatives@@masters]&],#]&/@masters)->
-        Times@@Select[factors,FreeQ[#,Alternatives@@masters]&]]],
+      Sort@DeleteCases[Normal@GroupBy[Join@@(exponents/@Select[factors,!FreeQ[#,pattern]&]),First->Last,Total],_->0]->
+        Times@@Select[factors,FreeQ[#,pattern]&]]],
     If[Head[expanded]===Plus,List@@expanded,{expanded}]],First->Last,Total]];
 
 (* Combine small coefficients at each complete parameter binding before
@@ -50,8 +58,7 @@ ibpSourceComponentsExpression[components_List,masterRules_List,outerRules_List] 
         part["Inside"],{Last[term]}]]],part["Terms"]]],group],1];
     body=Total[Map[Function[monomial,
       Apply[Times,{Total[Last/@monomial],
-        Apply[Times,MapThread[Power[#1,#2]&,
-          {values,First[First[monomial]]}]]}]],GatherBy[terms,First]]];
+        Apply[Times,Power[values[[#[[1]]]],#[[2]]]&/@First[First[monomial]]]}]],GatherBy[terms,First]]];
     Apply[Times,Append[common,If[AssociationQ[binding],
       ScalarIntegral[binding["Variables"],binding["Domains"],body,binding["Properties"]],body]]]]],
     GatherBy[parts,#["Binding"]&]]]

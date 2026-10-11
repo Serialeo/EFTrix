@@ -18,7 +18,7 @@
    other factor must be a finite sum of homogeneous parts, the domains and
    validity conditions must be invariant, and the generating integral must
    apply on the support of each term; otherwise None. *)
-ClearAll[outerScalingWeights,outerHomogeneousDegree,outerScaleSolution,outerGrade,outerGradeProduct,
+ClearAll[outerScalingWeights,outerHomogeneousDegree,outerScaleSolution,outerGrade,outerGradeProduct,outerGradeSum,outerGradeDegrees,
   outerScaleCondition,outerHomogeneousQ,outerScalePieces,outerScaleEmptyQ,outerScaleSide,outerScaleIntegral];
 
 (* {weights, degree} of each scaling among the identities of a function, at
@@ -90,7 +90,25 @@ outerScaleCondition[c_,data_Association] := Which[
   MatchQ[c,HoldPattern[Unequal[_,_]]],If[outerHomogeneousQ[c[[1]]-c[[2]],data],c,True],
   MatchQ[c,HoldPattern[Element[_,Reals]]],If[outerHomogeneousQ[c[[1]],data],c,True],
   True,None];
-outerHomogeneousQ[e_,data_Association] := With[{g=Catch[outerGrade[e,data],outerGrade]},g=!=None && Length[g]<=1];
+(* The degrees outerGrade would give an expression, without its parts. *)
+outerGradeSum[d1_List,d2_List] := DeleteDuplicates@Flatten[Outer[Expand[#1+#2]&,d1,d2]];
+outerGradeDegrees[e_,data_Association] := Module[{g},Which[
+  FreeQ[e,Alternatives@@data["Scaled"]],{0},
+  KeyExistsQ[data["Degrees"],e],{data["Degrees"][e]},
+  MemberQ[data["Scaled"],e],{data["Weights"][e]},
+  Head[e]===Plus,DeleteDuplicates[Join@@(outerGradeDegrees[#,data]&/@List@@e)],
+  Head[e]===Times,Fold[outerGradeSum,{0},outerGradeDegrees[#,data]&/@List@@e],
+  MatchQ[e,Power[_,_Integer]],g=outerGradeDegrees[e[[1]],data];
+    Which[Length[g]===1,{Expand[e[[2]] First[g]]},
+      e[[2]]>0,Fold[outerGradeSum,{0},ConstantArray[g,e[[2]]]],
+      True,Throw[None,outerGrade]],
+  MatchQ[e,Power[_,_]] && FreeQ[e[[2]],Alternatives@@data["Scaled"]],g=outerGradeDegrees[e[[1]],data];
+    If[Length[g]===1,{Expand[e[[2]] First[g]]},Throw[None,outerGrade]],
+  MatchQ[e,HeavisideTheta[_]],If[Length[outerGradeDegrees[e[[1]],data]]===1,{0},Throw[None,outerGrade]],
+  MatchQ[e,Boole[_]],If[outerScaleCondition[e[[1]],data]===None,Throw[None,outerGrade],{0}],
+  True,Throw[None,outerGrade]]];
+(* Homogeneity needs only the degrees, not the graded parts. *)
+outerHomogeneousQ[e_,data_Association] := With[{g=Catch[outerGradeDegrees[e,data],outerGrade]},g=!=None && Length[g]<=1];
 
 (* Piece conditions of a reference to a declared function. *)
 outerScalePieces[r_,functions_Association] := With[{value=functions[Head[r]]@@r},

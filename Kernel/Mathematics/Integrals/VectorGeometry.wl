@@ -3,12 +3,19 @@
 (* Vector geometry *)
 (* Finite-dimensional bilinear algebra with a symbolic dimension. All facts
    are supplied in the mathematical integral; there is no model registry. *)
-ClearAll[vectorIntegralScope,vectorIntegralDot,vectorIntegralPrimitiveDot,
+ClearAll[vectorIntegralScope,vectorIntegralDot,vectorIntegralDotValue,vectorIntegralCached,vectorIntegralPrimitiveDot,
   vectorIntegralTerms,vectorIntegralNormalize,vectorIntegralContainsQ,
   vectorIntegralDimension,vectorIntegralEnergy,vectorIntegralInvariantConditions];
+(* Products and projection Grams depend only on the geometry; each is
+   computed once per geometry scope. *)
 SetAttributes[vectorIntegralScope,HoldRest];
 vectorIntegralScope[input_Association,body_] := Block[
-  {$vectorGeometry=input["Geometry"],$vectorParameters=input["Parameters"]},body];
+  {$vectorGeometry=input["Geometry"],$vectorParameters=input["Parameters"],$vectorGeometryCache=<||>},body];
+SetAttributes[vectorIntegralCached,HoldRest];
+vectorIntegralCached[key_,value_] := Which[
+  !AssociationQ[$vectorGeometryCache],value,
+  KeyExistsQ[$vectorGeometryCache,key],$vectorGeometryCache[key],
+  True,With[{result=value},AssociateTo[$vectorGeometryCache,key->result];result]];
 vectorIntegralTerms[vector_] := Module[{variables=Keys[$vectorGeometry["Vectors"]],rules},
   rules=CoefficientRules[Expand[vector],variables];
   ({Last[#],variables[[First@FirstPosition[First[#],1]]]}&)/@
@@ -24,13 +31,15 @@ vectorIntegralPrimitiveDot[g_,a_,b_] := Module[{metric=$vectorGeometry["Metrics"
       (va["Metric"]===s&&MemberQ[orthogonal,b])||(vb["Metric"]===s&&MemberQ[orthogonal,a])]]],Return[0]];
   With[{pair=Sort[{a,b}]},Dot[pair[[1]],g,pair[[2]]]]
 ];
-vectorIntegralDot[g_,left_,right_] := Module[{metric=$vectorGeometry["Metrics"][g],a,b,parent,basis,gram},
+vectorIntegralDot[g_,left_,right_] := vectorIntegralCached[{"Dot",g,left,right},vectorIntegralDotValue[g,left,right]];
+vectorIntegralDotValue[g_,left_,right_] := Module[{metric=$vectorGeometry["Metrics"][g],a,b,parent,basis,inverse},
   If[left===0||right===0,Return[0]];
   If[KeyExistsQ[metric,"ParentSpace"],
     parent=metric["ParentSpace"];basis=metric["OrthogonalTo"];
-    gram=Table[vectorIntegralDot[parent,a,b],{a,basis},{b,basis}];
+    inverse=vectorIntegralCached[{"InverseGram",g},
+      Inverse[Table[vectorIntegralDot[parent,a,b],{a,basis},{b,basis}]]];
     Return[(vectorIntegralDot[parent,left,right]-
-      (vectorIntegralDot[parent,left,#]&/@basis).Inverse[gram].
+      (vectorIntegralDot[parent,left,#]&/@basis).inverse.
       (vectorIntegralDot[parent,#,right]&/@basis))/metric["EuclideanNormFactor"]]];
   a=vectorIntegralTerms[left];b=vectorIntegralTerms[right];
   Total@Flatten[Table[x[[1]] y[[1]] vectorIntegralPrimitiveDot[g,x[[2]],y[[2]]],{x,a},{y,b}]]

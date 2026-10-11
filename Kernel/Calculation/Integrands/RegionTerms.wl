@@ -74,15 +74,21 @@ regionLines[context_Association, data_Association, sys_Association] := Module[{r
 regionSpanQ[row_List, span_List] := span =!= {} && MatrixRank[Append[span, row]] === Length[span];
 regionContainedQ[small_List, large_List] := small === {} || MatrixRank[Join[large, small]] === Length[large];
 
-(* Each region is one span per parent mode, not all empty. Its label lists
-   the lines whose momenta lie in it. *)
+(* Each region is one span per parent mode, not all empty, the spans jointly
+   independent. Its label lists the lines whose momenta lie in it. Choices
+   are extended mode by mode, in the order of Tuples, and a prefix whose
+   spans are already dependent is not extended. *)
 regionList[lines_List] := Module[{modes, flats, choices},
   modes = Union[Lookup[lines, "Mode", {}]];
   If[modes === {}, Return[{}]];
   flats = Association[Table[mode -> regionSubtractionFlats[Lookup[Select[lines, #["Mode"] === mode &], "Row"]],
     {mode, modes}]];
-  choices = DeleteCases[Tuples[Prepend[#, {}] & /@ Values[flats]], {{} ..}];
-  choices = Select[choices, MatrixRank[Join @@ #] === Length[Join @@ #] &];
+  choices = Fold[Function[{prefixes, options}, Flatten[Table[
+      If[option === {} || MatrixRank[Join[Last[prefix], option]] === Length[Last[prefix]] + Length[option],
+        {Append[First[prefix], option], Join[Last[prefix], option]}, Nothing],
+      {prefix, prefixes}, {option, options}], 1]],
+    {{{}, {}}}, Prepend[#, {}] & /@ Values[flats]];
+  choices = DeleteCases[First /@ choices, {{} ..}];
   Map[Function[choice, With[{spans = AssociationThread[modes, choice]},
     <|"Spans" -> spans,
       "Label" -> Sort[{#["Edge"], #["Field"]} & /@ Select[lines, regionSpanQ[#["Row"], spans[#["Mode"]]] &]]|>]],

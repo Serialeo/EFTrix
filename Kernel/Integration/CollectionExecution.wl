@@ -92,7 +92,7 @@ integralItemKey[method_String,input_,rules_List] := IntegerString[Hash[
 integralItemCanonicalResult[input_,result_,rules_List] := Module[{inSymbols,held},
   inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
   held=integralItemForm[result,rules];
-  held/.executionSymbolNumbering[Join[inSymbols,Complement[executionGeneratedSymbols[held],inSymbols]]]];
+  executionCanonicalRename[held,Join[inSymbols,Complement[executionGeneratedSymbols[held],inSymbols]]]];
 integralItemRestoreResult[input_,canonical_HoldComplete,rules_List] := Module[{inSymbols,back,extra},
   inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
   back=MapIndexed[Replace[#1,HoldComplete[s_]:>(executionCanonicalSymbol[First[#2]]:>s)]&,inSymbols];

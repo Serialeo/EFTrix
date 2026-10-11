@@ -1,4 +1,5 @@
 ClearAll[
+  momentumLabelIndex,
   momentumForwardData,
   momentumCanonicalLabel,
   momentumRawObjectID,
@@ -18,7 +19,6 @@ ClearAll[
   momentumBoundaryCoefficient,
   momentumBoundaryMatrix,
   momentumPadBoundary,
-  momentumLoopCoefficientMatrix,
   momentumLoopContribution,
   momentumDeleteRootRow,
   momentumTreeCoefficientMatrix,
@@ -34,6 +34,11 @@ ClearAll[
 
 momentumForwardData[(KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))] := data;
 
+(* Labels of many objects are read from an index of the label list, the
+   first label of each object. *)
+momentumLabelIndex[labels_List] := Association@Reverse@Cases[labels,
+  (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (id -> label)];
+momentumCanonicalLabel[index_Association, rawObjectID_] := index[rawObjectID];
 momentumCanonicalLabel[labels_List, rawObjectID_] := FirstArgument@Cases[
   labels,
   (KeyValuePattern[{"CanonicalLabel" -> rawObjectID, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> label
@@ -80,7 +85,7 @@ momentumRawEdges[
 
 momentumEdgeData[(KeyValuePattern[{"EdgeID" -> _, "Properties" -> data_Association}]?(RecordQ["GraphEdge"]))] := data;
 
-momentumEdgeLabel[edgeLabels_List, (KeyValuePattern[{"EdgeID" -> edgeID_, "Properties" -> _Association}]?(RecordQ["GraphEdge"]))] :=
+momentumEdgeLabel[edgeLabels_, (KeyValuePattern[{"EdgeID" -> edgeID_, "Properties" -> _Association}]?(RecordQ["GraphEdge"]))] :=
   momentumCanonicalLabel[edgeLabels, edgeID];
 
 momentumComponentPosition[components_List, vertexID_] :=
@@ -232,39 +237,26 @@ momentumPadBoundary[boundary_List, loopCount_Integer] := Join[
   2
 ];
 
-momentumLoopCoefficientMatrix[0, cutCount_Integer] := {};
-
-momentumLoopCoefficientMatrix[
-  loopCount_Integer,
-  cutCount_Integer
-] := Join[
-  ConstantArray[0, {loopCount, cutCount}],
-  IdentityMatrix[loopCount],
-  2
-];
-
 momentumLoopContribution[
   vertices_List,
   {},
   cutCount_Integer
 ] := ConstantArray[0, {Length[vertices], cutCount}];
 
+(* The loop momentum of a non-tree edge is its own basis element, so the
+   incidence of the loop edges is their block of the right-hand side. *)
 momentumLoopContribution[
   vertices_List,
   nonTreeEdges_List,
   cutCount_Integer
-] := Module[
-  {incidence, coefficients},
-  incidence = Table[
+] := Join[
+  ConstantArray[0, {Length[vertices], cutCount}],
+  Table[
     momentumIncidenceCoefficient[ObjectPart[vertex, 1], edge],
     {vertex, vertices},
     {edge, nonTreeEdges}
-  ];
-  coefficients = momentumLoopCoefficientMatrix[
-    Length[nonTreeEdges],
-    cutCount
-  ];
-  incidence . coefficients
+  ],
+  2
 ];
 
 momentumDeleteRootRow[
@@ -321,18 +313,17 @@ momentumLinearExpression[
 ] := Inactive[Total][MapThread[momentumTerm, {coefficients, basis}]];
 
 momentumEdgeAssignments[
-  vertexLabels_List,
-  edgeLabels_List,
+  vertexLabels_,
+  edgeLabels_,
   edges_List,
-  coefficientMatrix_List,
-  basis_List,
+  momenta_List,
   branch_
 ] := MapThread[
-  Function[{edge, coefficients},
+  Function[{edge, momentum},
     EdgeMomentumAssignment[
       momentumEdgeLabel[edgeLabels, edge],
       <|
-        "Momentum" -> momentumLinearExpression[coefficients, basis],
+        "Momentum" -> momentum,
         "Orientation" -> <|
           "Source" -> momentumCanonicalLabel[
             vertexLabels,
@@ -347,7 +338,7 @@ momentumEdgeAssignments[
       |>
     ]
   ],
-  {edges, coefficientMatrix}
+  {edges, momenta}
 ];
 
 momentumBranchSourceID[vertices_List, branch_] := Module[{matches},
@@ -379,9 +370,10 @@ momentumBranchRouting[
     boundary,
     rightHandSide,
     treeCoefficients,
-    loopCoefficients,
     treeAssignments,
-    loopAssignments
+    loopAssignments,
+    vertexIndex = momentumLabelIndex[cutData["ForwardVertexLabels"]],
+    edgeIndex = momentumLabelIndex[edgeLabels]
   },
   sourceID = momentumBranchSourceID[vertices, branch];
   treeEdges = momentumSpanningTree[vertices, orderedVirtualEdges];
@@ -416,31 +408,26 @@ momentumBranchRouting[
     sourceID,
     rightHandSide
   ];
-  loopCoefficients = momentumLoopCoefficientMatrix[
-    Length[nonTreeEdges],
-    Length[orderedCutEdges]
-  ];
   treeAssignments = momentumEdgeAssignments[
-    cutData["ForwardVertexLabels"],
-    edgeLabels,
+    vertexIndex,
+    edgeIndex,
     treeEdges,
-    treeCoefficients,
-    basis,
+    momentumLinearExpression[#, basis] & /@ treeCoefficients,
     branch
   ];
+  (* each non-tree edge carries exactly its loop momentum *)
   loopAssignments = momentumEdgeAssignments[
-    cutData["ForwardVertexLabels"],
-    edgeLabels,
+    vertexIndex,
+    edgeIndex,
     nonTreeEdges,
-    loopCoefficients,
-    basis,
+    Inactive[Total][{#}] & /@ loopMomenta,
     branch
   ];
   <|
     "LoopMomentumBasis" -> MapThread[
       MomentumBasisElement,
       {
-        momentumEdgeLabel[edgeLabels, #] & /@ nonTreeEdges,
+        momentumEdgeLabel[edgeIndex, #] & /@ nonTreeEdges,
         loopMomenta
       }
     ],

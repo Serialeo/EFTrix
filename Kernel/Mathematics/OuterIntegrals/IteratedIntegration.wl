@@ -26,8 +26,10 @@ ClearAll[outerOneDimensional,outerDiracDelta,outerIntegrateCell,outerTermClasses
   outerGammaOffset,outerGammaCanonical,outerIntegrateExpression,$outerOneDimensionalForms];
 $outerOneDimensionalForms={outerGeneratingIntegral,outerChamberMellin};
 
+(* Only the parts that depend on v are distributed; a coefficient free of v
+   keeps its form. *)
 outerOneDimensional[f_,v_Symbol,bounds_List,assumptions_] := Module[{terms,kernels,results},
-  terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[f]];
+  terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[f,v]];
   kernels=GroupBy[Map[Function[term,With[{factors=If[Head[term]===Times,List@@term,{term}]},
       {Times@@Select[factors,!FreeQ[#,v]&],Times@@Select[factors,FreeQ[#,v]&]}]],terms],First->Last,Total];
   results=KeyValueMap[Function[{kernel,coefficient},Module[{result=None},
@@ -169,8 +171,10 @@ outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,
 
 (* Gamma functions whose arguments differ by integers are written through the
    member of their class with the smallest numeric offset; terms with the
-   same Gamma functions are combined over a common denominator. *)
+   same Gamma functions are combined over a common denominator. Only the
+   Gamma functions are distributed; a value without them is left as it is. *)
 outerGammaOffset[x_] := With[{terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[x]]},Total[Select[terms,NumericQ]]];
+outerGammaCanonical[expression_] /; FreeQ[expression,_Gamma] := expression;
 outerGammaCanonical[expression_] := Module[{arguments,classes,rules},
   arguments=DeleteDuplicates@Cases[expression,Gamma[a_]:>Expand[a],{0,Infinity}];
   classes=GatherBy[arguments,#-outerGammaOffset[#]&];
@@ -180,7 +184,7 @@ outerGammaCanonical[expression_] := Module[{arguments,classes,rules},
       IntegerQ[n] && n>0,Gamma[a]->Times@@Table[representative+j,{j,0,n-1}] Gamma[representative],
       IntegerQ[n],Gamma[a]->Gamma[representative]/Times@@Table[a+j,{j,0,-n-1}],
       True,Nothing]]],class]]],classes];
-  Collect[Expand[expression/.Gamma[a_]:>Gamma[Expand[a]]/.rules],_Gamma,Together]
+  Collect[Expand[expression/.Gamma[a_]:>Gamma[Expand[a]]/.rules,_Gamma],_Gamma,Together]
 ];
 
 (* Every outermost scalar integral of an expression is integrated, with the

@@ -56,7 +56,7 @@ ibpExternalCoordinateIndex[i_Integer,j_Integer,n_Integer?Positive,e_Integer?NonN
 ibpFamilyCancelUnprescribedFactors[expression_, variables_List,
     records_List, formal_List] := Module[
   {positions, rules, rational, numerator, denominator, powers, coefficient,
-   candidate},
+   candidate, quotient, low, high},
   positions = Select[Range[Length[records]],
     MatchQ[records[[#, "Prescription"]], 0 | None] &&
       ! TrueQ[Lookup[records[[#]], "CutQ", False]] &];
@@ -71,12 +71,19 @@ ibpFamilyCancelUnprescribedFactors[expression_, variables_List,
   coefficient = Cancel[denominator / Times @@ MapThread[Power, {formal[[positions]], powers}]];
   If[! FreeQ[coefficient, Alternatives @@ formal[[positions]]],
     Return[Failure["FormalDenominatorMonomialRequired"], Module]];
-  Do[
-    While[powers[[i]] > 0,
-      candidate = Cancel[Together[numerator / records[[positions[[i]], "UPolynomial"]]]];
-      If[! PolynomialQ[candidate, Join[variables, formal]], Break[]];
-      numerator = candidate; powers[[i]]--
-    ], {i, Length[positions]}];
+  (* The largest power of each polynomial that divides the numerator, at most
+     its denominator power: divisibility is monotone in the power, so the
+     full power is tried first and otherwise found by bisection. *)
+  Do[If[powers[[i]] > 0, With[{polynomial = records[[positions[[i]], "UPolynomial"]]},
+    quotient[k_] := Cancel[Together[numerator / polynomial^k]];
+    candidate = quotient[powers[[i]]];
+    If[PolynomialQ[candidate, Join[variables, formal]],
+      numerator = candidate; powers[[i]] = 0,
+      low = 0; high = powers[[i]] - 1;
+      While[low < high, With[{middle = Ceiling[(low + high)/2]},
+        If[PolynomialQ[quotient[middle], Join[variables, formal]], low = middle, high = middle - 1]]];
+      If[low > 0, numerator = quotient[low]; powers[[i]] -= low]]]],
+    {i, Length[positions]}];
   numerator / (coefficient Times @@ MapThread[Power, {formal[[positions]], powers}])
 ];
 
