@@ -18,7 +18,7 @@
    reduced to products of single zeta values by the finite double shuffle
    and Hoffman relations, which give them all up to weight 7. *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
-  mplLinearApart,mplPrimitive,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplPolynomialPart,mplLinearApart,mplPrimitive,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
@@ -130,7 +130,22 @@ mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    coefficients by truncated convolutions of the numerator polynomial and
    the binomial series of the other poles; parameters remain coefficients.
    None when the denominator is not of this form. *)
-mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,fl,poles,constant,bases,powers,slopes,roots,q=0,z,part},
+(* Polynomial part of n / Prod[(slope_i (x-root_i))^power_i]. Only the
+   highest coefficients needed for the quotient are used. Reverse the
+   linear denominator factors, convolve to that order, and reduce each
+   quotient coefficient before forming the next one. *)
+mplPolynomialPart[n_,x_,powers_List,slopes_List,roots_List] := Module[
+  {nd=Exponent[n,x],k,lc,dc,nc,qc,co},
+  k=nd-Total[powers];If[k<0,Return[0]];
+  lc=Times@@MapThread[Power,{slopes,powers}];dc=PadRight[{1},k+1];
+  Do[co=Prepend[Table[Binomial[powers[[j]],i](-roots[[j]])^i,{i,1,k}],1];
+    dc=Table[Sum[dc[[l+1]]co[[i-l+1]],{l,0,i}],{i,0,k}],{j,Length[powers]}];
+  nc=CoefficientList[n,x];qc=ConstantArray[0,k+1];
+  Do[qc[[i+1]]=Together[nc[[nd-i+1]]/lc-Sum[dc[[l+1]]qc[[i-l+1]],{l,1,i}]],{i,0,k}];
+  Sum[qc[[i+1]]x^(k-i),{i,0,k}]
+];
+
+mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,fl,poles,constant,bases,powers,slopes,roots,q,part},
   n=Numerator[rat];d=Denominator[rat];
   If[!PolynomialQ[n,x] || !PolynomialQ[d,x],Return[None]];
   If[FreeQ[d,x],Return[rat]];
@@ -139,14 +154,13 @@ mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,fl,poles,constant,bas
   constant=Times@@Power@@@Select[fl,FreeQ[First[#],x]&];n=n/constant;
   bases=poles[[All,1]];powers=poles[[All,2]];
   slopes=Coefficient[#,x]&/@bases;roots=-Coefficient[#,x,0]/Coefficient[#,x]&/@bases;
-  d=Times@@Power@@@poles;
   (* Subtracting q d from n does not change the principal part at any
      finite pole. Use n itself there: the polynomial remainder can have
      large parameter coefficients that only cancel in the local series.
      Reduce the coefficients of the polynomial part before returning it. *)
-  If[Exponent[n,x]>=Exponent[d,x],q=Collect[PolynomialQuotient[n,d,x],x,Together]];
+  q=mplPolynomialPart[n,x,powers,slopes,roots];
   part[i_] := Module[{m=powers[[i]],root=roots[[i]],cs,a,co},
-    cs=PadRight[CoefficientList[n/.x->root+z,z],m]/slopes[[i]]^m;
+    cs=Table[(D[n,{x,k}]/k!)/.x->root,{k,0,m-1}]/slopes[[i]]^m;
     Do[a=Together[bases[[j]]/.x->root];
       co=Table[Binomial[-powers[[j]],k] slopes[[j]]^k a^(-powers[[j]]-k),{k,0,m-1}];
       cs=Table[Sum[cs[[l+1]] co[[k-l+1]],{l,0,k}],{k,0,m-1}],
