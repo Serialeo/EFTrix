@@ -261,7 +261,7 @@ eulerResolve[root_Association,checks_List,val0_] := Module[{cache=<||>,degrees=<
   {eulerMerge[Join@@parts[[1]]],Join@@parts[[2]]}
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerTermValue,eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -270,6 +270,43 @@ eulerPowers[e_] := e//.Power[q_,p_]/;!NumericQ[p] && p=!=Expand[p]:>Power[q,Expa
 (* The integrand of a factorized term without the monomials at the ends;
    exponents in expanded form, so that powers of a base combine. *)
 eulerExpression[f_Association] := f["Coefficient"] f["Numerator"] Times@@(#[[1]]^Expand[#[[2]]]&/@f["Units"]);
+
+(* The lowest local layers at an endpoint: {order at the limit point,
+   association of full symbolic exponents to coefficients}. Polynomial
+   orders keep the complete parameter coefficients. Products add exponents;
+   sums keep every layer of the lowest order. Omitted layers have strictly
+   higher order, even when retained coefficients cancel. For a power, the
+   base is polynomial, so its order is exact, also for negative exponents. *)
+eulerEndpointLeading[e_,v_,at_,val0_] := Module[{z,r,m,a,b,rows,layers},Which[
+  e===0,{Infinity,<||>},
+  FreeQ[e,v],{0,<|0->e|>},
+  PolynomialQ[e,v],
+    z=Unique["endpoint"];
+    r=CoefficientRules[Expand[e/.v->If[at===0,z,1-z]],{z}];
+    m=Min[First[First[#]]&/@r];{m,<|m->Lookup[Association[r],Key[{m}]]|>},
+  Head[e]===Power && PolynomialQ[e[[1]],v] && FreeQ[e[[2]],v],
+    a=e[[2]];b=eulerEndpointLeading[e[[1]],v,at,val0];m=First@Keys[b[[2]]];
+    {val0[a] b[[1]],<|Expand[m a]->First[Values[b[[2]]]]^a|>},
+  Head[e]===Plus,
+    rows=eulerEndpointLeading[#,v,at,val0]&/@(List@@e);m=Min[rows[[All,1]]];
+    {m,Merge[Last/@Select[rows,First[#]===m&],Total]},
+  Head[e]===Times,
+    rows=eulerEndpointLeading[#,v,at,val0]&/@(List@@e);
+    layers=Fold[Function[{s,t},Merge[Flatten[Outer[
+      Function[{p,q},Expand[First[p]+First[q]]->Last[p] Last[q]],Normal[s],Normal[t],1]],Total]],
+      <|0->1|>,rows[[All,2]]];
+    {Total[rows[[All,1]]],layers},
+  True,Throw[None,eulerIntegrate]]];
+
+(* A Taylor endpoint value in a neighborhood of the ordered-limit point.
+   Combine local powers before taking the endpoint: a vanishing polynomial
+   can cancel a singular factor. An exponent that only vanishes at the
+   parameter point is not a constant layer; its endpoint pole cannot be
+   discarded by assigning a value to 0 raised to that symbolic exponent. *)
+eulerEndpointValue[e_,v_,at_,val0_] := With[{r=eulerEndpointLeading[e,v,at,val0]},Which[
+  TrueQ[r[[1]]>0],0,
+  r[[1]]===0 && AllTrue[Keys[r[[2]]],#===0&],Lookup[r[[2]],0,0],
+  True,Throw[None,eulerIntegrate]]];
 
 (* Endpoint expansion, one variable at a time, of the integrand g times the
    monomials x^a (1 - x)^b of the variables still to be expanded: a list of
@@ -287,8 +324,8 @@ eulerExpand[g_,x_List,leaf_List,low_Association,high_Association,val0_] := Modul
   n1=If[!NumericQ[b] && val0[b]<=-1,Floor[-1-val0[b]]+1,0];
   full=v^a (1-v)^b g;
   If[n0===0 && n1===0,Return[eulerExpand[full,rest,Append[leaf,v],low,high,val0]]];
-  c=Table[eulerPowers[D[(1-v)^b g,{v,k}]/k!]/.v->0,{k,0,n0-1}];
-  d=Table[eulerPowers[(-1)^k D[v^a g,{v,k}]/k!]/.v->1,{k,0,n1-1}];
+  c=Table[eulerEndpointValue[eulerPowers[D[(1-v)^b g,{v,k}]/k!],v,0,val0],{k,0,n0-1}];
+  d=Table[eulerEndpointValue[eulerPowers[(-1)^k D[v^a g,{v,k}]/k!],v,1,val0],{k,0,n1-1}];
   Do[out=Join[out,{#[[1]]/(a+k+1),#[[2]],#[[3]]}&/@eulerExpand[c[[k+1]],rest,leaf,low,high,val0]],{k,0,n0-1}];
   Do[out=Join[out,{#[[1]]/(b+k+1),#[[2]],#[[3]]}&/@eulerExpand[d[[k+1]],rest,leaf,low,high,val0]],{k,0,n1-1}];
   Join[out,eulerExpand[full-v^a Sum[c[[k+1]] v^k,{k,0,n0-1}]-(1-v)^b Sum[d[[k+1]] (1-v)^k,{k,0,n1-1}],
