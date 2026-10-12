@@ -261,7 +261,7 @@ eulerResolve[root_Association,checks_List,val0_] := Module[{cache=<||>,degrees=<
   {eulerMerge[Join@@parts[[1]]],Join@@parts[[2]]}
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerTermValue,eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -357,6 +357,30 @@ eulerOrderSearch[x_List,prefix_List,reduce_,try_] := If[Length[prefix]===Length[
       {v,Select[x,FreeQ[prefix,#]&]}];
     result]];
 
+(* Laurent expansion of a product without passing its large polynomial
+   factors to Series. If their lowest orders sum to p, the remaining
+   meromorphic factors are needed only through n-p. When that expansion
+   starts at q, a polynomial of order l is needed only through n-q-p+l.
+   An empty expansion already proves the product has no requested terms;
+   no search for the first nonzero coefficient is needed. *)
+eulerCoefficientSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,indices,orders,p,s,q,pieces},
+  If[e===0,Return[SeriesData[v,0,{},n+1,n+1,1]]];
+  fs=If[Head[e]===Times,List@@e,{e}];
+  free=Times@@Select[fs,FreeQ[#,v]&];dep=Select[fs,!FreeQ[#,v]&];
+  groups=GroupBy[dep,PolynomialQ[#,v]&];
+  coeffs=CoefficientList[#,v]&/@Lookup[groups,True,{}];
+  indices=Function[cs,SelectFirst[Range[Length[cs]],cs[[#]]=!=0&,None]]/@coeffs;
+  If[MemberQ[indices,None],Return[SeriesData[v,0,{},n+1,n+1,1]]];
+  orders=indices-1;p=Total[orders];
+  s=Series[Times@@Lookup[groups,False,{}],{v,0,n-p}];
+  If[Head[s]=!=SeriesData,If[FreeQ[s,v],s=SeriesData[v,0,{s},0,n-p+1,1],Throw[None,eulerIntegrate]]];
+  If[s[[3]]==={},Return[SeriesData[v,0,{},n+1,n+1,1]]];
+  q=s[[4]]/s[[6]];
+  pieces=MapThread[Function[{cs,l},With[{need=Floor[n-q-p+l]},
+    SeriesData[v,0,Take[cs,UpTo[need+1]],0,need+1,1]]],{coeffs,orders}];
+  free s Times@@pieces
+];
+
 (* The leaf integral of c h over the leaf variables, c the factor free of
    them, expanded jointly in the regulators of the ordered limits through
    the sum of the declared Laurent orders: the coordinates of the Laurent steps and the
@@ -393,7 +417,7 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
       If[!FreeQ[Select[factors,!MatchQ[#,exp[_]|Power[exp[_],_]]&],exp],
         Series[t/.exp[u_]:>Exp[u],{lambda,0,n}],
         With[{l=Total[Replace[Select[factors,!FreeQ[#,exp]&],{exp[u_]:>u,Power[exp[u_],k_]:>k u},{1}]],
-            rest=Series[Times@@Select[factors,FreeQ[#,exp]&],{lambda,0,n}]},
+            rest=eulerCoefficientSeries[Times@@Select[factors,FreeQ[#,exp]&],lambda,n]},
           rest (1+Sum[(lambda l)^j/j!,{j,1,n-If[Head[rest]===SeriesData,rest[[4]]/rest[[6]],0]}])+O[lambda]^(n+1)]]]],terms]];
     If[Head[s]===SeriesData,s,SeriesData[lambda,0,{s},0,n+1,1]]];
   lead[s_] := If[s[[3]]==={},s[[5]],s[[4]]];
