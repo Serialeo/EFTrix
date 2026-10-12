@@ -74,9 +74,11 @@ mplSeries0[w_List,n_Integer] := mplSeries0[w,n] = Module[{inner,terms,a=First[w]
 ];
 
 (* Finite part at x -> 0: each MPL is expanded to the order of the pole of
-   its coefficient, and Log[x] -> 0. *)
+   its coefficient, and Log[x] -> 0. Combine each word's rational
+   coefficient before expanding at the endpoint: a sum of partial
+   fractions can be much larger than its reduced rational function. *)
 mplFinite0[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
-  groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Total[#]/.mplG[_,x]->1&];
+  groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Together[Total[#]/.mplG[_,x]->1]&];
   Total@KeyValueMap[Function[{words,r},Module[{order},
     order=Max[0,-Replace[Series[r,{x,0,0}],{s_SeriesData:>s[[4]],_->0}]];
     SeriesCoefficient[Series[(r/.x->mplT) (If[words==={},1,mplSeries0[First[words],order]]/.mplL->0),{mplT,0,0}],0]]],
@@ -111,12 +113,14 @@ mplSeries1[w_List,n_Integer] := mplSeries1[w,n] = Module[{inner,terms,a=First[w]
       c Total[Table[integral[i+m,j]/(1-a)^(m+1),{m,0,n-i}]]]]],terms]]
 ];
 
-(* Finite part at x -> 1. *)
+(* Finite part at x -> 1. Translate each rational coefficient to the
+   endpoint before combining it: a sum in powers of 1 - x need not become
+   a large polynomial in x that then has to be shifted again. *)
 mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
   groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Total[#]/.mplG[_,x]->1&];
-  Total@KeyValueMap[Function[{words,r},Module[{order},
-    order=Max[0,-Replace[Series[r/.x->1-mplS,{mplS,0,0}],{s_SeriesData:>s[[4]],_->0}]];
-    SeriesCoefficient[Series[(r/.x->1-mplS) (If[words==={},1,mplSeries1[First[words],order]]/.mplM->0),{mplS,0,0}],0]]],
+  Total@KeyValueMap[Function[{words,r},Module[{order,local=Together[r/.x->1-mplS]},
+    order=Max[0,-Replace[Series[local,{mplS,0,0}],{s_SeriesData:>s[[4]],_->0}]];
+    SeriesCoefficient[Series[local * (If[words==={},1,mplSeries1[First[words],order]]/.mplM->0),{mplS,0,0}],0]]],
     groups]
 ];
 
@@ -169,21 +173,34 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
           mplPrimitive[restPrimitive/(x-First[w]) mplG[Rest[w],x],x]]]]],groups]
 ];
 
-(* Integral over (0, 1) of a convergent combination, by linearity the sum
-   over its terms c s(x), c free of x: each distinct s is integrated once,
-   as the finite parts of its primitive at the ends, and the finite parts
-   of the terms add up to the integral of their sum. Where $mplIntegrals is
-   an association, the integrals of s are shared by all calls, keyed with
-   x -> mplX. $Failed when a primitive is not of this form. The factors
-   free of x are separated before normalization and keep their form. *)
-mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts},
+(* Integral over (0, 1) of a convergent combination. After normalizing the
+   MPLs, combine the rational coefficients of equal MPL/log monomials
+   across the sum before constructing primitives. MPLs and logarithms of
+   the remaining variables stay in this basis, so they remain external
+   coefficients when each shape is integrated. Split the reduced rational
+   coefficient into polynomial and single-pole kernels, collecting equal
+   kernels before integration. Parameter coefficients then stay outside
+   primitives and endpoint expansions, and the kernels can be shared.
+   A rational coefficient outside the linear-pole form stays together.
+   Factors free of x are separated before normalization and integration.
+   The finite parts of the shapes add up to the integral of the sum. Where
+   $mplIntegrals is an association, each distinct shape is integrated once,
+   shared by all calls and keyed with x -> mplX. $Failed when a primitive
+   is not of this form. *)
+mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,f,pairs,groups,kernelPairs,kernels,patt=_mplG|_Log},
   factors[t_] := If[Head[t]===Times,List@@t,{t}];
   parts=GroupBy[If[Head[#]===Plus,List@@#,{#}]&[Expand[e,x]],
     (Times@@Select[factors[#],!FreeQ[#,x]&]&)->(Times@@Select[factors[#],FreeQ[#,x]&]&),Total];
-  Total[KeyValueMap[Function[{part,coefficient},coefficient Module[{f=mplNormal[part,x],shapes},
-    shapes=GroupBy[If[Head[f]===Plus,List@@f,{f}],
-      (Times@@Select[factors[#],!FreeQ[#,x]&]&)->(Times@@Select[factors[#],FreeQ[#,x]&]&),Total];
-    Expand[Total[KeyValueMap[#2 mplShapeIntegral[#1,x]&,shapes]]]]],parts]]],mplIntegrate01];
+  f=Expand[Total[KeyValueMap[#2 mplNormal[#1,x]&,parts]],patt];
+  pairs=Map[Function[t,With[{fs=factors[t]},
+    {Times@@Select[fs,!FreeQ[#,patt]&],Times@@Select[fs,FreeQ[#,patt]&]}]],If[Head[f]===Plus,List@@f,{f}]];
+  groups=GroupBy[pairs,First->Last,Together[Total[#]]&];
+  kernelPairs=Join@@KeyValueMap[Function[{basis,r},If[r===0,{},Module[{pf=mplLinearApart[r,x]},
+    pf=If[pf===None,{r},With[{expanded=Expand[pf,x]},If[Head[expanded]===Plus,List@@expanded,{expanded}]]];
+    Map[Function[term,With[{fs=factors[basis term]},
+      {Times@@Select[fs,!FreeQ[#,x]&],Times@@Select[fs,FreeQ[#,x]&]}]],pf]]]],groups];
+  kernels=GroupBy[kernelPairs,First->Last,Total];
+  Expand[Total[KeyValueMap[If[#2===0,0,#2 mplShapeIntegral[#1,x]]&,kernels]]]],mplIntegrate01];
 mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
   If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
 mplShapeValue[s_,x_Symbol] := With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},
