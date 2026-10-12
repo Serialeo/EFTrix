@@ -182,8 +182,9 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    across the sum before constructing primitives. MPLs and logarithms of
    the remaining variables stay in this basis, so they remain external
    coefficients when each shape is integrated. Split the reduced rational
-   coefficient into polynomial and single-pole kernels, collecting equal
-   kernels before integration. Parameter coefficients then stay outside
+   coefficient into polynomial and single-pole kernels; equal coefficients
+   of different monomials share one partial-fraction decomposition. Collect
+   equal kernels before integration. Parameter coefficients then stay outside
    primitives and endpoint expansions, and the kernels can be shared.
    A rational coefficient outside the linear-pole form stays together.
    Factors free of x are separated before normalization and integration.
@@ -199,10 +200,11 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,f,pairs,groups,kernel
   pairs=Map[Function[t,With[{fs=factors[t]},
     {Times@@Select[fs,!FreeQ[#,patt]&],Times@@Select[fs,FreeQ[#,patt]&]}]],If[Head[f]===Plus,List@@f,{f}]];
   groups=GroupBy[pairs,First->Last,Together[Total[#]]&];
-  kernelPairs=Join@@KeyValueMap[Function[{basis,r},If[r===0,{},Module[{pf=mplLinearApart[r,x]},
+  kernelPairs=Join@@KeyValueMap[Function[{r,bases},If[r===0,{},Module[{pf=mplLinearApart[r,x]},
     pf=If[pf===None,{r},With[{expanded=Expand[pf,x]},If[Head[expanded]===Plus,List@@expanded,{expanded}]]];
-    Map[Function[term,With[{fs=factors[basis term]},
-      {Times@@Select[fs,!FreeQ[#,x]&],Times@@Select[fs,FreeQ[#,x]&]}]],pf]]]],groups];
+    Join@@Map[Function[basis,Map[Function[term,With[{fs=factors[basis term]},
+      {Times@@Select[fs,!FreeQ[#,x]&],Times@@Select[fs,FreeQ[#,x]&]}]],pf]],bases]]]],
+    GroupBy[Normal[groups],Last->First]];
   kernels=GroupBy[kernelPairs,First->Last,Total];
   (* The kernel coefficients and endpoint values are expanded in the
      MPL/log basis. Combine their scalar coefficients before multiplying
