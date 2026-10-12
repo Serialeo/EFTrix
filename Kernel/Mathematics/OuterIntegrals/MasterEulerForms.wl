@@ -184,9 +184,9 @@ outerEulerTerms[f_,variables_List,domains_Association,facts_,functions_Associati
    of the delta^0 coefficients of the Laurent series of the terms. The
    terms share their polylogarithmic integrals ($mplIntegrals). *)
 outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
- Module[{delta=executionSymbol["delta"],terms,values},
+ Module[{delta=executionSymbol["delta"],terms,value},
   terms=outerEulerTerms[f,variables,domains,facts,functions,identities,delta];
   If[terms===None,Return[None]];
-  values=Block[{$mplIntegrals=<||>},
-    eulerIntegrate[#,Prepend[limits,<|"Operation"->"Coefficient","Parameter"->delta,"Point"->0|>]]&/@terms];
-  If[MemberQ[values,None],None,Total[SeriesCoefficient[#,{delta,0,0}]&/@values]]];
+  value=Block[{$mplIntegrals=<||>},
+    eulerIntegrate[terms,Prepend[limits,<|"Operation"->"Coefficient","Parameter"->delta,"Point"->0|>]]];
+  If[value===None,None,SeriesCoefficient[value,{delta,0,0}]]];
