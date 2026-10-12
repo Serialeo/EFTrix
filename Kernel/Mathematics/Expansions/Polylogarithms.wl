@@ -140,7 +140,11 @@ mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,fl,poles,constant,bas
   bases=poles[[All,1]];powers=poles[[All,2]];
   slopes=Coefficient[#,x]&/@bases;roots=-Coefficient[#,x,0]/Coefficient[#,x]&/@bases;
   d=Times@@Power@@@poles;
-  If[Exponent[n,x]>=Exponent[d,x],q=PolynomialQuotient[n,d,x];n=PolynomialRemainder[n,d,x]];
+  (* Subtracting q d from n does not change the principal part at any
+     finite pole. Use n itself there: the polynomial remainder can have
+     large parameter coefficients that only cancel in the local series.
+     Reduce the coefficients of the polynomial part before returning it. *)
+  If[Exponent[n,x]>=Exponent[d,x],q=Collect[PolynomialQuotient[n,d,x],x,Together]];
   part[i_] := Module[{m=powers[[i]],root=roots[[i]],cs,a,co},
     cs=PadRight[CoefficientList[n/.x->root+z,z],m]/slopes[[i]]^m;
     Do[a=Together[bases[[j]]/.x->root];
