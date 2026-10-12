@@ -299,7 +299,7 @@ eulerResolve[root_Association,allChecks_List,val0_] := Module[
   <|KeyDrop[t,"NumeratorFactors"],"Units"->units,"Numerator"->result|>
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -336,12 +336,30 @@ eulerEndpointLeading[e_,v_,at_,val0_] := Module[{z,r,m,a,b,rows,layers},Which[
     {m,Merge[Last/@Select[rows,First[#]===m&],Total]},
   True,Throw[None,eulerIntegrate]]];
 
+(* Restriction to an ordinary face: polynomials need only substitution,
+   and a power with a nonzero base is regular there. Do not expand a
+   complete polynomial numerator in all remaining variables to find its
+   constant coefficient. A vanishing nonpolynomial base instead requires
+   the full local-power calculation, including cancellations. *)
+eulerEndpointRegularValue[e_,v_,at_] := Catch[Module[{go},
+  go[q_] := Which[
+    FreeQ[q,v],q,
+    PolynomialQ[q,v],q/.v->at,
+    MemberQ[{Times,Plus},Head[q]],Map[go,q],
+    Head[q]===Power && PolynomialQ[q[[1]],v] && FreeQ[q[[2]],v],
+      With[{b=q[[1]]/.v->at},If[Expand[b]===0,Throw[None,eulerEndpointRegularValue],b^q[[2]]]],
+    True,Throw[None,eulerEndpointRegularValue]];
+  go[e]
+],eulerEndpointRegularValue];
+
 (* A Taylor endpoint value in a neighborhood of the ordered-limit point.
    Combine local powers before taking the endpoint: a vanishing polynomial
    can cancel a singular factor. An exponent that only vanishes at the
    parameter point is not a constant layer; its endpoint pole cannot be
    discarded by assigning a value to 0 raised to that symbolic exponent. *)
-eulerEndpointValue[e_,v_,at_,val0_] := With[{r=eulerEndpointLeading[e,v,at,val0]},Which[
+eulerEndpointValue[e_,v_,at_,val0_] := Module[{r=eulerEndpointRegularValue[e,v,at]},
+  If[r=!=None,Return[r]];
+  r=eulerEndpointLeading[e,v,at,val0];Which[
   TrueQ[r[[1]]>0],0,
   r[[1]]===0 && AllTrue[Keys[r[[2]]],#===0&],Lookup[r[[2]],0,0],
   True,Throw[None,eulerIntegrate]]];
