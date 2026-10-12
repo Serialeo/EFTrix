@@ -36,7 +36,7 @@
    parts of the pieces add up to the convergent integral of their sum. *)
 ClearAll[eulerSign,eulerFactorize,eulerStrata,eulerFaceZerosQ,eulerLocal,eulerStrip,eulerMonomialUnitQ,
   eulerResolutionRays,eulerChecks,eulerDivergence,eulerEndShift,eulerParts,eulerMerge,eulerNumeratorFactors,eulerMergeFactors,
-  eulerResolve,eulerFoldKernel,eulerExponentInteger,eulerPolynomialSum,eulerFamilies];
+  eulerResolve,eulerFoldKernel,eulerExponentInteger,eulerPolynomialSum,eulerFamilies,eulerCommonOrder];
 
 (* The sign of a polynomial without zero in the open cube, read at its
    centre; 0 when it vanishes inside. *)
@@ -108,6 +108,15 @@ eulerPolynomialSum[pieces_List,x_List] := Module[
    Function[{p,a},a Times@@MapThread[Power,{Rest[x],p}]],r]],rows];
  {common,numerator}
 ];
+(* A common integration order for a union of unit polynomials. A union
+   need not have one even when its separate summands do; in that case keep
+   separate groups with the original unit sets. *)
+eulerCommonOrder[units_List,x_List] := Module[{sets=<||>,reduce},
+  reduce[prefix_] := Lookup[sets,Key[prefix],sets[prefix]=If[prefix==={},
+    eulerIrreducible[Join[units,x,1-x],x],
+    With[{set=reduce[Most[prefix]]},If[set===None,None,eulerReduce[set,Last[prefix],x]]]]];
+  eulerOrderSearch[x,{},reduce,#&]
+];
 eulerFamilies[roots_List] := Flatten[Map[Function[ts,Module[
  {x=First[ts]["Variables"],units,bases,exps,integers,twists,groups},
  If[Length[ts]===1 || x==={},ts,
@@ -116,8 +125,13 @@ eulerFamilies[roots_List] := Flatten[Map[Function[ts,Module[
    Lookup[Association[Rule@@@t["Units"]],units,0]]],ts];
  integers=Map[eulerExponentInteger,exps,{2}];twists=Map[Expand,exps-integers,{2}];
  groups=GatherBy[Range[Length[ts]],twists[[#]]&];
- Map[Function[js,Module[{common,shifts,pieces,cn,term},
-   If[Length[js]===1,ts[[First[js]]],
+ Flatten[Map[Function[js,Module[{common,shifts,pieces,cn,term,unitGroups},
+   unitGroups=GatherBy[js,Sort[ts[[#]]["Units"][[All,1]]]&];
+   Which[
+   Length[js]===1,{ts[[First[js]]]},
+   Length[unitGroups]>1 && eulerCommonOrder[DeleteDuplicates[Flatten[ts[[#]]["Units"][[All,1]]&/@js]],x]===None,
+     Flatten[eulerFamilies[ts[[#]]]&/@unitGroups,1],
+   True,
    common=twists[[First[js]]]+Min/@Transpose[integers[[js]]];
    shifts=Map[Expand,exps[[js]]-ConstantArray[common,Length[js]],{2}];
    pieces=MapThread[Function[{t,shift},With[{nf=eulerNumeratorFactors[t["Numerator"],x]},
@@ -125,7 +139,7 @@ eulerFamilies[roots_List] := Flatten[Map[Function[ts,Module[
    cn=eulerPolynomialSum[pieces,x];
    If[cn[[2]]===0,Nothing,
     term=<|"Variables"->x,"Coefficient"->cn[[1]],"Numerator"->cn[[2]],"Factors"->Transpose[{bases,common}]|>;
-    eulerFactorize[term]]]]],groups]]
+    {eulerFactorize[term]}]]]],groups],1]]
  ]],GatherBy[roots,#["Variables"]&]],1];
 
 (* The faces x_S = v_S of the cube, |S| >= 2, on which a unit vanishes
