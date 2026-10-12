@@ -191,7 +191,7 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    $mplIntegrals is an association, each distinct shape is integrated once,
    shared by all calls and keyed with x -> mplX. $Failed when a primitive
    is not of this form. *)
-mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,f,pairs,groups,kernelPairs,kernels,patt=_mplG|_Log},
+mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,f,pairs,groups,kernelPairs,kernels,monomials,output,patt=_mplG|_Log},
   factors[t_] := If[Head[t]===Times,List@@t,{t}];
   parts=GroupBy[If[Head[#]===Plus,List@@#,{#}]&[Expand[e,x]],
     (Times@@Select[factors[#],!FreeQ[#,x]&]&)->(Times@@Select[factors[#],FreeQ[#,x]&]&),Total];
@@ -204,11 +204,50 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,f,pairs,groups,kernel
     Map[Function[term,With[{fs=factors[basis term]},
       {Times@@Select[fs,!FreeQ[#,x]&],Times@@Select[fs,FreeQ[#,x]&]}]],pf]]]],groups];
   kernels=GroupBy[kernelPairs,First->Last,Total];
-  Expand[Total[KeyValueMap[If[#2===0,0,#2 mplShapeIntegral[#1,x]]&,kernels]]]],mplIntegrate01];
+  (* The kernel coefficients and endpoint values are expanded in the
+     MPL/log basis. Combine their scalar coefficients before multiplying
+     the monomials, then cancel equal monomials across kernels. This keeps
+     parameter polynomials compact for the next integration variable. *)
+  monomials[a_] := If[FreeQ[a,patt],<|1->Together[a]|>,
+    GroupBy[Map[Function[t,With[{fs=factors[t]},
+      {Times@@Select[fs,!FreeQ[#,patt]&],Times@@Select[fs,FreeQ[#,patt]&]}]],
+      If[Head[a]===Plus,List@@a,{a}]],First->Last,Together[Total[#]]&]];
+  output=Join@@KeyValueMap[Function[{shape,c},If[c===0,{},
+    With[{left=Normal[monomials[c]],right=Normal[monomials[mplShapeIntegral[shape,x]]]},
+      Flatten[Outer[Function[{u,v},{First[u] First[v],Last[u] Last[v]}],left,right,1],1]]]],kernels];
+  output=GroupBy[output,First->Last,Together[Total[#]]&];
+  Total[KeyValueMap[#1 #2&,output]]],mplIntegrate01];
 mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
   If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
-mplShapeValue[s_,x_Symbol] := With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},
-  If[p===$Failed,Throw[$Failed,mplIntegrate01],Expand[mplFinite1[p,x]-mplFinite0[p,x]]]];
+(* A simple pole prepends its letter. Polynomial moments need no primitive
+   or endpoint series: with V(w) = G(w;1), integration by parts gives
+   P_n(a,w) = ((1-a^(n+1)) V(a,w) - Sum[a^k P_(n-k)(w),k=0..n])/(n+1),
+   starting at P_n({}) = 1/(n+1). Keep k=0 separate when a=0. Other rational
+   kernels retain the primitive and finite-part evaluation. *)
+mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v},
+  factors=If[Head[s]===Times,List@@s,{s}];
+  words=Select[factors,MatchQ[#,mplG[_List,x]]&];
+  If[Length[words]<=1,
+    w=If[words==={},{},First[words][[1]]];
+    If[FreeQ[w,x],
+      w=Together/@w;
+      r=Together[Times@@Select[factors,!MatchQ[#,mplG[_List,x]]&]];
+      n=Numerator[r];d=Denominator[r];
+      If[FreeQ[d,x] && PolynomialQ[n,x],
+        c=CoefficientList[n,x]/d;values=Table[1/(j+1),{j,0,Length[c]-1}];
+        Do[a=w[[i]];v=mplValue1[Drop[w,i-1]];
+          values=Table[((1-a^(j+1)) v-values[[j+1]]-Sum[a^k values[[j-k+1]],{k,1,j}])/(j+1),
+            {j,0,Length[c]-1}],{i,Length[w],1,-1}];
+        Return[Expand[c.values]]];
+      If[FreeQ[n,x] && PolynomialQ[d,x] && Exponent[d,x]===1,
+        v=Together[-Coefficient[d,x,0]/Coefficient[d,x]];
+        Return[Expand[Together[n/Coefficient[d,x]] * mplValue1[Prepend[w,v]]]]
+      ]
+    ]
+  ];
+  With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},
+    If[p===$Failed,Throw[$Failed,mplIntegrate01],Expand[mplFinite1[p,x]-mplFinite0[p,x]]]]
+];
 
 (* A value at 1 with letters 0 and 1 as multiple zeta values, one real
    letter as a logarithm; any other value stays mplG[w, 1]. *)
