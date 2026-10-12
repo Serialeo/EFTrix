@@ -8,18 +8,14 @@
    vanishes on its boundary only on faces x_S = v_S on which it vanishes
    identically, decided exactly.
 
-   Resolution in the original variables: at a face where units vanish, the
-   coupled directions w of a resolution of those units in the coordinates
-   of S (the others parameters) carry the scaling exponents |w| + d_w of
-   the integrand; where
-   one depends on the regulators and is not positive at the point of the
-   ordered limits, integration by parts along the Euler field of w
-   (Panzer's analytic regularization)
-   writes the integral with the exact pole 1/(|w| + d_w) as face integrals
-   plus integrals lower along w. It keeps every polynomial and shifts only
-   exponents, so the letters stay those of the original variables. A split
-   by 1 = y + (1 - y) first gives the far side of a coordinate the margin
-   the step takes from it.
+   Resolution in the original variables: at a face where units vanish,
+   coupled directions w carry the scaling exponents |w| + d_w. A complete
+   integration-by-parts operator tangent to every cube boundary improves
+   each regulated nonpositive exponent, retaining its exact pole. Units
+   with a nonnegative Bernstein representation ensure that no other
+   boundary approach worsens. The operators are composed before acting on
+   the original numerator, so a common-power family stays one integral.
+   Only existing unit exponents change; its letters and domain stay fixed.
 
    Expansion: ordinary coordinate endpoints, including those meeting a
    singular face, are treated here. The terms whose exponent is at most -1
@@ -35,8 +31,8 @@
    (Polylogarithms.wl), each piece with finite parts at the ends: the finite
    parts of the pieces add up to the convergent integral of their sum. *)
 ClearAll[eulerSign,eulerFactorize,eulerStrata,eulerFaceZerosQ,eulerLocal,eulerStrip,eulerMonomialUnitQ,
-  eulerResolutionRays,eulerChecks,eulerDivergence,eulerEndShift,eulerParts,eulerMerge,eulerNumeratorFactors,eulerMergeFactors,
-  eulerResolve,eulerFoldKernel,eulerExponentInteger,eulerPolynomialSum,eulerFamilies,eulerCommonOrder];
+  eulerResolutionRays,eulerChecks,eulerDivergence,eulerNumeratorFactors,eulerMergeFactors,
+  eulerResolve,eulerCubePositiveQ,eulerFoldKernel,eulerExponentInteger,eulerPolynomialSum,eulerFamilies,eulerCommonOrder];
 
 (* The sign of a polynomial without zero in the open cube, read at its
    centre; 0 when it vanishes inside. *)
@@ -209,62 +205,6 @@ eulerDivergence[t_Association,{v_List,w_List},degree_] := With[{x=t["Variables"]
   Total[w]+Sum[w[[i]] If[v[[i]]===0,t["Low"],t["High"]][x[[i]]],{i,Length[x]}]+
     Total[#[[2]] degree[#[[1]],v,w]&/@t["Units"]]+Total[#[[2]] degree[#[[1]],v,w]&/@t["NumeratorFactors"]]];
 
-(* A term with the exponent of the end of x_i at v_i (near) or at 1 - v_i
-   (far) raised by k. *)
-eulerEndShift[t_Association,i_Integer,v_List,side_,k_] := With[{key=If[(v[[i]]===0)===(side==="Near"),"Low","High"]},
-  ReplacePart[t,{key,Key[t["Variables"][[i]]]}->Expand[t[key][t["Variables"][[i]]]+k]]];
-
-(* Integration by parts along the Euler field D = Sum[w_i (x_i - v_i) d_i]:
-   with F = |w| + d_w the exponent of the lowest part,
-     F Integrate[f] = Sum[w_i Integrate[f at x_i = 1 - v_i]] - Integrate[(D - d_w) f],
-   the boundary at x_i = v_i vanishing by analytic continuation and the one
-   at 1 - v_i with a far monomial of symbolic or positive exponent too.
-   The terms of (D - d_w) f have |w| + d_w higher by at least one and no
-   lower exponent at the faces with x_i = v_i wherever w_i > 0; they keep
-   the polynomials and shift their exponents. Interior terms and raw face
-   terms. The numerator is a product of factors f_k^m_k; by the Leibniz rule
-     (D - d_w) prod f_k^m_k = Sum[m_k (prod f^m / f_k) (D f_k - d_w(f_k) f_k)],
-   one product for each numerator factor. The endpoint and unit powers
-   form one common kernel; its logarithmic derivative is kept together,
-   multiplying the unchanged numerator by a single polynomial factor. *)
-eulerParts[t_Association,{v_List,w_List},degree_,f0_] := Module[
-  {x=t["Variables"],c=t["Coefficient"],nf=t["NumeratorFactors"],n,field,parts,records,interior,faces,
-   bases,fused,child,units},
-  field[p_] := Expand[Sum[w[[i]] (x[[i]]-v[[i]]) D[p,x[[i]]],{i,Length[x]}]];
-  n=Times@@(Power@@@nf);
-  parts=Reap[
-    Do[If[w[[i]]>0,With[{far=If[v[[i]]===0,t["High"],t["Low"]][x[[i]]],at=1-v[[i]]},
-        If[far=!=0,Sow[{"End",i,If[v[[i]]===0,1-x[[i]],x[[i]]],
-          w[[i]] far If[v[[i]]===0,x[[i]],1-x[[i]]]},"Power"]];
-        Which[
-          far===0,Sow[<|"Variables"->Delete[x,i],"Coefficient"->c w[[i]]/f0,"Numerator"->(n/.x[[i]]->at),
-            "Factors"->Join[{#[[1]]/.x[[i]]->at,#[[2]]}&/@t["Units"],
-              {#,t["Low"][#]}&/@Delete[x,i],{1-#,t["High"][#]}&/@Delete[x,i]]|>,"Faces"],
-          NumericQ[far] && far<0,Throw[None,eulerIntegrate]]]],
-      {i,Length[x]}];
-    Do[With[{g=Expand[field[t["Units"][[j,1]]]-degree[t["Units"][[j,1]],v,w] t["Units"][[j,1]]]},
-        If[g=!=0,Sow[{"Unit",j,t["Units"][[j,1]],-t["Units"][[j,2]] g},"Power"]]],
-      {j,Length[t["Units"]]}];
-    Do[With[{g=Expand[field[nf[[k,1]]]-degree[nf[[k,1]],v,w] nf[[k,1]]]},
-        If[g=!=0,Sow[<|t,"Coefficient"->-c nf[[k,2]]/f0,
-          "NumeratorFactors"->eulerMergeFactors[Append[ReplacePart[nf,{k,2}->nf[[k,2]]-1],{g,1}]]|>,"Interior"]]],
-      {k,Length[nf]}],{"Power","Interior","Faces"}][[2]];
-  records=Join@@parts[[1]];interior=Join@@parts[[2]];faces=Join@@parts[[3]];
-  (* The logarithmic derivative of the whole power kernel is one rational
-     factor. Only its small denominator bases enter the common numerator;
-     the original, potentially large numerator remains a separate product. *)
-  If[records=!={},
-    bases=records[[All,3]];
-    fused=Expand[Sum[records[[j,4]] Times@@Delete[bases,j],{j,Length[records]}]];
-    If[fused=!=0,
-      child=t;units=t["Units"];
-      Scan[Function[r,If[First[r]==="End",child=eulerEndShift[child,r[[2]],v,"Far",-1],
-        units[[r[[2]],2]]=Expand[units[[r[[2]],2]]-1]]],records];
-      interior=Append[interior,<|child,"Coefficient"->c/f0,"Units"->units,
-        "NumeratorFactors"->eulerMergeFactors[Append[nf,{fused,1}]]|>]]];
-  {interior,faces}
-];
-
 (* A numerator as {coefficient free of the variables, factors {f, m}}; equal
    factors are combined and factors of power 0 dropped. *)
 eulerNumeratorFactors[n_,x_List] := With[{fs=If[Head[n]===Times,List@@n,{n}]},
@@ -273,7 +213,7 @@ eulerNumeratorFactors[n_,x_List] := With[{fs=If[Head[n]===Times,List@@n,{n}]},
 eulerMergeFactors[factors_List] := Sort@Select[List@@@Normal@Merge[Rule@@@factors,Total],#[[2]]=!=0&];
 
 (* Absorb an explicit numerator factor equal to an endpoint or unit base,
-   including its integer sign, before it creates another derivative branch. *)
+   including its integer sign, before composing differential operators. *)
 eulerFoldKernel[t_Association] := Module[{x=t["Variables"],lo=t["Low"],hi=t["High"],u=t["Units"],nf,c=t["Coefficient"],p,m,j,sgn,np},
  nf=Join@@Last[Reap[Do[p=First[f];m=Last[f];sgn=1;
   np=If[Head[p]===Plus,-#&/@p,-p];
@@ -287,82 +227,80 @@ eulerFoldKernel[t_Association] := Module[{x=t["Variables"],lo=t["Low"],hi=t["Hig
  <|t,"Low"->lo,"High"->hi,"Units"->Select[u,Last[#]=!=0&],"NumeratorFactors"->nf,"Coefficient"->c|>
 ];
 
-(* Terms of one shape merged: their coefficients go into the numerator.
-   Keep its products intact; endpoint and regulator expansion below act on
-   the sum directly, without expanding in the integration variables and
-   putting every resulting coefficient over a common denominator. *)
-eulerMerge[terms_List] :=
-  Select[Values@GroupBy[terms,{#["Variables"],Lookup[#["Low"],#["Variables"]],Lookup[#["High"],#["Variables"]],#["Units"]}&,Function[g,If[Length[g]===1,First[g],
-    <|First[g],"Coefficient"->1,"Numerator"->Total[#["Coefficient"] #["Numerator"]&/@g]|>]]],
-    #["Numerator"]=!=0&];
+(* A sufficient positive-cube form: the polynomial in projective positive
+   coordinates has nonnegative coefficients. Equivalently P has a
+   nonnegative Bernstein representation. For every cube-tangent field V,
+   |V P| <= C P throughout the open cube, including angular boundary
+   approaches. Failure to establish this form is a module route. *)
+eulerCubePositiveQ[p_,x_List] := Module[{z=Table[Unique["positive"],{Length[x]}],q,cs},
+  q=Cancel[(p/.Thread[x->z/(1+z)]) Times@@MapThread[Power,{1+z,Exponent[p,#]&/@x}]];
+  If[!PolynomialQ[q,z],Return[False]];
+  cs=Last/@CoefficientRules[q,z];
+  AllTrue[cs,TrueQ[#>=0]&] && AnyTrue[cs,TrueQ[#>0]&]
+];
 
-(* Integration by parts, after a split by 1 = y_i + (1 - y_i) when the far
-   side of x_i has a ray of a singular face with too little margin for
-   the fall of at most w'_i there, until every coupled ray converges at
-   the point. Coordinate rays are left to exact endpoint subtraction in
-   eulerExpand, including those meeting singular faces:
-   the terms of the same variables and the raw face terms. While resolving,
-   numerators are factor lists. A term is its shape and numerator factors;
-   its parts are linear in its coefficient, so every distinct term is
-   resolved once, with coefficient 1, into its children and their
-   coefficient ratios, and the coefficients are then carried from the root
-   through these terms in an order in which every term follows all terms
-   that produce it. A term among its own descendants is not of this form.
-   The resolved terms of one shape are merged at the end. *)
+(* Resolve a whole numerator with V_i=(1-2v_i) w_i x_i(1-x_i).
+     F Integral[f] = Integral[F f-div(V f)].
+   Boundary flux vanishes in the convergence domain; 1/F is retained in
+   its meromorphic continuation. The complete operator improves its
+   selected integral exponent by at least one and never lowers another
+   boundary exponent. Initial exponents are therefore sufficient lower
+   bounds for a finite sequence of steps; no intermediate large numerator
+   needs to be expanded or split into separate integrals.
+
+   Write V P_j=q_j P_j+r_j. Only nonzero remainders need a denominator
+   C=Product[P_j,r_j!=0], so the step on the numerator is A+Sum[B_i d_i],
+   with B_i=-C V_i. Compose these polynomial differential operators by
+   derivative multi-index first, keeping coefficient products intact;
+   apply each resulting derivative to the original numerator only once. *)
 eulerResolve[root_Association,allChecks_List,val0_] := Module[
-  {checks=SortBy[Select[allChecks,Count[#[[2]],_?Positive]>1&],{-Count[#[[2]],_?Positive],-Total[#[[2]]]}&],cache=<||>,degrees=<||>,exponents,degree,count=0,
-   ids=<||>,id,state=<||>,edges=<||>,faceEdges=<||>,done=<||>,closed=<||>,expand,first,coefficients,c,parts},
-  (* the exponents of a polynomial at a face, expanded once for every
-     direction there and every term that keeps the polynomial; the w-degree
-     of its lowest part is their lowest w-weight, also cached for each ray *)
-  exponents[p_,v_] := Lookup[cache,Key[{p,v}],
-    cache[{p,v}]=CoefficientRules[eulerLocal[p,root["Variables"],v],root["Variables"]][[All,1]]];
-  degree[p_,v_,w_] := Lookup[degrees,Key[{p,v,w}],degrees[{p,v,w}]=Min[w.#&/@exponents[p,v]]];
-  id[t_] := With[{key={Lookup[t["Low"],t["Variables"]],Lookup[t["High"],t["Variables"]],t["Units"],t["NumeratorFactors"]}},Lookup[ids,Key[key],ids[key]=Length[ids]+1]];
-  (* a term of coefficient 1, numbered k: its children {k', ratio} and its
-     face terms *)
-  expand[t_,k_] := Which[
-    Lookup[state,k,None]==="Open",Throw[None,eulerIntegrate],
-    KeyExistsQ[state,k],Null,
-    True,
-    state[k]="Open";
-    If[++count>20000,Throw[None,eulerIntegrate]];
-    Module[{f,regulated,check,tight,children={}},
-      f=eulerDivergence[t,#,degree]&/@checks;
-      regulated=!FreeQ[#,_Symbol]&/@f;
-      check=SelectFirst[Range[Length[checks]],regulated[[#]] && val0[f[[#]]]<=0&,None];
-      If[check===None,done[k]=t,
-        With[{v=checks[[check,1]],w=checks[[check,2]]},
-          tight=SelectFirst[Flatten@Position[w,_?Positive],Function[i,AnyTrue[Range[Length[checks]],
-            regulated[[#]] && checks[[#,1,i]]=!=v[[i]] && checks[[#,2,i]]>0 && val0[f[[#]]]-checks[[#,2,i]]<=0&]],None];
-          If[tight=!=None,
-            children={eulerEndShift[t,tight,v,"Near",1],eulerEndShift[t,tight,v,"Far",1]},
-            parts=eulerParts[t,checks[[check]],degree,f[[check]]];
-            children=parts[[1]];faceEdges[k]=parts[[2]]]]];
-      children=eulerFoldKernel/@children;
-      edges[k]={id[#],#["Coefficient"]}&/@children;
-      MapThread[expand[<|#1,"Coefficient"->1|>,#2[[1]]]&,{children,edges[k]}]];
-    state[k]="Closed";closed[Length[closed]+1]=k];
-  first=With[{split=eulerNumeratorFactors[root["Numerator"],root["Variables"]]},
-    {<|KeyDrop[root,"Numerator"],"Coefficient"->1,"NumeratorFactors"->split[[2]]|>,root["Coefficient"] split[[1]]}];
-  With[{t=eulerFoldKernel[first[[1]]]},first={<|t,"Coefficient"->1|>,first[[2]] t["Coefficient"]}];
-  Block[{$RecursionLimit=Infinity},expand[first[[1]],id[first[[1]]]]];
-  (* coefficients in reverse order of completion: every term after all
-     terms that produce it *)
-  coefficients=<|id[first[[1]]]->{first[[2]]}|>;
-  parts=Reap[Do[With[{k=closed[n]},
-      c=Together[Total[Lookup[coefficients,k,{}]]];
-      If[c=!=0,
-        If[KeyExistsQ[done,k],
-          Sow[<|KeyDrop[done[k],"NumeratorFactors"],"Coefficient"->c,"Numerator"->Times@@(Power@@@done[k]["NumeratorFactors"])|>,"Done"]];
-        Scan[(coefficients[#[[1]]]=Append[Lookup[coefficients,#[[1]],{}],c #[[2]]])&,edges[k]];
-        Scan[Sow[<|#,"Coefficient"->c #["Coefficient"]|>,"Faces"]&,Lookup[faceEdges,k,{}]]]],
-    {n,Length[closed],1,-1}],{"Done","Faces"}][[2]];
-  {eulerMerge[Join@@parts[[1]]],Join@@parts[[2]]}
+  {x=root["Variables"],checks,cache=<||>,degree,nf,t,bounds,required,ends,ops,
+   bases,b,units,a,bvec,rows,n,result,need,f0,v,w,vf,reductions,quot,remainders,active},
+  checks=SortBy[Select[allChecks,Count[#[[2]],_?Positive]>1&],
+    {-Count[#[[2]],_?Positive],-Total[#[[2]]]}&];
+  degree[p_,at_,weight_] := Min[weight.#&/@Lookup[cache,Key[{p,at}],
+    cache[{p,at}]=CoefficientRules[eulerLocal[p,x,at],x][[All,1]]]];
+  nf=eulerNumeratorFactors[root["Numerator"],x];
+  t=eulerFoldKernel[<|KeyDrop[root,"Numerator"],
+    "Coefficient"->root["Coefficient"] nf[[1]],"NumeratorFactors"->nf[[2]]|>];
+  n=Times@@(Power@@@t["NumeratorFactors"]);
+  bounds=eulerDivergence[t,#,degree]&/@checks;
+  required=Select[Range[Length[checks]],!FreeQ[bounds[[#]],_Symbol] && val0[bounds[[#]]]<=0&];
+  If[required==={},Return[<|KeyDrop[t,"NumeratorFactors"],"Numerator"->n|>]];
+  (* Fixed divergent faces can have finite-part boundary terms, whereas
+     this operator uses meromorphic continuation from vanishing flux. *)
+  If[AnyTrue[bounds,NumericQ[#] && !TrueQ[#>0]&],Throw[None,eulerIntegrate]];
+  ends=Select[Range[Length[x]],Function[i,AnyTrue[required,Function[j,checks[[j,2,i]]>0]]]];
+  If[AnyTrue[Join[Lookup[t["Low"],x[[ends]]],Lookup[t["High"],x[[ends]]]],
+      NumericQ[#] && !TrueQ[#>-1]&],Throw[None,eulerIntegrate]];
+  units=t["Units"];bases=units[[All,1]];
+  If[!AllTrue[bases,eulerCubePositiveQ[#,x]&],Throw[None,eulerIntegrate]];
+  ops=<|ConstantArray[0,Length[x]]->1|>;
+  Do[
+    need=Floor[-val0[bounds[[j]]]]+1;{v,w}=checks[[j]];vf=(1-2v) w x (1-x);
+    reductions=PolynomialReduce[Expand[Sum[vf[[i]] D[#,x[[i]]],{i,Length[x]}]],{#},x]&/@bases;
+    quot=reductions[[All,1,1]];remainders=reductions[[All,2]];
+    active=Select[Range[Length[bases]],remainders[[#]]=!=0&];b=Times@@bases[[active]];bvec=-b vf;
+    Do[
+      f0=Expand[bounds[[j]]+k];
+      a=b Expand[f0-Sum[(1-2v[[i]]) w[[i]] (1-2x[[i]]+
+          t["Low"][x[[i]]] (1-x[[i]])-t["High"][x[[i]]] x[[i]]),{i,Length[x]}]-units[[All,2]].quot]-
+        Total[units[[#,2]] remainders[[#]] Times@@bases[[DeleteCases[active,#]]]&/@active];
+      rows=Reap[KeyValueMap[Function[{m,c},
+        Sow[m->(a c+Sum[bvec[[i]] D[c,x[[i]]],{i,Length[x]}])];
+        Do[If[bvec[[i]]=!=0,Sow[(m+UnitVector[Length[x],i])->bvec[[i]] c]],{i,Length[x]}]],ops]][[2,1]];
+      ops=Select[Merge[rows,Total],#=!=0&];
+      If[ops===<||>,Return[<|KeyDrop[t,"NumeratorFactors"],"Numerator"->0|>]];
+      t["Coefficient"]=t["Coefficient"]/f0;
+      Do[units[[r,2]]=Expand[units[[r,2]]-1],{r,active}],
+      {k,0,need-1}],{j,required}];
+  result=Total@KeyValueMap[Function[{m,c},c Fold[Function[{p,vm},
+    If[Last[vm]===0,p,D[p,{First[vm],Last[vm]}]]],n,Transpose[{x,m}]]],ops];
+  <|KeyDrop[t,"NumeratorFactors"],"Units"->units,"Numerator"->result|>
 ];
 
 ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
-  eulerTermValue,eulerIntegrate];
+  eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
 eulerPowers[e_] := e//.Power[q_,p_]/;!NumericQ[p] && p=!=Expand[p]:>Power[q,Expand[p]];
@@ -561,9 +499,8 @@ eulerZeroTreeQ[tree_] := Which[
     AllTrue[Lookup[tree["Poles"],"Residue",{}],eulerZeroTreeQ] && eulerZeroTreeQ[tree["Remainder"]],
   True,TrueQ[Simplify[tree==0]]];
 
-(* The integral of a factorized term through the declared ordered limits:
-   resolution, endpoint expansion of the resolved terms, leaf integrals and
-   the face terms' integrals. *)
+(* A whole common-power family through the declared ordered limits:
+   one resolved numerator, its exact endpoint subtractions and leaves. *)
 eulerResolved[f_Association,steps_List,val0_] := Module[{x=f["Variables"],units=f["Units"][[All,1]],strata,resolved,sets=<||>,reduce,leaf},
   If[x==={},Return[With[{l=eulerLeaf[f["Coefficient"],eulerExpression[<|f,"Coefficient"->1|>],{},None&,steps]},
     If[l===None,Throw[None,eulerIntegrate],l]]]];
@@ -578,15 +515,9 @@ eulerResolved[f_Association,steps_List,val0_] := Module[{x=f["Variables"],units=
     With[{set=reduce[vars,Most[prefix]]},If[set===None,None,eulerReduce[set,Last[prefix],vars]]]]];
   leaf[c_,h_,vars_] := With[{l=eulerLeaf[c,h,vars,eulerOrderSearch[vars,{},reduce[vars,#]&,#]&,steps]},
     If[l===None,Throw[None,eulerIntegrate],l]];
-  Total[Map[Function[t,Total[leaf[f["Coefficient"] #[[1]],#[[2]],#[[3]]]&/@
-      eulerExpand[eulerExpression[t],x,{},t["Low"],t["High"],val0]]],resolved[[1]]]]+
-    Total[eulerTermValue[<|#,"Coefficient"->f["Coefficient"] #["Coefficient"]|>,steps,val0]&/@resolved[[2]]]
+  Total[leaf[f["Coefficient"] #[[1]],#[[2]],#[[3]]]&/@
+    eulerExpand[eulerExpression[resolved],x,{},resolved["Low"],resolved["High"],val0]]
 ];
-
-(* A term with a zero coefficient or numerator is zero; any other term is
-   factorized and resolved. *)
-eulerTermValue[t_Association,steps_List,val0_] := If[t["Coefficient"]===0 || t["Numerator"]===0,0,
-  eulerResolved[eulerFactorize[t],steps,val0]];
 
 (* The point of the ordered limits: the value of every parameter there. *)
 eulerLimitPoint[steps_List] := Module[{rules={}},
