@@ -299,7 +299,7 @@ eulerResolve[root_Association,allChecks_List,val0_] := Module[
   <|KeyDrop[t,"NumeratorFactors"],"Units"->units,"Numerator"->result|>
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerBetaValue,eulerLeafOrder,eulerRegulatorParts,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerCoefficient0,eulerBetaValue,eulerLeafOrder,eulerRegulatorParts,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -437,6 +437,13 @@ eulerCoefficientSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,ind
   free s Times@@pieces
 ];
 
+(* Extract the constant Laurent coefficient from the product series.
+   This avoids asking SeriesCoefficient to resolve the full product again. *)
+eulerCoefficient0[e_,v_,point_] := If[point===0,
+  SeriesCoefficient[eulerCoefficientSeries[e,v,0],0],
+  Module[{t},SeriesCoefficient[eulerCoefficientSeries[e/.v->point+t,t,0],0]]
+];
+
 (* Exact separable Euler integrals; no choice of a MPL order is needed. *)
 eulerBetaValue[h_,x_List] := Catch[Module[
  {bases=Join[x,1-x],powers,rules,poly,coeffs,result,atom,parts,factors,lo,hi,scale,weights,args},
@@ -556,7 +563,7 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
   (* A remainder of order zero is not 1; negative powers of O[lambda]
      attempt to invert an empty series. Construct its order explicitly. *)
   contributesQ[kappa_,k_] := Module[{e=back[Normal[sc+SeriesData[lambda,0,{},order-k+1,order-k+1,1]] lambda^k kappa],tree},
-    Do[e=SeriesCoefficient[e,{step["Parameter"],step["Point"],0}],{step,Select[steps,#["Operation"]==="Coefficient"&]}];
+    Do[e=eulerCoefficient0[e,step["Parameter"],step["Point"]],{step,Select[steps,#["Operation"]==="Coefficient"&]}];
     tree=orderedLimitExpansion[e,Select[steps,#["Operation"]=!="Coefficient"&]];
     FailureQ[tree] || !eulerZeroTreeQ[tree]];
   (* the first order in which every contributing part integrates *)
