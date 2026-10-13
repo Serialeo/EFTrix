@@ -481,7 +481,11 @@ eulerLeafOrder[h_,vars_List,coarse_,try_] := Module[{tried=<||>,attempt,value,ba
  reduce[prefix_] := Lookup[sets,Key[prefix],sets[prefix]=If[prefix==={},
    eulerIrreducible[Join[bases,vars,1-vars],vars],
    With[{s=reduce[Most[prefix]]},If[s===None,None,eulerReduce[s,Last[prefix],vars]]]]];
- eulerOrderSearch[vars,{},reduce,attempt]
+ value=eulerOrderSearch[vars,{},reduce,attempt];If[value=!=None,Return[value]];
+ (* Compatibility polynomials overestimate the letters of the actual
+    result. After the strict searches fail, let the integration itself
+    decide the last variable; earlier reductions and tried orders stay. *)
+ eulerOrderSearch[vars,{},If[Length[#]===Length[vars],{},reduce[#]]&,attempt]
 ];
 
 (* Separate regulator monomials without expanding pure spatial factors.

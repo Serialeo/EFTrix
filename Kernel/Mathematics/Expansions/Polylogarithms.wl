@@ -18,7 +18,7 @@
    reduced to products of single zeta values by the finite double shuffle
    and Hoffman relations, which give them all up to weight 7. *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
-  mplPolynomialPart,mplLinearApart,mplPrimitive,mplBasisParts,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplLinearApart,mplPrimitive,mplBasisParts,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
@@ -124,49 +124,17 @@ mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
     groups]
 ];
 
-(* Partial fractions of a rational function whose denominator factors
-   linearly in x. At a pole of multiplicity m, only the first m Taylor
-   coefficients of the other factors enter its principal part. Form these
-   coefficients by truncated convolutions of the numerator polynomial and
-   the binomial series of the other poles; parameters remain coefficients.
-   None when the denominator is not of this form. *)
-(* Polynomial part of n / Prod[(slope_i (x-root_i))^power_i]. Only the
-   highest coefficients needed for the quotient are used. Reverse the
-   linear denominator factors, convolve to that order, and reduce each
-   quotient coefficient before forming the next one. *)
-mplPolynomialPart[n_,x_,powers_List,slopes_List,roots_List] := Module[
-  {nd=Exponent[n,x],k,lc,dc,nc,qc,co},
-  k=nd-Total[powers];If[k<0,Return[0]];
-  lc=Times@@MapThread[Power,{slopes,powers}];dc=PadRight[{1},k+1];
-  Do[co=Prepend[Table[Binomial[powers[[j]],i](-roots[[j]])^i,{i,1,k}],1];
-    dc=Table[Sum[dc[[l+1]]co[[i-l+1]],{l,0,i}],{i,0,k}],{j,Length[powers]}];
-  nc=CoefficientList[n,x];qc=ConstantArray[0,k+1];
-  Do[qc[[i+1]]=Together[nc[[nd-i+1]]/lc-Sum[dc[[l+1]]qc[[i-l+1]],{l,1,i}]],{i,0,k}];
-  Sum[qc[[i+1]]x^(k-i),{i,0,k}]
-];
-
-mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,fl,poles,constant,bases,powers,slopes,roots,q,part},
+(* Partial fractions over the rational coefficient field in x. The
+   linear-pole check is the module's form boundary. Apart performs the
+   polynomial division and principal parts without repeated expansions
+   of the numerator at each pole. Coefficients are combined downstream. *)
+mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,poles},
   n=Numerator[rat];d=Denominator[rat];
   If[!PolynomialQ[n,x] || !PolynomialQ[d,x],Return[None]];
   If[FreeQ[d,x],Return[rat]];
-  fl=FactorList[d];poles=Select[fl,!FreeQ[First[#],x]&];
+  poles=Select[FactorList[d],!FreeQ[First[#],x]&];
   If[!AllTrue[poles,Exponent[#[[1]],x]===1&],Return[None]];
-  constant=Times@@Power@@@Select[fl,FreeQ[First[#],x]&];n=n/constant;
-  bases=poles[[All,1]];powers=poles[[All,2]];
-  slopes=Coefficient[#,x]&/@bases;roots=-Coefficient[#,x,0]/Coefficient[#,x]&/@bases;
-  (* Subtracting q d from n does not change the principal part at any
-     finite pole. Use n itself there: the polynomial remainder can have
-     large parameter coefficients that only cancel in the local series.
-     Reduce the coefficients of the polynomial part before returning it. *)
-  q=mplPolynomialPart[n,x,powers,slopes,roots];
-  part[i_] := Module[{m=powers[[i]],root=roots[[i]],cs,a,co},
-    cs=Table[(D[n,{x,k}]/k!)/.x->root,{k,0,m-1}]/slopes[[i]]^m;
-    Do[a=Together[bases[[j]]/.x->root];
-      co=Table[Binomial[-powers[[j]],k] slopes[[j]]^k a^(-powers[[j]]-k),{k,0,m-1}];
-      cs=Table[Sum[cs[[l+1]] co[[k-l+1]],{l,0,k}],{k,0,m-1}],
-      {j,Delete[Range[Length[poles]],i]}];
-    Total[MapIndexed[Together[#1]/(x-root)^(m+1-First[#2])&,cs]]];
-  q+Total[part/@Range[Length[poles]]]
+  Apart[rat,x]
 ];
 
 (* The primitive from 0 of a combination of rational functions of x, whose
