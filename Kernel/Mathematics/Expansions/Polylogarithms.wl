@@ -175,37 +175,41 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
  Select[go[e],#=!=0&]
 ];
 
-(* Integral over (0, 1) of a convergent combination. After normalizing the
-   MPLs, combine the rational coefficients of equal MPL/log monomials
-   across the sum before constructing primitives. MPLs and logarithms of
-   the remaining variables stay in this basis, so they remain external
-   coefficients when each shape is integrated. Split the reduced rational
-   coefficient into polynomial and single-pole kernels; equal coefficients
-   of different monomials share one partial-fraction decomposition. Collect
-   equal kernels before integration. Parameter coefficients then stay outside
-   primitives and endpoint expansions, and the kernels can be shared.
-   A rational coefficient outside the linear-pole form stays together.
-   Rational factors stay outside normalization; factors free of x stay
-   outside integration.
-   The finite parts of the shapes add up to the integral of the sum. Where
-   $mplIntegrals is an association, each distinct shape is integrated once,
-   shared by all calls and keyed with x -> mplX. $Failed when a primitive
-   is not of this form. *)
-mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,pairs,groups,kernelPairs,kernels,monomials,output,patt=_mplG|_Log},
+(* Integral over (0, 1) of a convergent combination. Keep rational
+   blocks intact while distributing the logarithm/MPL factors, and move
+   factors free of x into their coefficients. Equal reduced blocks share
+   one partial-fraction decomposition before their logarithms are normalized.
+   This avoids forming a common denominator separately for every word.
+   Blocks outside the linear-pole form are combined by normalized word
+   before retrying: their nonlinear denominators may cancel across blocks.
+   All resulting kernels are combined before constructing primitives and
+   taking finite parts. Parameter coefficients stay outside this work.
+   Where $mplIntegrals is an association, each distinct shape is integrated
+   once, shared by all calls and keyed with x -> mplX. $Failed when a
+   primitive is not of this form. *)
+mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,patt=_mplG|_Log},
   factors[t_] := If[Head[t]===Times,List@@t,{t}];
-  (* Reduce each distinct original coefficient before log normalization
-     can distribute it over many words. *)
-  parts=GroupBy[Normal[mplBasisParts[e]],Last->First];
-  parts=Association@Flatten[KeyValueMap[Function[{r,bases},With[{c=Together[r]},
-    (#->c&)/@bases]],parts],1];
-  pairs=Flatten[KeyValueMap[Function[{basis,r},
-    KeyValueMap[Function[{word,c},{word,r c}],mplBasisParts[mplNormal[basis,x]]]],parts],1];
-  groups=GroupBy[pairs,First->Last,Together[Total[#]]&];
-  kernelPairs=Join@@KeyValueMap[Function[{r,bases},If[r===0,{},Module[{pf=mplLinearApart[r,x]},
-    pf=If[pf===None,{r},With[{expanded=Expand[pf,x]},If[Head[expanded]===Plus,List@@expanded,{expanded}]]];
-    Join@@Map[Function[basis,Map[Function[term,With[{fs=factors[basis term]},
-      {Times@@Select[fs,!FreeQ[#,x]&],Times@@Select[fs,FreeQ[#,x]&]}]],pf]],bases]]]],
-    GroupBy[Normal[groups],Last->First]];
+  splitRat[q_] := With[{fs=factors[q]},
+    {Times@@Select[fs,!FreeQ[#,x]&],Times@@Select[fs,FreeQ[#,x]&]}];
+  multiply[a_,b_] := Merge[Flatten[Outer[Function[{p,q},First[p] First[q]->Last[p] Last[q]],Normal[a],Normal[b],1]],Total];
+  go[q_] := Which[
+    FreeQ[q,patt],With[{p=splitRat[q]},Association[First[p]->Last[p]]],
+    Head[q]===Times,Fold[multiply,<|1->1|>,go/@(List@@q)],
+    Head[q]===Plus,Merge[go/@(List@@q),Total],
+    Head[q]===Power&&IntegerQ[q[[2]]]&&q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
+    True,<|1->q|>];
+  parts=Merge[KeyValueMap[Function[{r,b},With[{q=splitRat[Together[r]]},First[q]->Last[q] b]],go[e]],Total];
+  basisPairs[b_] := Flatten[KeyValueMap[Function[{word,c},
+    KeyValueMap[Function[{w,a},{w,c a}],mplBasisParts[mplNormal[word,x]]]],mplBasisParts[b]],1];
+  emit[pf_,bs_] := With[{terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[pf,x]]},
+    Join@@Map[Function[b,Map[Function[t,With[{p=splitRat[First[b] t]},
+      {First[p],Last[p] Last[b]}]],terms]],bs]];
+  pieces=KeyValueMap[Function[{r,b},If[r===0||b===0,{{},{}},Module[{pf=mplLinearApart[r,x],bs=basisPairs[b]},
+    If[pf===None,{{},({First[#],r Last[#]}&/@bs)},{emit[pf,bs],{}}]]]],parts];
+  kernelPairs=Join@@(First/@pieces);unresolved=Join@@(Last/@pieces);
+  groups=GroupBy[unresolved,First->Last,Together[Total[#]]&];
+  kernelPairs=Join[kernelPairs,Join@@KeyValueMap[Function[{r,bases},If[r===0,{},With[{pf=mplLinearApart[r,x]},
+    emit[If[pf===None,r,pf],({#,1}&/@bases)]]]],GroupBy[Normal[groups],Last->First]]];
   kernels=GroupBy[kernelPairs,First->Last,Total];
   (* The kernel coefficients and endpoint values are expanded in the
      MPL/log basis. Combine their scalar coefficients before multiplying
