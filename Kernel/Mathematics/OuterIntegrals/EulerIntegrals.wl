@@ -299,7 +299,7 @@ eulerResolve[root_Association,allChecks_List,val0_] := Module[
   <|KeyDrop[t,"NumeratorFactors"],"Units"->units,"Numerator"->result|>
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerBetaValue,eulerLeafOrder,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerBetaValue,eulerLeafOrder,eulerRegulatorParts,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -477,6 +477,22 @@ eulerLeafOrder[h_,vars_List,coarse_,try_] := Module[{tried=<||>,attempt,value,ba
  eulerOrderSearch[vars,{},reduce,attempt]
 ];
 
+(* Separate regulator monomials without expanding pure spatial factors.
+   Only regulator-bearing sums and products need distribution. *)
+eulerRegulatorParts[e_,reg_,space_] := Module[{go,multiply},
+ multiply[a_,b_] := Merge[Flatten[Outer[Function[{p,q},First[p] First[q]->Last[p] Last[q]],Normal[a],Normal[b],1]],Total];
+ go[q_] := Which[
+  FreeQ[q,reg],<|1->q|>,
+  Head[q]===Times,Fold[multiply,<|1->1|>,go/@(List@@q)],
+  FreeQ[q,space],Merge[Map[Function[t,With[{fs=If[Head[t]===Times,List@@t,{t}]},
+      Times@@Select[fs,!FreeQ[#,reg]&]->Times@@Select[fs,FreeQ[#,reg]&]]],
+      If[Head[#]===Plus,List@@#,{#}]&[Expand[q]]],Total],
+  Head[q]===Plus,Merge[go/@(List@@q),Total],
+  Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
+  True,<|1->q|>];
+ Normal[Select[go[e],#=!=0&]]
+];
+
 (* The leaf integral of c h over the leaf variables, c the factor free of
    them. Separable endpoint powers have an exact Gamma value; the other
    leaves are expanded jointly in the regulators of the ordered limits through
@@ -529,9 +545,7 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
   (* a coefficient as {regulator factor, part in the leaf variables}: the
      parts are integrated with numeric coefficients, each once *)
   regulators=Alternatives@@Join[deviations,Map[Lookup[#,"Coordinate",#["Parameter"]]&,laurent]];
-  split[e_] := Normal@GroupBy[If[Head[#]===Plus,List@@#,{#}]&[Expand[e,regulators]],
-    With[{factors=If[Head[#]===Times,List@@#,{#}]},Times@@Select[factors,!FreeQ[#,regulators] && FreeQ[#,Alternatives@@leaf]&]]&,
-    Total[Function[t,t/(Times@@Select[If[Head[t]===Times,List@@t,{t}],!FreeQ[#,regulators] && FreeQ[#,Alternatives@@leaf]&])]/@#]&];
+  split[e_] := eulerRegulatorParts[e,regulators,Alternatives@@leaf];
   (* back to the regulators *)
   back[e_] := e/.lambda->1/.MapThread[#2->#1["Parameter"]-#1["Point"]&,{fixed,deviations}]/.
     Map[If[KeyExistsQ[#,"Relation"],#["Coordinate"]->(#["Coordinate"]/.Solve[#["Relation"]==#["Parameter"],#["Coordinate"]][[1]]),

@@ -18,7 +18,7 @@
    reduced to products of single zeta values by the finite double shuffle
    and Hoffman relations, which give them all up to weight 7. *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
-  mplPolynomialPart,mplLinearApart,mplPrimitive,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplPolynomialPart,mplLinearApart,mplPrimitive,mplBasisParts,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
@@ -191,6 +191,22 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
           mplPrimitive[restPrimitive/(x-First[w]) mplG[Rest[w],x],x]]]]],groups]
 ];
 
+(* Collect only the MPL/logarithm basis. Rational subexpressions remain
+   coefficients throughout products and positive integer powers, so large
+   parameter and spatial polynomials are not expanded just to normalize
+   a logarithm or shuffle a word. *)
+mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
+ multiply[a_,b_] := Merge[Flatten[Outer[Function[{p,q},First[p] First[q]->Last[p] Last[q]],Normal[a],Normal[b],1]],Total];
+ go[q_] := Which[
+  FreeQ[q,patt],<|1->q|>,
+  Head[q]===Times,Fold[multiply,<|1->1|>,go/@(List@@q)],
+  Head[q]===Plus,Merge[go/@(List@@q),Total],
+  Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,
+   With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
+  True,Association[q->1]];
+ Select[go[e],#=!=0&]
+];
+
 (* Integral over (0, 1) of a convergent combination. After normalizing the
    MPLs, combine the rational coefficients of equal MPL/log monomials
    across the sum before constructing primitives. MPLs and logarithms of
@@ -201,18 +217,17 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    equal kernels before integration. Parameter coefficients then stay outside
    primitives and endpoint expansions, and the kernels can be shared.
    A rational coefficient outside the linear-pole form stays together.
-   Factors free of x are separated before normalization and integration.
+   Rational factors stay outside normalization; factors free of x stay
+   outside integration.
    The finite parts of the shapes add up to the integral of the sum. Where
    $mplIntegrals is an association, each distinct shape is integrated once,
    shared by all calls and keyed with x -> mplX. $Failed when a primitive
    is not of this form. *)
-mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,f,pairs,groups,kernelPairs,kernels,monomials,output,patt=_mplG|_Log},
+mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,pairs,groups,kernelPairs,kernels,monomials,output,patt=_mplG|_Log},
   factors[t_] := If[Head[t]===Times,List@@t,{t}];
-  parts=GroupBy[If[Head[#]===Plus,List@@#,{#}]&[Expand[e,x]],
-    (Times@@Select[factors[#],!FreeQ[#,x]&]&)->(Times@@Select[factors[#],FreeQ[#,x]&]&),Total];
-  f=Expand[Total[KeyValueMap[#2 mplNormal[#1,x]&,parts]],patt];
-  pairs=Map[Function[t,With[{fs=factors[t]},
-    {Times@@Select[fs,!FreeQ[#,patt]&],Times@@Select[fs,FreeQ[#,patt]&]}]],If[Head[f]===Plus,List@@f,{f}]];
+  parts=mplBasisParts[e];
+  pairs=Flatten[KeyValueMap[Function[{basis,r},
+    KeyValueMap[Function[{word,c},{word,r c}],mplBasisParts[mplNormal[basis,x]]]],parts],1];
   groups=GroupBy[pairs,First->Last,Together[Total[#]]&];
   kernelPairs=Join@@KeyValueMap[Function[{r,bases},If[r===0,{},Module[{pf=mplLinearApart[r,x]},
     pf=If[pf===None,{r},With[{expanded=Expand[pf,x]},If[Head[expanded]===Plus,List@@expanded,{expanded}]]];
