@@ -299,7 +299,7 @@ eulerResolve[root_Association,allChecks_List,val0_] := Module[
   <|KeyDrop[t,"NumeratorFactors"],"Units"->units,"Numerator"->result|>
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerBetaValue,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -437,8 +437,33 @@ eulerCoefficientSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,ind
   free s Times@@pieces
 ];
 
+(* Exact separable Euler integrals; no choice of a MPL order is needed. *)
+eulerBetaValue[h_,x_List] := Catch[Module[
+ {bases=Join[x,1-x],powers,rules,poly,coeffs,result,atom,parts,factors,lo,hi,scale,weights,args},
+ powers=DeleteDuplicates@Cases[h,Power[b_,p_]/;!FreeQ[b,Alternatives@@x] && !(IntegerQ[p]&&p>=0):>{b,p},{0,Infinity}];
+ If[!AllTrue[powers,MemberQ[bases,First[#]] && FreeQ[Last[#],Alternatives@@x]&],Throw[None,eulerBetaValue]];
+ rules=Map[Function[bp,With[{b=First[bp],p=Last[bp],i=First@FirstPosition[bases,First[bp]]},HoldPattern[Power[b,p]]->atom[i,p]]],powers];
+ poly=h/.rules;If[!PolynomialQ[poly,x],Throw[None,eulerBetaValue]];
+ coeffs=CoefficientRules[poly,x];
+ result=Reap[Do[
+   parts=If[Head[#]===Plus,List@@#,{#}]&[Expand[Last[cr],_atom]];
+   Do[
+     factors=If[Head[part]===Times,List@@part,{part}];
+     scale=Times@@Select[factors,FreeQ[#,_atom]&];
+     weights=Replace[Select[factors,!FreeQ[#,_atom]&],{atom[i_,p_]:>{i,p},Power[atom[i_,p_],k_Integer?Positive]:>{i,k p}},{1}];
+     If[!MatchQ[weights,{{_Integer,_}...}],Throw[None,eulerBetaValue]];
+     lo=First[cr];hi=ConstantArray[0,Length[x]];
+     Scan[Function[ip,If[First[ip]<=Length[x],lo[[First[ip]]]+=Last[ip],hi[[First[ip]-Length[x]]]+=Last[ip]]],weights];
+     args=Expand/@Join[1+lo,1+hi];
+     If[!FreeQ[args,_Real] || AnyTrue[args,IntegerQ[#]&&#<=0&],Throw[None,eulerBetaValue]];
+     Sow[scale Times@@MapThread[Gamma[1+#1] Gamma[1+#2]/Gamma[2+#1+#2]&,{lo,hi}]],{part,parts}],
+   {cr,coeffs}]][[2]];
+ If[result==={},0,Total[First[result]]]
+],eulerBetaValue];
+
 (* The leaf integral of c h over the leaf variables, c the factor free of
-   them, expanded jointly in the regulators of the ordered limits through
+   them. Separable endpoint powers have an exact Gamma value; the other
+   leaves are expanded jointly in the regulators of the ordered limits through
    the sum of the declared Laurent orders: the coordinates of the Laurent steps and the
    deviation of each principal-part parameter from its point scale with
    lambda; a coefficient step contributes only its zeroth power. h is
@@ -449,7 +474,8 @@ eulerCoefficientSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,ind
    them integrate (search, eulerOrderSearch); the product is taken as
    series. None when no order integrates them. *)
 eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
-  {lambda,laurent,fixed,deviations,scale,order,series,exp,lead,sc,sh,regulators,split,back,contributesQ,integrate,integrated},
+  {lambda,laurent,fixed,deviations,scale,order,series,exp,lead,sc,sh,regulators,split,back,contributesQ,integrate,integrated,beta},
+  If[leaf=!={},beta=eulerBetaValue[h,leaf];If[beta=!=None,Return[c beta]]];
   laurent=Select[steps,MemberQ[{"Laurent","Coefficient"},#["Operation"]]&];
   fixed=DeleteDuplicatesBy[Cases[steps,s_/;MemberQ[{"PrincipalParts","Limit"},s["Operation"]]:>s],#["Parameter"]&];
   deviations=Table[Unique["deviation"],{Length[fixed]}];
@@ -549,7 +575,7 @@ eulerLimitPoint[steps_List] := Module[{rules={}},
 
 (* The statement of the expansion that gives the value. *)
 eulerTruncation=<|"Definition"->"EulerIntegrals","Remainder"->
-  "Each Euler integral is resolved exactly at its end faces and singular faces; the integrand that remains, with its exact prefactors, is expanded jointly in the coordinates of the Laurent steps and the deviations of the other parameters from their points through the declared Laurent orders under the integral; terms of higher joint order, and parts whose ordered limits vanish, are omitted.",
+  "Each Euler integral is resolved exactly at its end faces and singular faces. Separable endpoint powers are integrated exactly as Gamma ratios. Other leaf integrands, with their exact prefactors, are expanded jointly in the coordinates of the Laurent steps and the deviations of the other parameters from their points through the declared Laurent orders under the integral; terms of higher joint order, and parts whose ordered limits vanish, are omitted.",
   "Constants"->"Multiple polylogarithms mplG[w, 1] with a letter a in (0, 1) are taken at a - I 0."|>;
 
 (* The integral of a sum through the declared ordered limits. Combine
