@@ -500,7 +500,8 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
         Series[t/.exp[u_]:>Exp[u],{lambda,0,n}],
         With[{l=Total[Replace[Select[factors,!FreeQ[#,exp]&],{exp[u_]:>u,Power[exp[u_],k_]:>k u},{1}]],
             rest=eulerCoefficientSeries[Times@@Select[factors,FreeQ[#,exp]&],lambda,n]},
-          rest (1+Sum[(lambda l)^j/j!,{j,1,n-If[Head[rest]===SeriesData,rest[[4]]/rest[[6]],0]}])+O[lambda]^(n+1)]]]],terms]];
+          rest (1+Sum[(lambda l)^j/j!,{j,1,n-If[Head[rest]===SeriesData,rest[[4]]/rest[[6]],0]}])+
+            SeriesData[lambda,0,{},n+1,n+1,1]]]]],terms]];
     If[Head[s]===SeriesData,s,SeriesData[lambda,0,{s},0,n+1,1]]];
   lead[s_] := If[s[[3]]==={},s[[5]],s[[4]]];
   sh=series[h,order-lead[series[c,order]]];
@@ -522,7 +523,9 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
   (* a part with regulator factor kappa in the coefficient of lambda^k
      contributes when the ordered limits of c kappa, the coefficient steps
      taking the zeroth power, are not zero *)
-  contributesQ[kappa_,k_] := Module[{e=back[Normal[sc+O[lambda]^(order-k+1)] lambda^k kappa],tree},
+  (* A remainder of order zero is not 1; negative powers of O[lambda]
+     attempt to invert an empty series. Construct its order explicitly. *)
+  contributesQ[kappa_,k_] := Module[{e=back[Normal[sc+SeriesData[lambda,0,{},order-k+1,order-k+1,1]] lambda^k kappa],tree},
     Do[e=SeriesCoefficient[e,{step["Parameter"],step["Point"],0}],{step,Select[steps,#["Operation"]==="Coefficient"&]}];
     tree=orderedLimitExpansion[e,Select[steps,#["Operation"]=!="Coefficient"&]];
     FailureQ[tree] || !eulerZeroTreeQ[tree]];
