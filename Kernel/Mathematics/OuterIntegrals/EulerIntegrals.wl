@@ -542,7 +542,10 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
       If[!FreeQ[Select[factors,!MatchQ[#,exp[_]|Power[exp[_],_]]&],exp],
         Series[t/.exp[u_]:>Exp[u],{lambda,0,n}],
         With[{l=Total[Replace[Select[factors,!FreeQ[#,exp]&],{exp[u_]:>u,Power[exp[u_],k_]:>k u},{1}]],
-            rest=eulerCoefficientSeries[Times@@Select[factors,FreeQ[#,exp]&],lambda,n]},
+            (* Cancel the rational spatial factor before its Laurent
+               coefficients are distributed over logarithm powers. *)
+            rest=eulerCoefficientSeries[With[{r=Times@@Select[factors,FreeQ[#,exp]&]},
+              If[FreeQ[r,Alternatives@@leaf],r,Together[r]]],lambda,n]},
           rest (1+Sum[(lambda l)^j/j!,{j,1,n-If[Head[rest]===SeriesData,rest[[4]]/rest[[6]],0]}])+
             SeriesData[lambda,0,{},n+1,n+1,1]]]]],terms]];
     If[Head[s]===SeriesData,s,SeriesData[lambda,0,{s},0,n+1,1]]];
