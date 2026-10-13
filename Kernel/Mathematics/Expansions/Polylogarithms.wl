@@ -18,7 +18,7 @@
    reduced to products of single zeta values by the finite double shuffle
    and Hoffman relations, which give them all up to weight 7. *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
-  mplLinearApart,mplPrimitive,mplBasisParts,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplLinearApart,mplPrimitive,mplBasisParts,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
@@ -226,12 +226,37 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
   Total[KeyValueMap[#1 #2&,output]]],mplIntegrate01];
 mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
   If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
+(* Repeated-pole moments I_m(a,w) of a word. For w = {b, tail},
+   (m-1) I_m is the integral of G(tail;x)/((x-a)^(m-1)(x-b)),
+   minus the finite part of G(w;x)/(x-a)^(m-1) at 1, plus its finite
+   part at 0. Integration by parts lowers the word length; partial
+   fractions of the derivative kernel involve only
+   lower pole orders, or the same pole order when the next letter equals a.
+   At a = 0 or 1 the boundary term is the non-logarithmic Taylor coefficient
+   of G, taken from its regularized endpoint series. Cache only the pole
+   order and suffix index; no primitive or full endpoint product is built. *)
+mplPoleMoment[a_,w_List,m_Integer] := Module[{n=Length[w],suffixes,differences,cache=<||>,ends=<||>,endpoint,moment},
+ suffixes=Table[Drop[w,k-1],{k,Length[w]+1}];differences=Together[a-#]&/@w;
+ endpoint[k_] := Lookup[ends,k,ends[k]=If[a===0,mplSeries0[suffixes[[k]],m-1]/.mplL->0,
+   mplSeries1[suffixes[[k]],m-1]/.mplM->0]];
+ moment[j_,k_] := Lookup[cache,Key[{j,k}],cache[{j,k}]=Which[
+   j===1,mplValue1[Prepend[suffixes[[k]],a]],
+   k>n,Which[a===0,-1/(j-1),a===1,(-1)^(j+1)/(j-1),True,((-a)^(1-j)-(1-a)^(1-j))/(j-1)],
+   True,With[{v=mplValue1[suffixes[[k]]],ab=differences[[k]]},
+     (If[ab===0,moment[j,k+1],(-1)^(j-1) v/ab^(j-1)+
+       Sum[(-1)^(j-1-l) moment[l,k+1]/ab^(j-l),{l,1,j-1}]]-
+      Which[a===0,v-Coefficient[endpoint[k],mplT,j-1],
+        a===1,(-1)^(j-1) Coefficient[endpoint[k],mplS,j-1],True,(1-a)^(1-j) v])/(j-1)]]];
+ moment[m,1]
+];
+
 (* A simple pole prepends its letter. Polynomial moments need no primitive
    or endpoint series: with V(w) = G(w;1), integration by parts gives
    P_n(a,w) = ((1-a^(n+1)) V(a,w) - Sum[a^k P_(n-k)(w),k=0..n])/(n+1),
-   starting at P_n({}) = 1/(n+1). Keep k=0 separate when a=0. Other rational
-   kernels retain the primitive and finite-part evaluation. *)
-mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v},
+   starting at P_n({}) = 1/(n+1). Keep k=0 separate when a=0. Repeated
+   linear poles use mplPoleMoment with the same finite parts and letter
+   prescription. Other kernels retain the primitive and endpoint evaluation. *)
+mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,linear,m},
   factors=If[Head[s]===Times,List@@s,{s}];
   words=Select[factors,MatchQ[#,mplG[_List,x]]&];
   If[Length[words]<=1,
@@ -249,6 +274,13 @@ mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v},
       If[FreeQ[n,x] && PolynomialQ[d,x] && Exponent[d,x]===1,
         v=Together[-Coefficient[d,x,0]/Coefficient[d,x]];
         Return[Expand[Together[n/Coefficient[d,x]] * mplValue1[Prepend[w,v]]]]
+      ];
+      If[FreeQ[n,x]&&PolynomialQ[d,x],
+        factors=FactorList[d];poles=Select[factors,!FreeQ[First[#],x]&];
+        If[Length[poles]===1&&Exponent[poles[[1,1]],x]===1&&poles[[1,2]]>1,
+          {linear,m}=First[poles];a=Together[-Coefficient[linear,x,0]/Coefficient[linear,x]];
+          c=Together[n/(Coefficient[linear,x]^m (Times@@(First[#]^Last[#]&/@Select[factors,FreeQ[First[#],x]&])))];
+          Return[Expand[c mplPoleMoment[a,w,m]]]]
       ]
     ]
   ];
