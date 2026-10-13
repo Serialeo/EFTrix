@@ -225,7 +225,11 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
    is not of this form. *)
 mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,pairs,groups,kernelPairs,kernels,monomials,output,patt=_mplG|_Log},
   factors[t_] := If[Head[t]===Times,List@@t,{t}];
-  parts=mplBasisParts[e];
+  (* Reduce each distinct original coefficient before log normalization
+     can distribute it over many words. *)
+  parts=GroupBy[Normal[mplBasisParts[e]],Last->First];
+  parts=Association@Flatten[KeyValueMap[Function[{r,bases},With[{c=Together[r]},
+    (#->c&)/@bases]],parts],1];
   pairs=Flatten[KeyValueMap[Function[{basis,r},
     KeyValueMap[Function[{word,c},{word,r c}],mplBasisParts[mplNormal[basis,x]]]],parts],1];
   groups=GroupBy[pairs,First->Last,Together[Total[#]]&];
