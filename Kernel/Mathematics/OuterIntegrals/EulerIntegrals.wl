@@ -299,7 +299,7 @@ eulerResolve[root_Association,allChecks_List,val0_] := Module[
   <|KeyDrop[t,"NumeratorFactors"],"Units"->units,"Numerator"->result|>
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerBetaValue,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerBetaValue,eulerLeafOrder,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -461,6 +461,22 @@ eulerBetaValue[h_,x_List] := Catch[Module[
  If[result==={},0,Total[First[result]]]
 ],eulerBetaValue];
 
+(* Reuse the shared polynomial bound when it supplies a working order.
+   An endpoint restriction can remove polynomials or lower their degree;
+   if the bound fails, refine it with the actual leaf's power bases.
+   Failed integration orders are recorded so refinement cannot retry them.
+   Keep the callback in a local symbol to avoid capturing its bound names
+   in the delayed definition of attempt. *)
+eulerLeafOrder[h_,vars_List,coarse_,try_] := Module[{tried=<||>,attempt,value,bases,sets=<||>,reduce,action=try},
+ attempt[o_] := If[KeyExistsQ[tried,o],None,tried[o]=True;action[o]];
+ value=coarse[attempt];If[value=!=None,Return[value]];
+ bases=DeleteDuplicates@Cases[h,Power[p_,a_]/;!FreeQ[p,Alternatives@@vars] && !(IntegerQ[a]&&a>=0):>p,{0,Infinity}];
+ reduce[prefix_] := Lookup[sets,Key[prefix],sets[prefix]=If[prefix==={},
+   eulerIrreducible[Join[bases,vars,1-vars],vars],
+   With[{s=reduce[Most[prefix]]},If[s===None,None,eulerReduce[s,Last[prefix],vars]]]]];
+ eulerOrderSearch[vars,{},reduce,attempt]
+];
+
 (* The leaf integral of c h over the leaf variables, c the factor free of
    them. Separable endpoint powers have an exact Gamma value; the other
    leaves are expanded jointly in the regulators of the ordered limits through
@@ -531,7 +547,7 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
     FailureQ[tree] || !eulerZeroTreeQ[tree]];
   (* the first order in which every contributing part integrates *)
   If[leaf=!={},
-    integrated=search[Function[o,Catch[Module[{cache=<||>},MapIndexed[Function[{e,k},Total[Map[Function[part,
+    integrated=eulerLeafOrder[h,leaf,search,Function[o,Catch[Module[{cache=<||>},MapIndexed[Function[{e,k},Total[Map[Function[part,
         If[contributesQ[part[[1]],sh[[4]]+First[k]-1],
           part[[1]] Lookup[cache,Key[part[[2]]],cache[part[[2]]]=integrate[part[[2]],o]],0]],split[e]]]],sh[[3]]]],integrate]]];
     If[integrated===None,Throw[None,eulerLeaf]];
