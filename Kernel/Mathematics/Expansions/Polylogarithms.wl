@@ -19,7 +19,7 @@
    and Hoffman relations, which give them all up to weight 7. *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
   mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,mplFactoredNumeratorQ,
-  mplLinearApart,mplPrimitive,mplBasisParts,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplLinearApart,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
@@ -236,7 +236,7 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    coefficients throughout products and positive integer powers, so large
    parameter and spatial polynomials are not expanded just to normalize
    a logarithm or shuffle a word. *)
-mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
+mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log|_mplComponent},
  multiply[a_,b_] := Merge[Flatten[Outer[Function[{p,q},First[p] First[q]->Last[p] Last[q]],Normal[a],Normal[b],1]],Total];
  go[q_] := Which[
   FreeQ[q,patt],<|1->q|>,
@@ -247,6 +247,25 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
   True,Association[q->1]];
  Select[go[e],#=!=0&]
 ];
+
+(* Equal scalar coefficients remain shared by their basis elements. *)
+mplBasisExpression[parts_Association] := Total[KeyValueMap[#1 Total[#2]&,
+  GroupBy[Normal[Select[parts,#=!=0&]],Last->First]]];
+
+(* Independent linear components follow the same integration order.
+   Component labels are part of the basis, so rational blocks and scalar
+   normalizations are shared without combining different components into
+   a common numerator. The labels are independent of every integration
+   variable and never enter a shape integral. Extract all original slots,
+   including components which vanish, before returning ordinary values. *)
+mplIntegrate[components_List,vars_List] := Catch[Module[{value},
+  value=Total[MapIndexed[mplComponent[First[#2]] #1&,components]];
+  Do[value=mplIntegrate01[value,vars[[i]]];
+    If[value===$Failed,Throw[None,mplIntegrate]];
+    If[i<Length[vars],value=mplFibrate[value,vars[[i+1]]];
+      If[value===None,Throw[None,mplIntegrate]]],{i,Length[vars]}];
+  Table[Coefficient[value,mplComponent[i]],{i,Length[components]}]
+],mplIntegrate];
 
 (* Integral over (0, 1) of a convergent combination. Keep rational
    blocks intact while distributing the logarithm/MPL factors, and move
@@ -262,7 +281,7 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
    once, shared by all calls and keyed with x -> mplX. $Failed when a
    primitive is not of this form. *)
 mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,
-    normalize,normalizationIds=<||>,normalizations=<||>,normalizationCount=0,patt=_mplG|_Log},
+    normalize,normalizationIds=<||>,normalizations=<||>,normalizationCount=0,patt=_mplG|_Log|_mplComponent},
   (* Different words and poles often carry the same rational coefficient.
      Each coefficient is normalized once in this integration; integer ids
      address its value, and both tables are released with the call. *)
@@ -280,13 +299,14 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
     Head[q]===Power&&IntegerQ[q[[2]]]&&q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
     True,<|1->q|>];
   parts=go[e];
-  basisPairs[b_] := Flatten[KeyValueMap[Function[{word,c},
-    KeyValueMap[Function[{w,a},{w,c a}],mplBasisParts[mplNormal[word,x]]]],mplBasisParts[b]],1];
+  basisPairs[b_] := KeyValueMap[{#1,#2}&,Select[GroupBy[Flatten[KeyValueMap[Function[{word,c},
+    KeyValueMap[Function[{w,a},{w,c a}],mplBasisParts[mplNormal[word,x]]]],mplBasisParts[b]],1],First->Last,Total],#=!=0&]];
   emit[pf_,bs_] := With[{terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[pf,x]]},
     Join@@Map[Function[b,Map[Function[t,With[{p=splitRat[First[b] t]},
       {First[p],Last[p] Last[b]}]],terms]],bs]];
-  pieces=KeyValueMap[Function[{r,b},If[r===0||b===0,{{},{}},Module[{pf=mplLinearApart[r,x],bs=basisPairs[b]},
-    If[pf===None,{{},({First[#],r Last[#]}&/@bs)},{emit[pf,bs],{}}]]]],parts];
+  pieces=KeyValueMap[Function[{r,b},If[r===0||b===0,{{},{}},With[{bs=basisPairs[b]},
+    If[bs==={},{{},{}},With[{pf=mplLinearApart[r,x]},
+      If[pf===None,{{},({First[#],r Last[#]}&/@bs)},{emit[pf,bs],{}}]]]]]],parts];
   kernelPairs=Join@@(First/@pieces);unresolved=Join@@(Last/@pieces);
   groups=GroupBy[unresolved,First->Last,normalize[Total[#]]&];
   kernelPairs=Join[kernelPairs,Join@@KeyValueMap[Function[{r,bases},If[r===0,{},With[{pf=mplLinearApart[r,x]},
@@ -304,7 +324,7 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
     With[{left=Normal[monomials[c]],right=Normal[monomials[mplShapeIntegral[shape,x]]]},
       Flatten[Outer[Function[{u,v},{First[u] First[v],Last[u] Last[v]}],left,right,1],1]]]],kernels];
   output=GroupBy[output,First->Last,normalize[Total[#]]&];
-  Total[KeyValueMap[#1 #2&,output]]],mplIntegrate01];
+  mplBasisExpression[output]],mplIntegrate01];
 mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
   If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
 (* Repeated-pole moments I_m(a,w) of a word. For w = {b, tail},

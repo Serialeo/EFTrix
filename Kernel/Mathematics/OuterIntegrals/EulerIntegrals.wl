@@ -520,7 +520,7 @@ eulerRegulatorParts[e_,reg_,space_] := Module[{go,multiply},
    them integrate (search, eulerOrderSearch); the product is taken as
    series. None when no order integrates them. *)
 eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
-  {lambda,laurent,fixed,deviations,scale,order,series,exp,lead,sc,sh,regulators,split,back,contributesQ,integrate,integrated,beta},
+  {lambda,laurent,fixed,deviations,scale,order,series,exp,lead,sc,sh,regulators,split,back,contributesQ,integrated,beta,parts,spaces,ids},
   If[leaf=!={},beta=eulerBetaValue[h,leaf];If[beta=!=None,Return[c beta]]];
   laurent=Select[steps,MemberQ[{"Laurent","Coefficient"},#["Operation"]]&];
   fixed=DeleteDuplicatesBy[Cases[steps,s_/;MemberQ[{"PrincipalParts","Limit"},s["Operation"]]:>s],#["Parameter"]&];
@@ -552,10 +552,6 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
   lead[s_] := If[s[[3]]==={},s[[5]],s[[4]]];
   sh=series[h,order-lead[series[c,order]]];
   sc=series[c,order-lead[sh]];
-  integrate[e_,order1_] := Fold[Function[{acc,v},Module[{r=mplIntegrate01[acc,v]},
-      If[r===$Failed,Throw[None,integrate]];
-      If[v===Last[order1],r,With[{next=order1[[First@FirstPosition[order1,v]+1]]},
-        With[{fib=mplFibrate[r,next]},If[fib===None,Throw[None,integrate],fib]]]]]],e,order1];
   (* a coefficient as {regulator factor, part in the leaf variables}: the
      parts are integrated with numeric coefficients, each once *)
   regulators=Alternatives@@Join[deviations,Map[Lookup[#,"Coordinate",#["Parameter"]]&,laurent]];
@@ -573,13 +569,17 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
     Do[e=eulerCoefficient0[e,step["Parameter"],step["Point"]],{step,Select[steps,#["Operation"]==="Coefficient"&]}];
     tree=orderedLimitExpansion[e,Select[steps,#["Operation"]=!="Coefficient"&]];
     FailureQ[tree] || !eulerZeroTreeQ[tree]];
-  (* the first order in which every contributing part integrates *)
+  (* Preserve each contributing regulator weight. Independent spatial
+     components share rational blocks and MPL basis transformations in
+     the first order in which all components integrate. *)
   If[leaf=!={},
-    integrated=eulerLeafOrder[h,leaf,search,Function[o,Catch[Module[{cache=<||>},MapIndexed[Function[{e,k},Total[Map[Function[part,
-        If[contributesQ[part[[1]],sh[[4]]+First[k]-1],
-          part[[1]] Lookup[cache,Key[part[[2]]],cache[part[[2]]]=integrate[part[[2]],o]],0]],split[e]]]],sh[[3]]]],integrate]]];
+    parts=MapIndexed[Function[{e,k},Select[split[e],contributesQ[First[#],sh[[4]]+First[k]-1]&]],sh[[3]]];
+    spaces=DeleteDuplicates[Last/@Flatten[parts,1]];
+    ids=AssociationThread[spaces,Range[Length[spaces]]];
+    integrated=eulerLeafOrder[h,leaf,search,mplIntegrate[spaces,#]&];
     If[integrated===None,Throw[None,eulerLeaf]];
-    sh[[3]]=integrated];
+    sh[[3]]=Map[Function[group,Total[Map[Function[part,
+      First[part] integrated[[Lookup[ids,Key[Last[part]]]]]],group]]],parts]];
   back[Normal[sc sh]]
 ],eulerLeaf];
 
