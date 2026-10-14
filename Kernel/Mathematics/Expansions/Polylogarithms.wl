@@ -261,7 +261,14 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
    Where $mplIntegrals is an association, each distinct shape is integrated
    once, shared by all calls and keyed with x -> mplX. $Failed when a
    primitive is not of this form. *)
-mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,patt=_mplG|_Log},
+mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,
+    normalize,normalizationIds=<||>,normalizations=<||>,normalizationCount=0,patt=_mplG|_Log},
+  (* Different words and poles often carry the same rational coefficient.
+     Each coefficient is normalized once in this integration; integer ids
+     address its value, and both tables are released with the call. *)
+  normalize[q_] := Module[{id=Lookup[normalizationIds,Key[q],0]},
+    If[id===0,id=++normalizationCount;normalizationIds[q]=id;normalizations[id]=Together[q]];
+    normalizations[id]];
   factors[t_] := If[Head[t]===Times,List@@t,{t}];
   splitRat[q_] := With[{fs=factors[q]},
     {Times@@Select[fs,!FreeQ[#,x]&],Times@@Select[fs,FreeQ[#,x]&]}];
@@ -281,7 +288,7 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
   pieces=KeyValueMap[Function[{r,b},If[r===0||b===0,{{},{}},Module[{pf=mplLinearApart[r,x],bs=basisPairs[b]},
     If[pf===None,{{},({First[#],r Last[#]}&/@bs)},{emit[pf,bs],{}}]]]],parts];
   kernelPairs=Join@@(First/@pieces);unresolved=Join@@(Last/@pieces);
-  groups=GroupBy[unresolved,First->Last,Together[Total[#]]&];
+  groups=GroupBy[unresolved,First->Last,normalize[Total[#]]&];
   kernelPairs=Join[kernelPairs,Join@@KeyValueMap[Function[{r,bases},If[r===0,{},With[{pf=mplLinearApart[r,x]},
     emit[If[pf===None,r,pf],({#,1}&/@bases)]]]],GroupBy[Normal[groups],Last->First]]];
   kernels=GroupBy[kernelPairs,First->Last,Total];
@@ -289,14 +296,14 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
      MPL/log basis. Combine their scalar coefficients before multiplying
      the monomials, then cancel equal monomials across kernels. This keeps
      parameter polynomials compact for the next integration variable. *)
-  monomials[a_] := If[FreeQ[a,patt],<|1->Together[a]|>,
+  monomials[a_] := If[FreeQ[a,patt],<|1->normalize[a]|>,
     GroupBy[Map[Function[t,With[{fs=factors[t]},
       {Times@@Select[fs,!FreeQ[#,patt]&],Times@@Select[fs,FreeQ[#,patt]&]}]],
-      If[Head[a]===Plus,List@@a,{a}]],First->Last,Together[Total[#]]&]];
+      If[Head[a]===Plus,List@@a,{a}]],First->Last,normalize[Total[#]]&]];
   output=Join@@KeyValueMap[Function[{shape,c},If[c===0,{},
     With[{left=Normal[monomials[c]],right=Normal[monomials[mplShapeIntegral[shape,x]]]},
       Flatten[Outer[Function[{u,v},{First[u] First[v],Last[u] Last[v]}],left,right,1],1]]]],kernels];
-  output=GroupBy[output,First->Last,Together[Total[#]]&];
+  output=GroupBy[output,First->Last,normalize[Total[#]]&];
   Total[KeyValueMap[#1 #2&,output]]],mplIntegrate01];
 mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
   If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
