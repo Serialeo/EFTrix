@@ -299,7 +299,7 @@ eulerResolve[root_Association,allChecks_List,val0_] := Module[
   <|KeyDrop[t,"NumeratorFactors"],"Units"->units,"Numerator"->result|>
 ];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerCoefficient0,eulerBetaValue,eulerLeafOrder,eulerRegulatorParts,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerExpand,eulerExpandTerms,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerCoefficientSeries,eulerCoefficient0,eulerBetaValue,eulerLeafOrder,eulerRegulatorParts,eulerLeaf,eulerZeroTreeQ,eulerResolved,eulerLimitPoint,eulerTruncation,
   eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -309,30 +309,70 @@ eulerPowers[e_] := e//.Power[q_,p_]/;!NumericQ[p] && p=!=Expand[p]:>Power[q,Expa
    exponents in expanded form, so that powers of a base combine. *)
 eulerExpression[f_Association] := f["Coefficient"] f["Numerator"] Times@@(#[[1]]^Expand[#[[2]]]&/@f["Units"]);
 
+(* A polynomial DAG in one endpoint coordinate. Other variables remain
+   coefficient expressions. Shared nodes have integer ids; only requested
+   low-order coefficients are formed, and only a candidate leading
+   coefficient is expanded to test exact cancellation. All storage belongs
+   to one endpoint expansion and is released before leaf integration. *)
+eulerEndpointPolynomials[] := Module[
+ {cache=<||>,ids=<||>,nodes=<||>,jets=<||>,next=0,build,multiply,jet,leading},
+ (* Nodes: {kind, data, lower degree, upper degree}; kinds 0..4 are
+    coefficients, the endpoint coordinate, sums, products and powers. *)
+ build[q_,v_,at_] := Lookup[ids,Key[{q,v,at}],Module[{id=++next,children,lo,hi,type,payload},
+  ids[{q,v,at}]=id;
+  Which[
+   q===v,type=1;payload={at,1-2at};lo=If[at===0,1,0];hi=1,
+   FreeQ[q,v],type=0;payload=q;lo=If[q===0,Infinity,0];hi=If[q===0,-Infinity,0],
+   MemberQ[{Plus,Times},Head[q]],
+    children=build[#,v,at]&/@(List@@q);payload=children;
+    If[Head[q]===Plus,type=2;lo=Min[nodes[#][[3]]&/@children];hi=Max[nodes[#][[4]]&/@children],
+     type=3;lo=Total[nodes[#][[3]]&/@children];hi=Total[nodes[#][[4]]&/@children]],
+   True,type=4;children=build[q[[1]],v,at];payload={children,q[[2]]};
+    lo=q[[2]] nodes[children][[3]];hi=q[[2]] nodes[children][[4]]];
+  nodes[id]={type,payload,lo,hi};id]];
+ multiply[a_List,b_List,k_Integer] := Table[Total[Table[
+  If[a[[i+1]]===0 || b[[j-i+1]]===0,0,a[[i+1]] b[[j-i+1]]],{i,0,j}]],{j,0,k}];
+ jet[id_Integer,k_Integer] := Lookup[jets,Key[{id,k}],jets[{id,k}]=Module[{entry=nodes[id],base,unit,r},
+  unit=Prepend[ConstantArray[0,k],1];
+  If[entry[[3]]>k,Return[ConstantArray[0,k+1]]];
+  Switch[entry[[1]],
+   0,Prepend[ConstantArray[0,k],entry[[2]]],
+   1,Take[Join[entry[[2]],ConstantArray[0,k]],k+1],
+   2,Total[jet[#,k]&/@entry[[2]]],
+   3,Fold[multiply[#1,jet[#2,k],k]&,unit,entry[[2]]],
+   4,base=jet[entry[[2,1]],k];r=unit;
+     Do[r=multiply[r,r,k];If[bit===1,r=multiply[r,base,k]],{bit,IntegerDigits[entry[[2,2]],2]}];r]]];
+ leading[e_,v_,at_] := (Lookup[cache,Key[{e,v,at}],cache[{e,v,at}]=Module[{id,m,c},
+  id=build[e,v,at];If[nodes[id][[3]]===Infinity,Return[{Infinity,<||>}]];
+  m=nodes[id][[3]];
+  While[m<=nodes[id][[4]] && (c=Expand[Last[jet[id,m]]];c===0),m++];
+  If[m>nodes[id][[4]],{Infinity,<||>},{m,<|m->c|>}]]]);
+ leading
+];
+
 (* The lowest local layers at an endpoint: {order at the limit point,
    association of full symbolic exponents to coefficients}. Polynomial
    orders keep the complete parameter coefficients. Products add exponents;
    sums keep every layer of the lowest order. Omitted layers have strictly
    higher order, even when retained coefficients cancel. For a power, the
    base is polynomial, so its order is exact, also for negative exponents. *)
-eulerEndpointLeading[e_,v_,at_,val0_] := Module[{z,r,m,a,b,rows,layers},Which[
+eulerEndpointLeading[e_,v_,at_,val0_,polynomial_] := Module[{m,a,b,rows,layers},Which[
   e===0,{Infinity,<||>},
   FreeQ[e,v],{0,<|0->e|>},
   Head[e]===Times,
-    rows=eulerEndpointLeading[#,v,at,val0]&/@(List@@e);
+    rows=eulerEndpointLeading[#,v,at,val0,polynomial]&/@(List@@e);
     layers=Fold[Function[{s,t},Merge[Flatten[Outer[
       Function[{p,q},Expand[First[p]+First[q]]->Last[p] Last[q]],Normal[s],Normal[t],1]],Total]],
       <|0->1|>,rows[[All,2]]];
     {Total[rows[[All,1]]],layers},
-  PolynomialQ[e,v],
-    z=Unique["endpoint"];
-    r=CoefficientRules[Expand[e/.v->If[at===0,z,1-z]],{z}];
-    m=Min[First[First[#]]&/@r];{m,<|m->Lookup[Association[r],Key[{m}]]|>},
-  Head[e]===Power && PolynomialQ[e[[1]],v] && FreeQ[e[[2]],v],
-    a=e[[2]];b=eulerEndpointLeading[e[[1]],v,at,val0];m=First@Keys[b[[2]]];
+  PolynomialExpressionQ[e,v],
+    polynomial[e,v,at],
+  Head[e]===Power && PolynomialExpressionQ[e[[1]],v] && FreeQ[e[[2]],v],
+    a=e[[2]];b=eulerEndpointLeading[e[[1]],v,at,val0,polynomial];
+    If[b[[2]]===<||>,Throw[None,eulerIntegrate]];m=First@Keys[b[[2]]];
     {val0[a] b[[1]],<|Expand[m a]->First[Values[b[[2]]]]^a|>},
   Head[e]===Plus,
-    rows=eulerEndpointLeading[#,v,at,val0]&/@(List@@e);m=Min[rows[[All,1]]];
+    rows=eulerEndpointLeading[#,v,at,val0,polynomial]&/@(List@@e);m=Min[rows[[All,1]]];
     {m,Merge[Last/@Select[rows,First[#]===m&],Total]},
   True,Throw[None,eulerIntegrate]]];
 
@@ -344,9 +384,9 @@ eulerEndpointLeading[e_,v_,at_,val0_] := Module[{z,r,m,a,b,rows,layers},Which[
 eulerEndpointRegularValue[e_,v_,at_] := Catch[Module[{go},
   go[q_] := Which[
     FreeQ[q,v],q,
-    PolynomialQ[q,v],q/.v->at,
+    PolynomialExpressionQ[q,v],q/.v->at,
     MemberQ[{Times,Plus},Head[q]],Map[go,q],
-    Head[q]===Power && PolynomialQ[q[[1]],v] && FreeQ[q[[2]],v],
+    Head[q]===Power && PolynomialExpressionQ[q[[1]],v] && FreeQ[q[[2]],v],
       With[{b=q[[1]]/.v->at},If[Expand[b]===0,Throw[None,eulerEndpointRegularValue],b^q[[2]]]],
     True,Throw[None,eulerEndpointRegularValue]];
   go[e]
@@ -357,9 +397,9 @@ eulerEndpointRegularValue[e_,v_,at_] := Catch[Module[{go},
    can cancel a singular factor. An exponent that only vanishes at the
    parameter point is not a constant layer; its endpoint pole cannot be
    discarded by assigning a value to 0 raised to that symbolic exponent. *)
-eulerEndpointValue[e_,v_,at_,val0_] := Module[{r=eulerEndpointRegularValue[e,v,at]},
+eulerEndpointValue[e_,v_,at_,val0_,polynomial_] := Module[{r=eulerEndpointRegularValue[e,v,at]},
   If[r=!=None,Return[r]];
-  r=eulerEndpointLeading[e,v,at,val0];Which[
+  r=eulerEndpointLeading[e,v,at,val0,polynomial];Which[
   TrueQ[r[[1]]>0],0,
   r[[1]]===0 && AllTrue[Keys[r[[2]]],#===0&],Lookup[r[[2]],0,0],
   True,Throw[None,eulerIntegrate]]];
@@ -372,20 +412,22 @@ eulerEndpointValue[e_,v_,at_,val0_] := Module[{r=eulerEndpointRegularValue[e,v,a
    integrals 1/(a + k + 1) times a coefficient in the other variables go on
    as new terms, and v stays a leaf variable of the subtracted integrand.
    A zero integrand has no pieces. *)
-eulerExpand[0,___] := {};
-eulerExpand[g_,{},leaf_List,low_Association,high_Association,val0_] := {{1,g,leaf}};
-eulerExpand[g_,x_List,leaf_List,low_Association,high_Association,val0_] := Module[
+eulerExpand[g_,x_List,leaf_List,low_Association,high_Association,val0_] :=
+ eulerExpandTerms[g,x,leaf,low,high,val0,eulerEndpointPolynomials[]];
+eulerExpandTerms[0,___] := {};
+eulerExpandTerms[g_,{},leaf_List,_Association,_Association,_,_] := {{1,g,leaf}};
+eulerExpandTerms[g_,x_List,leaf_List,low_Association,high_Association,val0_,polynomial_] := Module[
   {v=First[x],rest=Rest[x],a=Expand[low[First[x]]],b=Expand[high[First[x]]],n0,n1,c,d,full,out={}},
   n0=If[!NumericQ[a] && val0[a]<=-1,Floor[-1-val0[a]]+1,0];
   n1=If[!NumericQ[b] && val0[b]<=-1,Floor[-1-val0[b]]+1,0];
   full=v^a (1-v)^b g;
-  If[n0===0 && n1===0,Return[eulerExpand[full,rest,Append[leaf,v],low,high,val0]]];
-  c=Table[eulerEndpointValue[eulerPowers[D[(1-v)^b g,{v,k}]/k!],v,0,val0],{k,0,n0-1}];
-  d=Table[eulerEndpointValue[eulerPowers[(-1)^k D[v^a g,{v,k}]/k!],v,1,val0],{k,0,n1-1}];
-  Do[out=Join[out,{#[[1]]/(a+k+1),#[[2]],#[[3]]}&/@eulerExpand[c[[k+1]],rest,leaf,low,high,val0]],{k,0,n0-1}];
-  Do[out=Join[out,{#[[1]]/(b+k+1),#[[2]],#[[3]]}&/@eulerExpand[d[[k+1]],rest,leaf,low,high,val0]],{k,0,n1-1}];
-  Join[out,eulerExpand[full-v^a Sum[c[[k+1]] v^k,{k,0,n0-1}]-(1-v)^b Sum[d[[k+1]] (1-v)^k,{k,0,n1-1}],
-    rest,Append[leaf,v],low,high,val0]]
+  If[n0===0 && n1===0,Return[eulerExpandTerms[full,rest,Append[leaf,v],low,high,val0,polynomial]]];
+  c=Table[eulerEndpointValue[eulerPowers[D[(1-v)^b g,{v,k}]/k!],v,0,val0,polynomial],{k,0,n0-1}];
+  d=Table[eulerEndpointValue[eulerPowers[(-1)^k D[v^a g,{v,k}]/k!],v,1,val0,polynomial],{k,0,n1-1}];
+  Do[out=Join[out,{#[[1]]/(a+k+1),#[[2]],#[[3]]}&/@eulerExpandTerms[c[[k+1]],rest,leaf,low,high,val0,polynomial]],{k,0,n0-1}];
+  Do[out=Join[out,{#[[1]]/(b+k+1),#[[2]],#[[3]]}&/@eulerExpandTerms[d[[k+1]],rest,leaf,low,high,val0,polynomial]],{k,0,n1-1}];
+  Join[out,eulerExpandTerms[full-v^a Sum[c[[k+1]] v^k,{k,0,n0-1}]-(1-v)^b Sum[d[[k+1]] (1-v)^k,{k,0,n1-1}],
+    rest,Append[leaf,v],low,high,val0,polynomial]]
 ];
 
 (* Linear reducibility of a variable order: the irreducible polynomials -
