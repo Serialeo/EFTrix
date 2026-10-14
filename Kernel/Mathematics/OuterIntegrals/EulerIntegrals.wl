@@ -424,7 +424,10 @@ eulerCoefficientSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,ind
   fs=If[Head[e]===Times,List@@e,{e}];
   free=Times@@Select[fs,FreeQ[#,v]&];dep=Select[fs,!FreeQ[#,v]&];
   groups=GroupBy[dep,PolynomialQ[#,v]&];
-  coeffs=CoefficientList[#,v]&/@Lookup[groups,True,{}];
+  (* Extract only the regulator monomials. The coefficients may be large
+     polynomials in the integration variables and stay in product form. *)
+  coeffs=Map[Function[poly,With[{terms=eulerRegulatorParts[poly,v,Except[v]]},
+    If[terms==={},{0},Normal[SparseArray[({Exponent[First[#],v]+1}->Last[#]&)/@terms]]]]],Lookup[groups,True,{}]];
   indices=Function[cs,SelectFirst[Range[Length[cs]],cs[[#]]=!=0&,None]]/@coeffs;
   If[MemberQ[indices,None],Return[SeriesData[v,0,{},n+1,n+1,1]]];
   orders=indices-1;p=Total[orders];
@@ -542,10 +545,7 @@ eulerLeaf[c_,h_,leaf_List,search_,steps_List] := Catch[Module[
       If[!FreeQ[Select[factors,!MatchQ[#,exp[_]|Power[exp[_],_]]&],exp],
         Series[t/.exp[u_]:>Exp[u],{lambda,0,n}],
         With[{l=Total[Replace[Select[factors,!FreeQ[#,exp]&],{exp[u_]:>u,Power[exp[u_],k_]:>k u},{1}]],
-            (* Cancel the rational spatial factor before its Laurent
-               coefficients are distributed over logarithm powers. *)
-            rest=eulerCoefficientSeries[With[{r=Times@@Select[factors,FreeQ[#,exp]&]},
-              If[FreeQ[r,Alternatives@@leaf],r,Together[r]]],lambda,n]},
+            rest=eulerCoefficientSeries[Times@@Select[factors,FreeQ[#,exp]&],lambda,n]},
           rest (1+Sum[(lambda l)^j/j!,{j,1,n-If[Head[rest]===SeriesData,rest[[4]]/rest[[6]],0]}])+
             SeriesData[lambda,0,{},n+1,n+1,1]]]]],terms]];
     If[Head[s]===SeriesData,s,SeriesData[lambda,0,{s},0,n+1,1]]];

@@ -18,6 +18,7 @@
    reduced to products of single zeta values by the finite double shuffle
    and Hoffman relations, which give them all up to weight 7. *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
+  mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,mplFactoredNumeratorQ,
   mplLinearApart,mplPrimitive,mplBasisParts,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
@@ -124,17 +125,89 @@ mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
     groups]
 ];
 
-(* Partial fractions over the rational coefficient field in x. The
-   linear-pole check is the module's form boundary. Apart performs the
-   polynomial division and principal parts without repeated expansions
-   of the numerator at each pole. Coefficients are combined downstream. *)
-mplLinearApart[r_,x_Symbol] := Module[{rat=Together[r],n,d,poles},
+(* Truncated polynomial Taylor coefficients are formed through sums,
+   products and nonnegative powers. Only the required pole order is kept;
+   the polynomials in the other variables need not be expanded. *)
+mplPolynomialJet[e_,x_,a_,m_Integer] := Module[{go,multiply,power,unit=PadRight[{1},m+1]},
+ multiply[u_,v_] := Table[Sum[u[[j+1]] v[[k-j+1]],{j,0,k}],{k,0,m}];
+ power[u_,n_] := Module[{r=unit,b=u,k=n},While[k>0,If[OddQ[k],r=multiply[r,b]];k=Quotient[k,2];If[k>0,b=multiply[b,b]]];r];
+ go[q_] := Which[FreeQ[q,x],PadRight[{q},m+1],q===x,PadRight[Take[{a,1},UpTo[m+1]],m+1],
+  Head[q]===Plus,Total[go/@(List@@q)],Head[q]===Times,Fold[multiply,unit,go/@(List@@q)],
+  Head[q]===Power&&IntegerQ[q[[2]]]&&q[[2]]>=0,power[Together/@go[q[[1]]],q[[2]]],True,Throw[None,mplLinearParts]];
+ go[e]
+];
+mplReversePolynomial[e_,x_,t_] := Module[{go},
+ go[q_] := Which[FreeQ[q,x],{0,q},q===x,{1,1},
+  Head[q]===Times,With[{ps=go/@(List@@q)},{Total[First/@ps],Times@@(Last/@ps)}],
+  Head[q]===Plus,With[{ps=go/@(List@@q)},With[{d=Max[First/@ps]},{d,Total[t^(d-First[#]) Last[#]&/@ps]}]],
+  Head[q]===Power&&IntegerQ[q[[2]]]&&q[[2]]>=0,With[{p=go[q[[1]]]},{q[[2]] First[p],Last[p]^q[[2]]}],
+  True,Throw[None,mplLinearParts]];
+ go[e]
+];
+mplLinearParts[r_,x_] := Catch[Module[{terms=If[Head[r]===Plus,List@@r,{r}],reaped,n,d,fl,poles,constant,bases,powers,slopes,roots,cs,co,m,a,b,rev,k,v},
+ reaped=Reap[Do[
+  n=Numerator[t];d=Denominator[t];If[!PolynomialQ[d,x],Throw[None,mplLinearParts]];
+  fl=FactorList[d];poles=Select[fl,!FreeQ[First[#],x]&];
+  If[!AllTrue[poles,Exponent[First[#],x]===1&],Throw[None,mplLinearParts]];
+  constant=Times@@(First[#]^Last[#]&/@Select[fl,FreeQ[First[#],x]&]);
+  bases=First/@poles;powers=Last/@poles;slopes=Coefficient[#,x]&/@bases;
+  roots=Together[-Coefficient[#,x,0]/Coefficient[#,x]]&/@bases;
+  Do[
+   m=powers[[i]];a=roots[[i]];cs=mplPolynomialJet[n,x,a,m-1]/(constant slopes[[i]]^m);
+   Do[b=Together[bases[[j]]/.x->a];
+    co=Table[Binomial[-powers[[j]],kk] slopes[[j]]^kk b^(-powers[[j]]-kk),{kk,0,m-1}];
+    cs=Table[Sum[cs[[l+1]] co[[kk-l+1]],{l,0,kk}],{kk,0,m-1}],{j,Delete[Range[Length[poles]],i]}];
+   Do[Sow[{{"pole",a,m-j},cs[[j+1]]}],{j,0,m-1}],{i,Length[poles]}];
+  rev=mplReversePolynomial[n,x,v];k=First[rev]-Total[powers];
+  If[k>=0,
+   cs=mplPolynomialJet[Last[rev],v,0,k]/(constant Times@@MapThread[Power,{slopes,powers}]);
+   Do[co=Prepend[Table[Binomial[powers[[i]]+j-1,j] roots[[i]]^j,{j,1,k}],1];
+     cs=Table[Sum[cs[[l+1]] co[[j-l+1]],{l,0,j}],{j,0,k}],{i,Length[poles]}];
+   Do[Sow[{{"poly",k-j},cs[[j+1]]}],{j,0,k}]],{t,terms}]][[2]];
+ If[reaped==={},<||>,GroupBy[First[reaped],First->Last,Total]]
+],mplLinearParts];
+
+(* Repeated subexpressions share a normalized value under an integer id.
+   Normalize sums, preserving products until their common factors cancel. *)
+mplRationalNormalize[expressions_List] := Module[{ids=<||>,values=<||>,count=0,norm},
+ norm[q_] := Module[{id,value,product,part},
+  If[AtomQ[q] || !MemberQ[{Plus,Times,Power},Head[q]] || Head[q]===Power && !IntegerQ[q[[2]]],Return[q]];
+  id=Lookup[ids,Key[q],0];If[id>0,Return[values[id]]];id=++count;ids[q]=id;
+  value=Switch[Head[q],
+    Plus,Together[Total[norm/@(List@@q)]],
+    Times,product=1;Do[part=norm[f];If[part===0,product=0;Break[]];product*=part,{f,List@@q}];product,
+    Power,norm[q[[1]]]^q[[2]]];
+  values[id]=value;value];
+ Together[norm[#]]&/@expressions
+];
+
+mplPoleScale[key_] := If[First[key]==="pole",Denominator[key[[2]]]^key[[3]],1];
+mplPolynomialPoleValue[parts_Association,x_] := Total@KeyValueMap[If[First[#1]==="pole",#2/(Denominator[#1[[2]]] x-Numerator[#1[[2]]])^#1[[3]],#2 x^#1[[2]] ]&,parts];
+mplApartReadyQ[r_,x_] := AllTrue[If[Head[r]===Plus,List@@r,{r}],Function[q,
+ PolynomialQ[q,x]||With[{fs=Select[If[Head[q]===Times,List@@q,{q}],!FreeQ[#,x]&]},
+ MatchQ[fs,{Power[b_,k_Integer?Negative]/;PolynomialQ[b,x]&&Exponent[b,x]===1}]]]];
+
+(* Expanded numerators use native polynomial division. Factored numerators
+   and rational sums use their local jets at each linear pole, combining
+   equal principal parts before normalizing their coefficients. Reverse
+   polynomials provide the polynomial part at infinity. Keep polynomial
+   pole factors instead of introducing parameter denominators into them.
+   An already decomposed polynomial or linear-pole sum needs no reduction.
+   None is the boundary of the rational, linear-pole form. *)
+mplFactoredNumeratorQ[r_,x_] := !FreeQ[Numerator[r],Power[b_Plus,k_Integer?Positive]/;!FreeQ[b,x]] || !FreeQ[Numerator[r],Times[___,b_Plus,___]/;!FreeQ[b,x]];
+mplLinearApart[r_,x_Symbol] := Module[{local},
+ If[mplApartReadyQ[r,x],Return[r]];
+ If[Head[r]===Plus||mplFactoredNumeratorQ[r,x],local=mplLinearParts[r,x];
+ If[AssociationQ[local],Return[mplPolynomialPoleValue[AssociationThread[Keys[local],
+   mplRationalNormalize[MapThread[Times,{mplPoleScale/@Keys[local],Values[local]}]]],x]]]];
+ Module[{rat=Together[r],n,d,poles},
   n=Numerator[rat];d=Denominator[rat];
   If[!PolynomialQ[n,x] || !PolynomialQ[d,x],Return[None]];
   If[FreeQ[d,x],Return[rat]];
   poles=Select[FactorList[d],!FreeQ[First[#],x]&];
   If[!AllTrue[poles,Exponent[#[[1]],x]===1&],Return[None]];
   Apart[rat,x]
+]
 ];
 
 (* The primitive from 0 of a combination of rational functions of x, whose
@@ -177,8 +250,9 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log},
 
 (* Integral over (0, 1) of a convergent combination. Keep rational
    blocks intact while distributing the logarithm/MPL factors, and move
-   factors free of x into their coefficients. Equal reduced blocks share
-   one partial-fraction decomposition before their logarithms are normalized.
+   factors free of x into their coefficients. Equal blocks share one
+   partial-fraction decomposition before their logarithms are normalized;
+   factored blocks reach it without a common denominator.
    This avoids forming a common denominator separately for every word.
    Blocks outside the linear-pole form are combined by normalized word
    before retrying: their nonlinear denominators may cancel across blocks.
@@ -198,7 +272,7 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
     Head[q]===Plus,Merge[go/@(List@@q),Total],
     Head[q]===Power&&IntegerQ[q[[2]]]&&q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
     True,<|1->q|>];
-  parts=Merge[KeyValueMap[Function[{r,b},With[{q=splitRat[Together[r]]},First[q]->Last[q] b]],go[e]],Total];
+  parts=go[e];
   basisPairs[b_] := Flatten[KeyValueMap[Function[{word,c},
     KeyValueMap[Function[{w,a},{w,c a}],mplBasisParts[mplNormal[word,x]]]],mplBasisParts[b]],1];
   emit[pf_,bs_] := With[{terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[pf,x]]},
