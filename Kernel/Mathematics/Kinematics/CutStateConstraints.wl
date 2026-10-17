@@ -10,10 +10,10 @@ ClearAll[
 
 cutStateRoutedMomentum[
   (KeyValuePattern[{"ParticleID" -> _, "State" -> particleData_Association}]?(RecordQ["CutParticle"])),
-  MomentumRoutingIR[_, routingData_Association]
+  (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"]))
 ] := FirstArgument@Cases[
   routingData["EdgeMomentumMap"],
-  EdgeMomentumAssignment[particleData["EdgeID"], data_Association] :> data["Momentum"]
+  (KeyValuePattern[{"EdgeID" -> particleData["EdgeID"], "MomentumAssignment" -> data_Association}]?(RecordQ["EdgeMomentumAssignment"])) :> data["Momentum"]
 ];
 
 cutStateProjectionExpression[
@@ -65,7 +65,7 @@ cutStateConstraintDeltaExpression[
 CompileCutStateKinematics[
   (KeyValuePattern[{"Kinematics" -> data_Association}]?(RecordQ["CutStateKinematics"])),
   (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
-  routing_MomentumRoutingIR
+  routing_?(RecordQ["MomentumRouting"])
 ] := Module[{constraintDeclarations, expressions},
   constraintDeclarations = Lookup[data, "Constraints", Missing["NotSpecified"]];
   If[
@@ -83,5 +83,5 @@ CompileCutStateKinematics[
     {mode=ObjectPart[constraint, 1], declaration=ObjectPart[constraint, 2]},
     <|"Mode" -> mode, "Projection" -> declaration["Projection"], "Target" -> declaration["Target"], "Momenta" -> (cutStateRoutedMomentum[#, routing] & /@
         Select[cutData["CutParticles"], ObjectPart[#, 2, "Mode"] === mode &])|>]], constraintDeclarations];
-  CompiledCutStateKinematicsIR[<|"Factor" -> Inactive[Apply][Times, expressions]|>]
+  <|"CompiledKinematics" -> <|"Factor" -> Inactive[Apply][Times, expressions]|>|>
 ];

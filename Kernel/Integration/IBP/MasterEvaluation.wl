@@ -49,7 +49,7 @@ ibpMasterScaleInput[item_Association] := Module[
     "Scaling"->Append[scaling,"MasterWeights"->AssociationThread[masters,scaling["Homogeneity"]]]|>
 ];
 
-ibpMasterScaleValue[value_?(RecordQ["FamilyIntegralEvaluation"]),item_Association,None] := value;
+ibpMasterScaleValue[value_?(RecordQ["FamilyIntegralEvaluation"]),_Association,None] := value;
 ibpMasterScaleValue[value_?(RecordQ["FamilyIntegralEvaluation"]),item_Association,scaling_Association] := Module[
   {data=value[[2]],integral=ibpMasterEvaluationIntegral[value],rules,factor,expression,conditions,
    assumptions,external,positiveFactors},
@@ -84,7 +84,7 @@ ibpMasterScaleValue[value_?(RecordQ["FamilyIntegralEvaluation"]),item_Associatio
    scale and basis restoration. *)
 ClearAll[
   ibpMasterWorkKey,
-  ibpMasterEvaluationWork,ibpMasterWorkSymbol,ibpMasterEvaluationBase,
+  ibpMasterEvaluationBase,
   ibpMasterEvaluationInputItems,ibpMasterEvaluationInput,ibpMasterLocalIntegrals,ibpMasterLocalProblem,ibpMasterLocalValue,
   ibpMasterEvaluationItemInputs,ibpMasterEvaluationRestoreInput,
   ibpMasterEvaluationRestore,ibpMasterEvaluationItemResult,
@@ -98,11 +98,11 @@ ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
   symbols=DeleteDuplicates@Cases[data,s_Symbol:>HoldComplete[s],{0,Infinity},Heads->True];
   temporary=Select[symbols,Replace[#,HoldComplete[s_Symbol]:>MemberQ[Attributes[s],Temporary]]&];
   rules=MapIndexed[Function[{symbol,index},Replace[symbol,
-    HoldComplete[s_Symbol]:>Rule[s,ibpMasterWorkSymbol[First[index]]]]],temporary];
+    HoldComplete[s_Symbol]:>Rule[s,Indexed["TemporarySymbol",First[index]]]]],temporary];
   (* Explicit contexts give the same textual key on controller and workers.
      A held method's unchosen Failure branch stays outside result traversal. *)
-  ibpMasterEvaluationWork[Block[{$Context="System`",$ContextPath={"System`"}},
-    ToString[data/.rules,InputForm,PageWidth->Infinity]]]
+  Block[{$Context="System`",$ContextPath={"System`"}},
+    ToString[data/.rules,InputForm,PageWidth->Infinity]]
 ];
 
 ibpOrderMasterEvaluations[masters_List,evaluations_List] :=

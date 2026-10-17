@@ -29,7 +29,7 @@ familyReportClass[class_Association,collection_Association,data_Association,inpu
   propagators=family["Propagators"];cut=family["Cut"];
   numbers=familyReportNumbers[data,collection["SourceIndices"][[Lookup[class["Members"],"InputIndex"]]]];
   rows=MapIndexed[Function[{d,i},{reportMath["D_{"<>ToString[First[i]]<>"}"],reportMath[reportTeX[d]],
-    If[ListQ[cut] && Length[cut]>=First[i] && MemberQ[{1,True},cut[[First[i]]]],"Yes","No"]}],propagators];
+    If[cut[[First[i]]]===1,"Yes","No"]}],propagators];
   <|"Sources"->numbers,"Anchor"->("family-"<>ToString[number]),
     "Label"->("03 group "<>ToString[number]),"Status"->"Prepared for 04",
     "HTML"->("<section id='family-"<>ToString[number]<>"'><h2>03 group "<>ToString[number]<>"</h2>"<>

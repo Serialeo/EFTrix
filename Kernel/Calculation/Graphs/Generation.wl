@@ -12,8 +12,7 @@ graphGenerationCompiledInput[(data_Association?(RecordQ["GraphStage"]))] :=
 graphGenerationCompactCut[(KeyValuePattern[{"CutID" -> id_, "Selection" -> data_Association}]?(RecordQ["CutGraph"]))] :=
   <|"CutID" -> id, "Selection" -> Join[
     KeyDrop[data,{"ForwardGraph","CutSchemeID","MomentumSpace","CanonicalContent"}],
-    <|"WeightFactors"->KeyDrop[data["WeightFactors"],"DiagramCombinatorialFactor"],
-      "CutParticles"->(<|"ParticleID" -> ObjectPart[#, 1], "State" -> KeyDrop[ObjectPart[#, 2],"MomentumPlaceholder"]|>&/@data["CutParticles"])|>
+    <|"WeightFactors"->KeyDrop[data["WeightFactors"],"DiagramCombinatorialFactor"]|>
   ]|>;
 graphGenerationCompactForwardGraph[(KeyValuePattern[{"DiagramID" -> id_, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))] :=
   <|"DiagramID" -> id, "Topology" -> Join[KeyDrop[data,"CanonicalContent"],<|
@@ -29,7 +28,7 @@ graphGenerationClassification[data_Association,born_?(RecordQ["GraphStage"])] :=
 graphGenerationClassification[___] := Failure["ExplicitBornGraphResultRequired",<||>];
 Options[GenerateMatrixElementGraphs]={"BornReference"->None};
 
-GenerateMatrixElementGraphs[declaration_Association,qgraf_QGRAFBackend,OptionsPattern[]] := Catch[Module[
+GenerateMatrixElementGraphs[declaration_Association,qgraf_Association,OptionsPattern[]] := Catch[Module[
   {required,check,problem,job,records,graphs,cuts,contributingIDs,classification,data,parameters},
   required={"Model","SourceContract","Request","Measurement","CutStateKinematics","CutScheme"};
   If[Sort[Keys[declaration]]=!=Sort[required],

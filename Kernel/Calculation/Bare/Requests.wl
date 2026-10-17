@@ -95,7 +95,7 @@ BuildBareIntegralSources[___] := Failure["GraphResultAndExplicitIntegrationConte
 
 Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None,"StageDirectory"->None,
   "ItemTimeSeconds"->Infinity};
-CalculateBareMatrixElement[declaration_Association,qgraf_QGRAFBackend,context_Association,opts:OptionsPattern[]] :=
+CalculateBareMatrixElement[declaration_Association,qgraf_Association,context_Association,opts:OptionsPattern[]] :=
   Module[{graphs},
     graphs=GenerateMatrixElementGraphs[declaration,qgraf];If[FailureQ[graphs],Return[graphs]];
     CalculateBareMatrixElement[graphs,context,opts]];

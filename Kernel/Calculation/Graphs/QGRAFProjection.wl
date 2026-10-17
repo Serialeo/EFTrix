@@ -46,22 +46,15 @@ qgrafProjectionSlotDescriptor[slot_Association] := {
 
 qgrafProjectionBulkTopologyKey[
   (KeyValuePattern[{"RuleID" -> _, "Interaction" -> data_Association}]?(RecordQ["BulkVertexRule"]))
-] := TopologyVertexKey[
-  SortBy[
+] := <|"TopologyFields" -> SortBy[
     qgrafProjectionSlotDescriptor /@ data["Slots"],
     graphIRStableKey
-  ],
-  KeySort[data["PerturbativeOrder"]],
-  data["EFTPower"],
-  data["TopologyRole"]
-];
+  ], "PerturbativeOrder" -> KeySort[data["PerturbativeOrder"]], "EFTPower" -> data["EFTPower"], "TopologyRole" -> data["TopologyRole"]|>;
 
 qgrafProjectionCompileBulkTopologyVertex[
-  key_TopologyVertexKey,
+  key_?(RecordQ["TopologyVertexKey"]),
   rules_List
-] := CompiledTopologyVertex[
-  {"Bulk", key},
-  <|
+] := <|"VertexID" -> {"Bulk", key}, "VertexTopology" -> <|
     "TopologyKey" -> key,
     "Fields" -> ObjectPart[key, 1],
     "PerturbativeOrder" -> ObjectPart[key, 2],
@@ -69,8 +62,7 @@ qgrafProjectionCompileBulkTopologyVertex[
     "Role" -> "Bulk",
     "MemberRuleIDs" -> (ObjectPart[#, 1] & /@ rules),
     "SourceVertexIDs" -> {}
-  |>
-];
+  |>|>;
 
 qgrafProjectionSourceVertices[
   (KeyValuePattern[{"CatalogID" -> _, "Vertices" -> data_Association}]?(RecordQ["SourceVertices"]))
@@ -84,12 +76,7 @@ qgrafProjectionSourceRole["AntiT"] := {"Source", "AntiT"};
 
 qgrafProjectionSourceTopologyKey[
   (KeyValuePattern[{"VertexID" -> _, "SourceVertex" -> data_Association}]?(RecordQ["SourceVertex"]))
-] := TopologyVertexKey[
-  data["TopologyFields"],
-  KeySort[data["PerturbativeOrder"]],
-  data["EFTPower"],
-  qgrafProjectionSourceRole[data["Branch"]]
-];
+] := <|"TopologyFields" -> data["TopologyFields"], "PerturbativeOrder" -> KeySort[data["PerturbativeOrder"]], "EFTPower" -> data["EFTPower"], "TopologyRole" -> qgrafProjectionSourceRole[data["Branch"]]|>;
 
 qgrafProjectionCandidateSourceRuleIDs[
   (KeyValuePattern[{"VertexID" -> _, "SourceVertex" -> data_Association}]?(RecordQ["SourceVertex"]))
@@ -103,13 +90,11 @@ qgrafProjectionCandidateSourceRuleIDs[
 ];
 
 qgrafProjectionCompileSourceTopologyVertex[
-  key_TopologyVertexKey,
+  key_?(RecordQ["TopologyVertexKey"]),
   vertices_List
 ] := Module[{firstData},
   firstData = ObjectPart[vertices, 1, 2];
-  CompiledTopologyVertex[
-    {"Source", key},
-    <|
+  <|"VertexID" -> {"Source", key}, "VertexTopology" -> <|
       "TopologyKey" -> key,
       "Fields" -> ObjectPart[key, 1],
       "PerturbativeOrder" -> ObjectPart[key, 2],
@@ -123,8 +108,7 @@ qgrafProjectionCompileSourceTopologyVertex[
         graphIRStableKey
       ],
       "SourceVertexIDs" -> (ObjectPart[#, 1] & /@ vertices)
-    |>
-  ]
+    |>|>
 ];
 
 qgrafProjectionCompileTopologyVertices[
@@ -166,13 +150,10 @@ qgrafProjectionPropagatorKey[
 qgrafProjectionCompilePropagatorTopology[
   fields_List,
   rules_List
-] := CompiledPropagatorTopology[
-  {"Propagator", fields},
-  <|
+] := <|"PropagatorID" -> {"Propagator", fields}, "PropagatorTopology" -> <|
     "Fields" -> fields,
     "MemberRuleIDs" -> (ObjectPart[#, 1] & /@ rules)
-  |>
-];
+  |>|>;
 
 qgrafProjectionCompilePropagatorTopologies[
   problem_?(RecordQ["Calculation"])
@@ -215,7 +196,7 @@ qgrafProjectionCompileSourceStatistics[
 ] := Module[{sourceFields, fieldSigns},
   sourceFields = FirstArgument@Cases[
     topologyVertices,
-    CompiledTopologyVertex[_, data_Association] /;
+    (KeyValuePattern[{"VertexID" -> _, "VertexTopology" -> data_Association}]?(RecordQ["CompiledTopologyVertex"])) /;
       data["Role"] === {"Source", "T"} :> data["Fields"]
   ];
   fieldSigns = Map[
@@ -296,7 +277,7 @@ qgrafProjectionProjectSourcePropagators[
 };
 
 qgrafProjectionProjectPropagator[
-  CompiledPropagatorTopology[_, data_Association],
+  (KeyValuePattern[{"PropagatorID" -> _, "PropagatorTopology" -> data_Association}]?(RecordQ["CompiledPropagatorTopology"])),
   fieldAliases_Association,
   fields_List
 ] := Module[{fieldIDs},
@@ -311,7 +292,7 @@ qgrafProjectionProjectPropagator[
 ];
 
 qgrafProjectionProjectTopologyVertex[
-  CompiledTopologyVertex[vertexID_, data_Association],
+  (KeyValuePattern[{"VertexID" -> vertexID_, "VertexTopology" -> data_Association}]?(RecordQ["CompiledTopologyVertex"])),
   fieldAliases_Association,
   vertexAliases_Association,
   perturbativeOrderAliases_Association,
@@ -504,7 +485,7 @@ qgrafProjectionBuild[
 CompileQGRAF4Job[
   workID_,
   problem_?(RecordQ["Calculation"]),
-  backend : QGRAFBackend["4.0", _Association]
+  backend_Association
 ] := Module[{projection = qgrafProjectionBuild[problem]},
   If[FailureQ[projection], projection, qgraf4BuildJob[workID, projection, backend]]
 ];

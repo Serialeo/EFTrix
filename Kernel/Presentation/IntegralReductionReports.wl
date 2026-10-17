@@ -2,14 +2,14 @@
    executed here; source bindings are used only for the readable integral map. Graph and cut
    interpretation belongs to the explicitly linked upstream report. *)
 ClearAll[reductionReportHTML,reductionReportRemainder,reductionReportIndices,
-  reductionReportIntegralLabel,reductionReportIBPData,reductionReportMaster,
+  reductionReportIntegralLabel,reductionReportIBPData,
   reductionReportMasterName,reductionReportMasterAnchor,
   reductionReportMasterParameters,reductionReportFamilyData,
   reductionReportCatalog,reductionReportDefinitionNames,reductionReportDefinitions,
   reductionReportKinematics,reductionReportFamily,reductionReportMasterLinks,
   reductionReportPolynomial,reductionReportPayload,
   reductionReportCombinationTerms,reductionReportCombination,
-  reductionReportCoefficient,reductionReportFunctional,reductionReportDimensions,reductionReportUnevaluatedMasters,
+  reductionReportDimensions,reductionReportUnevaluatedMasters,
   reductionReportOuterQ,reductionReportPendingCollections,reductionReportOutcomeClass,
   WriteBareIntegralReductionReport];
 
@@ -105,8 +105,8 @@ reductionReportMasterName[name:{_Integer,_Integer}] :=
   "M_{"<>StringRiffle[ToString/@name,","]<>"}";
 reductionReportMasterAnchor[name:{_Integer,_Integer}] :=
   "master-"<>StringRiffle[ToString/@name,"-"];
-reportTeX[reductionReportMaster[name:{_Integer,_Integer},scope:{_Integer,_Integer}]] :=
-  reductionReportMasterName[name]<>"^{["<>StringRiffle[ToString/@scope,","]<>"]}";
+reportTeX[Indexed["ReportMaster",{family_Integer,master_Integer,source_Integer,component_Integer}]] :=
+  reductionReportMasterName[{family,master}]<>"^{["<>StringRiffle[ToString/@{source,component},","]<>"]}";
 reductionReportMasterParameters[p_Association] := With[
   {definition=KeyTake[p,{"Propagators","ScalarProducts","SymbolicIBP","Dimension","CutEnergyMomenta"}]},
   Select[p["Parameters"],!FreeQ[definition,#]&]];
@@ -180,11 +180,8 @@ reductionReportCombinationTerms[combination_] := Module[{terms,pairs,factors},
       Times@@Select[factors,!ibpIntegralMonomialFactorQ[#]&]}],terms];
   pairs
 ];
-reportTeX[reductionReportCoefficient[name_List]] :=
+reportTeX[Indexed["ReportCoefficient",name:{_Integer,_Integer,_Integer}]] :=
   "C_{"<>StringRiffle[ToString/@name,","]<>"}";
-reportTeX[reductionReportFunctional[scope_List,polynomial_]] :=
-  "\\mathcal L_{"<>StringRiffle[ToString/@scope,","]<>"}\\!\\left["<>
-    reportTeX[polynomial]<>"\\right]";
 reductionReportCombination[input_?(RecordQ["MasterIntegralCombination"]),data_Association,numbers_List] := Module[
   {parameters,components},
   parameters=DeleteDuplicates@Flatten[Lookup[Values[data["Problems"]],"Parameters"],1];
@@ -195,12 +192,13 @@ reductionReportCombination[input_?(RecordQ["MasterIntegralCombination"]),data_As
       <|"Name"->Append[scope,First[termPosition]],"Expression"->Last[term],
         "Parameters"->Select[parameters,!FreeQ[Last[term],#]&],
         "MasterMonomial"->First[term]|>],terms];
-    rules=Thread[data["Masters"]->(reductionReportMaster[#,scope]&/@data["Names"])];
-    <|"Expression"->reductionReportFunctional[scope,
-        Total[(reductionReportCoefficient[#["Name"]] #["MasterMonomial"])&/@records]/.rules],
+    rules=Thread[data["Masters"]->(Indexed["ReportMaster",Join[#,scope]]&/@data["Names"])];
+    <|"TeX"->("\\mathcal L_{"<>StringRiffle[ToString/@scope,","]<>"}\\!\\left["<>
+        reportTeX[Total[(Indexed["ReportCoefficient",#["Name"]] #["MasterMonomial"])&/@records]/.rules]<>
+        "\\right]"),
       "Coefficients"->records|>
   ]],data["Components"]];
-  <|"TeX"->reportTeX[Total[Lookup[components,"Expression"]]],
+  <|"TeX"->If[components==={},"0",StringRiffle[Lookup[components,"TeX"],"+"]],
     "Coefficients"-><|"SourceIntegrals"->numbers,
     "Coefficients"->Flatten[Lookup[components,"Coefficients"],1],
     "ExternalKinematics"->data["OuterRules"],

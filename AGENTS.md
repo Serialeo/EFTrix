@@ -45,3 +45,45 @@ EFTrix 是有效场论矩阵元的计算框架；
 只维护当前接口与路径。接口变更时同步全部调用者、Example 与文档，删除旧入口、别名、兼容分支和旧格式；历史由 Git 承载。
 数据或入口的生产源删除后，专属的下游校验、错误分支和状态字段一并删除，不保留用于拒绝旧机制的逻辑。
 只声明并实现当前能力；不为未实现能力预写接口、拒绝分支或“不支持”状态。清理这类代码时删除对应逻辑，不以更换错误名称代替。外部声明的语法、必需数据与真实执行错误仍在各自边界处理。
+
+## Wolfram Language 项目
+
+- 每项涉及查阅 `.wl`、`.wls`、`.m` 源码的任务开始时，先发现并加载 `WolframLSP` 的 `list_project_files`、`document_symbols`、`read_source_file`，再实际使用 LSP 查阅源码。需要位置查询时，一并发现并加载 `hover_info`、`find_definition`、`find_references`。若当前环境提供 `ToolSearch` / `tool_search`，先通过该入口加载；若采用 `functions.exec` 的延迟工具目录，则先从 `ALL_TOOLS` 按服务名和工具名找到准确接口并读取其说明；工具已直接暴露或已加载时直接调用，不重复加载。不要因当前环境没有名为 `ToolSearch` 的工具就跳过 LSP。
+- 先实际调用 `list_project_files` 定位相关文件，再用 `document_symbols` 定位符号；已知精确文件时可直接从 `document_symbols` 开始。随后用 `read_source_file` 读取所需行段，按需用 `hover_info`、`find_definition`、`find_references` 查询位置。只看到工具名单或确认 MCP 已连接，不算完成源码导航。
+- 不要跳过 LSP，直接把 `Bash`、`Read`、`rg`、`grep`、`cat` 或整文件读取作为默认的首次源码查阅方式。只有已确认当前会话未暴露所需 LSP 工具、实际调用失败、返回空结果，或所需查询确实不受支持时，才对相应查询改用精确文件/符号搜索，并简要说明回退原因；不要根据未调用就推断 LSP 不可用。
+- `find_definition`、`find_references` 的行列从 0 开始。跨文件定位可能返回空结果；此时对项目源码做精确符号搜索，不据此断言符号未定义或无引用。`.wlt` 测试文件和 `.nb` notebook 可用精确文件搜索定位。
+
+<!-- mathematica-mcp:start -->
+# Mathematica MCP — Agent Instructions
+
+This project has a Mathematica MCP server connected. It gives you direct
+control of a running Mathematica instance through MCP tools.
+
+A "notebook" here means a LIVE WINDOW inside the Mathematica frontend, not a `.nb` file on disk. This lean profile exposes 12 consolidated tools.
+
+## Rules
+
+1. **ALWAYS use MCP tools** for Mathematica work.
+2. **NEVER** use `wolframscript` CLI, shell commands, `mkdir`, or manual `.nb` file creation.
+
+## Style keywords
+
+| User says | What to do |
+|-----------|------------|
+| "calculate", "compute", "solve", "evaluate" | `evaluate(code)` — kernel, result in chat |
+| "plot", "show", "in notebook" | `evaluate(code, target="notebook")` — in the live notebook |
+| "new notebook" | `notebooks(action="create", title=...)` then `evaluate(code, target="notebook")` |
+| "verify", "check derivation" | `verify_derivation(steps)` |
+Default when ambiguous: `evaluate(code)` (kernel)
+
+## Typical workflow
+
+```
+# User: "integrate x^2 in new notebook and plot it"
+1. notebooks(action="create", title="Integration")   # opens live notebook window
+2. evaluate("Integrate[x^2, x]", target="notebook")   # writes + evaluates there
+3. evaluate("Plot[x^3/3, {x, -2, 2}]", target="notebook")
+```
+
+That's it. No mkdir, no export, no file search.
+<!-- mathematica-mcp:end -->

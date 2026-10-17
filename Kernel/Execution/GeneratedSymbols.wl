@@ -19,12 +19,12 @@ executionSymbol[base_String,attributes_List] := Unique[executionSymbolContext[]<
    created them. Association heads are made inert so that keys are renamed.
    Renaming locates every occurrence once and replaces them by position, so
    its cost does not grow with the number of symbols times the size. *)
-ClearAll[executionGeneratedSymbols,executionCanonicalRename,executionCanonicalSymbol,executionCanonicalForm];
+ClearAll[executionGeneratedSymbols,executionCanonicalRename,executionCanonicalForm];
 executionGeneratedSymbols[held_HoldComplete] := DeleteDuplicates@Cases[held,
   s_Symbol/;StringMatchQ[SymbolName[Unevaluated[s]],__~~"$"~~DigitCharacter..]:>HoldComplete[s],
   {0,Infinity},Heads->True];
 executionCanonicalRename[held_HoldComplete,symbols_List] := Module[{index,positions},
-  index=AssociationThread[symbols,executionCanonicalSymbol/@Range[Length[symbols]]];
+  index=AssociationThread[symbols,Table[Indexed["GeneratedSymbol",{i}],{i,Length[symbols]}]];
   positions=Position[held,s_Symbol/;KeyExistsQ[index,HoldComplete[s]],{0,Infinity},Heads->True];
   ReplacePart[held,Thread[positions->Lookup[index,Extract[held,positions,HoldComplete]]]]];
 executionCanonicalForm[held_HoldComplete] := With[{form=held/.Association->Inactive[Association]},

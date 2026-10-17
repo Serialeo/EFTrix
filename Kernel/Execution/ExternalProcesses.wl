@@ -1,7 +1,7 @@
 (* Execution owns its temporary directory, streams and child process from
    allocation through cleanup. Callbacks consume current output; this layer
    neither interprets mathematics nor imposes memory/output-size quotas. *)
-ClearAll[executionWithOwnedWorkspace, executionCaptureProcess, executionProcessReader,
+ClearAll[executionWithOwnedWorkspace, executionCaptureProcess,
   executionCleanupOwnedProcesses,executionExecutablePath];
 
 $executionCleanupHelper = FileNameJoin[{DirectoryName[$InputFileName],"OwnedProcessCleanup.py"}];
@@ -68,12 +68,10 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
     If[chunk==="",Return[False]];
     check[consume[chunk]];True
   ];
-  run[arguments_List,limit_,output_,consumeError_Function] := Module[
+  run[arguments_List,limit_,consumeOutput_Function,consumeError_Function] := Module[
     {started,status,code,value=Null,pull,chunk,done=False},
     If[!(limit===Infinity || (NumberQ[limit] && TrueQ[limit>0])),
       fail["InvalidBackendTimeConstraint",<|"TimeConstraint"->limit|>]];
-    If[!MatchQ[output,_Function|executionProcessReader[_Function]],
-      fail["BackendOutputConsumerRequired"]];
     started=AbsoluteTime[];
     AbortProtect[process=Quiet@Check[StartProcess[
       Join[{envExecutable,"EFTRIX_EXECUTION_TOKEN="<>ownershipToken},arguments],
@@ -96,9 +94,7 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
         Pause[0.01]]
     ];
     TimeConstrained[
-      If[Head[output]===executionProcessReader,
-        value=output[[1]][Function[Null,pull[]]],
-        While[(chunk=pull[])=!=EndOfFile,check[output[chunk]]]];
+      value=consumeOutput[Function[Null,pull[]]];
       (* A consumer may reject syntax before EOF. Still obtain the real exit
          status and consume diagnostics, within this same execution deadline. *)
       While[pull[]=!=EndOfFile],limit,
@@ -135,7 +131,8 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
    until their exit status has been checked. *)
 executionCaptureProcess[run_Function,arguments_List,limit_:Infinity] := Module[
   {output={},errors={},result},
-  result=run[arguments,limit,Function[chunk,AppendTo[output,chunk];Null],
+  result=run[arguments,limit,Function[readRaw,Module[{chunk},
+    While[(chunk=readRaw[])=!=EndOfFile,AppendTo[output,chunk]]]],
     Function[chunk,AppendTo[errors,chunk];Null]];
   If[FailureQ[result],Return[result]];
   output=StringJoin[output];errors=StringJoin[errors];

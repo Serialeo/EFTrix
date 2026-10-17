@@ -73,15 +73,15 @@ integralCompileReduction[name_String,spec_Association] := Module[
    pre-evaluated. *)
 integralCompileReductionRule[name_String,rule_RuleDelayed] := (
   With[{moduleName=name},rule/.HoldPattern[RuleDelayed[pattern_,body_]] :>
-    RuleDelayed[pattern,IntegralReductionRuleMatch[moduleName,HoldComplete[body]]]]);
-integralEvaluateReductionRule[IntegralReductionRuleMatch[_String,body_HoldComplete]] := ReleaseHold[body];
+    RuleDelayed[pattern,<|"Method"->moduleName,"Body"->HoldComplete[body]|>]]);
+integralEvaluateReductionRule[KeyValuePattern[{"Method"->_String,"Body"->body_HoldComplete}]] := ReleaseHold[body];
 
 integralModuleAdmission[name_String][input_,context_Association,origin_Association] := Module[
   {definition,prepared,condition,work},
   definition=$integralReductionModules[name];
   If[KeyExistsQ[definition,"PreparedRule"],
     prepared=Replace[{input,context},definition["PreparedRule"]];
-    If[!MatchQ[prepared,IntegralReductionRuleMatch[name,_HoldComplete]],Return[None]];
+    If[!MatchQ[prepared,KeyValuePattern[{"Method"->name,"Body"->_HoldComplete}]],Return[None]];
     If[KeyExistsQ[definition,"When"],
       condition=definition["When"][input,context];
       If[FailureQ[condition],Return[condition]];
@@ -91,11 +91,11 @@ integralModuleAdmission[name_String][input_,context_Association,origin_Associati
   If[prepared===$Failed || prepared===$Aborted,
     Return[Failure["IntegralReductionPreparationFailed",<|"Method"->name,"Cause"->prepared|>]]];
   If[prepared===None,Return[None]];
-  If[MatchQ[prepared,_IntegralReductionRemainder],
-    If[SameQ[input,prepared[[1]]],Return[Failure["IntegralReductionMadeNoProgress",<|"Method"->name|>]]];
+  If[RecordQ["IntegralReductionRemainder"][prepared],
+    If[SameQ[input,prepared["RemainingIntegral"]],Return[Failure["IntegralReductionMadeNoProgress",<|"Method"->name|>]]];
     Return[If[TrueQ[$integralReductionContinueOutcomes],
       integralReductionSelectRemainder[prepared,context,origin],
       integralReductionOutcomePlan[prepared,origin,name]]]];
   work=<|"Method"->name,"Prepared"->prepared,"Origin"->origin|>;
-  <|"Input"->work,"Steps"->{IntegralPipelineStep[integralExecuteReduction,{}]}|>
+  <|"Input"->work,"Steps"->{{integralExecuteReduction,{}}}|>
 ];

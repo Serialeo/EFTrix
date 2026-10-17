@@ -20,7 +20,7 @@
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
   mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,mplFactoredNumeratorQ,
   mplLinearApart,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
-  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,$mplIntegrals,
+  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplConjugateCoefficients,$mplIntegrals,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
 
@@ -40,13 +40,14 @@ mplShuffleWords[u_List,v_List] := mplShuffleWords[u,v] = Join[Prepend[#,First[u]
 (* The logarithm of a positive rational function of x, the sum of the
    logarithms of the absolute values of its factors; a linear factor c + d x
    without zero in (0, 1) gives Log[Abs[c]] + G(-c/d; x), or Log[Abs[d]] +
-   G(0; x) when c = 0. A factor of higher degree stays. *)
+   G(0; x) when c = 0. Factor over exact algebraic constants; a factor
+   still of higher degree in x stays. *)
 mplLog[p_,x_Symbol] := With[{r=Together[p]},
   Total[Map[Function[pe,With[{f=pe[[1]],m=pe[[2]]},m Which[
       FreeQ[f,x] || Exponent[f,x]>1,Log[Abs[f]],
       (f/.x->0)===0,Log[Abs[Coefficient[f,x]]]+mplG[{0},x],
       True,Log[Abs[f/.x->0]]+mplG[{-(f/.x->0)/Coefficient[f,x]},x]]]],
-    Join[FactorList[Numerator[r]],{#[[1]],-#[[2]]}&/@FactorList[Denominator[r]]]]]];
+    Join[FactorList[Numerator[r],Extension->All],{#[[1]],-#[[2]]}&/@FactorList[Denominator[r],Extension->All]]]]];
 
 (* The n-th shuffle power of a word as word -> multiplicity, equal words
    merged after every factor. *)
@@ -147,7 +148,7 @@ mplReversePolynomial[e_,x_,t_] := Module[{go},
 mplLinearParts[r_,x_] := Catch[Module[{terms=If[Head[r]===Plus,List@@r,{r}],reaped,n,d,fl,poles,constant,bases,powers,slopes,roots,cs,co,m,a,b,rev,k,v},
  reaped=Reap[Do[
   n=Numerator[t];d=Denominator[t];If[!PolynomialQ[d,x],Throw[None,mplLinearParts]];
-  fl=FactorList[d];poles=Select[fl,!FreeQ[First[#],x]&];
+  fl=FactorList[d,Extension->All];poles=Select[fl,!FreeQ[First[#],x]&];
   If[!AllTrue[poles,Exponent[First[#],x]===1&],Throw[None,mplLinearParts]];
   constant=Times@@(First[#]^Last[#]&/@Select[fl,FreeQ[First[#],x]&]);
   bases=First/@poles;powers=Last/@poles;slopes=Coefficient[#,x]&/@bases;
@@ -204,8 +205,15 @@ mplLinearApart[r_,x_Symbol] := Module[{local},
   n=Numerator[rat];d=Denominator[rat];
   If[!PolynomialQ[n,x] || !PolynomialQ[d,x],Return[None]];
   If[FreeQ[d,x],Return[rat]];
-  poles=Select[FactorList[d],!FreeQ[First[#],x]&];
+  poles=Select[FactorList[d,Extension->All],!FreeQ[First[#],x]&];
   If[!AllTrue[poles,Exponent[#[[1]],x]===1&],Return[None]];
+  (* Apart works over the rational coefficient field. Algebraic poles
+     need the same linear factors in the decomposition, so use their
+     local jets rather than retaining an irreducible rational block. *)
+  If[!FreeQ[poles,q_/;NumericQ[q]&&!MatchQ[q,_Integer|_Rational]],
+    local=mplLinearParts[rat,x];
+    Return[If[AssociationQ[local],mplPolynomialPoleValue[AssociationThread[Keys[local],
+      mplRationalNormalize[MapThread[Times,{mplPoleScale/@Keys[local],Values[local]}]]],x],None]]];
   Apart[rat,x]
 ]
 ];
@@ -223,7 +231,8 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
     simple=Select[parts,Exponent[Denominator[#],x]===1 && FreeQ[Numerator[#],x]&];
     rest=Total[Complement[parts,simple]];
     restPrimitive=If[rest===0,0,Integrate[rest,x]];
-    If[!FreeQ[restPrimitive,Integrate|(Log|ArcTan|RootSum)[a___]/;!FreeQ[{a},x]],Throw[$Failed,mplPrimitive]];
+    If[!FreeQ[restPrimitive,_Integrate] ||
+      !FreeQ[restPrimitive,(Log|ArcTan|RootSum)[a___]/;!FreeQ[{a},x]],Throw[$Failed,mplPrimitive]];
     Total[Map[Function[term,With[{den=Factor[Denominator[term]]},With[{root=x/.First@Solve[den==0,x]},
       Together[term (x-root)] mplG[Prepend[w,root],x]]]],simple]]+
     If[restPrimitive===0,0,
@@ -377,7 +386,7 @@ mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,l
         Return[Expand[Together[n/Coefficient[d,x]] * mplValue1[Prepend[w,v]]]]
       ];
       If[FreeQ[n,x]&&PolynomialQ[d,x],
-        factors=FactorList[d];poles=Select[factors,!FreeQ[First[#],x]&];
+        factors=FactorList[d,Extension->All];poles=Select[factors,!FreeQ[First[#],x]&];
         If[Length[poles]===1&&Exponent[poles[[1,1]],x]===1&&poles[[1,2]]>1,
           {linear,m}=First[poles];a=Together[-Coefficient[linear,x,0]/Coefficient[linear,x]];
           c=Together[n/(Coefficient[linear,x]^m (Times@@(First[#]^Last[#]&/@Select[factors,FreeQ[First[#],x]&])))];
@@ -389,13 +398,14 @@ mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,l
     If[p===$Failed,Throw[$Failed,mplIntegrate01],Expand[mplFinite1[p,x]-mplFinite0[p,x]]]]
 ];
 
-(* A value at 1 with letters 0 and 1 as multiple zeta values, one real
+(* A value at 1 with letters 0 and 1 as multiple zeta values, one numeric
    letter as a logarithm; any other value stays mplG[w, 1]. *)
 mplComposition[w_List] := Length/@Split[w,#1===0&];
 mplCompositionWord[s_List] := Flatten[Append[ConstantArray[0,#-1],1]&/@s];
 mplConstant[w_List] := Which[
   (* G(a; 1) = Log[1 - 1/a], at a - I 0 on the path *)
   MatchQ[w,{a_/;NumericQ[a] && Im[a]==0 && a=!=0 && a=!=1}],Log[Abs[1-1/First[w]]]-If[0<First[w]<1,I Pi,0],
+  MatchQ[w,{a_/;NumericQ[a] && Im[a]!=0}],Log[1-1/First[w]],
   !SubsetQ[{0,1},w],mplG[w,1],
   (* trailing zeros: H(u)H(0) = sum of shuffles, H(0; 1) = 0 *)
   Last[w]===0,With[{m=Length[w]-Length[w/.{a___,1,0..}:>{a,1}],others=DeleteCases[mplShuffle[Most[w],{0}],w]},
@@ -429,7 +439,7 @@ mplMZVReduce[s_List] := Lookup[mplMZVTable[Total[s]],Key[s]];
 (* The dlog of a rational function of y as {multiplicity, root} pairs of its
    linear factors; None when a factor is not linear in y. *)
 mplLinearFactors[d_,y_Symbol] := Module[{p=Together[d],factors},
-  factors=Join[FactorList[Numerator[p]],{#[[1]],-#[[2]]}&/@FactorList[Denominator[p]]];
+  factors=Join[FactorList[Numerator[p],Extension->All],{#[[1]],-#[[2]]}&/@FactorList[Denominator[p],Extension->All]];
   factors=Select[factors,!FreeQ[#[[1]],y]&];
   If[!AllTrue[factors,PolynomialQ[#[[1]],y] && Exponent[#[[1]],y]===1&],Return[None]];
   {#[[2]],Together[-(#[[1]]/.y->0)/Coefficient[#[[1]],y]]}&/@factors
@@ -451,8 +461,9 @@ mplLeading[a_,y_Symbol] := Module[{s},
    (mplRegularLarge). A leading block of letters tending to 1 is moved out
    by the shuffle with it; a word whose letters all tend to 1 is reflected,
    G(a_1..a_n; 1) = (-1)^n G(1 - a_n..1 - a_1; 1), which takes a - I 0 to
-   1 - a + I 0, and for real letters a word at + I 0 is the complex
-   conjugate of the word at - I 0 (mplConjugate). Otherwise the word
+   1 - a + I 0. Conjugate the reflected letters before taking the limit,
+   then conjugate its value to restore the declared prescription.
+   Otherwise the word
    converges and is continuous in its letters there. *)
 mplRegularLimit[{},_Symbol] := 1;
 mplRegularLimit[w_List,y_Symbol] := mplFibrationCached[{"RegularLimit",w,y},Module[{n=Length[w],lead,small,block},
@@ -466,15 +477,17 @@ mplRegularLimit[w_List,y_Symbol] := mplFibrationCached[{"RegularLimit",w,y},Modu
     block===n,mplRegularLarge[w,lead,y],
     Together[lead[[1,1]]-1]===0 && lead[[1,2]]===0,
       With[{m=LengthWhile[lead,Together[#[[1]]-1]===0 && #[[2]]===0&]},
-        If[m===n,(-1)^n mplConjugate[mplRegularLimit[Reverse[Together[1-#]&/@w],y]],
+        If[m===n,(-1)^n mplConjugate[mplRegularLimit[Reverse[Together[1-mplConjugateCoefficients[#]]&/@w],y]],
           mplRegularShuffle[Take[w,m],Drop[w,m],w,mplRegularLimit[Drop[w,m],y],y]]],
     True,mplValue1[If[#[[2]]>0,0,#[[1]]]&/@lead]]
 ]];
 
-(* The complex conjugate of a value with real letters: a word at - I 0
-   conjugates to the word at + I 0, its reflection. *)
-mplConjugate[e_] := e/.{Complex[a_,b_]:>Complex[a,-b],
-  mplG[u_List,1]:>(-1)^Length[u] mplValue1[Reverse[Together[1-#]&/@u]]};
+(* Conjugate constant coefficients while the integration variables and
+   remaining real parameters stay fixed. Reflection then changes the
+   conjugated letters from + I 0 back to the declared - I 0. *)
+mplConjugateCoefficients[e_] := e/.{z_Complex:>Conjugate[z],z_Root:>Conjugate[z],z_AlgebraicNumber:>Conjugate[z]};
+mplConjugate[e_] := e/.{z_Complex:>Conjugate[z],z_Root:>Conjugate[z],z_AlgebraicNumber:>Conjugate[z],
+  mplG[u_List,1]:>(-1)^Length[u] mplValue1[Reverse[Together[1-mplConjugateCoefficients[#]]&/@u]]};
 
 (* G(u) G(v) is the sum of their shuffles; w with its multiplicity. *)
 mplRegularShuffle[u_List,v_List,w_List,value_,y_Symbol] := With[{shuffles=mplShuffle[u,v]},

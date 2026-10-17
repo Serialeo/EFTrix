@@ -92,8 +92,8 @@ instantiateEmissionTemplate[
 
 instantiateEmissionTemplate[
   expr_?(AtomQ[#] && !AssociationQ[#] &),
-  parameterID_,
-  multiplicity_Integer
+  _,
+  _Integer
 ] := expr;
 
 instantiateEmissionTemplate[
@@ -107,8 +107,8 @@ instantiateEmissionTemplate[
 
 emissionMultiplicityValues[
   multiplicity_Integer,
-  data_Association,
-  targetPerturbativeOrder_Association
+  _Association,
+  _Association
 ] := {multiplicity};
 
 emissionMultiplicityValues[
@@ -124,7 +124,7 @@ emissionMultiplicityValues[
 ];
 
 instantiateSourceEmissionRuleData[
-  multiplicity_Integer,
+  _Integer,
   data_Association,
   count_Integer
 ] := Map[
@@ -224,7 +224,7 @@ sourceLocalFieldEndpoints[
     }],
     index_
   } /; signature["OperatorSideByOrientation"][orientation] === side :>
-    OperatorEndpoint[signature["OperatorChannel"], index]
+    <|"EndpointChannel" -> signature["OperatorChannel"], "EndpointIndex" -> index|>
 ];
 
 sourceZeroPerturbativeOrder[modelData_Association] := AssociationThread[
@@ -281,19 +281,15 @@ sourceWilsonLineData[
       "IndexBindings" -> {},
       "LeftEndpoints" -> Map[
         Function[flow,
-          OperatorEndpoint[
-            flow["Channel"],
-            WilsonEndpointIndex[lineID, flow, "Left"]
-          ]
+          <|"EndpointChannel" -> flow["Channel"],
+            "EndpointIndex" -> WilsonEndpointIndex[lineID, flow, "Left"]|>
         ],
         flows
       ],
       "RightEndpoints" -> Map[
         Function[flow,
-          OperatorEndpoint[
-            flow["Channel"],
-            WilsonEndpointIndex[lineID, flow, "Right"]
-          ]
+          <|"EndpointChannel" -> flow["Channel"],
+            "EndpointIndex" -> WilsonEndpointIndex[lineID, flow, "Right"]|>
         ],
         flows
       ]
@@ -479,11 +475,11 @@ wilsonLineContributions[
   ]
 ];
 
-endpointChannel[OperatorEndpoint[channelID_, _]] := channelID;
+endpointChannel[(KeyValuePattern[{"EndpointChannel" -> channelID_}]?(RecordQ["OperatorEndpoint"]))] := channelID;
 
 endpointIndicesForChannel[endpoints_List, channelID_] := Cases[
   endpoints,
-  OperatorEndpoint[channelID, index_] :> index
+  (KeyValuePattern[{"EndpointChannel" -> channelID, "EndpointIndex" -> index_}]?(RecordQ["OperatorEndpoint"])) :> index
 ];
 
 orderedAdjacencyBindings[
@@ -574,7 +570,7 @@ combineOrderedPair[
 compileSourceOperatorExpression[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"SlotID" -> factorID_, "LocalField" -> data_Association}]?(RecordQ["LocalField"])),
-  targetPerturbativeOrder_Association
+  _Association
 ] := Module[{contribution},
   contribution = localFieldContribution[model, factorID, data];
   If[FailureQ[contribution], contribution, {contribution}]
@@ -782,7 +778,7 @@ sourceOpenIndexRecord[
 sourceOpenIndexRecord[
   (_?(RecordQ["Model"])),
   operatorID_,
-  expression_,
+  _,
   name_,
   declaration_
 ] := Failure[

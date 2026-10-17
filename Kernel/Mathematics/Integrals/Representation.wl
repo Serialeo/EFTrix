@@ -8,9 +8,9 @@
    Integrals form a group when they share such an integral after renaming
    their binders, with the same binder assumptions, and when their remaining
    momentum domains are equal or closed; a group is combined into one input. *)
-ClearAll[integralLinearCombine,integralKeyCoordinate,integralLinearKeys,integralLinearGroups,
+ClearAll[integralLinearCombine,integralLinearKeys,integralLinearGroups,
   integralMergeData,integralLinearJoin,integralLinearRenameInput,integralLinearTopIntegrals,
-  integralExpandFunctions,integralFunctionIndex,integralFunctionReferences,integralFunctionDependencies,
+  integralExpandFunctions,integralFunctionIndex,integralFunctionReferences,integralIndexReferences,integralFunctionDependencies,
   integralReferencedFunctions];
 
 (* Master functions: an expression refers to f[arguments] for a function
@@ -25,13 +25,13 @@ integralFunctionIndex[functions_Association] := With[{names=Keys[functions]},
   <|"Symbols"->Association[(HoldComplete[#]->#)&/@Select[names,Head[#]===Symbol&]],
     "Other"->Select[names,Head[#]=!=Symbol&]|>];
 integralFunctionReferences[expression_,functions_Association] :=
-  integralFunctionReferences[expression,functions,integralFunctionIndex[functions]];
-integralFunctionReferences[expression_,functions_Association,index_Association] := Join[
+  integralIndexReferences[expression,integralFunctionIndex[functions]];
+integralIndexReferences[expression_,index_Association] := Join[
   DeleteDuplicates@Lookup[index["Symbols"],
     Cases[expression,s_Symbol:>HoldComplete[s],{0,Infinity},Heads->True],Nothing],
   Select[index["Other"],!FreeQ[expression,#]&]];
 integralFunctionDependencies[functions_Association] := With[{index=integralFunctionIndex[functions]},
-  Association@KeyValueMap[#1->integralFunctionReferences[#2,functions,index]&,functions]];
+  Association@KeyValueMap[#1->integralIndexReferences[#2,index]&,functions]];
 integralReferencedFunctions[expression_,functions_Association] :=
   integralReferencedFunctions[expression,functions,integralFunctionDependencies[functions]];
 integralReferencedFunctions[expression_,functions_Association,dependencies_Association] := Module[
@@ -105,7 +105,7 @@ integralLinearKeys[input_Association] := Module[{expression=input["Expression"],
     integrals=Cases[If[Head[term]===Times,List@@term,{term}],_ScalarIntegral];
     If[Length[integrals]=!=1,Nothing,
       key=integralRenameDeclared[ReplacePart[First[integrals],3->1],
-        integralKeyCoordinate/@Range[Length[First[integrals][[1]]]]];
+        Table[Indexed["IntegralCoordinate",{i}],{i,Length[First[integrals][[1]]]}]];
       rules=Thread[First[integrals][[1]]->key[[1]]];
       declarations=integralRenameBound[KeyTake[input["Parameters"],First[integrals][[1]]]/.
           Association->Inactive[Association],rules]/.Inactive[Association]->Association;

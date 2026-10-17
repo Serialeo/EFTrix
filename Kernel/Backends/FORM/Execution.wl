@@ -2,27 +2,25 @@
 
 (* Backend declaration and native setup *)
 (* Shared FORM/TFORM backend schema and per-job native setup. *)
-ClearAll[formBackendFailure,formBackendValidation,formBackendSetup];
-
-formBackendFailure[tag_, data_Association : <||>] := Failure[tag, data];
+ClearAll[formBackendValidation,formBackendSetup];
 
 formBackendValidation[
-  backend : FORMBackend[version_String, data_Association]
+  data_Association
 ] := Module[
   {baseRequired, optional, required, allowed, missing, unknown, flavor},
   baseRequired = {"Executable", "Flavor", "JobDirectory"};
   optional = {"MaxTermSize", "TimeConstraint"};
   missing = Select[baseRequired, ! KeyExistsQ[data, #] &];
   If[missing =!= {},
-    Return[formBackendFailure[
+    Return[Failure[
       "InvalidFORMBackend",
-      <|"Version" -> version, "MissingKeys" -> missing|>
+      <|"MissingKeys" -> missing|>
     ]]
   ];
   flavor = data["Flavor"];
   If[
     ! MemberQ[{"FORM", "TFORM"}, flavor],
-    Return[formBackendFailure[
+    Return[Failure[
       "InvalidFORMBackendFlavor",
       <|"Flavor" -> flavor|>
     ]]
@@ -36,18 +34,16 @@ formBackendValidation[
   missing = Select[required, ! KeyExistsQ[data, #] &];
   unknown = Complement[Keys[data], allowed];
   If[missing =!= {} || unknown =!= {},
-    Return[formBackendFailure[
+    Return[Failure[
       "InvalidFORMBackend",
       <|
-        "Version" -> version,
         "MissingKeys" -> missing,
         "UnknownKeys" -> unknown
       |>
     ]]
   ];
   If[
-    StringTrim[version] === "" ||
-      ! StringQ[data["Executable"]] || StringTrim[data["Executable"]] === "" ||
+    ! StringQ[data["Executable"]] || StringTrim[data["Executable"]] === "" ||
       ! StringQ[data["JobDirectory"]] || StringTrim[data["JobDirectory"]] === "" ||
       (flavor === "TFORM" &&
         (! IntegerQ[data["Workers"]] || data["Workers"] < 1)) ||
@@ -56,15 +52,15 @@ formBackendValidation[
       (KeyExistsQ[data,"TimeConstraint"] &&
         !(data["TimeConstraint"]===Infinity ||
           (NumberQ[data["TimeConstraint"]] && TrueQ[data["TimeConstraint"]>0]))),
-    Return[formBackendFailure[
+    Return[Failure[
       "InvalidFORMBackend",
-      <|"Backend" -> HoldForm[backend]|>
+      <|"Backend" -> HoldForm[data]|>
     ]]
   ];
-  backend
+  data
 ];
 
-formBackendValidation[backend_] := formBackendFailure[
+formBackendValidation[backend_] := Failure[
   "InvalidFORMBackend",
   <|"Backend" -> HoldForm[backend]|>
 ];
@@ -73,7 +69,7 @@ formBackendValidation[backend_] := formBackendFailure[
    header changes storage capacity only; no resource value is inferred from
    an expression, graph label, previous failure or saved result. FORM measures
    MaxTermSize in native words and may enlarge dependent sorting buffers. *)
-formBackendSetup[FORMBackend[_, data_Association]] :=
+formBackendSetup[data_Association] :=
   "#: MaxTermSize " <> ToString[Lookup[data, "MaxTermSize", 1000000], InputForm] <> "\n";
 
 (* Process execution and result framing *)
@@ -81,7 +77,7 @@ formBackendSetup[FORMBackend[_, data_Association]] :=
 ClearAll[formProcessArguments,formExecuteExpression];
 
 formProcessArguments[
-  FORMBackend[_, data_Association],
+  data_Association,
   scriptPath_String
 ] := If[
   data["Flavor"] === "TFORM",
@@ -94,15 +90,15 @@ formProcessArguments[
   {data["Executable"], "-q", scriptPath}
 ];
 
-formExecuteExpression[script_String,backend_FORMBackend,parse_Function] := Module[
-  {data=backend[[2]]},
-  If[!FileExistsQ[data["Executable"]],Return[formBackendFailure["FORMExecutableUnavailable"]]];
+formExecuteExpression[script_String,backend_Association,parse_Function] := Module[
+  {data=backend},
+  If[!FileExistsQ[data["Executable"]],Return[Failure["FORMExecutableUnavailable",<||>]]];
   executionWithOwnedWorkspace[data["JobDirectory"],"form",Function[{directory,write,run},Module[
     {begin="EFTrixFORMBEGIN:",end=":EFTrixFORMEND",state="Before",pending="",
      errors={},position,keep,process,readPayload,path,frameFailure=None},
     path=write["input.frm",formBackendSetup[backend]<>script];
     process=run[formProcessArguments[backend,path],Lookup[data,"TimeConstraint",Infinity],
-      executionProcessReader[Function[readRaw,Module[{parsed},
+      Function[readRaw,Module[{parsed},
         readPayload[] := Module[{chunk,payload},
           While[True,
             If[state==="Before",
@@ -119,7 +115,7 @@ formExecuteExpression[script_String,backend_FORMBackend,parse_Function] := Modul
                 pending=StringDrop[pending,position[[1,2]]];state="After"];
               If[payload=!= "",Return[payload,Module]]];
             If[state==="After",
-              If[StringContainsQ[pending,begin],frameFailure=formBackendFailure["FORMResultMarkerRepeated"]];
+              If[StringContainsQ[pending,begin],frameFailure=Failure["FORMResultMarkerRepeated",<||>]];
               pending=StringTake[pending,-Min[StringLength[pending],StringLength[begin]-1]]];
             chunk=readRaw[];
             If[chunk===EndOfFile,Return[EndOfFile,Module]];
@@ -127,11 +123,11 @@ formExecuteExpression[script_String,backend_FORMBackend,parse_Function] := Modul
         ];
         parsed=parse[Function[Null,readPayload[]]];
         While[readPayload[]=!=EndOfFile];
-        parsed]]],Function[chunk,AppendTo[errors,chunk];Null]];
+        parsed]],Function[chunk,AppendTo[errors,chunk];Null]];
     If[FailureQ[process],Return[process,Module]];
-    If[process["ExitCode"]=!=0,Return[formBackendFailure["FORMExecutionFailed",<|
+    If[process["ExitCode"]=!=0,Return[Failure["FORMExecutionFailed",<|
       "ExitCode"->process["ExitCode"],"StandardError"->StringJoin[errors]|>],Module]];
-    If[state=!= "After",Return[formBackendFailure["FORMResultMarkerIncomplete",<|
+    If[state=!= "After",Return[Failure["FORMResultMarkerIncomplete",<|
       "State"->state,"StandardError"->StringJoin[errors]|>],Module]];
     If[FailureQ[frameFailure],Return[frameFailure,Module]];
     process["Value"]

@@ -2,8 +2,6 @@
    relabeling and propagator reordering. *)
 
 ClearAll[
-  ibpFamilyCanonicalLoop,
-  ibpFamilyCanonicalExternal,
   ibpFamilyCanonicalString,
   ibpFamilyCanonicalExpression,
   ibpFamilyCanonicalRuleList,
@@ -84,8 +82,8 @@ ibpFamilyCanonicalCandidate[
   },
   loops = core["LoopMomenta"];
   external = core["ExternalMomenta"];
-  loopCanonical = Table[ibpFamilyCanonicalLoop[i], {i, Length[loops]}];
-  externalCanonical = Table[ibpFamilyCanonicalExternal[i], {i, Length[external]}];
+  loopCanonical = Table[Indexed["FamilyLoop",i], {i, Length[loops]}];
+  externalCanonical = Table[Indexed["FamilyExternal",i], {i, Length[external]}];
   variableRules = Join[
     Thread[loops[[loopPermutation]] -> (loopSigns[[loopPermutation]] loopCanonical)],
     Thread[external[[externalPermutation]] -> externalCanonical]
@@ -173,7 +171,7 @@ ibpFamilyNextPermutation[permutation_List] := Module[{next, pivot, successor},
    do not define the family. External momentum identities are not dummy data. *)
 ibpFamilyCanonicalCoreKey[core_Association] := KeyDrop[core,
     {"Family","Targets","PreferredIntegrals"}] /.
-  Thread[core["LoopMomenta"] -> Array[ibpFamilyCanonicalLoop,Length[core["LoopMomenta"]]]];
+  Thread[core["LoopMomenta"] -> Table[Indexed["FamilyLoop",i],{i,Length[core["LoopMomenta"]]}]];
 
 (* These colors are invariant under signed loop permutations. They only
    partition the search; equality still uses the complete transformed core. *)
@@ -202,7 +200,7 @@ ibpFamilyCanonicalDataFromCore[core_Association,externalIdentities_List] := Modu
   colors=ibpFamilyLoopColors[Append[normalized,"Propagators"->
     (normalized["Propagators"] /. Thread[
       core["ExternalMomenta"][[externalPermutation]] ->
-      Array[ibpFamilyCanonicalExternal,Length[externalPermutation]]])]];
+      Table[Indexed["FamilyExternal",i],{i,Length[externalPermutation]}]])]];
   groups=SortBy[GatherBy[Range[loopCount],colors[[#]]&],colors[[First[#]]]&];
   (* Fixed external identities remove E! entirely. Enumerate only loop
      permutations within equal colors, retaining no factorial candidate table.
@@ -307,15 +305,15 @@ ibpIntegralCanonicalCandidate[records_List,dimension_,scalars_List,conditions_Li
   local=Function[expression,DeleteDuplicates@Cases[expression,
     s_Symbol/;Context[s]=!="System`",{0,Infinity},Heads->False]];
   placeholder=Function[expression,expression/.
-    s_Symbol/;Context[s]=!="System`" && s=!=ibpCanonicalLoopMomentum:>ibpCanonicalSymbol];
-  rename=Function[expression,expression/.Thread[symbols->(ibpCanonicalSymbol/@Range[Length[symbols]])]];
+    s_Symbol/;Context[s]=!="System`":>Indexed["IntegralSymbol",-1]];
+  rename=Function[expression,expression/.Thread[symbols->(Indexed["IntegralSymbol",#]& /@Range[Length[symbols]])]];
   mapped=SortBy[mapped,ToString[placeholder[#],InputForm]&];
   symbols=local[{dimension,mapped,directions}];
   products=Select[scalars,SubsetQ[symbols,local[First[#]]]&];
   products=SortBy[products,ToString[rename[First[#]],InputForm]&];
   symbols=Join[symbols,Select[local[Last/@products],Function[symbol,!MemberQ[symbols,symbol]]]];
   domain=Select[conditions,Head[#]=!=Unequal && SubsetQ[symbols,local[#]]&];
-  renamed=Thread[symbols->(ibpCanonicalSymbol/@Range[Length[symbols]])];
+  renamed=Thread[symbols->(Indexed["IntegralSymbol",#]& /@Range[Length[symbols]])];
   key=ToString[{rename[dimension],mapped/.renamed,Sort[ToString[#,InputForm]&/@(directions/.renamed)],
     Sort[ToString[#,InputForm]&/@(products/.renamed)],
     Sort[ToString[#,InputForm]&/@(domain/.renamed)]},InputForm];
@@ -329,7 +327,7 @@ ibpIntegralCanonicalForms[problem_?(RecordQ["IBPProblem"]),integrals_List,condit
   {data=problem[[2]],loops,energy,canonical,bases=<||>,transformed=<||>,basesOf,transformedIn},
   loops=data["LoopMomenta"];
   energy=Lookup[data,"CutEnergyMomenta",ConstantArray[0,Length[data["Propagators"]]]];
-  canonical=Table[ibpCanonicalLoopMomentum[i],{i,Length[loops]}];
+  canonical=Table[Indexed["IntegralLoop",i],{i,Length[loops]}];
   basesOf[momenta_] := Lookup[bases,Key[momenta],bases[momenta]=With[{subsets=Select[Flatten[Permutations/@
         Subsets[momenta,{Length[loops]}],1],Abs[Det[Outer[Coefficient,#,loops]]]===1&]},
     If[subsets=!={},

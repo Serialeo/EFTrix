@@ -62,7 +62,7 @@ instantiateBulkVertexFamily[
         "EFTPower", "TopologyRole"}, KeyExistsQ[template, #] &],
     Return[Failure["IncompleteBulkVertexFamilyTemplate", <|"FamilyID" -> id|>]]];
   template = instantiateEmissionTemplate[template, ObjectPart[parameter, 1], count];
-  If[! compileEFTPowerQ[template["EFTPower"]],
+  If[! NumberQ[template["EFTPower"]],
     Return[Failure["InvalidBulkRuleEFTPower", <|"FamilyID" -> id,
       "EFTPower" -> template["EFTPower"]|>]]];
   slots = Flatten[template["Slots"], 1];

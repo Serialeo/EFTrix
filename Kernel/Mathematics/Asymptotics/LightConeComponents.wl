@@ -38,10 +38,10 @@ ClearAll[lcSystem, lcLinear, lcElementaryDot, lcDot, lcConstantQ, lcConstant, lc
   lcRational, lcTermProducts, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
   lcTransverseRules, lcEliminate, lcChangeBasis,
   lcScalingMaps, lcScalingRules, lcLowest, lcLeadingPolynomial, lcLeadingRational,
-  lcLeadingRecord, lcThetaSupportQ, lcGordan, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight,
+  lcLeadingRecord, lcThetaSupportQ, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight,
   lcHomogeneousScaling, lcSupportReduction, lcLoopSymbolQ, lcDependsQ, lcQuadraticForm,
-  lcPerpDot, lcBDot, lcBSum, lcBScale, lcLeePomeransky, lcFeynman, lcScalelessSubintegral, lcOrdinaryIR, lcRationalIR, lcSymbolIR, lcRecordIR, lcTermIR,
-  lcLambda, lcA, lcC, lcG, lcE, lcGT, lcET, lcX, lcXT, lcK];
+  lcPerpDot, lcBDot, lcBSum, lcBScale, lcLeePomeransky, lcScalelessSubintegral, lcOrdinaryIR, lcRationalIR, lcSymbolIR, lcRecordIR, lcTermIR,
+  lcLambda, lcA, lcC, lcG, lcE, lcGT, lcET, lcX, lcXT];
 
 lcSystem[basis_Association, momenta_List, transverseDimension_] := <|
   "N" -> lcConstant[basis["Normalization"]],
@@ -78,20 +78,20 @@ lcLinear[sys_Association, x_] := Module[{parts, scalar, vectors},
 
 lcElementaryDot[sys_, "Lorentz", u_Integer, v_Integer] :=
   (lcA[u] lcC[v] + lcC[u] lcA[v])/sys["N"] + lcG @@ Sort[{u, v}];
-lcElementaryDot[sys_, "Transverse", u_Integer, v_Integer] := lcGT @@ Sort[{u, v}];
+lcElementaryDot[_, "Transverse", u_Integer, v_Integer] := lcGT @@ Sort[{u, v}];
 lcElementaryDot[sys_, kind_, u_, v_Integer] := lcElementaryDot[sys, kind, v, u];
-lcElementaryDot[sys_, "Lorentz", j_Integer, "N"] := lcA[j];
-lcElementaryDot[sys_, "Lorentz", j_Integer, "NBar"] := lcC[j];
-lcElementaryDot[sys_, "Lorentz", j_Integer, {"Vector", v_}] := lcE[v, j];
-lcElementaryDot[sys_, "Transverse", j_Integer, "N" | "NBar"] := 0;
-lcElementaryDot[sys_, "Transverse", j_Integer, {"Vector", v_}] := lcET[v, j];
+lcElementaryDot[_, "Lorentz", j_Integer, "N"] := lcA[j];
+lcElementaryDot[_, "Lorentz", j_Integer, "NBar"] := lcC[j];
+lcElementaryDot[_, "Lorentz", j_Integer, {"Vector", v_}] := lcE[v, j];
+lcElementaryDot[_, "Transverse", _Integer, "N" | "NBar"] := 0;
+lcElementaryDot[_, "Transverse", j_Integer, {"Vector", v_}] := lcET[v, j];
 lcElementaryDot[sys_, "Lorentz", "N", "NBar"] := sys["N"];
 lcElementaryDot[sys_, "Lorentz", "NBar", "N"] := sys["N"];
-lcElementaryDot[sys_, _, "N" | "NBar", "N" | "NBar"] := 0;
-lcElementaryDot[sys_, _, "N" | "NBar", {"Vector", _}] := 0;
-lcElementaryDot[sys_, _, {"Vector", _}, "N" | "NBar"] := 0;
-lcElementaryDot[sys_, "Lorentz", {"Vector", v_}, {"Vector", w_}] := lcX @@ Sort[{v, w}];
-lcElementaryDot[sys_, "Transverse", {"Vector", v_}, {"Vector", w_}] := lcXT @@ Sort[{v, w}];
+lcElementaryDot[_, _, "N" | "NBar", "N" | "NBar"] := 0;
+lcElementaryDot[_, _, "N" | "NBar", {"Vector", _}] := 0;
+lcElementaryDot[_, _, {"Vector", _}, "N" | "NBar"] := 0;
+lcElementaryDot[_, "Lorentz", {"Vector", v_}, {"Vector", w_}] := lcX @@ Sort[{v, w}];
+lcElementaryDot[_, "Transverse", {"Vector", v_}, {"Vector", w_}] := lcXT @@ Sort[{v, w}];
 
 lcDot[sys_Association, space_, x_, y_] := Module[{kind, lx, ly},
   kind = Which[space === sys["Space"], "Lorentz", space === sys["Transverse"], "Transverse", True, None];
@@ -107,7 +107,7 @@ lcConstant[(v_?ordinaryCoefficientQ)] := v;
 lcConstant[Inactive[Total][l_List]] := Total[lcConstant /@ l];
 lcConstant[Inactive[Apply][Times, l_List]] := Times @@ (lcConstant /@ l);
 lcConstant[Inactive[Power][b_, e_]] := lcConstant[b]^lcConstant[e];
-lcConstant[e_] := If[ordinaryCoefficientQ[e], e, lcK[e]];
+lcConstant[e_] := Inactive[Identity][e];
 
 lcValue[sys_Association, e_] := Module[{parts, base},
   Which[
@@ -118,7 +118,7 @@ lcValue[sys_Association, e_] := Module[{parts, base},
       If[MemberQ[parts, $Failed], $Failed, If[ExpressionForm[e] === "Sum", Total[parts], Times @@ parts]],
     MatchQ[e, Inactive[Power][_, _Integer]],
       base = lcValue[sys, ObjectPart[e, 1]];
-      If[base === $Failed, $Failed, base^Replace[ObjectPart[e, 2], (n_?ordinaryCoefficientQ) :> n]],
+      If[base === $Failed, $Failed, base^ObjectPart[e, 2]],
     True, $Failed]
 ];
 
@@ -181,7 +181,7 @@ lcRecord[sys_Association, f_] := Module[{value, base, exponent, combination},
       value = lcDot[sys, sys["Space"], ObjectPart[f, 1, 3, 1], ObjectPart[f, 1, 3, 2]];
       If[value === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "Denominator", "Rational" -> lcRational[value],
-          "Power" -> -Replace[ObjectPart[f, 2], (n_?ordinaryCoefficientQ) :> n], "Prescription" -> ObjectPart[f, 1, 3, 3], "Source" -> f|>],
+          "Power" -> -ObjectPart[f, 2], "Prescription" -> ObjectPart[f, 1, 3, 3], "Source" -> f|>],
     MatchQ[f, Inactive[Exp][_]],
       value = lcValue[sys, ObjectPart[f, 1]];
       If[value === $Failed, lcRecord[sys, None, f],
@@ -315,7 +315,7 @@ lcThetaSupportQ[forms_List] := Module[{linear, variables, coefficients, y},
   If[Length[linear] < 2, Return[True]];
   variables = Union[Cases[linear, _lcA | _lcC, {0, Infinity}]];
   coefficients = Table[Coefficient[f, v], {f, linear}, {v, variables}];
-  y = Array[lcGordan, Length[linear]];
+  y = Table[executionSymbol["gordan"], Length[linear]];
   FindInstance[And @@ Thread[y >= 0] && Total[y] == 1 && And @@ Thread[y . coefficients == 0], y] === {}
 ];
 
@@ -555,7 +555,7 @@ lcLeePomeransky[records_List, reduce_, loops_List, normalization_] := Module[
   If[propagators === {}, Return[None]];
   forms = lcQuadraticForm[#, loops, normalization] & /@ propagators;
   If[MemberQ[forms, $Failed], Return[None]];
-  xs = Array[lcFeynman, Length[propagators]];
+  xs = Table[executionSymbol["feynman"], Length[propagators]];
   quadratic = Sum[ObjectPart[xs, i] ObjectPart[forms, i, 1], {i, Length[xs]}];
   linear = Table[lcBSum[Table[lcBScale[ObjectPart[forms, i, 2, s], ObjectPart[xs, i]], {i, Length[xs]}]], {s, Length[loops]}];
   constant = Sum[ObjectPart[xs, i] ObjectPart[forms, i, 3], {i, Length[xs]}];
@@ -598,8 +598,8 @@ lcSymbolIR[sys_Association, x_] := Module[{k = sys["Momenta"], dot, n = sys["NVe
 ];
 
 lcOrdinaryIR[sys_, x_] := Which[
-  FreeQ[x, _?lcSymbolQ | _lcX | _lcXT | _lcK], (x),
-  MatchQ[x, _lcK], ObjectPart[x, 1],
+  FreeQ[x, _?lcSymbolQ | _lcX | _lcXT | Inactive[Identity][_]], (x),
+  MatchQ[x, Inactive[Identity][_]], ObjectPart[x, 1],
   lcSymbolQ[x] || MatchQ[x, _lcX | _lcXT], lcSymbolIR[sys, x],
   Head[x] === Plus, Inactive[Total][lcOrdinaryIR[sys, #] & /@ ExpressionArguments[x]],
   Head[x] === Times, Inactive[Apply][Times, lcOrdinaryIR[sys, #] & /@ ExpressionArguments[x]],

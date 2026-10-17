@@ -60,11 +60,11 @@ ClearAll[analyticScalarArgumentQ, analyticScalarStructureQ,
   analyticConditionStructureQ];
 
 (* Unknown functions have no analytic semantics in this grammar. *)
-analyticScalarStructureQ[value_Integer | value_Rational] := True;
+analyticScalarStructureQ[_Integer | _Rational] := True;
 analyticScalarStructureQ[value_Complex] := FreeQ[value, _Real];
 analyticScalarStructureQ[value_Symbol] :=
   Context[value] =!= "System`" || NumericQ[value];
-analyticScalarStructureQ[Indexed[value_, index:(_Integer|{_Integer})]] := analyticScalarStructureQ[value];
+analyticScalarStructureQ[Indexed[value_, _Integer|{_Integer}]] := analyticScalarStructureQ[value];
 analyticScalarStructureQ[value : (_Plus | _Times | _Power)] :=
   AllTrue[List @@ value, analyticScalarStructureQ];
 analyticScalarStructureQ[value : (Root[_Function, _Integer] | AlgebraicNumber[_, _List])] :=
@@ -96,7 +96,7 @@ analyticExpressionStructureQ[
 ];
 analyticExpressionStructureQ[ConditionalExpression[value_, condition_]] :=
   analyticExpressionStructureQ[value] && analyticConditionStructureQ[condition];
-analyticExpressionStructureQ[HoldPattern[Inactive[Limit][value_,variable_Symbol->target_]]] :=
+analyticExpressionStructureQ[HoldPattern[Inactive[Limit][value_,_Symbol->target_]]] :=
   analyticExpressionStructureQ[value] && analyticExpressionStructureQ[target];
 analyticExpressionStructureQ[HoldPattern[Piecewise[pieces_List, default_]]] :=
   AllTrue[pieces, MatchQ[#, {_,_}] && analyticExpressionStructureQ[#[[1]]] &&

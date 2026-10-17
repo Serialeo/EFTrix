@@ -95,10 +95,10 @@ integralItemCanonicalResult[input_,result_,rules_List] := Module[{inSymbols,held
   executionCanonicalRename[held,Join[inSymbols,Complement[executionGeneratedSymbols[held],inSymbols]]]];
 integralItemRestoreResult[input_,canonical_HoldComplete,rules_List] := Module[{inSymbols,back,extra},
   inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
-  back=MapIndexed[Replace[#1,HoldComplete[s_]:>(executionCanonicalSymbol[First[#2]]:>s)]&,inSymbols];
+  back=MapIndexed[Replace[#1,HoldComplete[s_]:>(Indexed["GeneratedSymbol",#2]:>s)]&,inSymbols];
   extra=Map[#->executionSymbol["itemSymbol"]&,
-    Complement[DeleteDuplicates@Cases[canonical,_executionCanonicalSymbol,{0,Infinity},Heads->True],
-      executionCanonicalSymbol/@Range[Length[inSymbols]]]];
+    Complement[DeleteDuplicates@Cases[canonical,Indexed["GeneratedSymbol",{_Integer}],{0,Infinity},Heads->True],
+      Table[Indexed["GeneratedSymbol",{i}],{i,Length[inSymbols]}]]];
   ReleaseHold[Activate[canonical/.back/.extra,Association]]/.(Reverse/@rules)];
 
 (* A collection in source-binding form: method, member work, prepared context
@@ -154,10 +154,10 @@ integralExecutionSealSources[state_] := (
 integralExecutionPlan[state_,entry_Association,indices_List,path_List:{},unresolved_List:{}] := Module[
   {definition,input},
   input=entry["Input"];
-  If[RecordQ["IntegralReductionWork"][input] && MemberQ[path,IntegralReductionCall[input]],
+  If[RecordQ["IntegralReductionWork"][input] && MemberQ[path,input],
     Return[Failure["IntegralReductionCycle",<|"Stage"->"Evaluation","Method"->input["Method"]|>]]];
   If[RecordQ["IntegralReductionWork"][input] &&
-      entry["Steps"]==={IntegralPipelineStep[integralExecuteReduction,{}]} &&
+      entry["Steps"]==={{integralExecuteReduction,{}}} &&
       KeyExistsQ[$integralReductionModules[input["Method"]],"Collection"],
     Return[integralExecutionAddEntry[state,indices,input["Method"],
       <|"Input"->input,"ReductionPath"->path,"UnresolvedWork"->unresolved|>]]];
@@ -521,7 +521,7 @@ integralCollectionWork[packet_Association,context_Association] := integralWithEv
           If[FailureQ[results],Return[results]];
           origin=<|"Sources"->Flatten[Lookup[Lookup[input["Works"],"Origin"],"Sources"],1],
             "AnalyticContext"->mergeAnalyticContexts[Lookup[Lookup[input["Works"],"Origin"],"AnalyticContext"]]|>;
-          Catch[Block[{$integralReductionWorkPath=Join[input["ReductionPath"],IntegralReductionCall/@input["Works"]]},
+          Catch[Block[{$integralReductionWorkPath=Join[input["ReductionPath"],input["Works"]]},
             integralReductionFinish[results,context,origin,method]],integralCollectionTag]]];
   If[FailureQ[value] || value===$Failed || value===$Aborted,
     If[FailureQ[value],value,Failure["IntegralCollectionWorkFailed",<|"Cause"->value|>]],
@@ -537,8 +537,7 @@ integralExecutionItemValue[value_] := If[FailureQ[value] || value===$Failed || v
 (* Item events for the progress log: the method acting on an item, the
    sources it belongs to, its size, and its outcome or failure. *)
 integralExecutionPacketMethod[packet_Association] := Switch[packet["Kind"],
-  "Evaluate",Which[RecordQ["IntegralReductionWork"][packet["Input"]],packet["Input"]["Method"],
-    MatchQ[packet["Input"],IntegralReductionEmission[_,_,_]],packet["Input"][[3]],True,None],
+  "Evaluate",If[AssociationQ[packet["Input"]],Lookup[packet["Input"],"Method",None],None],
   "CollectionPrepare"|"CollectionEvaluate"|"CollectionAssemble",Lookup[packet["Definition"],"Method",None],
   _,None];
 integralExecutionResultSummary[value_] := Which[

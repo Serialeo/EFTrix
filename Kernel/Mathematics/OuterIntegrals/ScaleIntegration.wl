@@ -119,19 +119,26 @@ outerScaleEmptyQ[condition_,facts_] := With[{relevant=And@@Select[Flatten[{facts
   TimeConstrained[Quiet@FindInstance[condition && relevant,analyticExpressionScalarSymbols[condition && relevant],Reals],
     $outerSupportLimits["Seconds"],$Aborted]==={}];
 
-(* The rho integral of one term on side sigma, {value, conditions}, or None:
-   the conditions common to the pieces of each reference (support) hold
-   where the term is not zero, and the convergence conditions are stated on
-   them. *)
-outerScaleSide[term_,kernel_,v_,sigma_,data_Association,assumptions_,support_Association] := Module[
-  {rho=executionSymbol["rho"],references,local,marker,rest,parts,z,results},
-  references=Select[Keys[support],!FreeQ[term,#]&];
-  local=assumptions && rho>0 && (And@@Lookup[support,references]/.v->sigma);
-  rest=term/.kernel->marker;
+(* The rho integral of the terms with one kernel on side sigma, {value,
+   conditions}, or None: the conditions common to the pieces of each
+   reference of a term (its support) hold where the term is not zero, and
+   the convergence conditions are stated on the union of these supports.
+   A homogeneous sum is one generating integral; otherwise each homogeneous
+   part is. *)
+outerScaleSide[terms_List,kernel_,v_,sigma_,data_Association,assumptions_,support_Association] := Module[
+  {rho=executionSymbol["rho"],local,marker,rest,degrees,parts,z,results},
+  local=assumptions && rho>0 && (Or@@DeleteDuplicates[Map[Function[term,
+    And@@Lookup[support,Select[Keys[support],!FreeQ[term,#]&]]],terms]]/.v->sigma);
+  rest=Total[terms]/.kernel->marker;
+  (* linear in the kernel: no part free of it, a coefficient free of it *)
+  If[(rest/.marker->0)=!=0,Return[None]];
+  rest=D[rest,marker];
+  If[!FreeQ[rest,marker],Return[None]];
   (* an identically vanishing coefficient of the kernel *)
-  If[(rest/.marker->0)===0 && Exponent[rest,marker]===-Infinity,Return[{0,{}}]];
-  If[(rest/.marker->0)=!=0 || Exponent[rest,marker]=!=1,Return[None]];
-  parts=Catch[outerGrade[rest/.marker->1,data],outerGrade];
+  If[rest===0,Return[{0,{}}]];
+  degrees=Catch[outerGradeDegrees[rest,data],outerGrade];
+  parts=Which[degrees===None,None,Length[degrees]===1,<|First[degrees]->rest|>,
+    True,Catch[outerGrade[rest,data],outerGrade]];
   If[parts===None,Return[None]];
   z=Together[kernel[[2]]/.v->sigma];
   results=KeyValueMap[Function[{m,part},With[{a=Expand[m+Total[Values[KeyDrop[data["Weights"],v]]]+1]},
@@ -166,8 +173,8 @@ outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functi
       vanishing=Select[references,Function[r,AllTrue[outerScalePieces[r,functions],outerScaleEmptyQ[#/.v->sigma,facts]&]]];
       live=Select[Range[Length[terms]],FreeQ[terms[[#]],Alternatives@@vanishing]&];
       If[live==={},Nothing,
-        {invariantValidity/.v->sigma,MapThread[outerScaleSide[#1,#2,v,sigma,data,facts && (invariantValidity/.v->sigma),support]&,
-          {terms[[live]],kernels[[live]]}]}]]],sides],outerScaleSide];
+        {invariantValidity/.v->sigma,KeyValueMap[outerScaleSide[#2,#1,v,sigma,data,facts && (invariantValidity/.v->sigma),support]&,
+          GroupBy[live,kernels[[#]]&,terms[[#]]&]]}]]],sides],outerScaleSide];
     If[results===None || MemberQ[results[[All,2]],None,{2}],Continue[]];
     found=<|"Variables"->DeleteCases[variables,v],"Integrand"->Total[Flatten[results[[All,2]],1][[All,1]]],
       "Validity"->And@@results[[All,1]],"Conditions"->DeleteDuplicates[Join@@Flatten[results[[All,2]],1][[All,2]]]|>;

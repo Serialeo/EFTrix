@@ -14,9 +14,6 @@ ClearAll[
   cutGraphComponentAnchorBranch,
   cutGraphCrossEdges,
   cutGraphVirtualEdges,
-  cutGraphBranchVertices,
-  cutGraphBranchConnectedQ,
-  cutGraphColoringAdmissibleQ,
   cutGraphMarkForEdge,
   cutGraphMarkedVertexColor,
   cutGraphMarkedEdgeStatus,
@@ -98,43 +95,6 @@ cutGraphVirtualEdges[edges_List, assignments_List, branch_] := Select[
   edges,
   cutGraphBranch[assignments, cutGraphEdgeData[#]["Source"]] === branch &&
     cutGraphBranch[assignments, cutGraphEdgeData[#]["Target"]] === branch &
-];
-
-cutGraphBranchVertices[vertexIDs_List, assignments_List, branch_] := Select[
-  vertexIDs,
-  cutGraphBranch[assignments, #] === branch &
-];
-
-cutGraphBranchConnectedQ[{}, _List] := False;
-cutGraphBranchConnectedQ[vertexIDs_List, edges_List] :=
-  Length@ConnectedComponents@Graph[
-    vertexIDs,
-    UndirectedEdge[
-      cutGraphEdgeData[#]["Source"],
-      cutGraphEdgeData[#]["Target"]
-    ] & /@ edges
-  ] === 1;
-
-cutGraphColoringAdmissibleQ[
-  (_?(RecordQ["ForwardGraph"])),
-  _List,
-  False
-] := True;
-
-cutGraphColoringAdmissibleQ[
-  forwardGraph_?(RecordQ["ForwardGraph"]),
-  assignments_List,
-  True
-] := Module[
-  {data, vertexIDs, tVertices, antiTVertices, tEdges, antiTEdges},
-  data = cutGraphForwardData[forwardGraph];
-  vertexIDs = cutGraphVertexIDs[forwardGraph];
-  tVertices = cutGraphBranchVertices[vertexIDs, assignments, "T"];
-  antiTVertices = cutGraphBranchVertices[vertexIDs, assignments, "AntiT"];
-  tEdges = cutGraphVirtualEdges[data["Edges"], assignments, "T"];
-  antiTEdges = cutGraphVirtualEdges[data["Edges"], assignments, "AntiT"];
-  cutGraphBranchConnectedQ[tVertices, tEdges] &&
-    cutGraphBranchConnectedQ[antiTVertices, antiTEdges]
 ];
 
 (* Same-color components are internally connected, so a branch is connected
@@ -344,13 +304,7 @@ cutGraphMarkedCanonicalization[
   ];
   isomorphism = FindGraphIsomorphism[rawGraph, canonicalGraph];
   <|
-    "Content" -> MarkedCutCanonicalContent[
-      markingContext,
-      graphIRForwardCanonicalContent[forwardGraph],
-      colors,
-      VertexCount[canonicalGraph],
-      canonicalArcs
-    ],
+    "Content" -> <|"MarkingContext" -> markingContext, "ForwardCanonicalContent" -> graphIRForwardCanonicalContent[forwardGraph], "VertexColors" -> colors, "VertexCount" -> VertexCount[canonicalGraph], "CanonicalArcs" -> canonicalArcs|>,
     "Isomorphism" -> isomorphism
   |>
 ];

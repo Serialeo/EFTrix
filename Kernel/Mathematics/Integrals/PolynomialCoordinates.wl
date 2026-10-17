@@ -4,7 +4,6 @@
    carry the returned branch conditions into subsequent transformations. *)
 
 ClearAll[
-  polynomialCoordinateFailure,
   polynomialCoordinateExactQ,
   polynomialAffineData,
   polynomialAffineDependencyData,
@@ -12,7 +11,6 @@ ClearAll[
   polynomialLaurentDecomposition
 ];
 
-polynomialCoordinateFailure[tag_, data_Association : <||>] := Failure[tag, data];
 polynomialCoordinateExactQ[expression_] := FreeQ[expression,
   _Real | _Missing | _Failure | Indeterminate | _DirectedInfinity | $Failed];
 
@@ -23,14 +21,14 @@ polynomialAffineData[polynomials_List, variables_List] := Module[
   {rows, constants, residual},
   If[! polynomialCoordinateExactQ[polynomials] ||
       ! AllTrue[polynomials, PolynomialQ[#, variables] &],
-    Return[polynomialCoordinateFailure["ExactPolynomialCoordinatesRequired"]]];
+    Return[Failure["ExactPolynomialCoordinatesRequired",<||>]]];
   rows = Table[Coefficient[polynomial, variable],
     {polynomial, polynomials}, {variable, variables}];
   constants = (# /. Thread[variables -> 0]) & /@ polynomials;
   residual = MapThread[Expand[#1 - #2.variables - #3] &,
     {polynomials, rows, constants}];
   If[! AllTrue[residual, SameQ[#, 0] &],
-    Return[polynomialCoordinateFailure["AffinePolynomialCoordinatesRequired",
+    Return[Failure["AffinePolynomialCoordinatesRequired",
       <|"Residual" -> residual|>]]];
   <|"Rows" -> rows, "Constants" -> constants|>
 ];
@@ -50,7 +48,7 @@ polynomialAffineDependencyData[polynomials_List, variables_List] := Module[
   constants = data["Constants"];
   basis = Quiet@Check[NullSpace[Transpose[rows]], $Failed];
   If[basis === $Failed,
-    Return[polynomialCoordinateFailure["AffineDependencySolveFailed",
+    Return[Failure["AffineDependencySolveFailed",
       <|"Rows" -> rows|>]]
   ];
   rank = Length[polynomials] - Length[basis];
@@ -68,7 +66,7 @@ polynomialAffineCoordinateMap[
   determinant = Factor[Det[rows]];
   solution = Quiet@Check[LinearSolve[rows, coordinates - constants], $Failed];
   If[solution === $Failed,
-    Return[polynomialCoordinateFailure["PolynomialCoordinateSolveFailed"]]];
+    Return[Failure["PolynomialCoordinateSolveFailed",<||>]]];
   inverse = Thread[variables -> solution];
   conditions = DeleteCases[DeleteDuplicates[
     (# != 0 &) /@ Join[{determinant},
@@ -85,17 +83,17 @@ polynomialLaurentDecomposition[expression_, variables_List] := Module[
   {normalized, numerator, denominator, denominatorRules, denominatorPower,
    denominatorCoefficient, numeratorRules, terms},
   If[! polynomialCoordinateExactQ[expression],
-    Return[polynomialCoordinateFailure["ExactLaurentCoordinatesRequired"]]];
+    Return[Failure["ExactLaurentCoordinatesRequired",<||>]]];
   normalized = Quiet@Check[Cancel[Together[expression]], $Failed];
   If[normalized === $Failed,
-    Return[polynomialCoordinateFailure["LaurentNormalizationFailed"]]];
+    Return[Failure["LaurentNormalizationFailed",<||>]]];
   numerator = Numerator[normalized];
   denominator = Denominator[normalized];
   If[! PolynomialQ[numerator, variables] || ! PolynomialQ[denominator, variables],
-    Return[polynomialCoordinateFailure["RationalPolynomialCoordinatesRequired"]]];
+    Return[Failure["RationalPolynomialCoordinatesRequired",<||>]]];
   denominatorRules = CoefficientRules[denominator, variables];
   If[Length[denominatorRules] =!= 1,
-    Return[polynomialCoordinateFailure["NonLaurentPolynomialCoordinates",
+    Return[Failure["NonLaurentPolynomialCoordinates",
       <|"Expression" -> normalized, "Denominator" -> denominator|>]]];
   denominatorPower = denominatorRules[[1, 1]];
   denominatorCoefficient = denominatorRules[[1, 2]];

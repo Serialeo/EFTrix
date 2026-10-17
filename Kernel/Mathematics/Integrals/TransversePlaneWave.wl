@@ -42,15 +42,15 @@ transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,M
   (* Each phase exponent is linear in w: I w.W plus a w-free remainder. *)
   rules=Map[Function[x,Module[{normal,marked,tauSymbols},
     normal=vectorIntegralNormalize[x/.definitions];
-    marked=normal/.{Dot[w,_,v_]:>tau[v],Dot[v_,_,w]:>tau[v]};
-    tauSymbols=DeleteDuplicates@Cases[marked,_tau,{0,Infinity}];
+    marked=normal/.{Dot[w,_,v_]:>Indexed[tau,{v}],Dot[v_,_,w]:>Indexed[tau,{v}]};
+    tauSymbols=DeleteDuplicates@Cases[marked,Indexed[tau,{_}],{0,Infinity}];
     If[tauSymbols==={} || !PolynomialQ[marked,tauSymbols] || Max[Total/@(First/@CoefficientRules[marked,tauSymbols])]>1,
       Return[None,Module]];
     coefficients=Coefficient[marked,#]/I&/@tauSymbols;
-    vectorsW=First/@tauSymbols;
+    vectorsW=#[[2,1]]&/@tauSymbols;
     square=Together@Sum[coefficients[[i]] coefficients[[j]] projected[vectorsW[[i]],vectorsW[[j]]],
       {i,Length[vectorsW]},{j,Length[vectorsW]}];
-    {x,marked/.tau[_]->0,square}]],phases];
+    {x,marked/.Indexed[tau,{_}]->0,square}]],phases];
   If[MemberQ[rules,None],Return[None]];
   invariant=executionSymbol["invariant"];
   conditions=analyticConditionList[vectorIntegralInvariantConditions[Dot[w,parent,w]]/.Dot[w,parent,w]->invariant];

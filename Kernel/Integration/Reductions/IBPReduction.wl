@@ -1,9 +1,9 @@
 (* Integration-by-parts evaluation of a full-dimensional integral over virtual
    loop momenta and reverse-unitarity cut momenta. The integral is projected
-   exactly onto polynomial families, each family is reduced by an explicitly
-   configured compatible backend, and the
-   resulting masters define a completed exact source combination. Analytic
-   evaluation of this combination is a separate mathematical operation. *)
+   exactly onto polynomial families, each family is reduced by the configured
+   Kira backend, and the resulting masters define a completed exact source
+   combination. Analytic evaluation of this combination is a separate
+   mathematical operation. *)
 
 ClearAll[
   ibpOrderedLimitsContext,
@@ -18,7 +18,7 @@ ClearAll[
 ];
 
 DefineIntegralReduction["IBPReduction", <|
-  "Context" -> <|"IBPBackend" -> ibpBackendContext, "OrderedLimits" -> ibpOrderedLimitsContext|>,
+  "Context" -> <|"IBPBackend" -> kiraBackendValidation, "OrderedLimits" -> ibpOrderedLimitsContext|>,
   "Priority" -> -10,
   "Prepare" -> ibpReductionPrepare,
   "Collection" -> <|
@@ -46,7 +46,7 @@ ibpReductionPrepare[input_Association,context_Association] := Module[{projection
   If[mathematical===None||FailureQ[mathematical],Return[mathematical]];
   projection=mathematical["Projection"];
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
-  If[!AllTrue[projection[[2,"Problems"]],ibpBackendAcceptsQ[#,context["IBPBackend"]]&],Return[None]];
+  If[!AllTrue[projection[[2,"Problems"]],kiraReductionInput[#]=!=None&],Return[None]];
   <|"Projection"->projection,"Backend"->context["IBPBackend"],
     "Conditions"->(ibpReductionKinematicConditions[input,#]&/@projection[[2,"Problems"]]),
     "SourceIntegrationData"->mathematical["SourceIntegrationData"]|>
@@ -100,8 +100,8 @@ ibpReductionResultForProblem[problem_?(RecordQ["IBPProblem"]), rules_List,
 ];
 
 ibpReductionEvaluateFamily[input_Association] := Module[{problem=input["Problem"],job,result},
-  job=ibpCompileReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]]}],"-"],problem,input["Backend"]];
-  If[FailureQ[job],Return[job]];result=ibpRunReductionJob[job];
+  job=kiraReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]]}],"-"],problem,input["Backend"]];
+  If[FailureQ[job],Return[job]];result=RunKiraReduction[job];
   If[FailureQ[result],result,<|"Reduction"->result|>]
 ];
 

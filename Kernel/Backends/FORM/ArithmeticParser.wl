@@ -42,7 +42,7 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
     StringJoin[parts]
   ];
   advance[] := (position++;current=lex[]);
-  names = Values[atoms]; variables = alias /@ Range[Length[atoms]];
+  names = Values[atoms]; variables = Table[Indexed[alias,{i}],{i,Length[atoms]}];
   reverse = AssociationThread[variables, Keys[atoms]];
   names = AssociationThread[names, variables];
   scalarAliasSet = Association[(# -> True &) /@
@@ -60,7 +60,7 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
            aliases. Absent variables cannot affect polynomiality; inspect the
            actual alias support instead of the entire network's symbol table
            for every small coefficient. Tensor aliases remain inadmissible. *)
-        actualAliases = DeleteDuplicates@Cases[{n, d}, _alias, {0, Infinity}];
+        actualAliases = DeleteDuplicates@Cases[{n, d}, Indexed[alias,{_Integer}], {0, Infinity}];
         If[d === 0 || ! AllTrue[actualAliases, KeyExistsQ[scalarAliasSet, #] &] ||
             ! PolynomialQ[n, actualAliases] || ! PolynomialQ[d, actualAliases],
           fail["FORMInvalidRationalCoefficient"]]; n/d,
@@ -103,7 +103,8 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
   convert[x_Plus] := Inactive[Total][convert /@ (ExpressionArguments[x])];
   convert[x_Times] := Inactive[Apply][Times, convert /@ (ExpressionArguments[x])];
   convert[x_Power] /; IntegerQ[ObjectPart[x, 2]] := Inactive[Power][convert[ObjectPart[x, 1]], ObjectPart[x, 2]];
-  convert[x_] := fail["FORMResultStructure"];
+  (* Factor can expose an algebraically zero denominator in parsed arithmetic. *)
+  convert[x:(Indeterminate|_DirectedInfinity)] := fail["FORMResultStructure"];
   result = canonicalizeIR[convert[factored]];
   result
 ], algebraFailureTag];

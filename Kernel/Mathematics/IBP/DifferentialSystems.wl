@@ -13,7 +13,7 @@
    index lowered to zero gives a vanishing term. Symbolic base powers enter
    through the effective indices. *)
 ClearAll[ibpDerivativeOperator,ibpPropagatorCoordinates,ibpDifferentialData,ibpDerivativeTerms,
-  ibpFamilyDifferentialSystem,$ibpDifferentialClosureRounds];
+  ibpFamilyDifferentialSystem];
 
 (* Coefficients a_ij of O_s acting on the external momenta. *)
 ibpDerivativeOperator[externals_List,scalarRules_List,symbol_Symbol] := Module[
@@ -80,22 +80,22 @@ ibpDerivativeTerms[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate]
 (* dM/ds_r = A_r M on a basis closed under differentiation. The derivatives
    of the basis are reduced in one job of the configured backend together
    with the requested masters; when the reduction needs more masters, they
-   join the basis and the job is repeated, up to $ibpDifferentialClosureRounds
-   times. When the closing job chooses other masters of the same number,
+   join the basis and the job is repeated until it closes. When the closing
+   job chooses other masters of the same number,
    M_old = B M_new and A_r = R_r B^-1 for the reduced derivative rows R_r.
    Requested holds every requested master as a row on the basis. A family
-   without a complete basis or derivative operator, or whose basis does not
-   close, is not of this form (None); backend failures propagate. *)
-$ibpDifferentialClosureRounds=4;
+   without a complete basis or derivative operator is not of this form
+   (None); backend failures propagate. *)
 ibpFamilyDifferentialSystem[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPReductionResult"]),invariants_List,backend_] := Module[
   {data=problem[[2]],requested=reduction[[2,"Masters"]],basis,differential,terms,targets,job,result,index,
-   newMasters,bridge,inverse,rows,matrices,closed=False},
+   newMasters,bridge,inverse,rows,matrices,round=0},
   basis=requested;
   If[invariants==={},Return[<|"Invariants"->{},"Masters"->basis,"Matrices"-><||>,
     "Requested"->AssociationThread[requested,IdentityMatrix[Length[requested]]]|>]];
   differential=ibpDifferentialData[problem,invariants];
   If[differential===None,Return[None]];
-  Do[
+  While[True,
+    round++;
     terms=Table[ibpDerivativeTerms[problem,m,differential["Derivatives"][[r]],differential["PropagatorSymbols"]],
       {r,Length[invariants]},{m,basis}];
     (* the requested masters have vanishing derivatives: they are the closed
@@ -105,16 +105,15 @@ ibpFamilyDifferentialSystem[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ
         "Matrices"->AssociationThread[invariants,ConstantArray[ConstantArray[0,{Length[requested],Length[requested]}],Length[invariants]]],
         "Requested"->AssociationThread[requested,IdentityMatrix[Length[requested]]]|>,Module]];
     targets=DeleteDuplicates@Join[requested,basis,Inactive[Integrate][<|"Family"->data["Family"],"Powers"->#[[2]]|>]&/@Flatten[terms,2]];
-    job=ibpCompileReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]],"Differential",round}],"-"],
+    job=kiraReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]],"Differential",round}],"-"],
       <|"ProblemID"->{problem[[1]],"Differential"},"Specification"->Append[data,"Targets"->targets]|>,backend];
     If[FailureQ[job],Return[job,Module]];
-    result=ibpRunReductionJob[job];
+    result=RunKiraReduction[job];
     If[FailureQ[result],Return[result,Module]];
     newMasters=result[[2,"Masters"]];
-    If[Length[newMasters]===Length[basis],closed=True;Break[]];
+    If[Length[newMasters]===Length[basis],Break[]];
     If[Length[newMasters]<Length[basis],Return[None,Module]];
-    basis=newMasters,{round,$ibpDifferentialClosureRounds}];
-  If[!closed,Return[None]];
+    basis=newMasters];
   index=Association@Join[Thread[newMasters->newMasters],result[[2,"Results"]]];
   bridge=ibpDifferentialRows[Lookup[index,basis],newMasters];
   If[FailureQ[bridge] || TrueQ[Det[bridge]==0],Return[None]];

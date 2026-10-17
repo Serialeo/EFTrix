@@ -333,8 +333,7 @@ ibpFamilyAffineExpansion[index_Integer,lines_List,records_List,uVariables_List] 
   If[FailureQ[data],Return[data]];
   rows=data["Rows"];constants=data["Constants"];
   coefficients=If[lines==={},{},Quiet@Check[LinearSolve[Transpose[Most[rows]],Last[rows]],$Failed]];
-  If[coefficients===$Failed || (lines==={} && !AllTrue[Last[rows],#===0&]) ||
-      (lines=!={} && !AllTrue[Expand[Transpose[Most[rows]].coefficients-Last[rows]],#===0&]),Return[None]];
+  If[coefficients===$Failed || (lines==={} && !AllTrue[Last[rows],#===0&]),Return[None]];
   <|"Coefficients"->coefficients,"Constant"->Together[Last[constants]-coefficients.Most[constants]]|>
 ];
 

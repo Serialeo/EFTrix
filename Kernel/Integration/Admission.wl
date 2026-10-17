@@ -67,7 +67,7 @@ integralMethodCandidates[form_,keys_List] := Module[{key,buckets,entries},
 ];
 integralSelectMethod[input_,context_Association,origin_Association] := Module[
   {keys,candidates,result,state},
-  state=IntegralReductionState[input,origin];
+  state={input,origin};
   If[AnyTrue[$integralSelectionPath,SameQ[#,state]&],
     Return[Failure["IntegralReductionCycle",<|"Stage"->"Preparation","InputForm"->integralInputForm[input]|>]]];
   Block[{$integralSelectionPath=Append[$integralSelectionPath,state]},

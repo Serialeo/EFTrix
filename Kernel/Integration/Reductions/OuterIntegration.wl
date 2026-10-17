@@ -1,14 +1,16 @@
 (* Outer integration of the grouped outer integrals of 05 (stage 06). A
    group has no vector binder or constraint left. By linearity it is a sum
    of independent scalar integrals, one for each term class (the same Dirac
-   distributions and master function references) of each outermost scalar
+   distributions, that is the same measure) of each outermost scalar
    integral. The groups form one collection whose items are these distinct
    scalar integrals, each integrated by
    Kernel/Mathematics/OuterIntegrals under the facts of its group's declared
    parameters, assumptions and analytic-context conditions, with the master
    functions it refers to (Functions), their identities
    (FunctionIdentities) and the ordered limits of the request
-   (OrderedLimits) for an expansion under the integral. A group is assembled
+   (OrderedLimits) for an expansion under the integral; exact normal forms
+   of rational expressions are taken by the Fermat of the configured IBP
+   backend (IBPBackend). A group is assembled
    as soon as its items have returned: the values are substituted, and the
    group's value is the meromorphic continuation from the convergence domain
    the integrations state, with any truncation stated in its branch
@@ -43,23 +45,24 @@ outerVectorComponents[expression_,vectors_List] := If[vectors==={},expression,
 
 (* A group, written as the sum of the integrals of the term classes of its
    outermost scalar integrals, and the item of each class integral. *)
-outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),_Association] := Module[
+outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),context_Association] := Module[
   {integral=data["OuterIntegral"],expression,facts,functions,dependencies,integrals,classes},
   If[integral["Integration"]["Variables"]=!={} || integral["Constraints"]=!={} ||
     FreeQ[integral["Expression"],ScalarIntegral[_,{{_,_}..},_,_]],Return[None]];
+  If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
   expression=outerVectorComponents[integral["Expression"],
     Keys[Lookup[Lookup[integral,"Geometry",<||>],"Vectors",<||>]]];
   facts=outerIntegrationFacts[integral,data["AnalyticContext"]];
   functions=Lookup[integral,"Functions",<||>];
   dependencies=integralFunctionDependencies[functions];
   integrals=outerScalarIntegrals[expression];
-  classes=outerScalarClasses[#,functions]&/@integrals;
+  classes=outerScalarClasses/@integrals;
   <|"Integral"->KeyDrop[integral,{"Functions","FunctionIdentities","OrderedLimits"}],
     "Expression"->expression/.Thread[integrals->Total/@classes],
     "Facts"->facts,"Items"->Map[Function[scalar,With[{used=integralReferencedFunctions[scalar,functions,dependencies]},
       <|"Integral"->scalar,"Facts"->facts,"Functions"->used,
         "FunctionIdentities"->KeyTake[Lookup[integral,"FunctionIdentities",<||>],Keys[used]],
-        "OrderedLimits"->Lookup[integral,"OrderedLimits",{}]|>]],Join@@classes]|>
+        "OrderedLimits"->Lookup[integral,"OrderedLimits",{}],"IBPBackend"->context["IBPBackend"]|>]],Join@@classes]|>
 ];
 
 (* The distinct items of all groups; MemberItems lists the items of each
@@ -73,9 +76,14 @@ outerIntegrationCollectionPrepare[prepared_List] := Module[{items,index,memberIt
       First->Last,DeleteDuplicates],Range[Length[items]]]|>|>
 ];
 
-outerIntegrationEvaluateScalar[input_Association] := AssociationThread[{"Value","Conditions","Truncation"},
-  outerIntegrateScalar[input["Integral"],input["Facts"],input["Functions"],input["FunctionIdentities"],
-    input["OrderedLimits"]]];
+(* Exact normal forms of rational expressions are taken by the Fermat of the
+   configured IBP backend; a failed process fails the item. *)
+outerIntegrationEvaluateScalar[input_Association] := Catch[Block[{$outerRationalNormal=Function[expressions,
+    With[{forms=fermatNormalForms[expressions,input["IBPBackend"]]},
+      If[FailureQ[forms],Throw[forms,outerIntegrationEvaluateScalar],forms]]]},
+  AssociationThread[{"Value","Conditions","Truncation"},
+    outerIntegrateScalar[input["Integral"],input["Facts"],input["Functions"],input["FunctionIdentities"],
+      input["OrderedLimits"]]]],outerIntegrationEvaluateScalar];
 
 outerIntegrationItemMembers[context_Association] := context["ItemMembers"];
 

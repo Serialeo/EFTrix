@@ -3,3 +3,4 @@ Examples/**/*.wxf
 Examples/*/Stages/
 .DS_Store
 .pi
+.mcp/

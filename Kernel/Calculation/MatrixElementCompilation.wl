@@ -4,7 +4,6 @@ ClearAll[
   compileModelDataQ,
   compileRuleEFTPower,
   validateBulkRulePowers,
-  compileIndexKey,
   compileBulkRuleIndex,
   compileBulkBranchOverrideIndex,
   compileRapidityPrescriptionIndex,
@@ -56,7 +55,6 @@ compileModelDataQ[data_Association] := Module[{required},
     ListQ[data["SourceEmissionRules"]]
 ];
 
-
 compileRuleEFTPower[
   rule : ((KeyValuePattern[{"RuleID" -> _, "Propagator" -> data_Association}]?(RecordQ["BulkPropagatorRule"])) |
     (KeyValuePattern[{"RuleID" -> _, "Interaction" -> data_Association}]?(RecordQ["BulkVertexRule"])))
@@ -78,8 +76,6 @@ validateBulkRulePowers[rules_List] := Module[
   rules
 ];
 
-compileIndexKey[expr_] := HoldComplete[expr];
-
 compileBulkRuleIndex[propagatorRules_List, vertexRules_List] := Module[
   {rules, ids},
   rules = Join[propagatorRules, vertexRules];
@@ -96,7 +92,7 @@ compileBulkRuleIndex[propagatorRules_List, vertexRules_List] := Module[
     ]]
   ];
   Association@Map[
-    Function[rule, compileIndexKey[ObjectPart[rule, 1]] -> rule],
+    Function[rule, HoldComplete[ObjectPart[rule, 1]] -> rule],
     rules
   ]
 ];
@@ -111,9 +107,11 @@ compileBulkBranchOverrideIndex[
       <|"BulkBranchOverrides" -> overrides|>
     ]]
   ];
+  (* External overrides use BulkBranchOverride records with RuleID, Branch,
+     and Kernel fields; only AntiT overrides are accepted here. *)
   invalid = Select[
     overrides,
-    ! MatchQ[#, BulkBranchOverride[_, "AntiT", _]] &
+    ! RecordQ["BulkBranchOverride"][#] || #["Branch"] =!= "AntiT" &
   ];
   If[invalid =!= {},
     Return[Failure[
@@ -121,10 +119,7 @@ compileBulkBranchOverrideIndex[
       <|"BulkBranchOverrides" -> invalid|>
     ]]
   ];
-  keys = Cases[
-    overrides,
-    BulkBranchOverride[ruleID_, branch_, _] :> {ruleID, branch}
-  ];
+  keys = ({#["RuleID"], #["Branch"]} &) /@ overrides;
   duplicateKeys = Select[
     DeleteDuplicates[keys],
     Count[keys, #] > 1 &
@@ -157,8 +152,7 @@ compileBulkBranchOverrideIndex[
   ];
   Association@Map[
     Function[override,
-      override /. BulkBranchOverride[ruleID_, branch_, kernel_] :>
-        (compileIndexKey[{ruleID, branch}] -> kernel)
+      HoldComplete[{override["RuleID"], override["Branch"]}] -> override["Kernel"]
     ],
     overrides
   ]
@@ -204,7 +198,7 @@ compileRapidityPrescriptionIndex[prescriptions_] := Module[
   ];
   Association@Map[
     Function[prescription,
-      compileIndexKey[ObjectPart[prescription, 1]] -> prescription
+      HoldComplete[ObjectPart[prescription, 1]] -> prescription
     ],
     prescriptions
   ]
@@ -330,7 +324,7 @@ compileValidateSourceContract[
       (ObjectPart[sourceMomentumMode, 1]==="PositionSpace" &&
         !MemberQ[{-1,1},Lookup[modeData,"FourierSign",None]]),
     Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
-  compatibleQ[v_] := MemberQ[{0,(0)},v] ||
+  compatibleQ[v_] := v===0 ||
     (lorentzVectorQ[v] && lorentzVectorCompatibleQ[v,momentumSpace]);
   If[ObjectPart[sourceMomentumMode, 1]==="FixedTransfer" && !compatibleQ[modeData["Momentum"]],
     Return[Failure["InvalidSourceMomentumMode",<|"ContractID"->contractID|>]]];
@@ -494,7 +488,7 @@ rapidityPrescriptionRecord[
   index = data["RapidityPrescriptionIndex"];
   Lookup[
     index,
-    compileIndexKey[prescriptionID],
+    HoldComplete[prescriptionID],
     Failure[
       "RapidityPrescriptionMissing",
       <|
@@ -756,10 +750,10 @@ bulkVertexRuleRecords[database_?(RecordQ["Rules"])] :=
   Cases[bulkRuleRecords[database], (_?(RecordQ["BulkVertexRule"]))];
 
 bulkRuleRecord[(KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])), ruleID_] :=
-  data["BulkRuleIndex"][compileIndexKey[ruleID]];
+  data["BulkRuleIndex"][HoldComplete[ruleID]];
 
 branchOverrideKernel[(KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])), ruleID_, branch_] :=
-  Lookup[data["BulkBranchOverrideIndex"], compileIndexKey[{ruleID, branch}], Missing["NotFound"]];
+  Lookup[data["BulkBranchOverrideIndex"], HoldComplete[{ruleID, branch}], Missing["NotFound"]];
 
 bulkRuleDataForBranch[database_?(RecordQ["Rules"]), ruleID_, "T"] :=
   bulkRuleData[bulkRuleRecord[database, ruleID]];

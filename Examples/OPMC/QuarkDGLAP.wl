@@ -45,7 +45,7 @@ OPMCImpactParameter = ValidateExternalVector@<|"ExternalVector" -> "OPMC.b", "Ve
    product is minus the Euclidean one, giving the +i phase below. *)
 OPMCQuarkDGLAPDetector[lorentzSpinParameter_] :=
   <|"MeasurementID" -> "OPMC.QuarkDGLAP", "Measurement" -> <|
-    "Expression" -> <|"Collection" -> <|"ParticleCondition" -> <|"Observable" -> <|"Particle" -> CandidateParticle, "QuantumNumber" -> "FermionNumber"|>, "AllowedValues" -> {-1, 1}|>|>, "BoundParticle" -> CandidateParticle, "Reduction" -> MeasurementSum, "Integrand" -> Inactive[Apply][Times, {
+    "Expression" -> <|"Collection" -> <|"ParticleCondition" -> <|"Observable" -> <|"Particle" -> CandidateParticle, "QuantumNumber" -> "FermionNumber"|>, "AllowedValues" -> {-1, 1}|>|>, "BoundParticle" -> CandidateParticle, "Reduction" -> Total, "Integrand" -> Inactive[Apply][Times, {
         Inactive[Power][Inactive[Apply][Times, {
             <|"Metric" -> LorentzSpace, "LeftVector" -> NVector, "RightVector" -> <|"ParticleMomentum" -> CandidateParticle|>|>,
             Inactive[Power][ScalarParameterExpression[OPMCHardScale], (-1)]}], Inactive[Total][{(2 - SpacetimeDimension),
@@ -253,8 +253,8 @@ OPMCQuarkDGLAPGenerateGraphs[order_Integer,executables_Association] := Module[{q
   result=WithCleanup[
     GenerateMatrixElementGraphs[
       OPMCQuarkDGLAPProblem[OPMCQuarkDGLAPRequest[order]],
-      QGRAFBackend["4.0",<|"Executable"->executables["QGRAF"],
-        "JobDirectory"->qgrafDirectory|>]],
+      <|"Executable"->executables["QGRAF"],
+        "JobDirectory"->qgrafDirectory|>],
     DeleteDirectory[qgrafDirectory,DeleteContents->True]];
   result
 ];
@@ -315,9 +315,9 @@ Module[
     result=WithCleanup[
       BuildBareIntegralSources[input,
         <||>,
-        "CliffordBackend"->FORMBackend["5.0.2",<|
+        "CliffordBackend"-><|
           "Executable"->executables["FORM"],"Flavor"->"FORM",
-          "JobDirectory"->formDirectory|>],"ParallelWorkers"->workers,
+          "JobDirectory"->formDirectory|>,"ParallelWorkers"->workers,
         "StageDirectory"->stageDirectory],
       DeleteDirectory[formDirectory,DeleteContents->True]];
     If[FailureQ[result],Print["Assembly failed: ",ObjectPart[result, 1]];Exit[1]];
@@ -354,13 +354,13 @@ Module[
   formDirectory = CreateDirectory[];
   kiraDirectory = CreateDirectory[];
   execution = <|
-      "CliffordBackend" -> FORMBackend["5.0.2", <|
+      "CliffordBackend" -> <|
         "Executable" -> executables["FORM"], "Flavor" -> "FORM",
-        "JobDirectory" -> formDirectory|>],
-      "IBPBackend" -> KiraBackend["3.1", <|
+        "JobDirectory" -> formDirectory|>,
+      "IBPBackend" -> <|
         "Executable" -> executables["Kira"],
         "FermatExecutable" -> executables["Fermat"],
-        "JobDirectory" -> kiraDirectory, "Parallel" -> 1|>]|>;
+        "JobDirectory" -> kiraDirectory, "Parallel" -> 1|>|>;
   (* An item still running after this time keeps its input and is reported. *)
   itemSeconds = 3600;
   (* The staged runner persists its input before the first queue starts workers. *)

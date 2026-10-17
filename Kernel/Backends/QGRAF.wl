@@ -12,7 +12,6 @@ ClearAll[
   qgraf4RenderDataFile,
   qgraf4RenderMachineStyle,
   qgraf4BuildJob,
-  qgraf4Failure,
   qgraf4ParseOutput,
   qgraf4ParseUnsignedInteger,
   qgraf4ParseSignedInteger,
@@ -138,7 +137,6 @@ qgraf4RenderDataFile[
 
 qgraf4RenderMachineStyle[] := StringJoin[
   "<prologue>\n",
-  "EFTrixQGRAF4|4.0\n",
   "<diagram>\n",
   "DIAGRAM|<diagram_index>|<symmetry_factor>\n",
   "<vertex_loop>",
@@ -151,18 +149,17 @@ qgraf4RenderMachineStyle[] := StringJoin[
   "<end>",
   "ENDDIAGRAM\n",
   "<epilogue>\n",
-  "ENDEFTrixQGRAF4\n",
   "<exit>\n"
 ];
 
 qgraf4BuildJob[
   workID_,
   projection_Association,
-  QGRAFBackend["4.0", backendData_Association]
+  backendData_Association
 ] := Module[{files, texts},
   If[! AllTrue[Lookup[backendData, {"Executable", "JobDirectory"}, None],
       StringQ[#] && StringTrim[#] =!= "" &],
-    Return[qgraf4Failure["InvalidQGRAF4Backend", <|"Backend" -> backendData|>]]];
+    Return[Failure["InvalidQGRAF4Backend", <|"Backend" -> backendData|>]]];
   files = <|
     "Data" -> "qgraf4.dat",
     "Model" -> "qgraf4.model",
@@ -174,48 +171,43 @@ qgraf4BuildJob[
     "Data" -> qgraf4RenderDataFile[projection, files],
     "Style" -> qgraf4RenderMachineStyle[]
   |>;
-  QGRAF4Job[
-    workID,
-    <|
+  <|"WorkID" -> workID, "QGRAFInput" -> <|
       "Executable" -> backendData["Executable"],
       "Directory" -> backendData["JobDirectory"],
       "Files" -> files,
       "Texts" -> texts,
       "Projection" -> projection
-    |>
-  ]
+    |>|>
 ];
 
-qgraf4Failure[tag_String, data_Association : <||>] := Failure[tag, data];
-
-RunQGRAF4[job : QGRAF4Job[_, data_Association]] := Module[
+RunQGRAF4[job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> data_Association}]?(RecordQ["QGRAFJob"]))] := Module[
   {executable, files, texts},
   executable = data["Executable"];
   files = data["Files"];
   texts = data["Texts"];
   executionWithOwnedWorkspace[data["Directory"], "qgraf",
     Function[{directory, write, run}, Module[{localJob, process},
-      localJob = QGRAF4Job[job[[1]], Join[data, <|"Directory" -> directory|>]];
+      localJob = <|"WorkID" -> job["WorkID"], "QGRAFInput" -> Join[data, <|"Directory" -> directory|>]|>;
       write[files["Model"], texts["Model"]];
       write[files["Data"], texts["Data"]];
       write[files["Style"], texts["Style"]];
       process = executionCaptureProcess[run, {executable, files["Data"]}];
       If[FailureQ[process], Return[process, Module]];
       If[process["ExitCode"] =!= 0,
-        Return[qgraf4Failure["QGRAF4ExecutionFailed", <|"ProcessResult" -> process|>], Module]
+        Return[Failure["QGRAF4ExecutionFailed", <|"ProcessResult" -> process|>], Module]
       ];
       qgraf4ParseOutput[localJob]
     ]]]
 ];
 
-RunQGRAF4[job_] := qgraf4Failure[
+RunQGRAF4[job_] := Failure[
   "InvalidQGRAF4Job", <|"Job" -> HoldForm[job]|>
 ];
 
 qgraf4ParseUnsignedInteger[text_String] := If[
   StringMatchQ[text, RegularExpression["[0-9]+"]],
   FromDigits[text],
-  qgraf4Failure["InvalidQGRAF4UnsignedInteger", <|"Text" -> text|>]
+  Failure["InvalidQGRAF4UnsignedInteger", <|"Text" -> text|>]
 ];
 
 qgraf4ParseSignedInteger[text_String] := Which[
@@ -226,16 +218,15 @@ qgraf4ParseSignedInteger[text_String] := Which[
 
 qgraf4ParseRational[text_String] := Module[{parts, denominator},
   If[! StringMatchQ[text, RegularExpression["[+-]?[0-9]+(/[0-9]+)?"]],
-    Return[qgraf4Failure["InvalidQGRAF4Rational", <|"Text" -> text|>]]
+    Return[Failure["InvalidQGRAF4Rational", <|"Text" -> text|>]]
   ];
   parts = StringSplit[text, "/"];
   If[Length[parts] === 1, Return[qgraf4ParseSignedInteger[First[parts]]]];
   denominator = FromDigits[parts[[2]]];
   If[denominator === 0,
-    Return[qgraf4Failure["InvalidQGRAF4PositiveInteger", <|"Text" -> parts[[2]]|>]]];
+    Return[Failure["InvalidQGRAF4PositiveInteger", <|"Text" -> parts[[2]]|>]]];
   Rational[qgraf4ParseSignedInteger[parts[[1]]], denominator]
 ];
-
 
 qgraf4ReverseProjection[data_Association] := data["Projection"]["ReverseProjection"];
 
@@ -265,7 +256,7 @@ qgraf4RequireParts[
     StringCount[line, "|"] === expected - 1 &&
       Length[parts] === expected && AllTrue[parts, # =!= "" &],
     parts,
-    qgraf4Failure[
+    Failure[
       "InvalidQGRAF4RecordFields",
       <|
         "RecordKind" -> recordKind,
@@ -277,7 +268,6 @@ qgraf4RequireParts[
   ]
 ];
 
-
 qgraf4ParseVertex[jobData_Association, line_String] := Module[
   {parts, number, projected},
   parts = qgraf4RequireParts[line, 3, "VERTEX"];
@@ -285,7 +275,7 @@ qgraf4ParseVertex[jobData_Association, line_String] := Module[
   number = qgraf4ParseUnsignedInteger[parts[[2]]];
   If[FailureQ[number], Return[number]];
   projected = qgraf4ProjectedVertex[jobData, parts[[3]]];
-  QGRAFVertexRecord[number, <|"ProjectionVertex" -> projected|>]
+  <|"VertexNumber" -> number, "VertexData" -> <|"ProjectionVertex" -> projected|>|>
 ];
 
 qgraf4ParsePropagator[jobData_Association, line_String] := Module[
@@ -307,13 +297,13 @@ qgraf4ParsePropagator[jobData_Association, line_String] := Module[
   field = qgraf4StableField[jobData, fieldAlias];
   dualField = qgraf4StableField[jobData, dualAlias];
   projected = qgraf4ProjectedPropagator[jobData, fieldAlias, dualAlias];
-  QGRAFPropagatorRecord[number, Join[data,
+  <|"PropagatorNumber" -> number, "PropagatorData" -> Join[data,
     <|"Field" -> field, "DualField" -> dualField,
-      "ProjectionPropagator" -> projected|>]]
+      "ProjectionPropagator" -> projected|>]|>
 ];
 
 qgraf4ParseDiagramBlock[
-  QGRAF4Job[jobID_, jobData_Association], block_List
+  (KeyValuePattern[{"WorkID" -> jobID_, "QGRAFInput" -> jobData_Association}]?(RecordQ["QGRAFJob"])), block_List
 ] := Module[
   {header, diagramNumber, combinatorialFactor, vertices = {},
    propagators = {}, parsed, failure},
@@ -334,38 +324,37 @@ qgraf4ParseDiagramBlock[
         If[FailureQ[parsed], Throw[parsed, qgraf4DiagramFailureTag]];
         AppendTo[propagators, parsed],
       True,
-        Throw[qgraf4Failure["UnknownQGRAF4DiagramRecord",
+        Throw[Failure["UnknownQGRAF4DiagramRecord",
           <|"DiagramNumber" -> diagramNumber, "Line" -> line|>],
           qgraf4DiagramFailureTag]
     ], {line, Rest[block]}], qgraf4DiagramFailureTag];
   If[FailureQ[failure], Return[failure]];
-  QGRAFDiagramRecord[{jobID, diagramNumber}, <|
+  <|"QGRAFDiagramID" -> {jobID, diagramNumber}, "DiagramData" -> <|
     "CombinatorialFactor" -> combinatorialFactor,
     "Vertices" -> vertices,
-    "Propagators" -> propagators|>]
+    "Propagators" -> propagators|>|>
 ];
 
 qgraf4ScanOutput[
-  job : QGRAF4Job[_, data_Association],
+  job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> data_Association}]?(RecordQ["QGRAFJob"])),
   consumer_
 ] := Module[
-  {outputPath, stream, line, lineNumber, state, block, result, record, closeResult},
+  {outputPath, stream, line, lineNumber, block, result, record, closeResult},
   outputPath = FileNameJoin[{data["Directory"], data["Files"]["Output"]}];
   If[FileType[outputPath] =!= File,
-    Return[qgraf4Failure[
+    Return[Failure[
       "QGRAF4OutputFileUnavailable",
       <|"OutputPath" -> outputPath|>
     ]]
   ];
   stream = Check[OpenRead[outputPath], $Failed];
   If[stream === $Failed,
-    Return[qgraf4Failure[
+    Return[Failure[
       "QGRAF4OutputOpenFailed",
       <|"OutputPath" -> outputPath|>
     ]]
   ];
   lineNumber = 0;
-  state = "Header";
   block = {};
   result = CheckAbort[
     Catch[
@@ -374,106 +363,42 @@ qgraf4ScanOutput[
       While[line =!= EndOfFile,
         lineNumber++;
         If[! StringQ[line],
-          Throw[qgraf4Failure[
+          Throw[Failure[
             "QGRAF4OutputReadFailed",
             <|"OutputPath" -> outputPath, "LineNumber" -> lineNumber|>
           ], qgraf4ScanFailureTag]
         ];
         If[line === "" || line =!= StringTrim[line],
           Throw[
-            qgraf4Failure[
+            Failure[
               "UnexpectedQGRAF4Whitespace",
               <|"LineNumber" -> lineNumber, "Line" -> line|>
             ],
             qgraf4ScanFailureTag
           ]
         ];
-        Switch[
-          state,
-          "Header",
-            If[
-              line === "EFTrixQGRAF4|4.0",
-              state = "Body",
-              Throw[
-                qgraf4Failure[
-                  "QGRAF4HeaderRequired",
-                  <|"LineNumber" -> lineNumber, "Line" -> line|>
-                ],
-                qgraf4ScanFailureTag
-              ]
-            ],
-          "Body",
-            If[
-              block === {},
-              Which[
-                StringStartsQ[line, "DIAGRAM|"],
-                  block = {StringDrop[line, StringLength["DIAGRAM|"]]},
-                line === "ENDEFTrixQGRAF4",
-                  state = "Done",
-                True,
-                  Throw[
-                    qgraf4Failure[
-                      "UnexpectedQGRAF4TopLevelRecord",
-                      <|"LineNumber" -> lineNumber, "Line" -> line|>
-                    ],
-                    qgraf4ScanFailureTag
-                  ]
-              ],
-              Which[
-                StringStartsQ[line, "DIAGRAM|"],
-                  Throw[
-                    qgraf4Failure[
-                      "NestedQGRAF4Diagram",
-                      <|"LineNumber" -> lineNumber, "Line" -> line|>
-                    ],
-                    qgraf4ScanFailureTag
-                  ],
-                line === "ENDEFTrixQGRAF4",
-                  Throw[
-                    qgraf4Failure[
-                      "UnterminatedQGRAF4Diagram",
-                      <|"LineNumber" -> lineNumber, "Block" -> block|>
-                    ],
-                    qgraf4ScanFailureTag
-                  ],
-                line === "ENDDIAGRAM",
-                  record = qgraf4ParseDiagramBlock[
-                    job,
-                    block
-                  ];
-                  If[FailureQ[record],
-                    Throw[record, qgraf4ScanFailureTag]
-                  ];
-                  consumer[record];
-                  block = {},
-                True,
-                  AppendTo[block, line]
-              ]
-            ],
-          "Done",
-            Throw[
-              qgraf4Failure[
-                "QGRAF4TrailingContent",
-                <|"LineNumber" -> lineNumber, "Line" -> line|>
-              ],
-              qgraf4ScanFailureTag
-            ]
+        If[block === {},
+          If[StringStartsQ[line, "DIAGRAM|"],
+            block = {StringDrop[line, StringLength["DIAGRAM|"]]},
+            Throw[Failure["UnexpectedQGRAF4TopLevelRecord",
+              <|"LineNumber" -> lineNumber, "Line" -> line|>], qgraf4ScanFailureTag]],
+          Which[
+            StringStartsQ[line, "DIAGRAM|"],
+              Throw[Failure["NestedQGRAF4Diagram",
+                <|"LineNumber" -> lineNumber, "Line" -> line|>], qgraf4ScanFailureTag],
+            line === "ENDDIAGRAM",
+              record = qgraf4ParseDiagramBlock[job, block];
+              If[FailureQ[record], Throw[record, qgraf4ScanFailureTag]];
+              consumer[record];
+              block = {},
+            True,
+              AppendTo[block, line]]
         ];
         line = Read[stream, Record, RecordSeparators -> {"\r\n", "\n"}, NullRecords -> True]
       ];
-      Which[
-        state === "Header",
-          qgraf4Failure["QGRAF4HeaderRequired", <|"OutputPath" -> outputPath|>],
-        block =!= {},
-          qgraf4Failure[
-            "UnterminatedQGRAF4Diagram",
-            <|"OutputPath" -> outputPath, "Block" -> block|>
-          ],
-        state =!= "Done",
-          qgraf4Failure["QGRAF4FooterRequired", <|"OutputPath" -> outputPath|>],
-        True,
-          True
-      ],
+      If[block === {}, True,
+        Failure["UnterminatedQGRAF4Diagram",
+          <|"OutputPath" -> outputPath, "Block" -> block|>]],
       qgraf4ScanFailureTag
     ],
     Check[Close[stream], Null];
@@ -482,7 +407,7 @@ qgraf4ScanOutput[
   closeResult = Check[Close[stream], $Failed];
   If[
     closeResult === $Failed && ! FailureQ[result],
-    qgraf4Failure[
+    Failure[
       "QGRAF4OutputStreamCloseFailed",
       <|"OutputPath" -> outputPath|>
     ],
@@ -490,7 +415,7 @@ qgraf4ScanOutput[
   ]
 ];
 
-qgraf4ParseOutput[job : QGRAF4Job[_, _Association]] := Module[
+qgraf4ParseOutput[job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> _Association}]?(RecordQ["QGRAFJob"]))] := Module[
   {scan, scanResult},
   scan = Reap[qgraf4ScanOutput[job,
     Function[record, Sow[record, qgraf4RecordTag]]], qgraf4RecordTag];

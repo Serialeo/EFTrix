@@ -20,12 +20,10 @@ ibpSymbolicBaseVector[data_Association] := Module[{count, result},
   result
 ];
 
-(* A condition on a record reads its fields: a condition on several named
-   KeyValuePattern bindings is tried before all of them are bound. *)
 ibpIntegralEffectivePowers[
   Inactive[Integrate][integral_?(RecordQ["FamilyIntegral"])],
   data_Association
-] /; integral["Family"] === data["Family"] && Length[integral["Powers"]] === Length[data["Propagators"]] :=
+] :=
   integral["Powers"] + ibpSymbolicBaseVector[data];
 
 (* A master-evaluation remainder is the unresolved mathematical family
@@ -156,10 +154,8 @@ ibpAffineMasterDecomposition[expression_, variables_List] := Module[
 (* Complete affine propagator bases and coefficient rows *)
 (* Complete affine propagator bases and linear coefficient rows in a declared
    master-integral basis. *)
-ClearAll[ibpDifferentialFailure, ibpCompletePropagatorBasisQ,
+ClearAll[ibpCompletePropagatorBasisQ,
   ibpDifferentialRows];
-
-ibpDifferentialFailure[tag_, data_Association : <||>] := Failure[tag, data];
 
 (* Every loop scalar coordinate (l.l, l.p) must lie in the affine span. *)
 ibpCompletePropagatorBasisQ[propagators_List, loops_List, externals_List, scalarRules_List] := Module[
@@ -180,7 +176,7 @@ ibpCompletePropagatorBasisQ[propagators_List, loops_List, externals_List, scalar
 ibpDifferentialRows[expressions_List, masters_List] := Module[{parts},
   parts=Table[With[{part=ibpAffineMasterDecomposition[expression,masters]},
     If[part===$Failed,
-      Return[ibpDifferentialFailure["NonlinearDifferentialReduction",<|"Expression"->expression|>],Module]];
+      Return[Failure["NonlinearDifferentialReduction",<|"Expression"->expression|>],Module]];
     part[[2]]],{expression,expressions}];
   parts
 ];

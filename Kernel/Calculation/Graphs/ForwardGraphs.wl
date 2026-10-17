@@ -50,7 +50,7 @@ forwardGraphEdgeCanonicalColor[data_Association] := {
 };
 
 forwardGraphBuildVertex[
-  QGRAFVertexRecord[vertexNumber_, parsedData_Association]
+  (KeyValuePattern[{"VertexNumber" -> vertexNumber_, "VertexData" -> parsedData_Association}]?(RecordQ["QGRAFVertex"]))
 ] := Module[
   {projectionVertex, compiledData, vertexData},
   projectionVertex = parsedData["ProjectionVertex"];
@@ -74,10 +74,7 @@ forwardGraphBuildVertex[
 
 forwardGraphBuildEdge[
   fields_List,
-  QGRAFPropagatorRecord[
-    propagatorNumber_,
-    parsedData_Association
-  ]
+  (KeyValuePattern[{"PropagatorNumber" -> propagatorNumber_, "PropagatorData" -> parsedData_Association}]?(RecordQ["QGRAFPropagator"]))
 ] := Module[
   {fieldData, dualFieldData, projectionPropagator, edgeData},
   fieldData = forwardGraphFieldData[fields, parsedData["Field"]];
@@ -117,7 +114,7 @@ forwardGraphPerturbativeOrder[vertices_List] := KeySort@Merge[
 BuildForwardGraphIRFromQGRAF[
   forwardGraphID_,
   (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
-  QGRAFDiagramRecord[_, diagramData_Association]
+  (KeyValuePattern[{"QGRAFDiagramID" -> _, "DiagramData" -> diagramData_Association}]?(RecordQ["QGRAFDiagram"]))
 ] := Module[
   {fields, vertices, edges, topology, graphData, graphIR},
   fields = ObjectPart[problemData["RuleDatabase"], 2, "Fields"];

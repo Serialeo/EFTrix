@@ -1,7 +1,7 @@
 (* Source-router declaration; master values are in Integration/IBP/MasterEvaluation.wl. *)
 DefineIntegralReduction["IBPSourceMasterEvaluation",<|
   "Input"->"MasterIntegralCombination","Priority"->50,
-  "Context"-><|"IBPBackend"->ibpBackendContext|>,
+  "Context"-><|"IBPBackend"->kiraBackendValidation|>,
   "Prepare"->ibpSourceMasterEvaluationPrepare,
   "Collection"-><|"Prepare"->ibpSourceMasterCollectionPrepare,
     "Evaluate"->ibpSourceMasterCollectionEvaluate,"Advance"->ibpSourceMasterCollectionAdvance,

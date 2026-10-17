@@ -6,7 +6,7 @@ ClearAll[reportKey,reportPresentation,reportDeclarations,
   reportInitialize,reportRegister,reportName,reportLocalName,reportTeX,
   reportFactors,reportProduct,reportSum,reportBoundary,reportFunction,reportHypergeometric,reportAppell,reportAffineScalar,
   reportMath,reportDisplay,reportHTMLTable,reportDocument,reportNavigation,reportSource,
-  reportPart,reportAbbreviate,reportBoundedTeX,reportPartFunctions,reportPartsHTML,
+  reportAbbreviate,reportBoundedTeX,reportPartFunctions,reportPartsHTML,
   reportConventions,reportFieldPresentation,reportField,reportFieldLegend,
   reportDomain,reportDifferential,reportVectorFactor,reportScalarProduct,reportLinkQ];
 (* Explicit report links may be relative paths or use an allowed URI scheme. *)
@@ -19,7 +19,6 @@ reportLinkQ[_] := False;
 reportKey[x_] := With[{value=x},HoldComplete[value]];
 reportPresentation[space_?(RecordQ["AlgebraSpace"])] := Lookup[algebraSpaceData[space],"Presentation",<||>];
 reportPresentation[x_Association] := Lookup[If[StringQ[ExpressionForm[x]], Last[ExpressionArguments[x]], x],"Presentation",<||>];
-reportPresentation[x_] := Lookup[Last[x],"Presentation",<||>];
 reportDeclarations[problem_?(RecordQ["Calculation"])] := Module[
   {model=ObjectPart[problem, 2, "Model", 2],source=ObjectPart[problem, 2, "SourceContract", 2],
    spec=ObjectPart[problem, 2, "CalculationSpecification", 2],spaces,parameters,fields,result},
@@ -76,14 +75,14 @@ reportMath[s_String] := "\\("<>graphReportEscape[s]<>"\\)";
    keep the complete expression; nothing is evaluated or simplified here. *)
 $reportExpressionBudget=600;
 $reportParts={};
-reportPart /: reportTeX[reportPart[k_Integer]] := "\\mathcal E_{"<>ToString[k]<>"}";
+reportTeX[Indexed["ReportExpression",{k_Integer}]] := "\\mathcal E_{"<>ToString[k]<>"}";
 reportAbbreviate[expression_] := Module[{walk},
   walk[e_] := Which[
     LeafCount[e]<=$reportExpressionBudget,e,
     Head[e]===ScalarIntegral,ScalarIntegral[ObjectPart[e, 1],Replace[ObjectPart[e, 2],d_List:>walk/@d,{1}],walk[ObjectPart[e, 3]],ObjectPart[e, 4]],
     Head[e]===ConditionalExpression,ConditionalExpression[walk[ObjectPart[e, 1]],walk[ObjectPart[e, 2]]],
     Head[e]===Times,walk/@e,
-    True,AppendTo[$reportParts,e];reportPart[Length[$reportParts]]];
+    True,AppendTo[$reportParts,e];Indexed["ReportExpression",{Length[$reportParts]}]];
   walk[expression]];
 reportBoundedTeX[expression_] := reportTeX[reportAbbreviate[expression]];
 reportPartFunctions[part_] := StringRiffle[KeyValueMap[#1<>If[#2>1," \[Times] "<>ToString[#2],""]&,
@@ -122,7 +121,6 @@ reportTeX[x_Symbol] := If[KeyExistsQ[$reportLocalNames,reportKey[x]],$reportLoca
 reportTeX[x_List] := "\\left\\{"<>StringRiffle[reportTeX/@x,",\\;"]<>"\\right\\}";
 reportFactors[Inactive[Apply][Times, x_List]] := Flatten[reportFactors/@x,1];
 reportFactors[x_Times] := Flatten[reportFactors/@(ExpressionArguments[x]),1];
-reportFactors[Inactive[Power][b_, (e_?ordinaryCoefficientQ)]] := {Inactive[Power][b, e]};
 reportFactors[Inactive[Total][x_List]] := Module[{terms=DeleteCases[x,0|
     Inactive[Power][0, (_Integer?Positive)]]},
   If[Length[terms]===1,reportFactors[FirstArgument[terms]],{Inactive[Total][terms]}]];
@@ -136,11 +134,7 @@ reportProduct[x_List] := Module[{factors=Flatten[reportFactors/@x,1],n={},d={},s
   If[Denominator[coefficient]=!=1,AppendTo[d,ToString[Denominator[coefficient]]]];
   Do[
     Which[
-      MatchQ[f,_Integer|_Rational|_Real] && TrueQ[f<0],sign=-sign;If[f=!=-1,AppendTo[n,reportTeX[-f]]],
-      f===1,Null,
-      Head[f]===Rational,
-        If[Numerator[f]=!=1,AppendTo[n,reportTeX[Numerator[f]]]];
-        AppendTo[d,reportTeX[Denominator[f]]],
+      MatchQ[f,_Real] && TrueQ[f<0],sign=-sign;AppendTo[n,reportTeX[-f]],
       MatchQ[f,Inactive[Power][_,_Integer?Negative]|Power[_,_Integer?Negative]],
         {b,e}=ExpressionArguments[f];AppendTo[d,If[e===-1,
           If[MatchQ[b,(_?(RecordQ["Sum"]))|_Plus],"\\left("<>reportTeX[b]<>"\\right)",reportTeX[b]],reportPower[b,-e]]],
@@ -152,7 +146,7 @@ reportProduct[x_List] := Module[{factors=Flatten[reportFactors/@x,1],n={},d={},s
       True,AppendTo[n,If[MatchQ[f,(_?(RecordQ["Sum"]))|_Plus],
         "\\left("<>reportTeX[f]<>"\\right)",reportTeX[f]]]
     ],{f,factors}];
-  If[MemberQ[factors,0] || MemberQ[n,"0"],Return["0"]];
+  If[MemberQ[n,"0"],Return["0"]];
   n=SortBy[n,{StringLength,Identity}];d=SortBy[d,{StringLength,Identity}];
   If[n==={},n={"1"}];
   If[sign===-1,"-",""]<>If[d==={},StringRiffle[n,"\\,"],
@@ -235,7 +229,6 @@ reportTeX[x:(KeyValuePattern[{"VectorLabel" -> p_, "VectorSpace" -> _?(RecordQ["
   $reportLocalNames[reportKey[x]],If[KeyExistsQ[$reportNames,reportKey[p]],reportName[p],reportLocalName[p,"p"]]];
 reportTeX[x_?(RecordQ["LightConeDirection"])] := reportName[x];
 reportTeX[x_?(RecordQ["ExternalVector"])] := reportName[x];
-reportTeX[x_IRPhaseSpacePlus] := reportLocalName[x,"q"];
 reportTeX[x_?(RecordQ["Index"])] := reportLocalName[x,"a"];
 reportVectorFactor[x_] := If[MatchQ[x,(_?(RecordQ["Sum"]))|_Plus|(_?(RecordQ["Product"]))|_Times],
   "\\left("<>reportTeX[x]<>"\\right)",reportTeX[x]];
@@ -251,7 +244,7 @@ reportTeX[(KeyValuePattern[{"Metric" -> space_, "LeftVector" -> a_, "RightVector
 reportTeX[(KeyValuePattern[{"BoundarySign" -> s:(-1|0|1)}]?(RecordQ["PolePrescription"]))] := Switch[s,-1,"-i0",1,"+i0",0,"0"];
 reportBoundary[b_,n_,(KeyValuePattern[{"BoundarySign" -> s:(-1|0|1)}]?(RecordQ["PolePrescription"])),w_] :=
   "\\left("<>reportTeX[b]<>If[s===0,"",If[s===1,"+","-"]<>"i"<>
-    If[MemberQ[{1,(1)},w],"","\\left("<>reportTeX[w]<>"\\right)"]<>"0"]<>
+    If[w===1,"","\\left("<>reportTeX[w]<>"\\right)"]<>"0"]<>
     "\\right)"<>If[n===1,"","^{"<>ToString[n]<>"}"];
 reportTeX[(KeyValuePattern[{"Base" -> b_, "Multiplicity" -> n_Integer, "Prescription" -> p_?(RecordQ["PolePrescription"])}]?(RecordQ["ScalarPropagatorDenominator"]))] :=
   "\\frac{1}{"<>reportBoundary[b,n,p,1]<>"}";
@@ -276,7 +269,7 @@ reportTeX[(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> args_
     reportBoundary[ObjectPart[args, 1],1,ObjectPart[args, 2],Lookup[d,"BoundaryWidthWeight",1]],
   "MomentumMeasure",reportDifferential[FirstArgument[args],d["Dimension"]],
   _,Throw[Failure["UnsupportedReportTensor",<||>],reportTag]];
-reportDifferential[v_,dim_] := "\\mathrm d"<>If[MemberQ[{1,(1)},dim],"","^{"<>reportTeX[dim]<>"}"]<>"\\!"<>reportTeX[v];
+reportDifferential[v_,dim_] := "\\mathrm d"<>If[dim===1,"","^{"<>reportTeX[dim]<>"}"]<>"\\!"<>reportTeX[v];
 reportTeX[(KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> x_}]?(RecordQ["Trace"]))] := reportFunction["\\operatorname{tr}_{"<>
   Lookup[reportPresentation[space],"TeX",""]<>"}",{x}];
 (* Element[a|b,domain] states that each of a and b lies in the domain. *)
@@ -302,7 +295,7 @@ reportTeX[PolyGamma[0,x_]] := reportFunction["\\psi",{x}];
 reportTeX[x:(f_Symbol[__])] /; StringMatchQ[SymbolName[f],"master$"~~DigitCharacter..] :=
   reportFunction[reportLocalName[f,"M"],ExpressionArguments[x]];
 reportTeX[PolyGamma[n_,x_]] := reportFunction["\\psi^{("<>reportTeX[n]<>")}",{x}];
-reportTeX[ScalarIntegral[variables_List,domains_List,integrand_,p_Association]] :=
+reportTeX[ScalarIntegral[variables_List,domains_List,integrand_,_Association]] :=
  Block[{$reportLocalNames=$reportLocalNames,$reportLocalCounts=$reportLocalCounts},Module[{measure},
   KeyDropFrom[$reportLocalNames,reportKey /@ variables];
   Scan[reportLocalName[#,"s"]&,variables];
@@ -323,7 +316,7 @@ reportTeX[Inactive[IdentityMatrix][d_]] := "\\mathbf{1}_{"<>reportTeX[d]<>"}";
 reportTeX[Inactive[TensorProduct][a_,b_]] := reportVectorFactor[a]<>"\\otimes "<>reportVectorFactor[b];
 reportTeX[x_] := Throw[Failure["UnsupportedReportMathematics",<|"ExpressionHead"->Head[x]|>],reportTag];
 reportDomain["Positive",v_] := reportTeX[v]<>">0";
-reportDomain["Full",v_] := "\\text{Full space}";
+reportDomain["Full",_] := "\\text{Full space}";
 reportDomain["OpenUnitInterval",v_] := "0<"<>reportTeX[v]<>"<1";
 reportDomain[d_,_] := reportTeX[d];
 reportFieldPresentation[field_,d_Association] := Module[{p=SelectFirst[d["Fields"],#["Field"]===field&,None]},

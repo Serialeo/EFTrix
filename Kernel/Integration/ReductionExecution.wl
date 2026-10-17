@@ -2,7 +2,9 @@
 
 (* Explicit operation pipelines *)
 (* Explicit mathematical chains. Contracts are defined by the operation's
-   implementation module; this executor knows no individual algorithm or representation. *)
+   implementation module; each step is {operation, arguments}, with the
+   preceding result prepended to arguments. This executor knows no individual
+   algorithm or representation. *)
 ClearAll[integralPipelineRun,
   integralPipelineApply];
 integralPipelineApply[operation_,input_,arguments_List,_Association] := Apply[operation,Prepend[arguments,input]];
@@ -28,10 +30,12 @@ ClearAll[IntegralReductionValue,IntegralReductionRemainder,IntegralReductionMast
   integralReductionFinish,integralReductionSelectRemainder,
   integralReductionRemainderOrigin,integralExecuteReduction];
 
-IntegralReductionValue[expression_] := IntegralReductionValue[expression,<||>];
-IntegralReductionRemainder[integral_] := IntegralReductionRemainder[integral,<||>];
-IntegralReductionMasterCombination[combination_?(RecordQ["MasterIntegralCombination"])] :=
-  IntegralReductionMasterCombination[combination,<||>];
+IntegralReductionValue[expression_,additions_Association:<||>] :=
+  <|"Value"->expression,"AnalyticContextAdditions"->additions|>;
+IntegralReductionRemainder[integral_,additions_Association:<||>] :=
+  <|"RemainingIntegral"->integral,"AnalyticContextAdditions"->additions|>;
+IntegralReductionMasterCombination[combination_?(RecordQ["MasterIntegralCombination"]),additions_Association:<||>] :=
+  <|"MasterCombination"->combination,"AnalyticContextAdditions"->additions|>;
 $integralReductionWorkPath={};
 $integralReductionContinueOutcomes=False;
 
@@ -73,18 +77,18 @@ integralReductionAddContext[origin_Association,additions_Association] := Module[
   Append[origin,"AnalyticContext"->context]
 ];
 
-integralReductionRemainderOrigin[IntegralReductionRemainder[input_,additions_Association],origin_Association] :=
- Module[{local=integralReductionOrigin[input],updated},
+integralReductionRemainderOrigin[remainder_?(RecordQ["IntegralReductionRemainder"]),origin_Association] :=
+ Module[{local=integralReductionOrigin[remainder["RemainingIntegral"]],updated},
   updated=If[KeyExistsQ[local,"AnalyticContext"],
     integralReductionAddContext[origin,local["AnalyticContext"]],origin];
-  integralReductionAddContext[updated,additions]
+  integralReductionAddContext[updated,remainder["AnalyticContextAdditions"]]
 ];
 (* With continued outcomes (the family stage), a proved transformation
    returned by preparation is admitted again as the source's next integral. *)
-integralReductionSelectRemainder[remainder:IntegralReductionRemainder[input_,_Association],
+integralReductionSelectRemainder[remainder_?(RecordQ["IntegralReductionRemainder"]),
     context_Association,origin_Association] := Module[{updated},
   updated=integralReductionRemainderOrigin[remainder,origin];
-  integralAdmitSource[<|"Input"->input,"Origin"->updated|>,context]
+  integralAdmitSource[<|"Input"->remainder["RemainingIntegral"],"Origin"->updated|>,context]
 ];
 
 (* A module's value, master combination or remainder is the outcome of its
@@ -96,18 +100,18 @@ integralReductionFinish[result_,context_Association,origin_Association,name_Stri
   If[FailureQ[result],Return[result]];
   If[result===$Failed || result===$Aborted,
     Return[Failure["IntegralReductionEvaluationFailed",<|"Method"->name,"Cause"->result|>]]];
-  If[TrueQ[$integralReductionContinueOutcomes] && MatchQ[result,IntegralReductionRemainder[_,_Association]],
+  If[TrueQ[$integralReductionContinueOutcomes] && RecordQ["IntegralReductionRemainder"][result],
     updated=integralReductionRemainderOrigin[result,origin];
-    Return[integralCollectionContinue[result[[1]],context,updated]]];
+    Return[integralCollectionContinue[result["RemainingIntegral"],context,updated]]];
   integralReductionOutcome[result,origin,name]
 ];
 
 integralPipelineApply[integralExecuteReduction,work_?(RecordQ["IntegralReductionWork"]),{},context_Association] :=
- Module[{name=work["Method"],definition,result,state=IntegralReductionCall[work]},
+ Module[{name=work["Method"],definition,result},
   definition=$integralReductionModules[name];
-  If[AnyTrue[$integralReductionWorkPath,SameQ[#,state]&],
+  If[AnyTrue[$integralReductionWorkPath,SameQ[#,work]&],
     Return[Failure["IntegralReductionCycle",<|"Stage"->"Evaluation","Method"->name|>]]];
-  Block[{$integralReductionWorkPath=Append[$integralReductionWorkPath,state]},
+  Block[{$integralReductionWorkPath=Append[$integralReductionWorkPath,work]},
   result=If[KeyExistsQ[definition,"PreparedRule"],integralEvaluateReductionRule[work["Prepared"]],
     definition["Evaluate"][work["Prepared"]]];
   integralReductionFinish[result,context,work["Origin"],name]
@@ -121,27 +125,26 @@ integralPipelineApply[integralExecuteReduction,work_?(RecordQ["IntegralReduction
 ClearAll[integralReductionOutcome,integralReductionOutcomePlan,
   integralEmitReductionOutcome];
 
-integralReductionOutcome[IntegralReductionValue[expression_,additions_Association],origin_Association,name_String] :=
-  <|"Method"->name,"Outcome"->Join[KeyTake[integralReductionAddContext[origin,additions],
-    {"Sources","AnalyticContext"}],<|"Kind"->"Value","Expression"->expression|>]|>;
-integralReductionOutcome[result_IntegralReductionRemainder,origin_Association,name_] := Module[{updated},
+integralReductionOutcome[result_?(RecordQ["IntegralReductionValue"]),origin_Association,name_String] :=
+  <|"Method"->name,"Outcome"->Join[KeyTake[integralReductionAddContext[origin,result["AnalyticContextAdditions"]],
+    {"Sources","AnalyticContext"}],<|"Kind"->"Value","Expression"->result["Value"]|>]|>;
+integralReductionOutcome[result_?(RecordQ["IntegralReductionRemainder"]),origin_Association,name_] := Module[{updated},
   updated=integralReductionRemainderOrigin[result,origin];
-  <|"Method"->name,"Outcome"->Join[updated,<|"Kind"->"Remainder","Integral"->result[[1]]|>]|>
+  <|"Method"->name,"Outcome"->Join[updated,<|"Kind"->"Remainder","Integral"->result["RemainingIntegral"]|>]|>
 ];
 
-integralReductionOutcome[IntegralReductionMasterCombination[combination_?(RecordQ["MasterIntegralCombination"]),
-    additions_Association],origin_Association,name_] := Module[{updated},
-  updated=integralReductionAddContext[origin,additions];
-  <|"Method"->name,"Outcome"->Join[updated,<|"Kind"->"MasterCombination","Combination"->combination|>]|>
+integralReductionOutcome[result_?(RecordQ["IntegralReductionMasterCombination"]),origin_Association,name_] := Module[{updated},
+  updated=integralReductionAddContext[origin,result["AnalyticContextAdditions"]];
+  <|"Method"->name,"Outcome"->Join[updated,<|"Kind"->"MasterCombination","Combination"->result["MasterCombination"]|>]|>
 ];
 
 (* Preparation may itself return a proved transformation. Emitting that
    already obtained integral is a pure operation, not a second evaluation. *)
-integralReductionOutcomePlan[result_IntegralReductionRemainder,origin_Association,name_] :=
-  <|"Input"->IntegralReductionEmission[result,origin,name],
-    "Steps"->{IntegralPipelineStep[integralEmitReductionOutcome,{}]}|>;
+integralReductionOutcomePlan[result_?(RecordQ["IntegralReductionRemainder"]),origin_Association,name_] :=
+  <|"Input"-><|"Result"->result,"Origin"->origin,"Method"->name|>,
+    "Steps"->{{integralEmitReductionOutcome,{}}}|>;
 integralPipelineApply[integralEmitReductionOutcome,
-    IntegralReductionEmission[result_,origin_Association,name_],{},_Association] :=
+    KeyValuePattern[{"Result"->result_,"Origin"->origin_Association,"Method"->name_}],{},_Association] :=
   integralReductionOutcome[result,origin,name];
 
 (* Mathematical task input and structural routing facts *)

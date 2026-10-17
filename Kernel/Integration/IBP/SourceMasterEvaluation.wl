@@ -4,7 +4,7 @@
 ClearAll[ibpSourceMasterEvaluationPrepare,ibpSourceMapEvaluation,
   ibpSourceMasterCollectionPrepare,ibpSourceMasterCollectionEvaluate,ibpSourceMasterAssemblyData,
   ibpSourceMasterCollectionAdvance,ibpSourceMasterItemMembers,ibpSourceMasterAssembleSource,
-  ibpSourceMasterExhaustedKey,ibpSourceMasterExhaustedWork];
+  ibpSourceMasterExhaustedKey];
 
 (* A map between family and source symbols acts on the fields of a master
    value; its master functions and their identities have no free symbols and
@@ -14,8 +14,8 @@ ibpSourceMapEvaluation[map_,data_Association] :=
 
 (* One unchanged unresolved source is not re-executed in this request. *)
 ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=
-  ibpSourceMasterExhaustedWork[ibpMasterWorkKey["DifferentialMasters",problem,reduction,
-    SortBy[known,ibpMasterEvaluationIntegral],requirements,execution]];
+  ibpMasterWorkKey["DifferentialMasters",problem,reduction,
+    SortBy[known,ibpMasterEvaluationIntegral],requirements,execution];
 
 ibpSourceMasterEvaluationPrepare[input_?(RecordQ["MasterIntegralCombination"]),context_Association] := Module[
   {data=input[[2]],execution=KeyTake[context,{"IBPBackend"}],net,requirements,known},
@@ -167,7 +167,7 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
       <|"Phase"->"Restore","Item"->i,"Members"->context["ItemMembers"][[i]]|>]];
     AssociateTo[context[["Restorations"]],i->id];AppendTo[touched,i],{i,items}];
   (* items whose restoration returned in this advance *)
-  touched=Union[touched,Cases[context["Tasks"][[Select[new,IntegerQ[#] && #<=Length[context["Tasks"]]&]]],
+  touched=Union[touched,Cases[context["Tasks"][[new]],
     task_Association/;task["Phase"]==="Restore":>task["Item"]]];
   restoredQ[item_] := KeyExistsQ[context["Restorations"],item] &&
     (context["Restorations"][item]===None || KeyExistsQ[results,context["Restorations"][item]]);

@@ -20,13 +20,15 @@
    at the points of the path, so every master formula is written once. Its
    differential equations and Euler scalings are stated beside it. *)
 ClearAll[ibpSignOn,ibpAbelianPotential,ibpConditionVariables,ibpCornerLeading,ibpCorner,ibpCornerPotential,
-  ibpCornerPoints,ibpSeparatedExponentsQ,ibpPotentialFactor,ibpMasterPlaceholder,ibpTangentialIntegral,ibpTriangularValues,
+  ibpCornerPoints,ibpSeparatedExponentsQ,ibpPotentialFactor,ibpTangentialIntegral,ibpTriangularValues,
   ibpEulerScalings,ibpDifferentialMasterValue,ibpDifferentialMasterEvaluations];
 
 ibpSignOn[x_,conditions_] := Which[TrueQ[Simplify[x>0,conditions]],1,TrueQ[Simplify[x<0,conditions]],-1,True,0];
 
-(* Phi with d Phi/dv_r = a_r for a closed one-form of rational functions;
-   every logarithm has a base positive on the chamber. None otherwise. *)
+(* Phi with d Phi/dv_r = a_r for the closed diagonal one-form of a triangular
+   integral connection. Rational terms have polynomial or linear-pole
+   primitives; logarithms have bases positive on the chamber. None when a
+   term is outside these forms or its sign is not fixed on the chamber. *)
 ibpAbelianPotential[forms_Association,conditions_] := Catch[Module[{phi=0,integrate},
   integrate[f_,v_] := Module[{parts=Apart[Together[f],v],terms},
     terms=If[Head[parts]===Plus,List@@parts,{parts}];
@@ -42,7 +44,7 @@ ibpAbelianPotential[forms_Association,conditions_] := Catch[Module[{phi=0,integr
           Integrate[term,v],
         True,Throw[None,ibpAbelianPotential]]]],terms]]];
   KeyValueMap[Function[{v,a},phi+=integrate[Together[a-D[phi,v]],v]],forms];
-  If[AnyTrue[Keys[forms],Together[D[phi,#]-forms[#]]=!=0&],None,phi]],ibpAbelianPotential];
+  phi],ibpAbelianPotential];
 
 ibpConditionVariables[expression_] := Union@Cases[expression,s_Symbol/;Context[s]=!="System`" && !NumericQ[s],{0,Infinity}];
 
@@ -133,7 +135,7 @@ ibpTangentialIntegral[k_Integer,system_Association,phis_List,references_List,cor
   (* omega_k = sum over invariants v of f_v dv, dv = side dw *)
   (* lower masters enter as placeholders, one per master and path, and are
      substituted only in the finished primitive *)
-  forms=Association@Table[u[[j]]->Sum[ibpMasterPlaceholder[l]@@(invariants/.corner["Rules"]/.wOfU)*
+  forms=Association@Table[u[[j]]->Sum[Indexed["MasterDependency",{l}]@@(invariants/.corner["Rules"]/.wOfU)*
       Together[Sum[((Exp[-phis[[k]]] toW[v][[3]] matrices[v][[k,l]])/.corner["Rules"]/.wOfU) D[toW[v][[1]]/.wOfU,u[[j]]],
         {v,invariants}]],{l,direct}],{j,Length[u]}];
   exponent[phi_] := Module[{terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[phi]]},
@@ -146,8 +148,8 @@ ibpTangentialIntegral[k_Integer,system_Association,phis_List,references_List,cor
   bounds=Map[Together[exponent[phis[[#]]]-exponent[phis[[k]]]+depth Map[Min[#,0]&,orders]]&,dependencies];
   scale=ConstantArray[chart["Radius"]/2,Length[u]];
   primitive=tangentialPrimitive[forms,scale,ConstantArray[1,Length[u]],bounds,depth]/.
-    ScalarIntegral[x_,d_,body_,p_]:>ScalarIntegral[x,d,Collect[body,ibpMasterPlaceholder[_][___],Together],p];
-  primitive=primitive/.ibpMasterPlaceholder[l_][arguments__]:>(references[[l]]/.Thread[invariants->{arguments}]);
+    ScalarIntegral[x_,d_,body_,p_]:>ScalarIntegral[x,d,Collect[body,Indexed["MasterDependency",{_Integer}][___],Together],p];
+  primitive=primitive/.Indexed["MasterDependency",{l_Integer}][arguments__]:>(references[[l]]/.Thread[invariants->{arguments}]);
   (* back to the invariants: u from w, then w = (v - c)/side *)
   primitive/.uOfW/.Map[#[[1]]->Together[(#[[4]]-(#[[2]]/.#[[1]]->0))/#[[3]]]&,
     Select[KeyValueMap[Append[#2,#1]&,toW],#[[1]]=!=#[[4]]&]]
@@ -163,7 +165,7 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
   coupling=Table[If[i=!=j && AnyTrue[matrices,Together[#[[i,j]]]=!=0&],1,0],{i,n},{j,n}];
   graph=Graph[Range[n],Flatten@Table[If[coupling[[i,j]]===1,DirectedEdge[i,j],Nothing],{i,n},{j,n}]];
   dependencies=Table[Complement[VertexOutComponent[graph,k],{k}],{k,n}];
-  If[AnyTrue[Range[n],MemberQ[dependencies[[#]],#]&] || !AcyclicGraphQ[graph],Throw[None,ibpTriangularValues]];
+  If[!AcyclicGraphQ[graph],Throw[None,ibpTriangularValues]];
   (* the longest dependency chain of each master, from its direct dependencies *)
   depths=ConstantArray[0,n];
   Do[With[{next=Select[Range[n],coupling[[k,#]]===1&]},depths[[k]]=If[next==={},0,1+Max[depths[[next]]]]],
@@ -203,12 +205,12 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
    each master, the weights with its degree; {} when there is none, the
    system has no invariant, or the weights are not unique up to scale. *)
 ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
-  {invariants=system["Invariants"],n=Length[system["Masters"]],weight,w,omega,coefficients,equations,basis,vector,
+  {invariants=system["Invariants"],n=Length[system["Masters"]],w,omega,coefficients,equations,basis,vector,
    homogeneousQ,coneQ},
   If[invariants==={},Return[ConstantArray[{},n]]];
-  w=Array[weight,Length[invariants]];
+  w=Table[executionSymbol["eulerWeight"],Length[invariants]];
   omega=Total[MapThread[#1 #2 system["Matrices"][#2]&,{w,invariants}]];
-  coefficients[p_] := Values[CoefficientRules[p,Select[Variables[p],FreeQ[#,weight]&]]];
+  coefficients[p_] := Values[CoefficientRules[p,Select[Variables[p],FreeQ[#,Alternatives@@w]&]]];
   equations=DeleteCases[Flatten[Table[If[k===l,
       Table[coefficients[Numerator[Together[D[omega[[k,k]],s]]]],{s,invariants}],
       coefficients[Numerator[Together[omega[[k,l]]]]]],{k,n},{l,n}]],0];

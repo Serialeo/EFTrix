@@ -46,7 +46,7 @@ formCliffordContext[expression_] := Catch[Module[
   index[e_] := fail["FORMCliffordIndexRequired", <|"Index" -> e|>];
   Scan[index, freeIndices];
   scalarSymbol[e_] := If[KeyExistsQ[scalarSymbols, e], scalarSymbols[e],
-    With[{s = coefficientAtom[Length[scalarSymbols] + 1]},
+    With[{s = Indexed[coefficientAtom, {Length[scalarSymbols] + 1}]},
       AssociateTo[scalarSymbols, e -> s]; AssociateTo[namesBySymbol, s -> atom[e]]; s]];
   ordinaryScalar[x_Integer] := x;
   ordinaryScalar[x_Rational] := x;
@@ -78,7 +78,9 @@ formCliffordContext[expression_] := Catch[Module[
   ordinaryRender[x_Times] := "(" <> StringRiffle[ordinaryRender /@ (ExpressionArguments[x]), "*"] <> ")";
   ordinaryRender[x_Power] /; IntegerQ[ObjectPart[x, 2]] :=
     "(" <> ordinaryRender[ObjectPart[x, 1]] <> ")^(" <> ToString[ObjectPart[x, 2], InputForm] <> ")";
-  ordinaryRender[x_] := fail["FORMCliffordCoefficientRenderFailed", <|"Expression" -> x|>];
+  (* Rational simplification can expose an algebraically zero denominator. *)
+  ordinaryRender[x:(Indeterminate|_DirectedInfinity)] :=
+    fail["FORMCliffordCoefficientRenderFailed", <|"Expression" -> x|>];
   coefficient[e_] := With[{o = Together[ordinary[e]]},
     If[IntegerQ[o] || Head[o] === Rational, "(" <> ToString[o, InputForm] <> ")",
       "efrat(" <> ordinaryRender[Numerator[o]] <> "," <>
@@ -218,11 +220,11 @@ formCliffordContext[expression_] := Catch[Module[
 ], algebraFailureTag];
 
 (* Execution and the arithmetic stream parser are shared with exact algebra. *)
-formCliffordExecute[context_Association,backend_FORMBackend] :=
+formCliffordExecute[context_Association,backend_Association] :=
   formExecuteExpression[context["Script"],backend,
     Function[read,formParseExactArithmetic[read,context]]];
 
-formReduceClosedCliffordNetwork[expression_, backend_FORMBackend] := Module[{context},
+formReduceClosedCliffordNetwork[expression_, backend_Association] := Module[{context},
   context = formCliffordContext[expression];
   If[FailureQ[context], Return[context]];
   formCliffordExecute[context, backend]

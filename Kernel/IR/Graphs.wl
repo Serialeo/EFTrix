@@ -117,11 +117,7 @@ graphIRCanonicalIncidenceContent[
     EdgeList[canonicalGraph] /. DirectedEdge[left_, right_] :>
       {left, right}
   ];
-  IncidenceGraphCanonicalContent[
-    colors,
-    VertexCount[canonicalGraph],
-    canonicalArcs
-  ]
+  <|"VertexColors" -> colors, "VertexCount" -> VertexCount[canonicalGraph], "CanonicalArcs" -> canonicalArcs|>
 ];
 
 graphIRForwardCanonicalContent[

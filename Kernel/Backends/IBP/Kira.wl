@@ -4,10 +4,10 @@
    scales remain symbolic; NumericRules never set a scale to one. *)
 
 ClearAll[
-  kiraBackendFailure,
   kiraBackendValidation,
   kiraReductionInput,
   kiraReductionContext,
+  kiraReductionJob,
   kiraRestorePropagatorNormalization,
   kiraAliasData,
   kiraLinearMomentumExpressionQ,
@@ -28,10 +28,8 @@ ClearAll[
   RunKiraReduction
 ];
 
-kiraBackendFailure[tag_, data_Association : <||>] := Failure[tag, data];
-
 kiraBackendValidation[
-  backend : KiraBackend[version_String, data_Association]
+  data_Association
 ] := Module[{required, missing},
   required = {
     "Executable",
@@ -41,20 +39,20 @@ kiraBackendValidation[
   };
   missing = Select[required, ! KeyExistsQ[data, #] &];
   If[
-    StringTrim[version] === "" || missing =!= {} ||
+    missing =!= {} ||
       ! StringQ[data["Executable"]] || StringTrim[data["Executable"]] === "" ||
       ! StringQ[data["FermatExecutable"]] || StringTrim[data["FermatExecutable"]] === "" ||
       ! StringQ[data["JobDirectory"]] || StringTrim[data["JobDirectory"]] === "" ||
       ! IntegerQ[data["Parallel"]] || data["Parallel"] < 1,
-    kiraBackendFailure[
+    Failure[
       "InvalidKiraBackend",
-      <|"Backend" -> HoldForm[backend], "MissingKeys" -> missing|>
+      <|"Backend" -> HoldForm[data], "MissingKeys" -> missing|>
     ],
-    backend
+    data
   ]
 ];
 
-kiraBackendValidation[backend_] := kiraBackendFailure[
+kiraBackendValidation[backend_] := Failure[
   "InvalidKiraBackend",
   <|"Backend" -> HoldForm[backend]|>
 ];
@@ -331,7 +329,7 @@ kiraParseOutputExpression[
         text,
         RegularExpression["[A-Za-z0-9_+\\-*/^().,{}\\[\\]>[:space:]]+"]
       ],
-    Return[kiraBackendFailure[
+    Return[Failure[
       "KiraResultSyntaxUnsupported",
       <|"Payload" -> text|>
     ]]
@@ -346,7 +344,7 @@ kiraParseOutputExpression[
     "b" <> ToString[# - 1] & /@ Keys[problemData["SymbolicIBP"]]
   ];
   If[Complement[identifiers, allowed] =!= {},
-    Return[kiraBackendFailure[
+    Return[Failure[
       "KiraResultIdentifierUnexpected",
       <|"Identifiers" -> Complement[identifiers, allowed]|>
     ]]
@@ -359,7 +357,7 @@ kiraParseOutputExpression[
     $Failed
   ];
   If[parsed === $Failed,
-    Return[kiraBackendFailure["KiraResultParseFailed", <|"Payload" -> text|>]]
+    Return[Failure["KiraResultParseFailed", <|"Payload" -> text|>]]
   ];
   familySymbol = Symbol["EFTrix`Private`" <> aliasData["FamilyName"]];
   dimensionSymbol = Symbol["EFTrix`Private`d"];
@@ -368,7 +366,7 @@ kiraParseOutputExpression[
     Keys[problemData["SymbolicIBP"]];
   If[!ibpBackendHeldOutputSafeQ[parsed,
       Join[{familySymbol,dimensionSymbol},parameterSymbols,symbolicSymbols]],
-    Return[kiraBackendFailure["KiraResultExpressionUnsupported",
+    Return[Failure["KiraResultExpressionUnsupported",
       <|"Payload"->text|>]]];
   parsed = ReleaseHold[parsed];
   family = problemData["Family"];
@@ -433,7 +431,7 @@ kiraExecuteReduction[
   workID_,
   context_Association,
   directory_String, write_Function, run_Function
-] := Module[{backendData=context["Backend"][[2]],
+] := Module[{backendData=context["Backend"],
     problem=context["Problem"],paths,process,outputText,masterText,parsedRules,
     masters},
     paths=kiraJobPaths[directory,context["AliasData"]];
@@ -442,12 +440,12 @@ kiraExecuteReduction[
       backendData["Executable"],"--parallel="<>ToString[backendData["Parallel"]],"jobs.yaml"}];
     If[FailureQ[process],Return[process,Module]];
     If[process["ExitCode"]=!=0,
-      Return[kiraBackendFailure["KiraReductionExecutionFailed",<|"ProcessResult"->process|>],Module]];
+      Return[Failure["KiraReductionExecutionFailed",<|"ProcessResult"->process|>],Module]];
     process=.;
     outputText=kiraOutputPayload[paths["Result"]];
     masterText=kiraOutputPayload[paths["Masters"]];
     If[outputText===$Failed || masterText===$Failed,
-      Return[kiraBackendFailure["KiraReductionOutputReadFailed"],Module]];
+      Return[Failure["KiraReductionOutputReadFailed",<||>],Module]];
     parsedRules=kiraParseOutputExpression[outputText,context["AliasData"],problem];
     outputText=.;
     If[FailureQ[parsedRules],Return[parsedRules,Module]];
@@ -458,18 +456,28 @@ kiraExecuteReduction[
     <|"ReductionID"->workID,"Reduction"-><|"Results"->parsedRules,"Masters"->masters|>|>
 ];
 
-RunKiraReduction[KiraReductionJob[workID_,data_Association]] := Module[
+(* The reduction job of a problem under a work identifier: its compiled Kira
+   context. Preparation does no external execution. A problem Kira does not
+   represent (None) is a failure of the job; configuration and construction
+   errors propagate. *)
+kiraReductionJob[workID_,problem_?(RecordQ["IBPProblem"]),backend_Association] := With[
+  {context=kiraReductionContext[problem,backend]},
+  Which[FailureQ[context],context,
+    context===None,Failure["IBPBackendRepresentationRequired",<|"Problem"->problem|>],
+    True,<|"WorkID" -> workID, "KiraInput" -> context|>]];
+
+RunKiraReduction[(KeyValuePattern[{"WorkID" -> workID_, "KiraInput" -> data_Association}]?(RecordQ["KiraJob"]))] := Module[
   {context,backendData},
   context=data;
-  backendData=context["Backend"][[2]];
+  backendData=context["Backend"];
   If[!FileExistsQ[backendData["Executable"]] || !FileExistsQ[backendData["FermatExecutable"]],
-    Return[kiraBackendFailure["KiraBackendFilesUnavailable"]]];
+    Return[Failure["KiraBackendFilesUnavailable",<||>]]];
   (* One execution in an invocation-owned directory. Process failures propagate. *)
   executionWithOwnedWorkspace[backendData["JobDirectory"],"kira",
     Function[{directory,write,run},Module[{paths},
       paths=kiraJobPaths[directory,context["AliasData"]];
       If[!TrueQ[Quiet@Check[CreateDirectory[paths["Config"]];True,False]],
-        Return[kiraBackendFailure["KiraConfigDirectoryCreationFailed"],Module]];
+        Return[Failure["KiraConfigDirectoryCreationFailed",<||>],Module]];
       write[FileNameJoin[{"config","kinematics.yaml"}],context["Files"]["Kinematics"]];
       write[FileNameJoin[{"config","integralfamilies.yaml"}],context["Files"]["IntegralFamilies"]];
       write["integrals",context["Files"]["Targets"]];
@@ -477,7 +485,7 @@ RunKiraReduction[KiraReductionJob[workID_,data_Association]] := Module[
     ]]]
 ];
 
-RunKiraReduction[job_] := kiraBackendFailure[
+RunKiraReduction[job_] := Failure[
   "InvalidKiraReductionJob",
   <|"Job" -> HoldForm[job]|>
 ];

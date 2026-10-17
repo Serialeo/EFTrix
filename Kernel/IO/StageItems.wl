@@ -52,17 +52,18 @@ bareStageAssemblyRecorder[directory_String,failures_String] := <|
 |>;
 
 (* Stage files and round item directories in calculation order. The items of
-   a round are superseded by the stage file written from that round. *)
+   a round are superseded by the stage file written from that round. Rank by
+   stage, completion position and round; 05-masters follows all master rounds. *)
 bareStageRank[name_String] := Replace[name,{
-  "01-graphs"->{1,0},"02-assembly"->{2,0},"03-families"->{3,0},"05-masters"->{5,0},"06-outer"->{6,0},
-  s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..]:>{4,FromDigits[StringDrop[s,13]]},
+  "01-graphs"->{1,0,0},"02-assembly"->{2,0,0},"03-families"->{3,0,0},"05-masters"->{5,1,0},"06-outer"->{6,0,0},
+  s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..]:>{4,0,FromDigits[StringDelete[s,"04-reduction-"]]},
   _->None}];
 bareStageItemsRank[name_String] := Replace[name,{
-  "02-assembly-items"->{2,0},
-  "03-families-items"->{3,0},
-  "06-outer-items"->{6,-1},
-  s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..~~"-items"]:>{4,FromDigits[StringDrop[StringDrop[s,13],-6]]},
-  s_/;StringMatchQ[s,"05-masters-"~~DigitCharacter..~~"-items"]:>{5,FromDigits[StringDrop[StringDrop[s,11],-6]]-10^9},
+  "02-assembly-items"->{2,0,0},
+  "03-families-items"->{3,0,0},
+  "06-outer-items"->{6,-1,0},
+  s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..~~"-items"]:>{4,0,FromDigits[StringDelete[s,{"04-reduction-","-items"}]]},
+  s_/;StringMatchQ[s,"05-masters-"~~DigitCharacter..~~"-items"]:>{5,0,FromDigits[StringDelete[s,{"05-masters-","-items"}]]},
   _->None}];
 
 bareStageRead[path_String] := Switch[FirstArgument[bareStageRank[FileBaseName[path]]],

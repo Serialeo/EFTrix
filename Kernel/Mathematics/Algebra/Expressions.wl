@@ -70,7 +70,7 @@ algebraIndices[(KeyValuePattern[{"Expression" -> body_, "Bindings" -> _List}]?(R
 algebraIndices[(KeyValuePattern[{"AlgebraSpace" -> _, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] := Flatten[algebraIndices /@ factors, 1];
 algebraIndices[(KeyValuePattern[{"TraceSpace" -> _, "Trace" -> body_}]?(RecordQ["Trace"]))] := algebraIndices[body];
 algebraIndices[(KeyValuePattern[{"MatrixSpace" -> _, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] := Join[indices, algebraIndices[body]];
-algebraIndices[e_?AtomQ] := {};
+algebraIndices[_?AtomQ] := {};
 algebraIndices[e_Association] := Flatten[algebraIndices /@ Values[e], 1];
 algebraIndices[e_] := Flatten[algebraIndices /@ (ExpressionArguments[e]), 1];
 algebraIndexKey[(KeyValuePattern[{"IndexLabel" -> id_, "IndexSpace" -> space_, "Variance" -> _, "Scope" -> owner_}]?(RecordQ["Index"]))] := {id, space, owner};

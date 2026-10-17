@@ -1,12 +1,12 @@
 (* Outer integration of the scalar integrals of a 05 group, innermost
    variable first. The integrand is integrated by linearity in classes of
-   terms with the same Dirac distributions and master function references.
+   terms with the same Dirac distributions, each class as a whole.
    In a class, a Dirac distribution with an argument linear in one variable
    and a nonzero coefficient is integrated at its root; the variable along
    the orbits of a scaling is integrated next (ScaleIntegration.wl). Master
    functions with an integral or another function in their definition then
-   stay references. Under declared ordered limits such a class is a sum of
-   Euler integrals (MasterEulerForms.wl, EulerIntegrals.wl), their
+   stay references. Under declared ordered limits the whole class is a sum
+   of Euler integrals (MasterEulerForms.wl, EulerIntegrals.wl), its
    truncation stated; without, a class in which they depend on every
    remaining variable stays an integral. Otherwise the other master
    functions are substituted,
@@ -86,10 +86,9 @@ outerIntegrateCell[variables_List,condition_,f_,facts_] := Module[{cells,parts},
   {ScalarIntegral[variables,ConstantArray[{-Infinity,Infinity},Length[variables]],f Boole[condition],<||>],{}}
 ];
 
-(* Terms with the same Dirac distributions and master function references. *)
-outerTermClasses[inner_,variables_List,functions_Association] := Values@GroupBy[If[Head[inner]===Plus,List@@inner,{inner}],
-  {Sort@DeleteDuplicates@Cases[#,DiracDelta[x_]/;!FreeQ[x,Alternatives@@variables],{0,Infinity}],
-    Sort@DeleteDuplicates@Cases[#,g_Symbol[___]/;KeyExistsQ[functions,g],{0,Infinity}]}&,Total];
+(* Terms with the same Dirac distributions: the measure of the integral. *)
+outerTermClasses[inner_,variables_List] := Values@GroupBy[If[Head[inner]===Plus,List@@inner,{inner}],
+  Sort@DeleteDuplicates@Cases[#,DiracDelta[x_]/;!FreeQ[x,Alternatives@@variables],{0,Infinity}]&,Total];
 
 (* f with the master functions free of integrals and of other functions
    substituted; a Piecewise on disjoint chambers is the sum over its pieces. *)
@@ -166,7 +165,7 @@ outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,
   domains=AssociationThread[variables,domains0];
   If[Head[inner]===ConditionalExpression,validity=inner[[2]];inner=inner[[1]]];
   results=outerIntegrateClass[#,variables,domains,validity,properties,facts,functions,identities,limits]&/@
-    outerTermClasses[inner,variables,functions];
+    outerTermClasses[inner,variables];
   {Total[results[[All,1]]],Join@@results[[All,2]],DeleteDuplicates[Join@@results[[All,3]]]}
 ];
 
@@ -189,20 +188,20 @@ outerGammaCanonical[expression_] := Module[{arguments,classes,rules},
 ];
 
 (* The outermost scalar integrals of an expression are independent, and so
-   by linearity are the integrals of their term classes: each is integrated
-   by outerIntegrateScalar with the master functions it refers to, their
-   identities and the declared ordered limits, and their
+   by linearity are the integrals of their term classes (one per measure):
+   each is integrated by outerIntegrateScalar with the master functions it
+   refers to, their identities and the declared ordered limits, and their
    {value, conditions, truncation} are substituted into the expression. *)
 outerScalarIntegrals[expression_] := With[{integrals=DeleteDuplicates@Cases[expression,_ScalarIntegral,{0,Infinity}]},
   Select[integrals,Function[i,NoneTrue[integrals,!SameQ[#,i] && !FreeQ[#,i]&]]]];
 
 (* The integrals of the term classes of an integral over intervals; their
    sum is the integral. *)
-outerScalarClasses[integral:ScalarIntegral[variables_List,domains_List,body_,properties_],functions_Association] :=
+outerScalarClasses[integral:ScalarIntegral[variables_List,domains_List,body_,properties_]] :=
   If[!MatchQ[domains,{{_,_}..}],{integral},
     With[{validity=If[Head[body]===ConditionalExpression,body[[2]],True]},
       ScalarIntegral[variables,domains,If[validity===True,#,ConditionalExpression[#,validity]],properties]&/@
-        outerTermClasses[If[Head[body]===ConditionalExpression,body[[1]],body],variables,functions]]];
+        outerTermClasses[If[Head[body]===ConditionalExpression,body[[1]],body],variables]]];
 
 outerSubstituteIntegrals[expression_,integrals_List,results_List,facts_] := Module[{value},
   value=expression/.Thread[integrals->results[[All,1]]];

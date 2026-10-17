@@ -69,7 +69,7 @@ ibpSourceEvaluationIntegral[
 ] := Lookup[data, "Integral", Missing["NotSpecified"]];
 
 ibpSourceEvaluationData[
-    projection:(KeyValuePattern[{"Projection"->data_Association}]?(RecordQ["IntegralFamilyProjection"])),
+    (KeyValuePattern[{"Projection"->data_Association}]?(RecordQ["IntegralFamilyProjection"])),
     components_List,evaluations_List] := Module[
   {used,evaluationIndex,selected,
    outerRules=data["ExternalKinematics"],masterRules,sourceExpression,domains,functions,identities},

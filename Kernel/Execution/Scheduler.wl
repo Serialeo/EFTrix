@@ -5,7 +5,7 @@
    Cancellation signals only owned links, receives cleanup outcomes for a
    bounded interval, then closes only owned kernels. *)
 ClearAll[
-  executionFailure, executionWorkerCount, executionWorkerValue,
+  executionWorkerCount, executionWorkerValue,
   executionWorkerPacket, executionWorkerPacketValue,
   executionInitializeWorker, executionSendWork, executionCleanupWorkers,
   executionRunBoundedQueue, executionQueueInSession, executionQueueWork,
@@ -13,10 +13,8 @@ ClearAll[
 ];
 $executionQueueRunning=False;
 
-executionFailure[tag_, data_Association : <||>] := Failure[tag, data];
-
 executionWorkerCount[value_] := If[IntegerQ[value] && value >= 1, value,
-  executionFailure["PositiveParallelWorkerCountRequired",
+  Failure["PositiveParallelWorkerCountRequired",
     <|"ParallelWorkers" -> value|>]];
 
 executionWorkerValue[function_Function, item_] := Block[
@@ -24,12 +22,12 @@ executionWorkerValue[function_Function, item_] := Block[
   Catch[
     Module[{result = function[item]},
       If[MemberQ[{$Failed, $Aborted}, result],
-        executionFailure["ParallelWorkFailed", <|"Cause" -> result|>], result]
+        Failure["ParallelWorkFailed", <|"Cause" -> result|>], result]
     ],
-    _, Function[{value, tag}, executionFailure["ParallelWorkThrew",
+    _, Function[{value, tag}, Failure["ParallelWorkThrew",
       <|"Cause" -> value, "Tag" -> tag|>]]
   ],
-  executionFailure["ParallelWorkAborted"]
+  Failure["ParallelWorkAborted",<||>]
 ]];
 
 (* Send/ReceiveIfReady target explicit KernelObjects and do not run the global
@@ -134,7 +132,7 @@ executionCleanupWorkers[owned_List, active_List, seconds_] := Module[
     <|"Stage" -> "CloseOwnedKernels", "Result" -> closed,
       "RemainingOwnedKernels" -> remaining|>]];
   If[issues === {}, <|"CancelledWorkResults" -> cancellations|>,
-    executionFailure["ParallelCleanupIncomplete", <|"Issues" -> issues,
+    Failure["ParallelCleanupIncomplete", <|"Issues" -> issues,
       "CancelledWorkResults" -> cancellations|>]]
 ];
 
@@ -167,7 +165,7 @@ executionRunBoundedQueue[items_List,function_Function,requestedWorkers_Integer,
 executionQueueInSession[items_List,function_Function,requestedWorkers_Integer,
     prepare_Function,accept_Function,limits_Association] :=
   If[TrueQ[Lookup[limits,"UseWorkers",True]] && requestedWorkers>1 && $KernelID===0,
-    If[TrueQ[$executionQueueRunning],executionFailure["NestedControllerParallelQueue"],
+    If[TrueQ[$executionQueueRunning],Failure["NestedControllerParallelQueue",<||>],
       Block[{$executionQueueRunning=True},
         executionQueueWork[items,function,requestedWorkers,prepare,accept,limits]]],
     (* Local callbacks cannot consume another queue's in-flight responses. *)
@@ -186,8 +184,8 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
   useWorkers=TrueQ[Lookup[limits,"UseWorkers",True]] && workers>1 && $KernelID===0;
   If[useWorkers,
     If[!AssociationQ[$executionSession] || TrueQ[$executionSession["Failed"]],
-      Return[executionFailure["ExecutionSessionUnavailable"]]];
-    If[workers>$executionSession["ParallelWorkers"],Return[executionFailure["ExecutionSessionCapacityExceeded"]]];
+      Return[Failure["ExecutionSessionUnavailable",<||>]]];
+    If[workers>$executionSession["ParallelWorkers"],Return[Failure["ExecutionSessionCapacityExceeded",<||>]]];
     owned=Take[$executionSession["Kernels"],workers]];
   stop[cause_] := Throw[cause,executionQueueTag];
   (* Historical index lists are materialized only for an incomplete run.
@@ -199,7 +197,7 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
       "CompletedIndices"->done,"UnsubmittedIndices"->Keys[queue],
       "UnconfirmedIndices"->Keys[unconfirmed],"PeakInFlight"->peak|>];
   poll[k_] := Check[Parallel`Developer`ReceiveIfReady[k,Function[v,{"Returned",v}]],
-    executionFailure["ParallelWorkerReceiveFailed"]];
+    Failure["ParallelWorkerReceiveFailed",<||>]];
   finish[i_,returned_] := Module[{accepted=acceptWork[i,returned]},
     If[FailureQ[accepted],stop[accepted]];
     KeyDropFrom[unconfirmed,i];
@@ -231,30 +229,30 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           AppendTo[$executionActiveWorkers,<|"Kernel"->kernel,"Index"->index|>];
           peak=Max[peak,Length[$executionActiveWorkers]];
           sent=executionSendWork[kernel,packet];
-          If[sent===$Failed,stop[executionFailure["ParallelWorkerSendFailed",<|"Index"->index|>]]];
+          If[sent===$Failed,stop[Failure["ParallelWorkerSendFailed",<|"Index"->index|>]]];
           packet=.;AssociateTo[unconfirmed,index->True]];
         position=None;
         Do[response=poll[$executionActiveWorkers[[j,"Kernel"]]];
           If[response=!=Parallel`Developer`$NotReady,position=j;Break[]],{j,Length[$executionActiveWorkers]}];
         If[position===None,Pause[0.01],
           kernel=$executionActiveWorkers[[position,"Kernel"]];index=$executionActiveWorkers[[position,"Index"]];
-          If[!MatchQ[response,{"Returned",_}],stop[executionFailure["ParallelWorkerReceiveFailed",<|"Index"->index|>]]];
+          If[!MatchQ[response,{"Returned",_}],stop[Failure["ParallelWorkerReceiveFailed",<|"Index"->index|>]]];
           $executionActiveWorkers=Delete[$executionActiveWorkers,position];AppendTo[available,kernel];response=executionWorkerPacketValue[response[[2]]];
           value=response;response=.;If[FailureQ[value],stop[value]];
           finish[index,value];value=.]]];
     <|"EnumeratedCount"->count,"PeakInFlight"->peak|>,executionQueueTag];
   outcome=CheckAbort[run[],
-    executionFailure["ParallelRunAborted"]];
+    Failure["ParallelRunAborted",<||>]];
   If[useWorkers,
     If[!FailureQ[outcome],cleanup=executionReleaseWorkerStage[owned]];
     If[FailureQ[outcome] || FailureQ[cleanup],
       AssociateTo[$executionSession,"Failed"->True];
-      If[FailureQ[cleanup],outcome=executionFailure["WorkerStageCleanupFailed",<|"Result"->outcome,"Cause"->cleanup|>]];
+      If[FailureQ[cleanup],outcome=Failure["WorkerStageCleanupFailed",<|"Result"->outcome,"Cause"->cleanup|>]];
       cleanup=executionCleanupWorkers[$executionSession["Kernels"],$executionActiveWorkers,
         $executionSession["CleanupTimeSeconds"]];
       $executionActiveWorkers={}]];
   With[{result=If[FailureQ[outcome] || FailureQ[cleanup],
-      executionFailure["ParallelExecutionIncomplete",Join[progress[],<|"Cause"->outcome,"Cleanup"->cleanup|>]],outcome]},
+      Failure["ParallelExecutionIncomplete",Join[progress[],<|"Cause"->outcome,"Cleanup"->cleanup|>]],outcome]},
     (* Mutation callbacks can keep the local association symbol reachable.
        Transfer the completed value first, then release its private owner;
        this never clears a result or an input still held by the caller. *)

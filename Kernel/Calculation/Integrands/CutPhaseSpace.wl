@@ -31,7 +31,7 @@ rapidityMaterializedCutParticles[particles_List] := Replace[
 ];
 
 rapidityMaterializeCutPhaseSpaceIntegrand[
-  BareIntegrandIR[integrandID_, data_Association],
+  (KeyValuePattern[{"IntegrandID" -> integrandID_, "BareIntegrand" -> data_Association}]?(RecordQ["BareIntegrand"])),
   context_Association
 ] := Module[
   {
@@ -67,7 +67,7 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
         "RapidityRegulatorPrescription" -> None
       |>
     ];
-    Return[CutPhaseSpaceIntegrandIR[integrandID, materializedData]]
+    Return[<|"IntegrandID" -> integrandID, "CutPhaseSpaceIntegrand" -> materializedData|>]
   ];
 
   prescription = context["Prescription"];
@@ -95,7 +95,7 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
       "RapidityRegulatorPrescription" -> prescription
     |>
   ];
-  CutPhaseSpaceIntegrandIR[integrandID, materializedData]
+  <|"IntegrandID" -> integrandID, "CutPhaseSpaceIntegrand" -> materializedData|>
 ];
 
 (* On-shell sources and aggregation *)
@@ -115,9 +115,9 @@ ClearAll[
   calculationSeparateCutPhaseSpace,
   calculationBuildOnShellPhaseSpaceIR];
 
-(* CutPhaseSpaceIntegrandIR is the input to on-shell reduction. *)
+(* The materialized cut phase-space integrand is the input to on-shell reduction. *)
 calculationPhaseSpaceSourceData[
-  CutPhaseSpaceIntegrandIR[_, data_Association]
+  (KeyValuePattern[{"IntegrandID" -> _, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"]))
 ] := Join[
   data,
   <|
@@ -131,10 +131,10 @@ calculationPhaseSpaceSourceData[
    structure of the integrand; outer and transfer momenta stay covariant and
    no cut momentum is parameterized at this stage. *)
 calculationSeparateCutPhaseSpace[
-  CutPhaseSpaceIntegrandIR[integrandID_, data_Association]
+  (KeyValuePattern[{"IntegrandID" -> integrandID_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"]))
 ] := Module[{sourceData, separated, failure},
   sourceData = calculationPhaseSpaceSourceData[
-    CutPhaseSpaceIntegrandIR[integrandID, data]
+    <|"IntegrandID" -> integrandID, "CutPhaseSpaceIntegrand" -> data|>
   ];
   separated = phaseSpaceOuterMomentumData[sourceData];
   If[FailureQ[separated], Return[separated]];
@@ -159,8 +159,8 @@ calculationPhaseSpaceAggregationContext[data_Association] := <|
 
 (* Accumulation retains one exact fixed context per class of integrands
    sharing it. Members carry only mathematics and their identities.
-   An accumulator is not an OnShellPhaseSpaceIR and cannot enter integration. *)
-calculationPhaseSpaceAggregationMember[OnShellPhaseSpaceIR[id_, data_Association]] :=
+   The accumulator closes into an on-shell phase-space record before integration. *)
+calculationPhaseSpaceAggregationMember[(KeyValuePattern[{"IntegralID" -> id_, "OnShellPhaseSpace" -> data_Association}]?(RecordQ["OnShellPhaseSpace"]))] :=
   <|"ID"->id,"Expression"->data["Expression"],
     "Provenance"->data["Provenance"]|>;
 
@@ -185,7 +185,7 @@ calculationPhaseSpaceCloseAggregate[group_Association] := Module[
     calculationPhaseSpaceAggregateExpression[Lookup[members,"Expression"]]];
   If[FailureQ[expression],Return[expression]];
   data=Join[group["Fixed"],<|"Expression"->expression,"Provenance"->provenance|>];
-  OnShellPhaseSpaceIR[If[!combine,FirstArgument[ids],{"OnShellAggregate",ids}],data]
+  <|"IntegralID" -> If[!combine,FirstArgument[ids],{"OnShellAggregate",ids}], "OnShellPhaseSpace" -> data|>
 ];
 
 calculationPhaseSpaceCommonProvenance[records_List] := Module[
@@ -227,9 +227,7 @@ calculationBuildOnShellPhaseSpaceIR[
 ] := Module[
   {reduction},
   reduction = data["OnShellPhaseSpaceReduction"];
-  OnShellPhaseSpaceIR[
-    integrandID,
-    <|
+  <|"IntegralID" -> integrandID, "OnShellPhaseSpace" -> <|
       "Expression" -> data["Expression"],
       "Measure" -> data["Measure"],
       "CutParticles" -> data["CutParticles"],
@@ -248,6 +246,5 @@ calculationBuildOnShellPhaseSpaceIR[
       "ContributionMetadata" -> data["ContributionMetadata"],
       "Provenance" -> calculationPhaseSpaceProvenance[data],
       "OuterMomenta" -> data["OuterMomenta"]
-    |>
-  ]
+    |>|>
 ];

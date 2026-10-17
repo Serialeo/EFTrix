@@ -164,7 +164,6 @@ calculationCutRuleByID[rules_List, ruleID_] := FirstArgument@Cases[
 calculationCutParticle[
   fields_List,
   rules_List,
-  schemeData_Association,
   (KeyValuePattern[{"Edge" -> edgeID_, "Direction" -> ruleID_}]?(RecordQ["CutEdgeMark"]))
 ] := Module[{rule, ruleData, tFieldData, phaseSpaceFactors, particleField},
   rule = calculationCutRuleByID[rules, ruleID];
@@ -181,7 +180,6 @@ calculationCutParticle[
       "Spin" -> tFieldData["Spin"],
       "SpinRepresentation" -> tFieldData["SpinRepresentation"],
       "QuantumNumbers" -> tFieldData["QuantumNumbers"],
-      "MomentumPlaceholder" -> <|"VectorLabel" -> <|"DummyMomentum" -> {"CutEdge", edgeID}|>, "VectorSpace" -> schemeData["MomentumSpace"]|>,
       "CutIndexSignature" -> ruleData["CutIndexSignature"],
       "StateVariable" -> <|"Particle" -> ruleData["StateVariable"], "StateVariable" -> {"RawCutParticle", edgeID}|>,
       "StateDomain" -> ruleData["StateDomain"],
@@ -196,18 +194,8 @@ calculationCutParticle[
 calculationCutParticles[
   fields_List,
   rules_List,
-  schemeData_Association,
   marks_List
-] := Module[{particles, failure},
-  particles = calculationCutParticle[
-      fields,
-      rules,
-      schemeData,
-      #
-    ] & /@ marks;
-  failure = SelectFirst[particles, FailureQ, None];
-  If[FailureQ[failure], failure, particles]
-];
+] := calculationCutParticle[fields,rules,#]& /@ marks;
 
 calculationCutBuildCandidate[
   (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
@@ -221,10 +209,8 @@ calculationCutBuildCandidate[
   particles = calculationCutParticles[
     fields,
     rules,
-    schemeData,
     marks
   ];
-  If[FailureQ[particles], Return[particles]];
   <|"CutID" -> {forwardGraphID, "RawCut", assignments}, "Selection" -> <|
       "ForwardGraph" -> forwardGraph,
       "CutSchemeID" -> schemeID,
@@ -309,33 +295,27 @@ EnumeratePhysicalCuts[
     attached = With[{subgraphs = cutGraphSourceSubgraphs[forwardGraph, anchors]},
       cutGraphSingleSourceSubgraphQ[forwardGraph, subgraphs, #] & /@ partitions];
     partitions = Pick[partitions, attached, False]];
-  Module[{candidates, failure},
-    candidates = Flatten[
-      calculationCutCandidatesForPartition[
-        problem,
-        forwardGraph,
-        cutScheme,
-        rules,
-        #
-      ] & /@ partitions,
-      1
-    ];
-    failure = SelectFirst[candidates, FailureQ, None];
-    If[FailureQ[failure], failure, candidates]
+  Flatten[
+    calculationCutCandidatesForPartition[
+      problem,
+      forwardGraph,
+      cutScheme,
+      rules,
+      #
+    ] & /@ partitions,
+    1
   ]
 ];
 
 calculationCanonicalCutParticle[
   edgeLabels_List,
   (KeyValuePattern[{"ParticleID" -> _, "State" -> data_Association}]?(RecordQ["CutParticle"]))
-] := Module[{edgeLabel, momentumSpace},
+] := Module[{edgeLabel},
   edgeLabel = cutGraphCanonicalLabel[edgeLabels, data["EdgeID"]];
-  momentumSpace = ObjectPart[data["MomentumPlaceholder"], 2];
   <|"ParticleID" -> {"CutParticle", edgeLabel}, "State" -> Join[
       data,
       <|
         "EdgeID" -> edgeLabel,
-        "MomentumPlaceholder" -> <|"VectorLabel" -> <|"DummyMomentum" -> {"CutEdge", edgeLabel}|>, "VectorSpace" -> momentumSpace|>,
         "StateVariable" -> <|"Particle" -> ObjectPart[data["StateVariable"], 1], "StateVariable" -> {"CutParticle", edgeLabel}|>
       |>
     ]|>

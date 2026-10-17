@@ -334,5 +334,5 @@ physicalMathematicalPresentation[declarations_Association] := Module[
 (* Integral task construction *)
 (* The single physical-to-mathematical boundary, at the end of 02. *)
 ClearAll[integralTaskFromContract];
-integralTaskFromContract[OnShellPhaseSpaceIR[id_,data_Association],problemID_,request_Association] :=
+integralTaskFromContract[(KeyValuePattern[{"IntegralID" -> id_, "OnShellPhaseSpace" -> data_Association}]?(RecordQ["OnShellPhaseSpace"])),problemID_,request_Association] :=
   <|"IntegralID"->{"MathematicalIntegral",Hash[{problemID,id},"SHA256"]},"Integral"->physicalCompileIntegral[data,request]|>;

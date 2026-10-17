@@ -37,7 +37,7 @@ regionModeWeights[definition_Association, basis_Association, mode_] := Module[
 
 (* Per cut: the parent-mode lines in the routing names and the declared
    relative weights. *)
-regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), MomentumRoutingIR[_, routingData_Association]] := Module[
+regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"]))] := Module[
   {specification, definition, basis, relative, indexed, fields, edges, lines},
   specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
   definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
@@ -49,12 +49,12 @@ regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutDat
   indexed = assemblyIndexedCutData[cutData];
   fields = Association[Cases[assemblyForwardData[cutData["ForwardGraph"]]["Edges"],
     (KeyValuePattern[{"EdgeID" -> id_, "Properties" -> data_Association}]?(RecordQ["GraphEdge"])) :>
-      (compileIndexKey[assemblyCanonicalLabel[indexed["AssemblyEdgeLabels"], id]] -> data["Field"])]];
+      (HoldComplete[assemblyCanonicalLabel[indexed["AssemblyEdgeLabels"], id]] -> data["Field"])]];
   (* Lines are named by their edge in the forward graph, as in the reports. *)
-  edges = Association[cutData["ForwardEdgeLabels"] /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (compileIndexKey[label] -> id)];
-  lines = Cases[routingData["EdgeMomentumMap"], EdgeMomentumAssignment[label_, assignment_Association] :>
-    With[{field = fields[compileIndexKey[label]]},
-      <|"Label" -> label, "Edge" -> edges[compileIndexKey[label]], "Field" -> field,
+  edges = Association[cutData["ForwardEdgeLabels"] /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (HoldComplete[label] -> id)];
+  lines = Cases[routingData["EdgeMomentumMap"], (KeyValuePattern[{"EdgeID" -> label_, "MomentumAssignment" -> assignment_Association}]?(RecordQ["EdgeMomentumAssignment"])) :>
+    With[{field = fields[HoldComplete[label]]},
+      <|"Label" -> label, "Edge" -> edges[HoldComplete[label]], "Field" -> field,
         "Mode" -> definition["FieldScalings"][field]["Mode"], "Momentum" -> assignment["Momentum"]|>]];
   <|"Lines" -> Select[lines, KeyExistsQ[relative, #["Mode"]] &], "Relative" -> relative, "Edges" -> edges,
     "TransverseDimension" -> algebraSpaceData[basis["TransverseSpace"]]["Dimension"],
@@ -63,8 +63,8 @@ regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutDat
 
 (* Lines as rows of coefficients over the integrand's integration momenta. *)
 regionLines[context_Association, data_Association, sys_Association] := Module[{rename},
-  rename = Flatten[Table[Cases[context["RoutingBases"][key], MomentumBasisElement[edge_, momentum_] :>
-    (momentum -> FirstCase[data[key], MomentumBasisElement[edge, q_] :> q])],
+  rename = Flatten[Table[Cases[context["RoutingBases"][key], (KeyValuePattern[{"BasisEdge" -> edge_, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :>
+    (momentum -> FirstCase[data[key], (KeyValuePattern[{"BasisEdge" -> edge, "BasisMomentum" -> q_}]?(RecordQ["MomentumBasisElement"])) :> q])],
     {key, Keys[context["RoutingBases"]]}]];
   Map[Function[line, With[{linear = lcLinear[sys, line["Momentum"] /. rename]},
     If[linear === $Failed || linear === <||> || ! AllTrue[Keys[linear], IntegerQ], Nothing,
@@ -141,7 +141,7 @@ regionChainTerm[records_List, chain_List, context_Association, decide_] := Modul
 
 (* The integrands that remain from one materialized integrand, and the
    records of every decision. *)
-regionIntegrandTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Association], cutContext_Association] := Module[
+regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
    regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
    leadingRecords = <||>, decisions = <||>, lead, decide},
@@ -150,7 +150,7 @@ regionIntegrandTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Association]
   sys = lcSystem[data["LightConeBasis"], momenta, dT];
   context = Join[cutContext, <|"Momenta" -> momenta, "Normalization" -> sys["N"],
     "Loops" -> Cases[Join @@ Lookup[data, {"TLoopMomentumBasis", "AntiTLoopMomentumBasis"}],
-      MomentumBasisElement[_, momentum_] :> sys["Index"][momentum]]|>];
+      (KeyValuePattern[{"BasisEdge" -> _, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :> sys["Index"][momentum]]|>];
   factors = lcTerms[sys, data["Expression"]];
   originals = lcRecords[sys, #] & /@ factors;
   (* A term is scaleless under a scaling of all its momenta, or through a
@@ -159,7 +159,7 @@ regionIntegrandTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Association]
     If[scaling =!= None, scaling, lcScalelessSubintegral[term, context["Loops"], sys["N"]]]]] /@ originals;
   (* A scaling is reported on the lines that carry the integration momenta. *)
   edges = Association[Cases[Join @@ Lookup[data, {"CutMomentumBasis", "TLoopMomentumBasis", "AntiTLoopMomentumBasis"}],
-    MomentumBasisElement[label_, momentum_] :> (momentum -> cutContext["Edges"][compileIndexKey[label]])]];
+    (KeyValuePattern[{"BasisEdge" -> label_, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :> (momentum -> cutContext["Edges"][HoldComplete[label]])]];
   Do[AppendTo[records, Which[
       ObjectPart[scalings, i] === None, <|"Chain" -> {}, "Outcome" -> "Retained"|>,
       KeyExistsQ[ObjectPart[scalings, i], "Momenta"], <|"Chain" -> {}, "Outcome" -> "Scaleless",
@@ -201,10 +201,9 @@ regionIntegrandTerms[integrand : CutPhaseSpaceIntegrandIR[id_, data_Association]
   kept = Pick[factors, scalings, None];
   Which[
     Length[kept] === Length[factors], AppendTo[integrands, integrand],
-    kept =!= {}, AppendTo[integrands, CutPhaseSpaceIntegrandIR[id, Append[data,
-      "Expression" -> canonicalizeIR[Inactive[Total][(Inactive[Apply][Times,#]& /@ kept)]]]]]];
-  KeyValueMap[Function[{chain, terms}, AppendTo[integrands, CutPhaseSpaceIntegrandIR[{id, "ZeroBin", chain},
-    Join[data, <|"Expression" -> canonicalizeIR[Inactive[Total][terms]],
-      "ContributionMetadata" -> Append[data["ContributionMetadata"], "ZeroBin" -> chain]|>]]]], survivors];
+    kept =!= {}, AppendTo[integrands, <|"IntegrandID" -> id, "CutPhaseSpaceIntegrand" -> Append[data,
+      "Expression" -> canonicalizeIR[Inactive[Total][(Inactive[Apply][Times,#]& /@ kept)]]]|>]];
+  KeyValueMap[Function[{chain, terms}, AppendTo[integrands, <|"IntegrandID" -> {id, "ZeroBin", chain}, "CutPhaseSpaceIntegrand" -> Join[data, <|"Expression" -> canonicalizeIR[Inactive[Total][terms]],
+      "ContributionMetadata" -> Append[data["ContributionMetadata"], "ZeroBin" -> chain]|>]|>]], survivors];
   <|"Integrands" -> integrands, "Records" -> records|>
 ];

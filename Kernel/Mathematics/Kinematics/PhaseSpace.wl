@@ -118,7 +118,7 @@ phaseSpaceLightConeBasisData[basis_] := Failure[
 
 phaseSpaceCutBasisMomenta[data_Association] := DeleteDuplicates@Cases[
   data["CutMomentumBasis"],
-  MomentumBasisElement[_, momentum_] :> momentum,
+  (KeyValuePattern[{"BasisEdge" -> _, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :> momentum,
   Infinity
 ];
 
@@ -151,7 +151,7 @@ phaseSpaceAlgebraSpaceDimension[space_?(RecordQ["AlgebraSpace"])] :=
 phaseSpaceAlgebraSpaceDimension[_] := Missing["NotSpecified"];
 
 phaseSpaceUnparameterizedData[data_Association] := Module[
-  {domain, constraints, support, status, basis, positiveDirections},
+  {domain, constraints, support, basis, positiveDirections},
   domain = phaseSpaceDomainExpression[data["Expression"], data];
   constraints = DeleteDuplicates@Cases[domain,
     constraint_?(RecordQ["CutStateConstraintDelta"]) :> constraint, {0, Infinity}];
@@ -159,8 +159,6 @@ phaseSpaceUnparameterizedData[data_Association] := Module[
     cutStateConstraintDeltaExpression /@ constraints,
     Cases[domain, (_?(RecordQ["Theta"])), {0, Infinity}]
   ];
-  status = If[data["CutMomentumBasis"] === {} && constraints === {},
-    "NotRequired", "Unreduced"];
   basis = data["LightConeBasis"];
   positiveDirections = If[
     AssociationQ[basis],
@@ -168,7 +166,6 @@ phaseSpaceUnparameterizedData[data_Association] := Module[
     {}
   ];
   Join[data, <|"OnShellPhaseSpaceReduction" -> <|
-    "Status" -> status,
     "ResidualConstraints" -> constraints,
     "SupportFactors" -> support,
     "PositiveEnergyProjectionDirections" -> positiveDirections
@@ -360,7 +357,7 @@ phaseSpaceInsertOuterMomenta[data_Association, expression_, combinations_List] :
   integrationMomenta = data["IntegrationMomenta"] /.
     ((#["Eliminated"] -> #["Momentum"]) & /@ transfers);
   basis = DeleteCases[data["CutMomentumBasis"],
-    MomentumBasisElement[_, momentum_] /; MemberQ[Lookup[transfers, "Eliminated", {}], momentum]];
+    (KeyValuePattern[{"BasisEdge" -> _, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) /; MemberQ[Lookup[transfers, "Eliminated", {}], momentum]];
   keys = {"Measure", "MeasurementExpression", "RapidityFactors", "SourceMomentumMap"};
   Join[data,
     AssociationThread[keys, substituted /@ Lookup[data, keys]],

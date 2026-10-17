@@ -1,12 +1,10 @@
 (* Human-readable, standalone reports. Only physical labels, numbers and
    topology are projected; no InputForm, internal IDs, jobs or IR are printed. *)
-ClearAll[graphReportLabel,graphReportEscape,graphReportCell,graphReportTable,
+ClearAll[graphReportEscape,graphReportCell,graphReportTable,
   graphReportEndpoint,graphReportSection,graphGenerationReportHTML,
   WriteGraphGenerationReport];
 
-graphReportLabel[x_String] := x;
-graphReportLabel[x_Integer] := ToString[x];
-graphReportEscape[x_] := StringReplace[graphReportLabel[x],
+graphReportEscape[x_] := StringReplace[ToString[x],
   {"&"->"&amp;","<"->"&lt;",">"->"&gt;","\""->"&quot;","'"->"&#39;"}];
 graphReportCell[x_] := "<td>"<>graphReportEscape[x]<>"</td>";
 graphReportTable[headers_List,rows_List] := "<table><thead><tr>"<>
