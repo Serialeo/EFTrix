@@ -4,3 +4,6 @@ Examples/*/Stages/
 .DS_Store
 .pi
 .mcp/
+.claude/
+.agents/
+.codex/
