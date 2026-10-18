@@ -322,7 +322,7 @@ eulerRename[t_Association,x_List,y_List] := With[{r=Thread[x->y]},
   <|t,"Variables"->y,"Numerator"->(t["Numerator"]/.r),"Low"->AssociationThread[y,Lookup[t["Low"],x]],
     "High"->AssociationThread[y,Lookup[t["High"],x]],"Units"->(t["Units"]/.r)|>];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerEndpointJet,eulerExpand,eulerExpandSubtraction,eulerExpandTerms,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerEndpointJet,eulerExpand,eulerExpandSubtraction,eulerExpandTerms,eulerUnsubtracted,
   eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerProductSeries,eulerLambdaSeries,eulerCoefficient0,eulerBetaValue,eulerLeafOrder,eulerLeaves,eulerZeroTreeQ,eulerClasses,eulerLimitPoint,eulerTruncation,
   eulerClassGroups,eulerClass,eulerIntegrate];
 
@@ -461,31 +461,42 @@ eulerEndpointJet[e_,v_,at_,n_Integer] := Catch[Module[{memo=<||>,jet,multiply,ze
    goes on as a new term, and v stays a leaf variable of the subtracted
    integrand. The coefficient comes from the truncated power series, or,
    when a base vanishes at the end, from the derivative at the end
-   (eulerEndpointValue). A zero integrand has no pieces. *)
+   (eulerEndpointValue). A zero integrand has no pieces.
+   A subtracted term is a pure monomial v^(-1 + regulators) in a leaf
+   variable v times a function free of v, whose finite part at v = 0 (the
+   coefficient of t^0 with Log t -> 0, as the polylogarithmic integration
+   takes it) vanishes at every order of the regulators. A leaf integrated
+   by polylogarithms is therefore the end monomials M times g without its
+   subtractions, whose letters are those of g; a separable leaf keeps them,
+   since its exact Gamma value continues the pole of the subtracted
+   term. *)
 eulerExpand[g_,x_List,leaf_List,low_Association,high_Association,val0_] :=
- eulerExpandTerms[g,x,leaf,low,high,val0,eulerEndpointPolynomials[],None];
+ eulerExpandTerms[g,x,leaf,low,high,val0,eulerEndpointPolynomials[],eulerUnsubtracted[g]];
 (* The same leaves; the leaf in all variables of x is
    {1, M g - T, x, T}, M the end monomials, T its subtracted Taylor terms
    (the full leaf is linear in g). *)
 eulerExpandSubtraction[g_,x_List,low_Association,high_Association,val0_] :=
  eulerExpandTerms[g,x,{},low,high,val0,eulerEndpointPolynomials[],0];
-eulerExpandTerms[0,_,_,_,_,_,_,None] := {};
-eulerExpandTerms[g_,{},leaf_List,_Association,_Association,_,_,sub_] := {If[sub===None,{1,g,leaf},{1,g,leaf,sub}]};
+eulerExpandTerms[0,_,_,_,_,_,_,_eulerUnsubtracted] := {};
+eulerExpandTerms[g_,{},leaf_List,_Association,_Association,_,_,eulerUnsubtracted[u_]] :=
+  {If[leaf==={} || eulerBetaValue[g,leaf]=!=None,{1,g,leaf},{1,u,leaf}]};
+eulerExpandTerms[g_,{},leaf_List,_Association,_Association,_,_,sub_] := {{1,g,leaf,sub}};
 eulerExpandTerms[g_,x_List,leaf_List,low_Association,high_Association,val0_,polynomial_,sub_] := Module[
   {v=First[x],rest=Rest[x],a=Expand[low[First[x]]],b=Expand[high[First[x]]],k0,k1,taylor,c,d,remainder,out={},t},
   k0=If[!NumericQ[a] && IntegerQ[val0[a]] && val0[a]<=-1,-1-val0[a],None];
   k1=If[!NumericQ[b] && IntegerQ[val0[b]] && val0[b]<=-1,-1-val0[b],None];
-  remainder=v^a (1-v)^b g;t=If[sub===None,None,v^a (1-v)^b sub];
+  remainder=v^a (1-v)^b g;
+  t=If[Head[sub]===eulerUnsubtracted,eulerUnsubtracted[v^a (1-v)^b First[sub]],v^a (1-v)^b sub];
   If[k0===None && k1===None,Return[eulerExpandTerms[remainder,rest,Append[leaf,v],low,high,val0,polynomial,t]]];
   (* derivatives give exponents in other forms; the integrand has them expanded *)
   taylor[h_,at_,k_] := With[{jet=eulerEndpointJet[h,v,at,k]},If[jet=!=None,eulerPowers[jet[[k+1]]],
     eulerEndpointValue[If[k===0,h,eulerPowers[(1-2 at)^k D[h,{v,k}]/k!]],v,at,val0,polynomial]]];
   If[k0=!=None,
-    c=taylor[(1-v)^b g,0,k0];remainder=remainder-v^(a+k0) c;If[t=!=None,t=t+v^(a+k0) c];
-    out=Join[out,{#[[1]]/(a+k0+1),#[[2]],#[[3]]}&/@eulerExpandTerms[c,rest,leaf,low,high,val0,polynomial,None]]];
+    c=taylor[(1-v)^b g,0,k0];remainder=remainder-v^(a+k0) c;If[Head[t]=!=eulerUnsubtracted,t=t+v^(a+k0) c];
+    out=Join[out,{#[[1]]/(a+k0+1),#[[2]],#[[3]]}&/@eulerExpandTerms[c,rest,leaf,low,high,val0,polynomial,eulerUnsubtracted[c]]]];
   If[k1=!=None,
-    d=taylor[v^a g,1,k1];remainder=remainder-(1-v)^(b+k1) d;If[t=!=None,t=t+(1-v)^(b+k1) d];
-    out=Join[out,{#[[1]]/(b+k1+1),#[[2]],#[[3]]}&/@eulerExpandTerms[d,rest,leaf,low,high,val0,polynomial,None]]];
+    d=taylor[v^a g,1,k1];remainder=remainder-(1-v)^(b+k1) d;If[Head[t]=!=eulerUnsubtracted,t=t+(1-v)^(b+k1) d];
+    out=Join[out,{#[[1]]/(b+k1+1),#[[2]],#[[3]]}&/@eulerExpandTerms[d,rest,leaf,low,high,val0,polynomial,eulerUnsubtracted[d]]]];
   Join[out,eulerExpandTerms[remainder,rest,Append[leaf,v],low,high,val0,polynomial,t]]
 ];
 
