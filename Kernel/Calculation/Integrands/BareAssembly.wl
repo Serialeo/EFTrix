@@ -81,29 +81,29 @@ assemblyIndexedCutData[cutData_Association] := Module[
   vertices = cutData["ForwardVertexLabels"];
   edges = assemblyForwardData[cutData["ForwardGraph"]]["Edges"];
   vertexLabels = Association[vertices /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :>
-    (HoldComplete[id] -> label)];
+    (calculationIndexKey[id] -> label)];
   edgeLabels = Association[cutData["ForwardEdgeLabels"] /.
-    (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (HoldComplete[id] -> label)];
+    (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (calculationIndexKey[id] -> label)];
   incidents = GroupBy[Flatten[Table[{edge, endpoint}, {edge, edges},
       {endpoint, {"Source", "Target"}}], 1],
-    HoldComplete[ObjectPart[#, 1, 2][ObjectPart[#, 2]]] &];
+    calculationIndexKey[ObjectPart[#, 1, 2][ObjectPart[#, 2]]] &];
   Join[cutData, <|
     "AssemblyVertexLabels" -> vertexLabels,
     "AssemblyEdgeLabels" -> edgeLabels,
-    "AssemblyEdges" -> Association[(HoldComplete[edgeLabels[HoldComplete[ObjectPart[#, 1]]]] -> #) & /@ edges],
+    "AssemblyEdges" -> Association[(calculationIndexKey[edgeLabels[calculationIndexKey[ObjectPart[#, 1]]]] -> #) & /@ edges],
     "AssemblyIncidents" -> incidents,
     "AssemblyBranches" -> Association@KeyValueMap[
       #1 -> If[MemberQ[cutData["TVertexLabels"], #2], "T", "AntiT"] &, vertexLabels]
   |>]
 ];
 
-assemblyCanonicalLabel[labels_Association, rawID_] := labels[HoldComplete[rawID]];
+assemblyCanonicalLabel[labels_Association, rawID_] := labels[calculationIndexKey[rawID]];
 
 assemblyRawEdge[cutData_Association, edgeLabel_] :=
-  cutData["AssemblyEdges"][HoldComplete[edgeLabel]];
+  cutData["AssemblyEdges"][calculationIndexKey[edgeLabel]];
 
 assemblyVertexBranch[cutData_Association, rawVertexID_] :=
-  cutData["AssemblyBranches"][HoldComplete[rawVertexID]];
+  cutData["AssemblyBranches"][calculationIndexKey[rawVertexID]];
 
 assemblyIndicesFromSignature[
   signature_List,
@@ -127,7 +127,7 @@ assemblyEndpointIndices[
   endpoint_,
   edgeData_Association
 ] := assemblyIndicesFromSignature[
-  fields[HoldComplete[assemblyEndpointField[edgeData, endpoint]]]["IndexSignature"],
+  fields[calculationIndexKey[assemblyEndpointField[edgeData, endpoint]]]["IndexSignature"],
   {"GraphEdgeEndpoint", edgeLabel, endpoint}
 ];
 
@@ -137,7 +137,7 @@ assemblyNegativeMomentum[momentum_] := Inactive[Apply][Times, {
 }];
 
 assemblyIncidentEdgeEndpoints[cutData_Association, rawVertexID_] :=
-  Lookup[cutData["AssemblyIncidents"], HoldComplete[rawVertexID], {}];
+  Lookup[cutData["AssemblyIncidents"], calculationIndexKey[rawVertexID], {}];
 
 assemblyGraphRay[
   cutData_Association,
@@ -151,7 +151,7 @@ assemblyGraphRay[
   ];
   rawVertexID = edgeData[endpoint];
   field = assemblyEndpointField[edgeData, endpoint];
-  momentum = cutData["AssemblyMomenta"][HoldComplete[edgeLabel]];
+  momentum = cutData["AssemblyMomenta"][calculationIndexKey[edgeLabel]];
   branch = assemblyVertexBranch[cutData, rawVertexID];
   momentum = If[
     MemberQ[cutData["CutEdgeLabels"], edgeLabel],
@@ -202,8 +202,8 @@ assemblySlotIndices[slot_Association] := If[KeyExistsQ[slot,"Indices"],slot["Ind
 
 assemblySlotsByRays[slots_List, rays_List] := Module[
   {byField, positions = <||>},
-  byField = GroupBy[slots, HoldComplete[assemblySlotField[#]] &];
-  Map[Function[ray, With[{key = HoldComplete[ray["Field"]]},
+  byField = GroupBy[slots, calculationIndexKey[assemblySlotField[#]] &];
+  Map[Function[ray, With[{key = calculationIndexKey[ray["Field"]]},
     AssociateTo[positions, key -> (Lookup[positions, key, 0] + 1)];
     ObjectPart[byField[key], positions[key]]
   ]], rays]
@@ -313,8 +313,8 @@ assemblyInsertKernel[
   scopedKernel = ObjectPart[scoped, 1, 1];
   scopedSlots = ObjectPart[scoped, 1, 2];
   scopedBindings = ObjectPart[scoped, 2];
-  slotIndex = Association[(HoldComplete[assemblySlotID[#]] -> #) & /@ scopedSlots];
-  slots = slotIndex[HoldComplete[assemblySlotID[#]]] & /@ assignedSlots;
+  slotIndex = Association[(calculationIndexKey[assemblySlotID[#]] -> #) & /@ scopedSlots];
+  slots = slotIndex[calculationIndexKey[assemblySlotID[#]]] & /@ assignedSlots;
   <|"Expression" -> (scopedKernel /. assemblyMomentumRules[slots, rays]), "Bindings" -> Join[
       scopedBindings,
       assemblyIndexBindings[slots, rays]
@@ -866,7 +866,7 @@ assemblyCutContribution[
   edgeLabel = particleData["EdgeID"];
   rawEdge = assemblyRawEdge[cutData, edgeLabel];
   edgeData = ObjectPart[rawEdge, 2];
-  momentum = cutData["AssemblyMomenta"][HoldComplete[edgeLabel]];
+  momentum = cutData["AssemblyMomenta"][calculationIndexKey[edgeLabel]];
   state = particleData["StateVariable"];
   indices = assemblyCutIndexData[
     particleID,
@@ -995,12 +995,12 @@ assemblyStatisticsContext[problemData_Association, cutData_Association] := Modul
          FirstArgument@FirstPosition[convention["ExternalSourceOrder"], data["ContourBranch"]],
          Length[convention["ExternalSourceOrder"]] + 1],
        graphIRStableKey[assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], ObjectPart[vertex, 1]]]}]]];
-  fieldData = Association[(HoldComplete[ObjectPart[#, 1]] -> ObjectPart[#, 2, "Statistics", "GrassmannParity"]) & /@
+  fieldData = Association[(calculationIndexKey[ObjectPart[#, 1]] -> ObjectPart[#, 2, "Statistics", "GrassmannParity"]) & /@
     ObjectPart[problemData["RuleDatabase"], 2, "Fields"]];
   oddEdges = Select[assemblyForwardData[cutData["ForwardGraph"]]["Edges"], assemblyGrassmannOddEdgeQ];
   (* Only Grassmann edges carry a Wick endpoint order. *)
   cutOrders = Association[Map[Function[particle,
-    HoldComplete[ObjectPart[particle, 2, "EdgeID"]] -> ObjectPart[particle, 2, "WickContractionOrder"]],
+    calculationIndexKey[ObjectPart[particle, 2, "EdgeID"]] -> ObjectPart[particle, 2, "WickContractionOrder"]],
     Select[cutData["CutParticles"],
       KeyExistsQ[ObjectPart[#, 2], "WickContractionOrder"] &]]];
   <|"PairingCrossingFactor" -> convention["PairingCrossingFactor"],
@@ -1015,22 +1015,22 @@ assemblyStatisticsContext[problemData_Association, cutData_Association] := Modul
 
 assemblyStatisticsSign[context_Association, realization_Association] := Module[
   {selected, occurrences, pairs, contractionOrders},
-  selected = Association[(HoldComplete[{#["Kind"], #["ComponentLabel"]}] -> #) & /@
+  selected = Association[(calculationIndexKey[{#["Kind"], #["ComponentLabel"]}] -> #) & /@
     realization["SelectedSlotData"]];
   occurrences = Flatten[Map[Function[vertex, Module[{choice, rays, odd},
-    choice = selected[HoldComplete[{
+    choice = selected[calculationIndexKey[{
       If[vertex["Kind"] === "Source", "SourceVertex", "BulkVertex"], vertex["Label"]}]];
     rays = choice["StatisticsRays"];
-    odd = Select[Range[Length[rays]], context["FieldParities"][HoldComplete[ObjectPart[rays, #, "Field"]]] === 1 &];
+    odd = Select[Range[Length[rays]], context["FieldParities"][calculationIndexKey[ObjectPart[rays, #, "Field"]]] === 1 &];
     Map[Function[slot, <|"Branch" -> vertex["Branch"],
       "EdgeLabel" -> ObjectPart[rays, slot, "EdgeLabel"], "Endpoint" -> ObjectPart[rays, slot, "Endpoint"]|>], odd]
   ]], context["Vertices"]], 1];
-  pairs = GroupBy[occurrences, HoldComplete[#["EdgeLabel"]] &];
-  contractionOrders = Map[Function[label, Module[{key = HoldComplete[label], pair, choice, endpoints},
+  pairs = GroupBy[occurrences, calculationIndexKey[#["EdgeLabel"]] &];
+  contractionOrders = Map[Function[label, Module[{key = calculationIndexKey[label], pair, choice, endpoints},
     If[KeyExistsQ[context["CutOrders"], key],
       pair = Association[(#["Branch"] -> #["Endpoint"]) & /@ pairs[key]];
       endpoints = Lookup[pair, context["CutOrders"][key]],
-      choice = selected[HoldComplete[{"VirtualEdge", label}]];
+      choice = selected[calculationIndexKey[{"VirtualEdge", label}]];
       endpoints = Lookup[ObjectPart[choice["StatisticsRays"], choice["WickContractionOrder"]], "Endpoint"]];
     <|"EdgeLabel" -> label, "OrderedEndpoints" -> endpoints|>
   ]], context["OddEdgeLabels"]];
@@ -1206,11 +1206,11 @@ PrepareBareIntegrandAssembly[
 ] := Module[
   {shared, indexedCut, backend = OptionValue["CliffordBackend"]},
   indexedCut = <|"CutID" -> ObjectPart[cutGraph, 1], "Selection" -> Join[assemblyIndexedCutData[ObjectPart[cutGraph, 2]], <|
-    "AssemblyFields" -> Association[(HoldComplete[ObjectPart[#, 1]] -> ObjectPart[#, 2]) & /@
+    "AssemblyFields" -> Association[(calculationIndexKey[ObjectPart[#, 1]] -> ObjectPart[#, 2]) & /@
       ObjectPart[problem, 2, "RuleDatabase", 2, "Fields"]],
     "AssemblyMomenta" -> Association[ObjectPart[routing, 2, "EdgeMomentumMap"] /.
       (KeyValuePattern[{"EdgeID" -> label_, "MomentumAssignment" -> assignment_Association}]?(RecordQ["EdgeMomentumAssignment"])) :>
-        (HoldComplete[label] -> assignment["Momentum"])]|>]|>;
+        (calculationIndexKey[label] -> assignment["Momentum"])]|>]|>;
   shared = assemblySharedBareIntegrandData[
     problem,
     indexedCut,

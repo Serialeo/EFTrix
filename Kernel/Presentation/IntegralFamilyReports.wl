@@ -85,7 +85,7 @@ familyReportHTML[result_?(RecordQ["FamilyStage"]),inputReport_:None,overviewRepo
     {"Prepared entries",ToString[Length[entries]]}}]];
   completed={};unresolved={};
   Do[
-    numbers=familyReportNumbers[data,{index}];
+    numbers=familyReportNumbers[data,index];
     item=data["Outcomes"][index];
     label=If[item[[2,"Kind"]]==="Value",completed=Join[completed,numbers];"Analytic value obtained in 03",
       unresolved=Join[unresolved,numbers];"Unresolved after 03"];

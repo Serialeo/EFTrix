@@ -16,13 +16,17 @@
      zeta(s1,..,sk) = Sum[1/(n1^s1 .. nk^sk), n1 > .. > nk > 0],
    G(0^(s1-1) 1 .. 0^(sk-1) 1; 1) = (-1)^k zeta(s1,..,sk),
    reduced to products of single zeta values by the finite double shuffle
-   and Hoffman relations, which give them all up to weight 7. *)
-ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplValue1,
-  mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,mplFactoredNumeratorQ,
-  mplLinearApart,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrate01,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
-  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplConjugateCoefficients,$mplIntegrals,
+   and Hoffman relations, which give them all up to weight 7. Components
+   carrying mplGlue[..] are pieces glued along their first variable z,
+   integrated piecewise at their breakpoints (mplGlueStep). *)
+ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
+  mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
+  mplLinearApart,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplGlueStep,mplWordAt,mplGlue,mplQuadraticCovers,mplIntegrate01,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplConjugateCoefficients,$mplIntegrals,$mplCoordinatePowers,$mplFinalIntegration,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
+$mplCoordinatePowers=<||>;
+$mplFinalIntegration=False;
 
 mplG[{},_] := 1;
 
@@ -115,14 +119,18 @@ mplSeries1[w_List,n_Integer] := mplSeries1[w,n] = Module[{inner,terms,a=First[w]
       c Total[Table[integral[i+m,j]/(1-a)^(m+1),{m,0,n-i}]]]]],terms]]
 ];
 
-(* Finite part at x -> 1. Translate each rational coefficient to the
-   endpoint before combining it: a sum in powers of 1 - x need not become
-   a large polynomial in x that then has to be shifted again. *)
-mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
+(* 上端有限部分按原积分坐标取值。平方覆盖 x = t^p 后，原截断
+   1 - x = u 对应 1 - t = 1 - (1 - u)^(1/p)；先代入完整的端点展开，
+   再取 u^0 Log[u]^0，保留对数与极点共同产生的常数。 *)
+mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups,power=Lookup[$mplCoordinatePowers,x,1]},
   groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Total[#]/.mplG[_,x]->1&];
-  Total@KeyValueMap[Function[{words,r},Module[{order,local=Together[r/.x->1-mplS]},
+  Total@KeyValueMap[Function[{words,r},Module[{order,local=Together[r/.x->1-mplS],endpoint,u,cutoff},
     order=Max[0,-Replace[Series[local,{mplS,0,0}],{s_SeriesData:>s[[4]],_->0}]];
-    SeriesCoefficient[Series[local * (If[words==={},1,mplSeries1[First[words],order]]/.mplM->0),{mplS,0,0}],0]]],
+    endpoint=local If[words==={},1,mplSeries1[First[words],order]];
+    If[power===1,
+      SeriesCoefficient[Series[endpoint/.mplM->0,{mplS,0,0}],0],
+      cutoff=1-(1-u)^(1/power);
+      SeriesCoefficient[Series[endpoint/.{mplS->cutoff,mplM->Log[cutoff]},{u,0,0}],0]/.Log[u]->0]]],
     groups]
 ];
 
@@ -188,34 +196,18 @@ mplApartReadyQ[r_,x_] := AllTrue[If[Head[r]===Plus,List@@r,{r}],Function[q,
  PolynomialQ[q,x]||With[{fs=Select[If[Head[q]===Times,List@@q,{q}],!FreeQ[#,x]&]},
  MatchQ[fs,{Power[b_,k_Integer?Negative]/;PolynomialQ[b,x]&&Exponent[b,x]===1}]]]];
 
-(* Expanded numerators use native polynomial division. Factored numerators
-   and rational sums use their local jets at each linear pole, combining
-   equal principal parts before normalizing their coefficients. Reverse
-   polynomials provide the polynomial part at infinity. Keep polynomial
-   pole factors instead of introducing parameter denominators into them.
-   An already decomposed polynomial or linear-pole sum needs no reduction.
-   None is the boundary of the rational, linear-pole form. *)
-mplFactoredNumeratorQ[r_,x_] := !FreeQ[Numerator[r],Power[b_Plus,k_Integer?Positive]/;!FreeQ[b,x]] || !FreeQ[Numerator[r],Times[___,b_Plus,___]/;!FreeQ[b,x]];
-mplLinearApart[r_,x_Symbol] := Module[{local},
+(* 线性极点统一用局部 Taylor 系数分解；输入含嵌套分式时先通分，
+   仍复用同一路径。已展开的多变量分子也可能使通用 Apart 很慢，
+   因此分解算法不再由分子的展开形式决定。已分解的项直接返回。 *)
+mplLinearApart[r_,x_Symbol] := Module[{local,rat},
  If[mplApartReadyQ[r,x],Return[r]];
- If[Head[r]===Plus||mplFactoredNumeratorQ[r,x],local=mplLinearParts[r,x];
- If[AssociationQ[local],Return[mplPolynomialPoleValue[AssociationThread[Keys[local],
-   mplRationalNormalize[MapThread[Times,{mplPoleScale/@Keys[local],Values[local]}]]],x]]]];
- Module[{rat=Together[r],n,d,poles},
-  n=Numerator[rat];d=Denominator[rat];
-  If[!PolynomialQ[n,x] || !PolynomialQ[d,x],Return[None]];
-  If[FreeQ[d,x],Return[rat]];
-  poles=Select[FactorList[d,Extension->All],!FreeQ[First[#],x]&];
-  If[!AllTrue[poles,Exponent[#[[1]],x]===1&],Return[None]];
-  (* Apart works over the rational coefficient field. Algebraic poles
-     need the same linear factors in the decomposition, so use their
-     local jets rather than retaining an irreducible rational block. *)
-  If[!FreeQ[poles,q_/;NumericQ[q]&&!MatchQ[q,_Integer|_Rational]],
-    local=mplLinearParts[rat,x];
-    Return[If[AssociationQ[local],mplPolynomialPoleValue[AssociationThread[Keys[local],
-      mplRationalNormalize[MapThread[Times,{mplPoleScale/@Keys[local],Values[local]}]]],x],None]]];
-  Apart[rat,x]
-]
+ local=mplLinearParts[r,x];
+ If[local===None,
+   rat=Together[r];
+   If[rat=!=r,local=mplLinearParts[rat,x]]];
+ If[!AssociationQ[local],Return[None]];
+ mplPolynomialPoleValue[AssociationThread[Keys[local],
+   mplRationalNormalize[MapThread[Times,{mplPoleScale/@Keys[local],Values[local]}]]],x]
 ];
 
 (* The primitive from 0 of a combination of rational functions of x, whose
@@ -261,20 +253,85 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log|_mplComponent},
 mplBasisExpression[parts_Association] := Total[KeyValueMap[#1 Total[#2]&,
   GroupBy[Normal[Select[parts,#=!=0&]],Last->First]]];
 
-(* Independent linear components follow the same integration order.
-   Component labels are part of the basis, so rational blocks and scalar
-   normalizations are shared without combining different components into
-   a common numerator. The labels are independent of every integration
-   variable and never enter a shape integral. Extract all original slots,
-   including components which vanish, before returning ordinary values. *)
-mplIntegrate[components_List,vars_List] := Catch[Module[{value},
-  value=Total[MapIndexed[mplComponent[First[#2]] #1&,components]];
-  Do[value=mplIntegrate01[value,vars[[i]]];
-    If[value===$Failed,Throw[None,mplIntegrate]];
-    If[i<Length[vars],value=mplFibrate[value,vars[[i+1]]];
-      If[value===None,Throw[None,mplIntegrate]]],{i,Length[vars]}];
-  Table[Coefficient[value,mplComponent[i]],{i,Length[components]}]
-],mplIntegrate];
+(* 独立分量共享同一次积分；分量标记不参与积分核。下一变量出现二次
+   字母时，从判别式的奇次因子生成剩余坐标的平方覆盖。候选只取当前
+   未覆盖的坐标，因此分支搜索有限；所有分量、字母与测度一起变换。 *)
+mplIntegrate[components_List,vars_List] := Block[
+  {$mplCoordinatePowers=AssociationThread[vars,ConstantArray[1,Length[vars]]]},
+  With[{value=mplIntegrateStep[Total[MapIndexed[mplComponent[First[#2]] #1&,components]],vars,False]},
+    If[value===None,None,Table[Coefficient[value,mplComponent[i]],{i,Length[components]}]]]
+];
+mplIntegrateStep[e_,{},_] := e;
+mplIntegrateStep[e_,vars_List,fibrate_] := Module[{x=First[vars],prepared,value,result,candidates,rules},
+  If[!FreeQ[e,_mplGlue],Return[mplGlueStep[e,vars,fibrate]]];
+  prepared=If[TrueQ[fibrate],mplFibrate[e,x],e];
+  If[prepared=!=None,
+    value=Block[{$mplFinalIntegration=Length[vars]===1},mplIntegrate01[prepared,x]];
+    If[value=!=$Failed,result=mplIntegrateStep[value,Rest[vars],True];If[result=!=None,Return[result]]]];
+  candidates=mplQuadraticCovers[If[prepared===None,e,prepared],x,vars];result=None;
+  Do[rules=Thread[cover->(#^2&/@cover)];
+    result=Block[{$mplCoordinatePowers=Join[$mplCoordinatePowers,AssociationThread[cover,ConstantArray[2,Length[cover]]]]},
+      mplIntegrateStep[(Times@@(2 #&/@cover)) (e/.rules),vars,fibrate]];
+    If[result=!=None,Break[]],{cover,candidates}];
+  result
+];
+
+(* 拼接片的第一步。最内变量 z 上各片按区间 (c_(k-1), c_k) 排列，
+   余项 R_k 之和满足
+     Sum[Integrate[R_k,{z,c_(k-1),c_k}]]
+       = FP Integrate[R_m,{z,0,1}] + Sum[P[R_k - R_(k+1)](c_k), k < m],
+   P 为正则原函数（mplPrimitive，Reg_0 P = 0）。各项正则化约定相同，
+   R_m 延拓到其区间外即使含共振幂也精确抵消。乘 mplGlue["Full", z]
+   的分量取第一项，乘 mplGlue["Interface", z, c] 的分量（相邻余项之差，
+   主密度已相消）取正则原函数在 z = c 处的值；z 必须是第一积分变量，
+   断点 c 只依赖其后的变量。 *)
+mplGlueStep[e_,vars_List,fibrate_] := Module[{x=First[vars],marks,cuts,full,value,primitive},
+  marks=DeleteDuplicates@Cases[e,_mplGlue,{0,Infinity}];
+  cuts=Cases[marks,mplGlue["Interface",_,c_]:>c];
+  If[TrueQ[fibrate] || !AllTrue[marks,#[[2]]===x&] ||
+    !AllTrue[cuts,FreeQ[#,x] && SubsetQ[Rest[vars],Cases[{#},Alternatives@@vars,{0,Infinity}]]&],Return[None]];
+  full=e/.{mplGlue["Interface",__]->0,mplGlue["Full",_]->1};
+  value=Block[{$mplFinalIntegration=False},mplIntegrate01[full,x]];
+  If[value===$Failed,Return[None]];
+  Do[primitive=Catch[mplPrimitive[e/.{mplGlue["Full",_]->0,mplGlue["Interface",_,c]->1,mplGlue["Interface",__]->0},x],mplPrimitive];
+    If[primitive===$Failed,Return[None,Module]];
+    value+=Expand[primitive/.mplG[w_,x]:>mplWordAt[w,c]/.x->c],{c,cuts}];
+  mplIntegrateStep[value,Rest[vars],True]
+];
+
+(* G(w; a) as a value at 1: G(w; a) = G(w/a; 1) when the last letter is
+   not 0; trailing zeros are moved out by the shuffle with {0}. *)
+mplWordAt[{},_] := 1;
+mplWordAt[w_List,a_] := Which[
+  DeleteDuplicates[w]==={0},Log[a]^Length[w]/Length[w]!,
+  Last[w]=!=0,mplG[Together[#/a]&/@w,1],
+  True,With[{shuffles=mplShuffle[Most[w],{0}]},
+    (mplWordAt[Most[w],a] Log[a]-Total[mplWordAt[#,a]&/@DeleteCases[shuffles,w]])/Count[shuffles,w]]];
+
+(* 对实际分母、对数和 MPL 字母差的二次因子取判别式。递归删除
+   字母会产生新的相邻差，因此覆盖候选包含所有字母对。按有理系数
+   分解多变量多项式，去掉偶次因子；若剩余变量的奇次因子仅为坐标，
+   正支平方覆盖就能有理化该平方类，并保持 (0,1) 与积分方向。 *)
+mplQuadraticCovers[e_,x_Symbol,vars_List] := Module[
+  {remaining=Rest[vars],words,expressions,polynomials,quadratics,found,odd},
+  If[remaining==={},Return[{}]];
+  words=DeleteDuplicates@Cases[e,mplG[w_List,1]:>w,{0,Infinity}];
+  expressions=Join[
+    Cases[e,Power[p_,k_Integer?Negative]/;!FreeQ[p,x]:>p,{0,Infinity}],
+    Cases[e,Log[p_]/;!FreeQ[p,x]:>p,{0,Infinity}],
+    Join@@Map[Subtract@@#&/@Subsets[Join[{1},#,{0}],{2}]&,words]];
+  polynomials=DeleteDuplicates@Flatten[Map[Function[q,With[{r=Together[q]},
+    {Numerator[r],Denominator[r]}]],expressions],1];
+  quadratics=DeleteDuplicates@Flatten[Map[Function[p,
+    If[PolynomialQ[p,x],Select[First/@FactorList[p],
+      !FreeQ[#,x]&&PolynomialQ[#,x]&&Exponent[#,x]===2&],{}]],polynomials],1];
+  found=Reap[Do[
+    odd=First/@Select[FactorList[Discriminant[p,x]],
+      OddQ[Last[#]]&&!FreeQ[First[#],Alternatives@@remaining]&];
+    If[odd=!={}&&AllTrue[odd,MemberQ[remaining,#]&&Lookup[$mplCoordinatePowers,#,1]===1&],
+      Sow[DeleteDuplicates[odd]]],{p,quadratics}]][[2]];
+  If[found==={},{},SortBy[DeleteDuplicates[First[found]],Length]]
+];
 
 (* Integral over (0, 1) of a convergent combination. Keep rational
    blocks intact while distributing the logarithm/MPL factors, and move
@@ -287,7 +344,7 @@ mplIntegrate[components_List,vars_List] := Catch[Module[{value},
    All resulting kernels are combined before constructing primitives and
    taking finite parts. Parameter coefficients stay outside this work.
    Where $mplIntegrals is an association, each distinct shape is integrated
-   once, shared by all calls and keyed with x -> mplX. $Failed when a
+   once, shared by all calls and keyed by shape and endpoint coordinate. $Failed when a
    primitive is not of this form. *)
 mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,
     normalize,normalizationIds=<||>,normalizations=<||>,normalizationCount=0,patt=_mplG|_Log|_mplComponent},
@@ -310,7 +367,9 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
   parts=go[e];
   basisPairs[b_] := KeyValueMap[{#1,#2}&,Select[GroupBy[Flatten[KeyValueMap[Function[{word,c},
     KeyValueMap[Function[{w,a},{w,c a}],mplBasisParts[mplNormal[word,x]]]],mplBasisParts[b]],1],First->Last,Total],#=!=0&]];
-  emit[pf_,bs_] := With[{terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[pf,x]]},
+  (* 非线性有理块保留完整分子，使其有理原函数中的跨项相消先发生；
+     已约化的线性极点与多项式仍按原快路拆分并共享积分核。 *)
+  emit[pf_,bs_] := With[{terms=If[mplApartReadyQ[pf,x],If[Head[#]===Plus,List@@#,{#}]&[Expand[pf,x]],{pf}]},
     Join@@Map[Function[b,Map[Function[t,With[{p=splitRat[First[b] t]},
       {First[p],Last[p] Last[b]}]],terms]],bs]];
   pieces=KeyValueMap[Function[{r,b},If[r===0||b===0,{{},{}},With[{bs=basisPairs[b]},
@@ -332,9 +391,14 @@ mplIntegrate01[e_,x_Symbol] := Catch[Module[{factors,parts,groups,kernelPairs,ke
   output=Join@@KeyValueMap[Function[{shape,c},If[c===0,{},
     With[{left=Normal[monomials[c]],right=Normal[monomials[mplShapeIntegral[shape,x]]]},
       Flatten[Outer[Function[{u,v},{First[u] First[v],Last[u] Last[v]}],left,right,1],1]]]],kernels];
-  output=GroupBy[output,First->Last,normalize[Total[#]]&];
+  (* 后续变量仍需积分时合并有理系数；最后一步直接合并等值项，
+     避免为已经求出的代数常数构造庞大公共分母。 *)
+  output=GroupBy[output,First->Last,If[TrueQ[$mplFinalIntegration],Total,normalize[Total[#]]&]];
   mplBasisExpression[output]],mplIntegrate01];
-mplShapeIntegral[s_,x_Symbol] := With[{key=s/.x->mplX},
+(* 同一积分核在不同原坐标下可有不同有限部分；缓存键同时携带覆盖次数。 *)
+mplShapeKey[s_,x_Symbol] := With[{shape=s/.x->mplX,power=Lookup[$mplCoordinatePowers,x,1]},
+  If[power===1,shape,{shape,"CoordinatePower"->power}]];
+mplShapeIntegral[s_,x_Symbol] := With[{key=mplShapeKey[s,x]},
   If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
 (* Repeated-pole moments I_m(a,w) of a word. For w = {b, tail},
    (m-1) I_m is the integral of G(tail;x)/((x-a)^(m-1)(x-b)),
@@ -360,13 +424,33 @@ mplPoleMoment[a_,w_List,m_Integer] := Module[{n=Length[w],suffixes,differences,c
  moment[m,1]
 ];
 
+(* 覆盖前后的端点有限部分之差只来自积分核的上端奇异项。
+   在 s=1-x 下先逐项积分 Laurent-log 展开，再运输原坐标截断；
+   正次幂不贡献常数，因此不需要构造完整原函数。 *)
+mplEndpointCorrection[e_,x_Symbol,power_] := Module[{f=mplNormal[e,x],groups},
+  groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Total[#]/.mplG[_,x]->1&];
+  Total@KeyValueMap[Function[{words,r},Module[{local=Together[r/.x->1-mplS],order,series,endpoint,u,cutoff},
+    order=Max[0,-Replace[Series[local,{mplS,0,0}],{s_SeriesData:>s[[4]],_->0}]];
+    If[order===0,Return[0,Module]];
+    series=Series[local If[words==={},1,mplSeries1[First[words],order-1]],{mplS,0,-1}];
+    endpoint=-Total[Flatten[Table[Coefficient[SeriesCoefficient[series,i],mplM,j]
+      If[i===-1,mplM^(j+1)/(j+1),mplPowerLogIntegral[i+1,j]/.{mplT->mplS,mplL->mplM}],
+      {i,-order,-1},{j,0,If[words==={},0,Length[First[words]]]}],1]];
+    cutoff=1-(1-u)^(1/power);
+    SeriesCoefficient[Series[endpoint/.{mplS->cutoff,mplM->Log[cutoff]},{u,0,0}],0]/.Log[u]->0]],groups]
+];
+
 (* A simple pole prepends its letter. Polynomial moments need no primitive
    or endpoint series: with V(w) = G(w;1), integration by parts gives
    P_n(a,w) = ((1-a^(n+1)) V(a,w) - Sum[a^k P_(n-k)(w),k=0..n])/(n+1),
    starting at P_n({}) = 1/(n+1). Keep k=0 separate when a=0. Repeated
    linear poles use mplPoleMoment with the same finite parts and letter
    prescription. Other kernels retain the primitive and endpoint evaluation. *)
-mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,linear,m},
+mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,linear,m,power=Lookup[$mplCoordinatePowers,x,1]},
+  (* 普通坐标继续共享极点矩；覆盖坐标只补原截断产生的局部常数。
+     下端的精确纯幂替换不改变常数项。 *)
+  If[power=!=1,Return[Block[{$mplCoordinatePowers=Join[$mplCoordinatePowers,<|x->1|>]},mplShapeValue[s,x]]+
+    mplEndpointCorrection[s,x,power]]];
   factors=If[Head[s]===Times,List@@s,{s}];
   words=Select[factors,MatchQ[#,mplG[_List,x]]&];
   If[Length[words]<=1,

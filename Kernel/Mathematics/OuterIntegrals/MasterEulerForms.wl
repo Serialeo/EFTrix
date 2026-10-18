@@ -357,7 +357,7 @@ outerEulerChambers[f_,variables_List,domains_Association,facts_,functions_Associ
       terms=eulerFactorize/@Map[<|"Variables"->s,"Coefficient"->1,"Numerator"->1,
         "Factors"->Join[{{jacobian,1}},{#[[1]]/.rules,#[[2]]}&/@#,regulator[s,rules]]|>&,skeletons];
       sectors=eulerSectors[s,terms,val0,0];
-      {Length[sectors],Length[eulerUnits[Join@@sectors]],1}]],cells]],eulerIntegrate];
+      {Total[eulerPieceCount/@sectors],Length[eulerUnits[Join@@(eulerPieceTerms/@sectors)]],1}]],cells]],eulerIntegrate];
   (* orders are evaluated in the order of the permutations, up to six,
      until one needs no sector; the others stay candidates whose cells are
      formed when needed *)

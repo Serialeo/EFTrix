@@ -1,4 +1,5 @@
 ClearAll[
+  calculationIndexKey,
   bulkRuleData,
   compileBranchConjugationMap,
   compileModelDataQ,
@@ -23,6 +24,9 @@ ClearAll[
   rapidityPrescriptionRecord,
   bulkRuleDataForBranch
 ];
+
+(* Evaluate an ID or composite key before retaining its exact expression. *)
+calculationIndexKey[value_] := HoldComplete[value];
 
 bulkRuleData[
   (KeyValuePattern[{"RuleID" -> _, "Propagator" -> data_Association}]?(RecordQ["BulkPropagatorRule"]))
@@ -92,7 +96,7 @@ compileBulkRuleIndex[propagatorRules_List, vertexRules_List] := Module[
     ]]
   ];
   Association@Map[
-    Function[rule, HoldComplete[ObjectPart[rule, 1]] -> rule],
+    Function[rule, calculationIndexKey[ObjectPart[rule, 1]] -> rule],
     rules
   ]
 ];
@@ -152,7 +156,7 @@ compileBulkBranchOverrideIndex[
   ];
   Association@Map[
     Function[override,
-      HoldComplete[{override["RuleID"], override["Branch"]}] -> override["Kernel"]
+      calculationIndexKey[{override["RuleID"], override["Branch"]}] -> override["Kernel"]
     ],
     overrides
   ]
@@ -198,7 +202,7 @@ compileRapidityPrescriptionIndex[prescriptions_] := Module[
   ];
   Association@Map[
     Function[prescription,
-      HoldComplete[ObjectPart[prescription, 1]] -> prescription
+      calculationIndexKey[ObjectPart[prescription, 1]] -> prescription
     ],
     prescriptions
   ]
@@ -488,7 +492,7 @@ rapidityPrescriptionRecord[
   index = data["RapidityPrescriptionIndex"];
   Lookup[
     index,
-    HoldComplete[prescriptionID],
+    calculationIndexKey[prescriptionID],
     Failure[
       "RapidityPrescriptionMissing",
       <|
@@ -750,10 +754,10 @@ bulkVertexRuleRecords[database_?(RecordQ["Rules"])] :=
   Cases[bulkRuleRecords[database], (_?(RecordQ["BulkVertexRule"]))];
 
 bulkRuleRecord[(KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])), ruleID_] :=
-  data["BulkRuleIndex"][HoldComplete[ruleID]];
+  data["BulkRuleIndex"][calculationIndexKey[ruleID]];
 
 branchOverrideKernel[(KeyValuePattern[{"ModelID" -> _, "Rules" -> data_Association}]?(RecordQ["Rules"])), ruleID_, branch_] :=
-  Lookup[data["BulkBranchOverrideIndex"], HoldComplete[{ruleID, branch}], Missing["NotFound"]];
+  Lookup[data["BulkBranchOverrideIndex"], calculationIndexKey[{ruleID, branch}], Missing["NotFound"]];
 
 bulkRuleDataForBranch[database_?(RecordQ["Rules"]), ruleID_, "T"] :=
   bulkRuleData[bulkRuleRecord[database, ruleID]];

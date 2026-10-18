@@ -40,7 +40,7 @@ irParameterDeclarations[values_] := DeleteDuplicates@Cases[values,
   (_?(RecordQ["ScalarParameter"]))|(_?(RecordQ["ExternalVector"])),{0,Infinity}];
 irParameterDeclarationKey[p_?(RecordQ["ScalarParameter"])] := {"ScalarParameter",ObjectPart[p, 2, "Expression"]};
 irParameterDeclarationKey[v_?(RecordQ["ExternalVector"])] := {"ExternalVector",ObjectPart[v, 1],ObjectPart[v, 2]};
-irParameterDeclarationFacts[p_] := KeySort@KeyTake[Last[p],
+irParameterDeclarationFacts[p_] := KeySort@KeyTake[p["Declaration"],
   {"Domain","Assumptions","MassDimension"}];
 
 (* New external declarations are checked once; repeated objects supplied by
@@ -54,7 +54,7 @@ irValidateParameterDeclarations[values_,known_List:{}] := Module[{declarations,c
 ];
 irParameterDeclarationsAgree[declarations_List] := Module[{groups,conflicts},
   groups=Join[GatherBy[declarations,irParameterDeclarationKey],
-    GatherBy[declarations,{Head[#],FirstArgument[#]}&]];
+    GatherBy[declarations,{ExpressionForm[#],FirstArgument[#]}&]];
   conflicts=Select[groups,Length[DeleteDuplicates[
     {irParameterDeclarationKey[#],irParameterDeclarationFacts[#]}&/@#]]>1&];
   If[conflicts==={},True,Failure["ConflictingParameterDeclarations",<|"Declarations"->conflicts|>]]

@@ -83,7 +83,7 @@ outerSupportBoundary[expression_,assumptions_] := Catch[expression/.
 
 (* b^e for symbolic e with b = c prod f_i^k_i of factors of fixed sign:
    |c|^e prod (sign_i f_i)^(k_i e) when b > 0, with Exp[I Pi e] when b < 0
-   (principal branch). A power of a positive power is one power. *)
+   (principal branch). A power of a positive real power is one power. *)
 outerPowerSplit[b_,e_,assumptions_] := Module[{sign,list,content,factors,signs},
   sign=outerSignOn[b,assumptions];
   If[sign===0,Return[Power[b,e]]];
@@ -97,6 +97,7 @@ outerPowerSplit[b_,e_,assumptions_] := Module[{sign,list,content,factors,signs},
   content^e Times@@MapThread[(#1 #2[[1]])^(#2[[2]] e)&,{signs,factors}] If[sign===-1,Exp[I Pi e],1]
 ];
 outerPositivePowers[expression_,assumptions_] := expression//.{
-  Power[Power[b_,e1_],e2_]/;!IntegerQ[e2] && outerSignOn[b,assumptions]===1:>Power[b,e1 e2],
+  Power[Power[b_,e1_],e2_]/;!IntegerQ[e2] && TrueQ[Simplify[Element[e1,Reals],assumptions]] &&
+    outerSignOn[b,assumptions]===1:>Power[b,e1 e2],
   Power[b_,e_]/;!IntegerQ[e] && !FreeQ[b,_Symbol] && !MatchQ[b,_Symbol]:>
     With[{split=outerPowerSplit[b,e,assumptions]},split/;!SameQ[split,Power[b,e]]]};

@@ -20,7 +20,13 @@
    split at 1/2. This is repeated until no face diverges: then every
    singularity at the point lies on the coordinate faces. The maps are
    changes of variables of the whole sum; no term is divided or
-   differentiated.
+   differentiated. The interface y_i = y_j of the two sectors of a pair
+   brings letters that the piece before the map does not have; when
+   neither sector needs further resolution, the piece is linearly
+   reducible with one of the pair innermost and a sector is not, the two
+   sectors are glued: their leaves in all variables are integrated in the
+   local coordinates of the piece, the inner variable piecewise at the
+   interface, where their main densities cancel (eulerGlueLeaves).
 
    Merging: the resolved pieces of one dimension are terms on one cube with
    canonical variables, and their sum is one integrand.
@@ -40,7 +46,7 @@
    polylogarithms in one linearly reducible variable order
    (Polylogarithms.wl), each with finite parts at the ends. *)
 ClearAll[eulerPositional,eulerBernsteinSign,eulerSign,eulerFactorize,eulerExponentInteger,eulerStrata,eulerFaceZerosQ,eulerLocal,eulerStrip,eulerMonomialUnitQ,
-  eulerResolutionRays,eulerRayExponent,eulerUnits,eulerCheckZeros,eulerDivergentFaces,eulerMapTerms,eulerSectors,eulerRename,
+  eulerResolutionRays,eulerRayExponent,eulerUnits,eulerCheckZeros,eulerDivergentFaces,eulerMapTerms,eulerSectors,eulerResolve,eulerUnitsReducibleQ,eulerChain,eulerChainIntervals,eulerRename,
   $eulerSigns,$eulerZeros];
 
 (* The cube variables by position: a decision about a polynomial on the
@@ -222,25 +228,93 @@ eulerMapTerms[terms_List,x_List,rules_List,jacobian_] := With[{all=Thread[x->(x/
    y_j^(|s| - 1), the new coordinates of s being the local ones. A
    coordinate of s whose other end is singular at the point, or is a
    direction of divergence of a face there, is first split at 1/2, each
-   half mapped onto the cube with Jacobian 1/2. None beyond twelve levels. *)
-eulerSectors[x_List,terms_List,val0_,depth_Integer] := Module[{faces,S,v,bad,s,far},
+   half mapped onto the cube with Jacobian 1/2. Interfaces of these maps,
+   y_i = y_j and x_i = 1/2, bring letters that the piece before them does
+   not have: when a piece is linearly reducible with z innermost, its
+   resolution has a piece that is not, and every map below it moves only
+   z and at most one other coordinate a, the pieces below it are glued
+   along z (eulerChain). None beyond twelve levels. *)
+eulerSectors[x_List,terms_List,val0_,depth_Integer] := #["Piece"]&/@eulerResolve[x,terms,val0,depth];
+
+(* The resolved pieces with "Map": the coordinates of the piece passed in
+   as functions of the coordinates of the resolved piece. *)
+eulerResolve[x_List,terms_List,val0_,depth_Integer] := Module[{faces,S,v,bad,s,far,branches,children},
   If[terms==={},Return[{}]];
   If[depth>12,Throw[None,eulerIntegrate]];
   eulerCheckZeros[terms,x];
   faces=eulerDivergentFaces[terms,x,val0];
-  If[faces==={},Return[{terms}]];
+  If[faces==={},Return[{<|"Piece"->terms,"Map"->x|>}]];
   {S,v}=faces[[1,1]];
   bad=SelectFirst[Select[eulerLocal[#,x,v]&/@eulerUnits[terms],(#/.Thread[x[[S]]->0])===0&],
     !eulerMonomialUnitQ[#,x[[S]]]&];
   s=SelectFirst[Subsets[S,{1,Length[S]}],Function[set,Expand[eulerStrip[bad,x[[S]]]/.Thread[x[[set]]->0]]===0]];
   far=Select[s,Function[i,AnyTrue[terms,val0[If[v[[i]]===0,#["High"],#["Low"]][x[[i]]]]<=-1&] ||
     AnyTrue[faces,#[[1,2,i]]=!=v[[i]] && AnyTrue[#[[2]],Function[w,w[[i]]>0]]&]]];
-  If[far=!={},With[{i=First[far]},
-    Return[Join@@Map[eulerSectors[x,eulerMapTerms[terms,x,{x[[i]]->#},1/2],val0,depth+1]&,
-      If[v[[i]]===0,{x[[i]]/2,1-x[[i]]/2},{1-x[[i]]/2,x[[i]]/2}]]]]];
-  Join@@Map[Function[j,eulerSectors[x,eulerMapTerms[terms,x,
-      Map[Function[i,x[[i]]->With[{e=If[i===j,x[[j]],x[[j]] x[[i]]]},If[v[[i]]===0,e,1-e]]],s],
-      x[[j]]^(Length[s]-1)],val0,depth+1]],s]
+  (* {rules, Jacobian} of each branch *)
+  branches=If[far=!={},With[{i=First[far]},{{x[[i]]->#},1/2}&/@If[v[[i]]===0,{x[[i]]/2,1-x[[i]]/2},{1-x[[i]]/2,x[[i]]/2}]],
+    Map[Function[j,{Map[Function[i,x[[i]]->With[{e=If[i===j,x[[j]],x[[j]] x[[i]]]},If[v[[i]]===0,e,1-e]]],s],
+      x[[j]]^(Length[s]-1)}],s]];
+  children=Join@@Map[Function[br,Map[<|#,"Map"->((x/.br[[1]])/.Thread[x->#["Map"]])|>&,
+    eulerResolve[x,eulerMapTerms[terms,x,br[[1]],br[[2]]],val0,depth+1]]],branches];
+  eulerChain[x,terms,children]
+];
+
+(* Linear reducibility of the units of terms with prefix as the first
+   variables; the last variable may have letters of any degree. *)
+eulerUnitsReducibleQ[terms_List,x_List,prefix_List] := Module[{sets=<||>,reduce,full},
+  reduce[p_] := Lookup[sets,Key[p],sets[p]=If[p==={},
+    eulerIrreducible[Join[eulerUnits[terms],x,1-x],x],
+    With[{r=reduce[Most[p]]},If[r===None,None,eulerReduce[r,Last[p],x]]]]];
+  full[p_] := If[Length[p]===Length[x],{},reduce[p]];
+  If[prefix=!={} && full[prefix]===None,False,eulerOrderSearch[x,prefix,full,#&]=!=None]];
+
+(* The pieces below a linearly reducible piece glued along its coordinate
+   z = x_b: when a plain piece below is not reducible and their maps move
+   only z and at most one other coordinate a, at fixed a each piece k
+   covers an interval (c_(k-1), c_k) of z, and with 0 = c_0 < .. < c_m = 1
+     <|"Glue" -> <|"Inner" -> b, "Outer" -> a or None,
+       "Pieces" -> {<|"Terms", "Map", "Interval" -> {c_(k-1), c_k}|>..}|>|>
+   in that order (eulerGlueLeaves). The pieces otherwise unchanged. *)
+eulerChain[x_List,terms_List,children_List] := Module[{plain,moved,b,a,pieces},
+  plain=Select[children,ListQ[#["Piece"]]&];
+  If[Length[children]<2 || Length[plain]<Length[children] || AllTrue[plain,eulerUnitsReducibleQ[#["Piece"],x,{}]&],Return[children]];
+  moved=Union@@Map[Function[c,Flatten[Position[MapThread[#1=!=#2&,{c["Map"],x}],True]]],children];
+  If[Length[moved]>2,Return[children]];
+  b=SelectFirst[moved,eulerUnitsReducibleQ[terms,x,{x[[#]]}]&,None];
+  If[b===None,Return[children]];
+  a=SelectFirst[DeleteCases[moved,b],True&,None];
+  pieces=eulerChainIntervals[children,x,b,a];
+  If[pieces===None,children,{<|"Piece"-><|"Glue"-><|"Inner"->b,"Outer"->a,"Pieces"->pieces|>|>,"Map"->x|>}]
+];
+
+(* The interval of z = x_b at fixed a = x_a that each piece covers, from
+   the images of the faces u_b, u_a = 0, 1 of its cube; the pieces ordered
+   so that consecutive intervals meet and cover (0, 1) for every a in
+   (0, 1), decided exactly. None otherwise. *)
+eulerChainIntervals[children_List,x_List,b_,a_] := Module[{zz,aa,ub,ua,ends,lessQ,chain,rest,next},
+  {zz,aa}=Table[Unique["chain"],{2}];
+  (* ForAll holds its variable: inject the symbol itself *)
+  lessQ[p_,q_] := With[{v=aa},TrueQ[Resolve[ForAll[v,0<v<1,Together[p]<=Together[q]],Reals]]];
+  ends[c_] := Module[{zmap=c["Map"][[b]],amap=If[a===None,aa,c["Map"][[a]]],cands},
+    cands=DeleteDuplicates[Together/@Flatten[Table[Module[{fz=zmap/.x[[side[[1]]]]->side[[2]],fa=amap/.x[[side[[1]]]]->side[[2]],other},
+      other=If[a===None,{},DeleteCases[{x[[b]],x[[a]]},x[[side[[1]]]]]];
+      Which[
+        a===None,If[FreeQ[fz,Alternatives@@x],{fz},{}],
+        FreeQ[fa,Alternatives@@other],{},
+        True,With[{sol=Solve[fa==aa,other]},If[Length[sol]===1,{fz/.sol[[1]]},{}]]]],
+      {side,Tuples[{DeleteCases[{b,a},None],{0,1}}]}]]];
+    cands=Select[cands,FreeQ[#,Alternatives@@x]&];
+    If[Length[cands]<2,None,{SelectFirst[cands,Function[p,AllTrue[cands,lessQ[p,#]&]],None],
+      SelectFirst[cands,Function[p,AllTrue[cands,lessQ[#,p]&]],None]}]];
+  rest=Map[Function[c,<|c,"Interval"->ends[c]|>],children];
+  If[MemberQ[rest[[All,"Interval"]],None|{___,None,___}],Return[None]];
+  chain={};next=0;
+  While[rest=!={},
+    With[{k=SelectFirst[Range[Length[rest]],Together[rest[[#,"Interval",1]]-next]===0&,None]},
+      If[k===None,Return[None,Module]];
+      AppendTo[chain,rest[[k]]];next=rest[[k,"Interval",2]];rest=Delete[rest,k]]];
+  If[Together[next-1]=!=0,Return[None]];
+  Map[<|"Terms"->#["Piece"],"Map"->#["Map"],"Interval"->(#["Interval"]/.aa->If[a===None,aa,x[[a]]])|>&,chain]
 ];
 
 (* A factorized term in the variables y instead of x. *)
@@ -248,7 +322,8 @@ eulerRename[t_Association,x_List,y_List] := With[{r=Thread[x->y]},
   <|t,"Variables"->y,"Numerator"->(t["Numerator"]/.r),"Low"->AssociationThread[y,Lookup[t["Low"],x]],
     "High"->AssociationThread[y,Lookup[t["High"],x]],"Units"->(t["Units"]/.r)|>];
 
-ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerEndpointJet,eulerExpand,eulerExpandTerms,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerProductSeries,eulerLambdaSeries,eulerCoefficient0,eulerBetaValue,eulerLeafOrder,eulerLeaves,eulerZeroTreeQ,eulerClasses,eulerLimitPoint,eulerTruncation,
+ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerEndpointJet,eulerExpand,eulerExpandSubtraction,eulerExpandTerms,
+  eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerProductSeries,eulerLambdaSeries,eulerCoefficient0,eulerBetaValue,eulerLeafOrder,eulerLeaves,eulerZeroTreeQ,eulerClasses,eulerLimitPoint,eulerTruncation,
   eulerClassGroups,eulerClass,eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -388,25 +463,30 @@ eulerEndpointJet[e_,v_,at_,n_Integer] := Catch[Module[{memo=<||>,jet,multiply,ze
    when a base vanishes at the end, from the derivative at the end
    (eulerEndpointValue). A zero integrand has no pieces. *)
 eulerExpand[g_,x_List,leaf_List,low_Association,high_Association,val0_] :=
- eulerExpandTerms[g,x,leaf,low,high,val0,eulerEndpointPolynomials[]];
-eulerExpandTerms[0,___] := {};
-eulerExpandTerms[g_,{},leaf_List,_Association,_Association,_,_] := {{1,g,leaf}};
-eulerExpandTerms[g_,x_List,leaf_List,low_Association,high_Association,val0_,polynomial_] := Module[
-  {v=First[x],rest=Rest[x],a=Expand[low[First[x]]],b=Expand[high[First[x]]],k0,k1,taylor,c,d,remainder,out={}},
+ eulerExpandTerms[g,x,leaf,low,high,val0,eulerEndpointPolynomials[],None];
+(* The same leaves; the leaf in all variables of x is
+   {1, M g - T, x, T}, M the end monomials, T its subtracted Taylor terms
+   (the full leaf is linear in g). *)
+eulerExpandSubtraction[g_,x_List,low_Association,high_Association,val0_] :=
+ eulerExpandTerms[g,x,{},low,high,val0,eulerEndpointPolynomials[],0];
+eulerExpandTerms[0,_,_,_,_,_,_,None] := {};
+eulerExpandTerms[g_,{},leaf_List,_Association,_Association,_,_,sub_] := {If[sub===None,{1,g,leaf},{1,g,leaf,sub}]};
+eulerExpandTerms[g_,x_List,leaf_List,low_Association,high_Association,val0_,polynomial_,sub_] := Module[
+  {v=First[x],rest=Rest[x],a=Expand[low[First[x]]],b=Expand[high[First[x]]],k0,k1,taylor,c,d,remainder,out={},t},
   k0=If[!NumericQ[a] && IntegerQ[val0[a]] && val0[a]<=-1,-1-val0[a],None];
   k1=If[!NumericQ[b] && IntegerQ[val0[b]] && val0[b]<=-1,-1-val0[b],None];
-  remainder=v^a (1-v)^b g;
-  If[k0===None && k1===None,Return[eulerExpandTerms[remainder,rest,Append[leaf,v],low,high,val0,polynomial]]];
+  remainder=v^a (1-v)^b g;t=If[sub===None,None,v^a (1-v)^b sub];
+  If[k0===None && k1===None,Return[eulerExpandTerms[remainder,rest,Append[leaf,v],low,high,val0,polynomial,t]]];
   (* derivatives give exponents in other forms; the integrand has them expanded *)
   taylor[h_,at_,k_] := With[{jet=eulerEndpointJet[h,v,at,k]},If[jet=!=None,eulerPowers[jet[[k+1]]],
     eulerEndpointValue[If[k===0,h,eulerPowers[(1-2 at)^k D[h,{v,k}]/k!]],v,at,val0,polynomial]]];
   If[k0=!=None,
-    c=taylor[(1-v)^b g,0,k0];remainder=remainder-v^(a+k0) c;
-    out=Join[out,{#[[1]]/(a+k0+1),#[[2]],#[[3]]}&/@eulerExpandTerms[c,rest,leaf,low,high,val0,polynomial]]];
+    c=taylor[(1-v)^b g,0,k0];remainder=remainder-v^(a+k0) c;If[t=!=None,t=t+v^(a+k0) c];
+    out=Join[out,{#[[1]]/(a+k0+1),#[[2]],#[[3]]}&/@eulerExpandTerms[c,rest,leaf,low,high,val0,polynomial,None]]];
   If[k1=!=None,
-    d=taylor[v^a g,1,k1];remainder=remainder-(1-v)^(b+k1) d;
-    out=Join[out,{#[[1]]/(b+k1+1),#[[2]],#[[3]]}&/@eulerExpandTerms[d,rest,leaf,low,high,val0,polynomial]]];
-  Join[out,eulerExpandTerms[remainder,rest,Append[leaf,v],low,high,val0,polynomial]]
+    d=taylor[v^a g,1,k1];remainder=remainder-(1-v)^(b+k1) d;If[t=!=None,t=t+(1-v)^(b+k1) d];
+    out=Join[out,{#[[1]]/(b+k1+1),#[[2]],#[[3]]}&/@eulerExpandTerms[d,rest,leaf,low,high,val0,polynomial,None]]];
+  Join[out,eulerExpandTerms[remainder,rest,Append[leaf,v],low,high,val0,polynomial,t]]
 ];
 
 (* Linear reducibility of a variable order: the irreducible polynomials -
@@ -664,6 +744,46 @@ eulerClass[terms_List,x_List] := Module[
 
 eulerClasses[terms_List,x_List] := eulerClass[#,x]&/@eulerClassGroups[terms,x];
 
+(* A resolved piece: terms on one cube, or glued pieces (eulerChain). *)
+eulerPieceTerms[p_List] := p;
+eulerPieceTerms[p_Association] := Join@@p["Glue"]["Pieces"][[All,"Terms"]];
+eulerPieceCount[p_List] := 1;
+eulerPieceCount[p_Association] := Length[p["Glue"]["Pieces"]];
+eulerPieceRename[p_List,x_List,y_List] := eulerRename[#,x,y]&/@p;
+eulerPieceRename[p_Association,x_List,y_List] := With[{r=Thread[x->y]},<|"Glue"-><|p["Glue"],
+  "Pieces"->Map[<|"Terms"->(eulerRename[#,x,y]&/@#["Terms"]),"Map"->(#["Map"]/.r),"Interval"->(#["Interval"]/.r)|>&,p["Glue"]["Pieces"]]|>|>];
+
+(* The full leaf R = M g - T and T of one glued piece in the coordinates
+   of the piece it is glued in: u_b, u_a from its map, divided by the
+   Jacobian, a monomial times a constant. None otherwise. *)
+eulerChainTransport[{r_,t_},map_List,x_List,b_,a_] := Module[{u=Table[Unique["chain"],{Length[x]}],keys,mu,sol,jac,content},
+  keys=DeleteCases[{b,a},None];mu=map/.Thread[x->u];
+  sol=Solve[Thread[x[[keys]]==mu[[keys]]],u[[keys]]];
+  If[Length[sol]=!=1,Throw[None,eulerIntegrate]];
+  jac=Together[Det[D[mu[[keys]],{u[[keys]]}]]];content=FactorTermsList[jac];
+  If[Length[content]=!=2 || Length[CoefficientRules[Numerator[Last[content]],u]]=!=1 || Length[CoefficientRules[Denominator[Last[content]],u]]=!=1,
+    Throw[None,eulerIntegrate]];
+  (#/.Thread[x->u]/.First[sol]/.Thread[u[[Complement[Range[Length[x]],keys]]]->x[[Complement[Range[Length[x]],keys]]]])/
+    (Abs[First[content]] Last[content]/.First[sol])&/@{r,t}];
+
+(* The leaves of glued pieces: the leaves of lower dimension of each piece
+   as they are, and one leaf in all variables of the piece they are glued
+   in, {1, h, {z, a, ..}}. With the full leaves R_k = F - T_k of the pieces
+   in the order of z, F the integrand of that piece,
+     Sum[Integrate[R_k, {z, c_(k-1), c_k}]]
+       = FP Integrate[R_m, {z, 0, 1}] + Sum[P[R_k - R_(k+1)](c_k), k < m],
+   P the regularized primitive in z (Reg_0 P = 0), R_k - R_(k+1) =
+   T_(k+1) - T_k free of the letters of F:
+     h = mplGlue["Full", z] R_m + Sum[mplGlue["Interface", z, c_k] (T_(k+1) - T_k)]. *)
+eulerGlueLeaves[p_Association,x_List,val0_] := Module[{glue=p["Glue"],b,a,pieces,lower,full,h,m},
+  b=glue["Inner"];a=glue["Outer"];pieces=glue["Pieces"];m=Length[pieces];
+  {lower,full}=Transpose@Map[Function[pc,With[{leaves=Join@@Map[eulerExpandSubtraction[#[[1]],x,#[[2]],#[[3]],val0]&,eulerClasses[pc["Terms"],x]]},
+    {Select[leaves,Length[#]===3&],eulerChainTransport[Total[Join[{{0,0}},Cases[leaves,{1,r_,_,t_}:>{r,t}]]],pc["Map"],x,b,a]}]],pieces];
+  h=mplGlue["Full",x[[b]]] full[[m,1]]+
+    Sum[mplGlue["Interface",x[[b]],pieces[[k,"Interval",2]]] (full[[k+1,2]]-full[[k,2]]),{k,m-1}];
+  Join[Join@@lower,{{1,h,Join[x[[DeleteCases[{b,a},None]]],Delete[x,List/@DeleteCases[{b,a},None]]]}}]
+];
+
 (* The statement of the expansion that gives the value. *)
 eulerTruncation=<|"Definition"->"EulerIntegrals","Remainder"->
   "Each Euler integral is cut into sectors in which every singularity at the point of the ordered limits lies on coordinate faces; at a face whose exponent is a negative integer a at the point, the Taylor term k = -1 - a of the whole sum, whose integral has a pole there, is subtracted exactly, and the other powers of the face are integrated as finite parts, which continue them meromorphically. Separable endpoint powers are integrated exactly as Gamma ratios. Other leaf integrands, with their exact prefactors, are expanded jointly in the coordinates of the Laurent steps and the deviations of the other parameters from their points through the declared Laurent orders under the integral; terms of higher joint order, and parts whose ordered limits vanish, are omitted.",
@@ -672,7 +792,10 @@ eulerTruncation=<|"Definition"->"EulerIntegrals","Remainder"->
 (* The integral of a sum of pieces through the declared ordered limits: the
    pieces resolved into sectors, the sectors of one dimension merged on one
    cube, their classes expanded at the ends, and the leaves of one
-   dimension integrated together. None when the input is not of this form. *)
+   dimension integrated together. Glued pairs are expanded by sector and
+   their glued leaves integrated apart from the others, in an order that
+   starts with their inner variable. None when the input is not of this
+   form. *)
 eulerIntegrate[pieces_List,steps_List] := Catch[Block[{$eulerSigns=<||>,$eulerZeros=<||>,$orderedLimitSeriesCache=<||>},Module[
   {point=eulerLimitPoint[steps],val0,canonical,resolved,merged,leaves},
   val0[e_] := With[{v=Together[e/.point]},If[NumericQ[v] && Im[v]==0,v,Throw[None,eulerIntegrate]]];
@@ -680,11 +803,16 @@ eulerIntegrate[pieces_List,steps_List] := Catch[Block[{$eulerSigns=<||>,$eulerZe
   resolved=Join@@Map[Function[p,With[{x=p["Variables"]},
     {x,#}&/@eulerSectors[x,eulerFactorize/@Select[Map[Append[#,"Variables"->x]&,p["Terms"]],
       #["Coefficient"]=!=0 && #["Numerator"]=!=0&],val0,0]]],pieces];
-  merged=GroupBy[resolved,Length[First[#]]&,Function[ps,With[{y=Take[canonical,Length[ps[[1,1]]]]},
+  merged=GroupBy[Select[resolved,ListQ[Last[#]]&],Length[First[#]]&,Function[ps,With[{y=Take[canonical,Length[ps[[1,1]]]]},
     Join@@Map[Function[p,eulerRename[#,p[[1]],y]&/@p[[2]]],ps]]]];
-  leaves=Join@@KeyValueMap[Function[{n,terms},With[{y=Take[canonical,n]},
-    Join@@Map[eulerExpand[#[[1]],y,{},#[[2]],#[[3]],val0]&,eulerClasses[terms,y]]]],merged];
-  Total@KeyValueMap[Function[{m,group},With[{value=eulerLeaves[group,Take[canonical,m],steps]},
+  (* each glued leaf is its own group: the letters of two glued pieces
+     need not share a reducible order *)
+  leaves=Join[{#,0}&/@Join@@KeyValueMap[Function[{n,terms},With[{y=Take[canonical,n]},
+      Join@@Map[eulerExpand[#[[1]],y,{},#[[2]],#[[3]],val0]&,eulerClasses[terms,y]]]],merged],
+    Join@@MapIndexed[Function[{p,k},With[{y=Take[canonical,Length[p[[1]]]]},
+      {#,If[FreeQ[#[[2]],_mplGlue],0,First[k]]}&/@eulerGlueLeaves[eulerPieceRename[p[[2]],p[[1]],y],y,val0]]],
+      Select[resolved,AssociationQ[Last[#]]&]]];
+  Total@KeyValueMap[Function[{key,group},With[{value=eulerLeaves[group,Take[canonical,First[key]],steps]},
       If[value===None,Throw[None,eulerIntegrate],value]]],
-    GroupBy[leaves,Length[#[[3]]]&,Map[Function[l,{l[[1]],l[[2]]/.Thread[l[[3]]->Take[canonical,Length[l[[3]]]]]}]]]]
+    GroupBy[leaves,{Length[#[[1,3]]],#[[2]]}&,Map[Function[l,{l[[1,1]],l[[1,2]]/.Thread[l[[1,3]]->Take[canonical,Length[l[[1,3]]]]]}]]]]
 ]],eulerIntegrate];

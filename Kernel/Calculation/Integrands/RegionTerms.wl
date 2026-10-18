@@ -49,12 +49,12 @@ regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutDat
   indexed = assemblyIndexedCutData[cutData];
   fields = Association[Cases[assemblyForwardData[cutData["ForwardGraph"]]["Edges"],
     (KeyValuePattern[{"EdgeID" -> id_, "Properties" -> data_Association}]?(RecordQ["GraphEdge"])) :>
-      (HoldComplete[assemblyCanonicalLabel[indexed["AssemblyEdgeLabels"], id]] -> data["Field"])]];
+      (calculationIndexKey[assemblyCanonicalLabel[indexed["AssemblyEdgeLabels"], id]] -> data["Field"])]];
   (* Lines are named by their edge in the forward graph, as in the reports. *)
-  edges = Association[cutData["ForwardEdgeLabels"] /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (HoldComplete[label] -> id)];
+  edges = Association[cutData["ForwardEdgeLabels"] /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (calculationIndexKey[label] -> id)];
   lines = Cases[routingData["EdgeMomentumMap"], (KeyValuePattern[{"EdgeID" -> label_, "MomentumAssignment" -> assignment_Association}]?(RecordQ["EdgeMomentumAssignment"])) :>
-    With[{field = fields[HoldComplete[label]]},
-      <|"Label" -> label, "Edge" -> edges[HoldComplete[label]], "Field" -> field,
+    With[{field = fields[calculationIndexKey[label]]},
+      <|"Label" -> label, "Edge" -> edges[calculationIndexKey[label]], "Field" -> field,
         "Mode" -> definition["FieldScalings"][field]["Mode"], "Momentum" -> assignment["Momentum"]|>]];
   <|"Lines" -> Select[lines, KeyExistsQ[relative, #["Mode"]] &], "Relative" -> relative, "Edges" -> edges,
     "TransverseDimension" -> algebraSpaceData[basis["TransverseSpace"]]["Dimension"],
@@ -159,7 +159,7 @@ regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPha
     If[scaling =!= None, scaling, lcScalelessSubintegral[term, context["Loops"], sys["N"]]]]] /@ originals;
   (* A scaling is reported on the lines that carry the integration momenta. *)
   edges = Association[Cases[Join @@ Lookup[data, {"CutMomentumBasis", "TLoopMomentumBasis", "AntiTLoopMomentumBasis"}],
-    (KeyValuePattern[{"BasisEdge" -> label_, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :> (momentum -> cutContext["Edges"][HoldComplete[label]])]];
+    (KeyValuePattern[{"BasisEdge" -> label_, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :> (momentum -> cutContext["Edges"][calculationIndexKey[label]])]];
   Do[AppendTo[records, Which[
       ObjectPart[scalings, i] === None, <|"Chain" -> {}, "Outcome" -> "Retained"|>,
       KeyExistsQ[ObjectPart[scalings, i], "Momenta"], <|"Chain" -> {}, "Outcome" -> "Scaleless",

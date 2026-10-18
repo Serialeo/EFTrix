@@ -314,7 +314,7 @@ physicalMathematicalPresentation[declarations_Association] := Module[
   {spaces=declarations["Spaces"],parameters,symbols,metrics,geometry},
   parameters=Map[Function[p,Join[
     <|"Expression"->physicalScalarLower[If[ExpressionForm[p]==="ScalarParameter",ObjectPart[p, 2, "Expression"],p]]|>,
-    physicalScalarLower@KeyTake[Last[p],{"Domain","Assumptions","MassDimension","Presentation"}]]],declarations["Parameters"]];
+    physicalScalarLower@KeyTake[p["Declaration"],{"Domain","Assumptions","MassDimension","Presentation"}]]],declarations["Parameters"]];
   symbols=Map[Function[s,Append[s,"Expression"->If[MatchQ[s["Expression"],(_?(RecordQ["LightConeDirection"]))],
     With[{space=SelectFirst[spaces,!FreeQ[algebraSpaceData[#],s["Expression"]]&]},
       physicalVectorLower[<|"VectorLabel" -> s["Expression"], "VectorSpace" -> space|>]],physicalScalarLower[s["Expression"]]]]],declarations["Symbols"]];
