@@ -160,7 +160,7 @@ colorStructureConstantPairStep[factors_List] := Catch[Module[
     leftKeys = algebraIndexKey /@ leftIndices;
     rightKeys = algebraIndexKey /@ rightIndices;
     sharedKeys = Select[leftKeys, MemberQ[rightKeys, #] &];
-    If[Length[sharedKeys] =!= 2 || ! DuplicateFreeQ[sharedKeys], Continue[]];
+    If[!MemberQ[{2,3},Length[sharedKeys]] || ! DuplicateFreeQ[sharedKeys], Continue[]];
     leftShared = Map[
       Function[key,
         SelectFirst[leftIndices, SameQ[algebraIndexKey[#], key] &]
@@ -186,6 +186,9 @@ colorStructureConstantPairStep[factors_List] := Catch[Module[
       ],
       Continue[]
     ];
+    (* Contract two wires first; a third shared wire closes the resulting
+       identity tensor and is reduced by colorIdentityStep. *)
+    sharedKeys=Take[sharedKeys,2];
     leftRemaining = SelectFirst[
       leftIndices,
       ! MemberQ[sharedKeys, algebraIndexKey[#]] &,

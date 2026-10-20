@@ -177,7 +177,7 @@ bareContinueReductions[data_?(RecordQ["ReductionStage"]),workers_Integer,context
 bareReduceRound[input_,workers_Integer,context_Association,stage_,run_Association] := Switch[ExpressionForm[input],
   "AssemblyStage",bareProjectFamilies[input,workers,context,run],
   "FamilyStage",bareReduceFamilies[input,workers,context,run],
-  "OuterStage",bareIntegrateOuterRound[input,workers,context,run],
+  "OuterStage"|"ExpansionStage",bareIntegrateOuterRound[input,workers,context,run],
   "ReductionStage",bareContinueReductions[input,workers,context,stage,run]];
 
 ClearAll[bareReductionSourceData];
@@ -214,8 +214,8 @@ bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
       <|"Integration"-><|"Variables"->{}|>,"Constraints"->{},"Assumptions"->True|>],
     Append[outcome[[2,"Integral"]],"AnalyticContext"->outcome[[2,"AnalyticContext"]]]]],outcomes];
   mathematics=integralRepresentationData[inputs,data["Declarations"]];
-  functions=Join@@Lookup[mathematics["Inputs"],"Functions",<||>];
-  identities=Join@@Lookup[mathematics["Inputs"],"FunctionIdentities",<||>];
+  functions=Join[<||>,Sequence@@Lookup[mathematics["Inputs"],"Functions",<||>]];
+  identities=Join[<||>,Sequence@@Lookup[mathematics["Inputs"],"FunctionIdentities",<||>]];
   outcomes=MapThread[Function[{outcome,input},<|"Method"->outcome[[1]],"Outcome"->
     Join[outcome[[2]],<|"AnalyticContext"->input["AnalyticContext"]|>,
       If[outcome[[2,"Kind"]]==="Value",KeyTake[input,{"Expression"}],
@@ -243,7 +243,7 @@ bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
    declared ordered limits act on it; an expansion that fails is returned in
    place of the tree. *)
 ClearAll[bareIntegrateOuterRound,bareOrderedExpansionResult];
-bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_Association,run_Association] := Module[
+bareIntegrateOuterRound[data:(_?(RecordQ["OuterStage"])|_?(RecordQ["ExpansionStage"])),workers_Integer,context_Association,run_Association] := Module[
   {waitingQ,pending,held,dependencies,inputs,executed,failed},
   waitingQ[outcome_] := outcome[[2,"Kind"]]==="Remainder" &&
     !IntersectingQ[Lookup[outcome[[2,"Sources"]],"ID"],Lookup[run,"Exclude",{}]];

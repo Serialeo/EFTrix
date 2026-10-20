@@ -59,14 +59,14 @@ ibpFamilyNormalizeAffineRelation[coefficients_List, constant_] := Module[
    it reads 1 + i0 sum_i c_i s_i, which tends to 1: the partial-fraction
    identity holds for any prescriptions.  A set admitting only homogeneous
    relations has no such identity. *)
-ibpFamilyPartialFractionRelation[dependency_Association] := Module[
+ibpFamilyPartialFractionRelation[dependency_Association,assumptions_] := Module[
   {basis, constants, candidate,
    coefficients, constant, normalized},
   basis = dependency["NullSpaceBasis"];
   constants = dependency["RelationConstants"];
   candidate = SelectFirst[
     Range[Length[basis]],
-    ! ibpFamilyExactZeroQ[constants[[#]]] &,
+    ! ibpFamilyExactZeroQ[constants[[#]]] && !TrueQ[Simplify[constants[[#]]==0,assumptions]] &,
     Missing["NotFound"]
   ];
   If[MissingQ[candidate], Return[None, Module]];
@@ -76,6 +76,7 @@ ibpFamilyPartialFractionRelation[dependency_Association] := Module[
     coefficients,
     constant
   ];
+  If[TrueQ[Simplify[assumptions && And@@normalized["BranchConditions"]]===False],Return[None]];
   normalized
 ];
 
@@ -131,7 +132,8 @@ ibpFamilyRestoreNumerator[
    shares the overlapping subproblems. *)
 ibpFamilyLaurentDecomposer[
   denominatorRecords_List,
-  uVariables_List
+  uVariables_List,
+  assumptions_
 ] := Module[{decompose, decomposeUnit, stateCache=<||>, dependencyCache=<||>},
   decompose[current_Association] := Module[{key=ibpFamilyDenominatorKey[current],value},
     If[!KeyExistsQ[stateCache,key],
@@ -163,7 +165,7 @@ ibpFamilyLaurentDecomposer[
         "BranchConditions" -> {}
       |>, Module]
     ];
-    relation = ibpFamilyPartialFractionRelation[dependency];
+    relation = ibpFamilyPartialFractionRelation[dependency,assumptions];
     If[relation === None, Return[None, Module]];
     nonzeroPositions = Select[
       Range[Length[active]],
@@ -211,12 +213,13 @@ ibpFamilyLaurentDecomposer[
 ibpFamilyDecomposeLaurentTerms[
   terms_List,
   denominatorRecords_List,
-  uVariables_List
+  uVariables_List,
+  assumptions_
 ] := Module[
   {states, representatives, decompose, transformations, failure, position},
   states = PositionIndex[ibpFamilyDenominatorKey /@ terms];
   representatives = terms[[First /@ Values[states]]];
-  decompose = ibpFamilyLaurentDecomposer[denominatorRecords, uVariables];
+  decompose = ibpFamilyLaurentDecomposer[denominatorRecords, uVariables, assumptions];
   transformations = decompose[ibpFamilyUnitNumerator[#]] & /@ representatives;
   If[MemberQ[transformations, None], Return[None, Module]];
   failure = SelectFirst[transformations, FailureQ, Missing["NotFound"]];
@@ -348,11 +351,16 @@ ibpFamilyAffineExpansion[index_Integer,lines_List,records_List,uVariables_List] 
    of the lines becomes a line with its power; otherwise None.
    {lines, symbolic index by line, marker values, flipped lines}. *)
 ibpFamilySymbolicLines[active_List,symbolic_List,records_List,uVariables_List,assumptions_] := Module[
-  {lines=active,base=<||>,values=<||>,own,poles,pending,expansion,uncut,j,side,flips={}},
+  {lines=active,base=<||>,values=<||>,own,poles,pending,expansion,uncut,attach,flips={}},
+  attach[j_,coefficient_,exponent_,marker_] := Module[{side=Refine[Sign[coefficient],assumptions]},
+    If[!MemberQ[{-1,1},side],Return[None]];
+    If[side===-1,flips=Union[flips,{j}]];
+    base[j]=Lookup[base,j,0]-exponent;
+    values[marker]=(side coefficient)^exponent];
   own=Select[symbolic,MemberQ[active,#["Record"]] && !TrueQ[Lookup[records[[#["Record"]]],"CutQ",False]]&];
   poles=DeleteDuplicates[Lookup[own,"Record",{}]];
-  Do[base[r["Record"]]=Lookup[base,r["Record"],0]-r["Exponent"];
-    values[r["Marker"]]=r["Normalization"]^r["Exponent"],{r,own}];
+  Do[If[attach[r["Record"],r["Normalization"],r["Exponent"],r["Marker"]]===None,
+    Return[None,Module]],{r,own}];
   pending=Select[symbolic,!MemberQ[poles,#["Record"]]&];
   Do[
     expansion=ibpFamilyAffineExpansion[r["Record"],lines,records,uVariables];
@@ -365,14 +373,11 @@ ibpFamilySymbolicLines[active_List,symbolic_List,records_List,uVariables_List,as
          N c < 0 the line is negative on the support and is flipped, so that
          d^s = (-N c)^s (-P_j)^s holds with positive bases. *)
       ListQ[uncut] && Length[uncut]===1 && ibpFamilyExactZeroQ[expansion["Constant"]],
-        j=uncut[[1,1]];side=Refine[Sign[r["Normalization"] uncut[[1,2]]],assumptions];
-        If[!MemberQ[{-1,1},side],Return[None,Module]];
-        If[side===-1,flips=Union[flips,{j}]];
-        base[j]=Lookup[base,j,0]-r["Exponent"];
-        values[r["Marker"]]=(side r["Normalization"] uncut[[1,2]])^r["Exponent"],
+        If[attach[uncut[[1,1]],r["Normalization"] uncut[[1,2]],r["Exponent"],r["Marker"]]===None,
+          Return[None,Module]],
       expansion===None,
-        AppendTo[lines,r["Record"]];base[r["Record"]]=Lookup[base,r["Record"],0]-r["Exponent"];
-        values[r["Marker"]]=r["Normalization"]^r["Exponent"],
+        AppendTo[lines,r["Record"]];
+        If[attach[r["Record"],r["Normalization"],r["Exponent"],r["Marker"]]===None,Return[None,Module]],
       True,Return[None,Module]],{r,pending}];
   <|"Lines"->lines,"SymbolicBase"->base,"Values"->values,"Flips"->flips|>
 ];
@@ -434,7 +439,7 @@ ibpFamilyDecomposeDenominators[
       laurent["Terms"]]],
     {laurents, Range[Length[distinct]]}], 1];
   termDecompositions = ibpFamilyDecomposeLaurentTerms[
-    parsedTerms, records, uVariables
+    parsedTerms, records, uVariables, coordinates["Assumptions"]
   ];
   If[termDecompositions === None || FailureQ[termDecompositions], Return[termDecompositions, Module]];
   scalarTerms = GroupBy[ibpFamilyCombineLaurentTerms[

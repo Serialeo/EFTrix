@@ -52,6 +52,9 @@ ibpPropagatorCoordinates[propagators_List,loops_List,externals_List,scalarRules_
    propagator symbols. *)
 ibpDifferentialData[problem_?(RecordQ["IBPProblem"]),invariants_List] := Module[
   {data=problem[[2]],coordinates,operators,derivatives,external},
+  (* Integer shifts close only when the symbolic indices are constant in
+     every requested differentiation variable. *)
+  If[!AllTrue[Flatten[Table[Together[D[a,s]],{a,Values[data["SymbolicIBP"]]},{s,invariants}]],#===0&],Return[None]];
   coordinates=ibpPropagatorCoordinates[data["Propagators"],data["LoopMomenta"],
     data["ExternalMomenta"],data["ScalarProducts"]];
   If[coordinates===None,Return[None]];
@@ -67,7 +70,7 @@ ibpDifferentialData[problem_?(RecordQ["IBPProblem"]),invariants_List] := Module[
 ];
 
 (* d(prod D_m^-a_m)/ds = -sum_m a_m (dD_m/ds) D_m^-1 prod D_m^-a_m, as
-   {coefficient, shifted integer powers}. *)
+   {coefficient, shifted integer powers}, with a_m constant in s. *)
 ibpDerivativeTerms[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],derivatives_List,symbols_List] := Module[
   {data=problem[[2]],effective,expression,rules},
   effective=ibpIntegralEffectivePowers[integral,data];

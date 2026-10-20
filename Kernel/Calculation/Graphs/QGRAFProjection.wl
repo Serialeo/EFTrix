@@ -26,7 +26,7 @@ ClearAll[
   qgrafProjectionProjectPropagator,
   qgrafProjectionProjectTopologyVertex,
   qgrafProjectionPropagatorAliasKey,
-  qgrafProjectionTopologyLoopOrder,
+  qgrafProjectionTopologyLoopOrders,
   qgrafProjectionBuild,
   CompileQGRAF4Job
 ];
@@ -122,9 +122,9 @@ qgrafProjectionCompileTopologyVertices[
     sourceGroups
   },
   problemData = qgrafProjectionProblemData[problem];
-  (* Keep the finite model intact. The generated vsum constraints select the
-     requested total order; pre-pruning all positive-order vertices can make
-     QGRAF's zero-weight model enumeration empty even at Born level. *)
+  (* Keep the finite model intact. Incidence and grade bounds select candidate
+     loop counts; exact vertex and propagator choices enforce the total order
+     after the cut has selected the edge kernels. *)
   bulkRules = bulkVertexRuleRecords[problemData["RuleDatabase"]];
   sourceVertices = qgrafProjectionSourceVertices[
     problemData["SourceVertexCatalog"]
@@ -324,7 +324,7 @@ qgrafProjectionProjectTopologyVertex[
     Map[
       {
         perturbativeOrderAliases[#],
-        ToString[data["PerturbativeOrder"][#]]
+        ToString[Lookup[data["PerturbativeOrder"],#,0]]
       } &,
       perturbativeOrderNames
     ]
@@ -338,34 +338,48 @@ qgrafProjectionProjectTopologyVertex[
 qgrafProjectionPropagatorAliasKey[aliases_List] :=
   graphIRStableKey[Sort[aliases]];
 
-(* Determine the augmented graph loop count from a verified valence/coupling
-   identity, not from a process name, a Born multiplicity guess, or a requested
-   loop label. For bulk vertices the weight is degree-2; for an insertion it is
-   the physical degree. With two external labelled insertions and one unique
-   auxiliary bridge the handshake lemma gives L_aug = sum(weights)/2.
-   The current single-job interface rejects models where the coupling budget
-   does not determine a unique integer topology loop count. *)
-qgrafProjectionTopologyLoopOrder[vertices_List, names_List, budget_Association] := Module[
-  {matrix, rhs, solution, target, null, order, rows},
-  rows = Map[Function[vertex, Module[{data = ObjectPart[vertex, 2], role, source},
-    role = data["Role"];
-    source = Switch[role, "Bulk", {0, 0}, {"Source", "T"}, {1, 0},
-      {"Source", "AntiT"}, {0, 1}];
-    {Join[Lookup[data["PerturbativeOrder"], names], source],
-     Length[data["Fields"]] - If[role === "Bulk", 2, 0]}
-  ]], vertices];
-  matrix = FirstArgument /@ rows; rhs = Last /@ rows;
-  target = Join[Lookup[budget, names], {1, 1}];
-  solution = Quiet[Check[LinearSolve[matrix, rhs], $Failed]];
-  If[! ListQ[solution],
-    Return[Failure["ValenceCouplingLoopOrderUnresolved", <|"Matrix" -> matrix, "Valences" -> rhs|>]]];
-  null = NullSpace[matrix];
-  If[! AllTrue[null, target.# === 0 &],
-    Return[Failure["AmbiguousTopologyLoopOrder", <|"Target" -> target, "NullSpace" -> null|>]]];
-  order = target.solution/2;
-  If[! IntegerQ[order] || order < 0,
-    Return[Failure["InvalidAugmentedTopologyLoopOrder", <|"LoopOrder" -> order|>]]];
-  order
+(* Candidate loop counts follow from incidence and all declared grades.
+   A cut replaces its edge kernel and therefore contributes zero propagator
+   grade. Field balance is a safe superset of the connected cut topologies;
+   realization choices impose the exact budget after cuts are selected. *)
+qgrafProjectionTopologyLoopOrders[vertices_List,propagators_List,cuts_List,
+    names_List,budget_Association,power_] := Module[
+  {vd=vertices[[All,2]],edges,vf,ef,vg,eg,vc,ec,variables,fields,roles,
+   target,domain,loop,lower,upper,minimum,maximum,reachable,links},
+  edges=DeleteDuplicates@Join[
+    Map[Function[rule,With[{data=rule[[2]]},
+      {Lookup[data["Slots"],"Field"],Append[Lookup[data["PerturbativeOrder"],names,0],data["EFTPower"]]}]],propagators],
+    Map[{calculationCutRuleFieldPair[#],ConstantArray[0,Length[names]+1]}&,cuts]];
+  (* Every physical component must reach a source insertion. Close over
+     complete vertex incidences and both virtual and cut field pairs before
+     relaxing the topology to field counts. *)
+  reachable=Union@@(First/@#["Fields"]&/@Select[vd,MatchQ[#["Role"],{"Source",_}]&]);
+  links=Join[First/@#["Fields"]&/@vd,If[edges==={},{},edges[[All,1]]]];
+  reachable=FixedPoint[Function[current,Union[current,Flatten[Select[links,IntersectingQ[#,current]&],1]]],reachable];
+  vd=Select[vd,MatchQ[#["Role"],{"Source",_}] || IntersectingQ[First/@#["Fields"],reachable]&];
+  edges=Select[edges,IntersectingQ[First[#],reachable]&];
+  vf=Map[First/@#["Fields"]&,vd];ef=If[edges==={},{},edges[[All,1]]];
+  vg=Append[Lookup[#["PerturbativeOrder"],names,0],#["EFTPower"]]&/@vd;
+  eg=If[edges==={},{},edges[[All,2]]];
+  vc=Table[executionSymbol["vertexCount"],{Length[vd]}];
+  ec=Table[executionSymbol["edgeCount"],{Length[edges]}];
+  variables=Join[vc,ec];fields=Union[Flatten[vf,1],Flatten[ef,1]];roles=Lookup[vd,"Role"];
+  target=Append[Lookup[budget,names,0],power];
+  domain=And@@Flatten[{Thread[variables>=0],
+    {Total[MapThread[If[#2==={"Source","T"},#1,0]&,{vc,roles}]]==1,
+     Total[MapThread[If[#2==={"Source","AntiT"},#1,0]&,{vc,roles}]]==1},
+    Thread[Total[MapThread[Times,{vc,vg}]]+Total[MapThread[Times,{ec,eg}]]==target],
+    Table[vc.(Count[#,field]&/@vf)==ec.(Count[#,field]&/@ef),{field,fields}]},1];
+  loop=Total[ec]-Total[MapThread[If[#2==="Bulk",#1,0]&,{vc,roles}]];
+  minimum=Minimize[{loop,domain},variables,Integers];
+  maximum=Maximize[{loop,domain},variables,Integers];
+  If[!MatchQ[{minimum,maximum},{{_,_List},{_,_List}}],
+    Return[Failure["GraphCountOptimizationFailed",<|"Minimum"->minimum,"Maximum"->maximum|>]]];
+  {lower,upper}={First[minimum],First[maximum]};
+  If[lower===Infinity || upper===-Infinity,Return[{}]];
+  If[!IntegerQ[lower] || !IntegerQ[upper],
+    Return[Failure["GraphCandidateCountNotFinite",<|"LoopBounds"->{lower,upper},"CountDomain"->domain|>]]];
+  Range[Max[0,lower],upper]
 ];
 
 qgrafProjectionBuild[
@@ -376,7 +390,7 @@ qgrafProjectionBuild[
     databaseData,
     fields,
     topologyVertices,
-    topologyLoopOrder,
+    topologyLoopOrders,
     auxiliaryPropagators,
     propagatorTopologies,
     perturbativeOrderNames,
@@ -403,12 +417,14 @@ qgrafProjectionBuild[
   perturbativeOrderNames = databaseData["PerturbativeOrderNames"];
   targetPerturbativeOrder =
     ObjectPart[problemData["CalculationSpecification"], 2]["PerturbativeOrder"];
-  topologyLoopOrder = qgrafProjectionTopologyLoopOrder[
-    topologyVertices, perturbativeOrderNames, targetPerturbativeOrder];
-  If[FailureQ[topologyLoopOrder], Return[topologyLoopOrder]];
+  topologyLoopOrders = qgrafProjectionTopologyLoopOrders[
+    topologyVertices,bulkPropagatorRuleRecords[problemData["RuleDatabase"]],databaseData["CutRules"],
+    perturbativeOrderNames,targetPerturbativeOrder,
+    problemData["CalculationSpecification"][[2,"PowerCounting",2,"LeadingPower"]]];
+  If[FailureQ[topologyLoopOrders], Return[topologyLoopOrders]];
   fieldIDs = DeleteDuplicates@Join[
-    Flatten[(ObjectPart[ObjectPart[#, 2]["Fields"], All, 1]) & /@ propagatorTopologies],
-    Flatten[(ObjectPart[ObjectPart[#, 2]["Fields"], All, 1]) & /@ topologyVertices]
+    Flatten[(ObjectPart[ObjectPart[#, 2]["Fields"], All, 1]) & /@ propagatorTopologies,1],
+    Flatten[(ObjectPart[ObjectPart[#, 2]["Fields"], All, 1]) & /@ topologyVertices,1]
   ];
   vertexIDs = ObjectPart[topologyVertices, All, 1];
   fieldAliases = qgrafProjectionMakeAliasTable[fieldIDs, "f"];
@@ -469,7 +485,7 @@ qgrafProjectionBuild[
     "PerturbativeOrderAliases" -> perturbativeOrderAliases,
     "PerturbativeOrderNames" -> perturbativeOrderNames,
     "TargetPerturbativeOrder" -> targetPerturbativeOrder,
-    "LoopOrder" -> topologyLoopOrder,
+    "LoopOrders" -> topologyLoopOrders,
     "ReverseProjection" -> <|
       "StableFieldAliases" -> AssociationThread[
         Values[fieldAliases],

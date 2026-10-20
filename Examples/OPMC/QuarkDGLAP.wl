@@ -330,7 +330,9 @@ Module[
     If[Length[arguments]<2,Print["--resume requires a stage directory"];Exit[64]];
     input=ReadBareCalculationStages[ExpandFileName[ObjectPart[arguments, 2]]];
     If[FailureQ[input],Print[input];Exit[1]];
-    If[ExpressionForm[input]==="ExpansionStage",Print["The stage directory holds the completed ordered expansion"];Exit[0]];
+    If[ExpressionForm[input]==="ExpansionStage" && input["OrderedExpansion"]=!=None &&
+        !FailureQ[input["OrderedExpansion"]],
+      Print["The stage directory holds the completed ordered expansion"];Exit[0]];
     order=If[ExpressionForm[input]==="GraphStage",
       ObjectPart[input, "CalculationSpecification", 2, "LoopOrder"],input["Request"]["LoopOrder"]];
     arguments=Prepend[Drop[arguments,2],ToString[order]],

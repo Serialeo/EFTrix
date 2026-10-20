@@ -32,11 +32,12 @@ fermatProgram[expressions_List] := Module[{variables=<||>,nodes=<||>,variable,go
 
 (* The normal forms of the expressions, or the failure of the process. *)
 fermatNormalForms[{},_Association] := {};
-fermatNormalForms[expressions_List,backend_Association] := Module[{program,subexpressions,response,output,names},
+fermatNormalForms[expressions_List,backend_Association] := Module[{program,subexpressions,response,output,names,
+    executable=ExpandFileName[backend["FermatExecutable"]]},
   {program,subexpressions}=fermatProgram[expressions];
   response=executionWithOwnedWorkspace[backend["JobDirectory"],"fermat",Function[{workspace,write,run},
     With[{path=write["input.txt",program]},executionCaptureProcess[run,
-      {"/bin/sh","-c","exec \"$1\" < \"$2\"","eftrix-fermat",backend["FermatExecutable"],path}]]]];
+      {"/bin/sh","-c","exec \"$1\" < \"$2\"","eftrix-fermat",executable,path}]]]];
   If[FailureQ[response],Return[response]];
   If[response["ExitCode"]=!=0 || StringContainsQ[response["StandardOutput"],"***"],
     Return[Failure["FermatProcessFailed",<|"ExitCode"->response["ExitCode"],

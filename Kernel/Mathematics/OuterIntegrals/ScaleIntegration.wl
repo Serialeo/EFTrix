@@ -161,6 +161,7 @@ outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functi
   If[solution===None,Return[None]];
   scaled=Select[variables,solution["Weights"][#]=!=0&];
   If[!AllTrue[scaled,MemberQ[invariant,domains[#]]&],Return[None]];
+  If[!FreeQ[Lookup[domains,Complement[variables,scaled]],Alternatives@@scaled],Return[None]];
   data=Append[solution,"Scaled"->scaled];
   invariantValidity=outerScaleCondition[validity,data];
   If[invariantValidity===None,Return[None]];

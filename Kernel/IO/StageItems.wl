@@ -61,7 +61,7 @@ bareStageRank[name_String] := Replace[name,{
 bareStageItemsRank[name_String] := Replace[name,{
   "02-assembly-items"->{2,0,0},
   "03-families-items"->{3,0,0},
-  "06-outer-items"->{6,-1,0},
+  "06-outer-items"->{6,1,0},
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..~~"-items"]:>{4,0,FromDigits[StringDelete[s,{"04-reduction-","-items"}]]},
   s_/;StringMatchQ[s,"05-masters-"~~DigitCharacter..~~"-items"]:>{5,0,FromDigits[StringDelete[s,{"05-masters-","-items"}]]},
   _->None}];
@@ -158,7 +158,7 @@ bareStageFold[data_?(RecordQ["FamilyStage"]),read_Association] := Module[
 ];
 (* An unfinished stage 06 offers the results of its scalar integral items by
    identity; its groups are assembled again. *)
-bareStageFold[data_?(RecordQ["OuterStage"]),read_Association] := bareStageOfferResults[data,read];
+bareStageFold[data:(_?(RecordQ["OuterStage"])|_?(RecordQ["ExpansionStage"])),read_Association] := bareStageOfferResults[data,read];
 bareStageFold[result_,_Association] := result;
 
 ReadBareCalculationStages[directory_String] := Module[{stages,latest,result,rank,rounds,read},

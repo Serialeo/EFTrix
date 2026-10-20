@@ -267,7 +267,7 @@ pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditio
    exhausted real decision is undecided, never a conclusion. *)
 pbSupportSign[functions_List,invariants_List,conditions_] := Module[{signs,system,instance},
   system=conditions && And@@(Numerator[Together[#]] Denominator[Together[#]]>0&/@functions);
-  instance=MemoryConstrained[TimeConstrained[FindInstance[system,invariants,Reals],600,$Aborted],2*1024^3,$Aborted];
+  instance=MemoryConstrained[TimeConstrained[FindInstance[system,invariants,Complexes],600,$Aborted],2*1024^3,$Aborted];
   If[instance==={},Return[-1]];
   signs=pbSign[#,conditions]&/@functions;
   Which[AllTrue[signs,#===1&],1,MemberQ[signs,-1],-1,True,0]];
@@ -352,7 +352,7 @@ pbConeSplit[generators_List,signs_List,form_,alpha_List] := Module[{plus,minus,z
 (* One-loop virtual integral. With every line L + i tau 0, tau common to the
    quadratic lines (k^2 coefficient 1) and the linear ones oriented to it,
      Integral[d^D k, prod (L_l + i tau 0)^-nu_l]
-       = i tau (-1)^N Pi^(D/2) Gamma[N-D/2]/prod Gamma[nu_l]
+       = i tau Exp[-i tau Pi N] Pi^(D/2) Gamma[N-D/2]/prod Gamma[nu_l]
          Integral[delta(1-sum alpha) prod alpha^(nu-1) prod z^(nu-1) U^(N-D) (F - i tau 0)^(D/2-N)],
    U = sum alpha, F = B^2 - U C for B = sum x_l b_l, C = sum x_l c_l. Linear
    lines along mutually orthogonal null vectors make F = F0 + sum z_j H_j,
@@ -421,7 +421,7 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
     If[Length[signF]=!=1 || First[signF]===0 || AnyTrue[signsH,Length[#]=!=1 || First[#]===0&],Throw[None,pbVirtualCharts]];
     jacobian=Together[Det[cone]];
     bases=Join[rep["Prefactor"],{{rep["Gram"],rep["GramExponent"]}},rep["Lines"],
-      {{I tau (-1)^big Pi^(dimension/2) Gamma[lambda-nz]/Times@@(Gamma/@nu[[quadratic]]) phase scale,1},
+      {{I tau Exp[-I tau Pi big] Pi^(dimension/2) Gamma[lambda-nz]/Times@@(Gamma/@nu[[quadratic]]) phase scale,1},
        {pbSign[jacobian,conditions] jacobian,1},{Expand[u/.Thread[alpha->a]],big-dimension},
        {First[signF] Expand[f0/.Thread[alpha->a]],nz-lambda}},
       If[First[signF]===-1,{{Exp[-I tau Pi (nz-lambda)],1}},{}],
@@ -560,7 +560,8 @@ pbFacetValueRecursive[constant_,exponents_List,rest_List,vars_List] := Catch[
        has no value of this form. *)
     With[{gamma=Gamma[alpha/k] Gamma[-c-alpha/k]/(k Gamma[-c])},
       If[!FreeQ[gamma,ComplexInfinity|Indeterminate|DirectedInfinity],Continue[]];
-      inner=pbFacetValue[Join[others,{{a,c+alpha/k},{b,-alpha/k}}],Delete[vars,i]];
+      inner=pbFacetValue[Join[others,Transpose[{Delete[vars,i],Delete[exponents,i]}],
+        {{a,c+alpha/k},{b,-alpha/k}}],Delete[vars,i]];
       If[inner=!=None,Throw[constant gamma inner,pbFacetValueRecursive]]]],
     {i,Length[vars]}];
   None,pbFacetValueRecursive];

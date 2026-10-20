@@ -25,11 +25,18 @@ executionWorkerExchange[kernels_List,send_Function,label_String,seconds_] := Mod
   result
 ];
 
-executionWorkerStage[kernels_List,work_Function] :=
+executionWorkerStage[kernels_List,work_Function] := Module[{initialized},
+  If[!MemberQ[$executionSession["Initializations"],$executionWorkerInitialization],
+    initialized=executionWorkerExchange[$executionSession["Kernels"],
+      Function[k,executionInitializeWorker[k,$executionSession["WorkerThreads"]]],
+      "Initialized",$executionSession["InitializationTimeSeconds"]];
+    If[FailureQ[initialized],Return[initialized]];
+    $executionSession["Initializations"]=Append[$executionSession["Initializations"],$executionWorkerInitialization]];
   With[{stage=executionWorkerPacket[work]},executionWorkerExchange[kernels,
     Function[k,Parallel`Developer`Send[k,
       EFTrix`Private`$EFTrixWorkerFunction=EFTrix`Private`executionWorkerPacketValue[stage];
-      {"StageReady",$KernelID}]],"StageReady",$executionSession["InitializationTimeSeconds"]]];
+      {"StageReady",$KernelID}]],"StageReady",$executionSession["InitializationTimeSeconds"]]]
+];
 
 executionReleaseWorkerStage[kernels_List] := executionWorkerExchange[kernels,
   Function[k,Parallel`Developer`Send[k,
@@ -74,6 +81,7 @@ WithExecutionSession[settings_Association,body_] := Module[
           Function[k,executionInitializeWorker[k,workerThreads]],"Initialized",initSeconds];
         If[FailureQ[initialized],fail[initialized]]];
       $executionSession=<|"ParallelWorkers"->workers,"Kernels"->owned,"Failed"->False,
+        "WorkerThreads"->workerThreads,"Initializations"->{$executionWorkerInitialization},
         "CleanupTimeSeconds"->cleanupSeconds,"InitializationTimeSeconds"->initSeconds|>;
       body,tag],Failure["ExecutionSessionAborted",<||>]],
       If[launchAttempted && !launchComplete,owned=Union[owned,Complement[Kernels[],existing]]];

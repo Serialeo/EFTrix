@@ -4,13 +4,18 @@
 _eftrix_project_root="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"
 _eftrix_load_local_configuration() {
     local eftrix_name
-    local -A eftrix_explicit=()
+    local eftrix_index eftrix_count=0
+    local eftrix_names=()
+    local eftrix_values=()
     while IFS= read -r eftrix_name; do
-        eftrix_explicit["$eftrix_name"]="${!eftrix_name}"
+        eftrix_names[eftrix_count]="$eftrix_name"
+        eftrix_values[eftrix_count]="${!eftrix_name}"
+        eftrix_count=$((eftrix_count + 1))
     done < <(compgen -v EFTRIX_)
     source "$_eftrix_project_root/Config/local.env"
-    for eftrix_name in "${!eftrix_explicit[@]}"; do
-        printf -v "$eftrix_name" '%s' "${eftrix_explicit[$eftrix_name]}"
+    for ((eftrix_index=0; eftrix_index<eftrix_count; eftrix_index++)); do
+        eftrix_name="${eftrix_names[eftrix_index]}"
+        printf -v "$eftrix_name" '%s' "${eftrix_values[eftrix_index]}"
         export "$eftrix_name"
     done
 }

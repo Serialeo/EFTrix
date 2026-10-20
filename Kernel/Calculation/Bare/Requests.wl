@@ -110,7 +110,7 @@ CalculateBareMatrixElement[graphs_?(RecordQ["GraphStage"]),context_Association,O
 (* A supplied stage carries its mathematical context. Only this invocation's
    runtime capabilities are rebound. *)
 CalculateBareMatrixElement[stage:(_?(RecordQ["AssemblyStage"])|_?(RecordQ["FamilyStage"])|
-    _?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage"])),execution_Association,OptionsPattern[]] :=
+    _?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage"])|_?(RecordQ["ExpansionStage"])),execution_Association,OptionsPattern[]] :=
   Module[{context,directory=OptionValue["StageDirectory"]},
     context=bareExecutionContext[stage["IntegrationContext"],execution];
     If[FailureQ[context],Return[context]];

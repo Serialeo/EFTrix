@@ -1,4 +1,5 @@
 Config/local.env
+Config/AMFlow/
 Examples/**/*.wxf
 Examples/*/Stages/
 .DS_Store

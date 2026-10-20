@@ -93,11 +93,12 @@ formProcessArguments[
 formExecuteExpression[script_String,backend_Association,parse_Function] := Module[
   {data=backend},
   If[!FileExistsQ[data["Executable"]],Return[Failure["FORMExecutableUnavailable",<||>]]];
+  data=Append[data,"Executable"->ExpandFileName[data["Executable"]]];
   executionWithOwnedWorkspace[data["JobDirectory"],"form",Function[{directory,write,run},Module[
     {begin="EFTrixFORMBEGIN:",end=":EFTrixFORMEND",state="Before",pending="",
      errors={},position,keep,process,readPayload,path,frameFailure=None},
     path=write["input.frm",formBackendSetup[backend]<>script];
-    process=run[formProcessArguments[backend,path],Lookup[data,"TimeConstraint",Infinity],
+    process=run[formProcessArguments[data,path],Lookup[data,"TimeConstraint",Infinity],
       Function[readRaw,Module[{parsed},
         readPayload[] := Module[{chunk,payload},
           While[True,

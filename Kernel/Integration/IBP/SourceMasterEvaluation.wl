@@ -124,7 +124,7 @@ ibpSourceMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks
    one of its items is restored; a member is reported ready once. *)
 ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := integralWithEvaluationScope[Module[
   {context=initial,plan=initial["Plan"],inputs={},add,fresh,new,blocked,classes,decided={},items,touched,
-   members,ready,key,classMembers,i,k,id,prepared,selection,waiting,required,keys,values,value,symbols,restoredQ},
+   members,ready,key,classMembers,i,k,id,prepared,selection,waiting,required,keys,values,value,symbols,restoredQ,form},
   add[input_,metadata_] := (AppendTo[inputs,input];
     context["Tasks"]=Append[context["Tasks"],metadata];Length[context["Tasks"]]);
   fresh=TrueQ[context["Fresh"]];context["Fresh"]=False;
@@ -142,7 +142,9 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
       prepared=results[id];If[FailureQ[prepared],Continue[]];
       k=First@FirstPosition[context["InputItems"][[id,"Integrals"]],Last[member]];
       If[!AssociationQ[prepared[[k]]],Continue[]];
-      selection=<|"Item"->i,"Integral"->Last[member],"Task"->id,"Position"->k|>;
+      form=ibpCanonicalEvaluationForm[plan["Items"][[i,"Problem"]],prepared[[k,"Value"]]];
+      If[form["Key"]=!=key,Continue[]];
+      selection=<|"Item"->i,"Integral"->Last[member],"Task"->id,"Position"->k,"Symbols"->form["Symbols"]|>;
       Break[],{member,classMembers}];
     If[waiting,Continue[]];
     AssociateTo[context[["Selections"]],key->selection];AppendTo[decided,key],{key,classes}];
@@ -160,7 +162,7 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
         value=plan["ClassValues"][key]["Value"];symbols=plan["ClassValues"][key]["Symbols"],
         selection=context["Selections"][key];If[selection===None,Continue[]];
         value=results[selection["Task"]][[selection["Position"],"Value"]];
-        symbols=plan["Forms"][{selection["Item"],selection["Integral"]}]["Symbols"]];
+        symbols=selection["Symbols"]];
       AppendTo[values,<|"Integral"->integral,"Value"->value,"Symbols"->symbols,
         "TargetSymbols"->plan["Forms"][{i,integral}]["Symbols"]|>],{integral,required}];
     id=If[values==={},None,add[ibpMasterEvaluationRestoreInput[plan,i,values],

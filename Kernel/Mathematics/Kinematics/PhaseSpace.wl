@@ -210,7 +210,7 @@ phaseSpacePropagatorPowerQ[Inactive[Power][base_, _], cuts_List] := Module[{fact
 phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
   expression,
   factor : ((_?(RecordQ["Exp"])) | (_?(RecordQ["Theta"])) | (_?(RecordQ["CutStateConstraintDelta"])) | (_?(RecordQ["Delta"])) | (_?(RecordQ["Abs"])) |
-      (_?(RecordQ["Log"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) |
+      (_?(RecordQ["Log"])) | (_?(RecordQ["Conjugate"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) |
       (power : Inactive[Power][_, exponent_ /; ! IntegerQ[exponent] &&
         ! IntegerQ[coefficientDomainToOrdinary[exponent]]] /;
           ! phaseSpacePropagatorPowerQ[power, cuts])) /;
@@ -218,17 +218,17 @@ phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
   {0, Infinity}
 ];
 
-(* The cut momenta of one momentum-valued argument; a combination with unequal
-   coefficients is not a total momentum and is reported. *)
+(* Unequal coefficients are outside the total-momentum chart; the original
+   weighted constraint remains in the unparameterized density. *)
 phaseSpaceOuterCombination[argument_, cuts_List] := Module[{terms, cutTerms},
   terms = physicalVectorTerms[argument, cuts];
   If[FailureQ[terms], Return[terms]];
   cutTerms = Select[terms, MemberQ[cuts, ObjectPart[#, 1]] &];
   Which[
-    cutTerms === {}, Nothing,
+    cutTerms === {}, None,
     With[{first = ObjectPart[cutTerms, 1, 2]},
       ! AllTrue[ObjectPart[cutTerms, All, 2], SameQ[#, first] || Expand[# - first] === 0 &]],
-      Failure["UnequalOuterMomentumCombination", <|"Argument" -> HoldForm[argument]|>],
+      None,
     True, Sort[ObjectPart[cutTerms, All, 1]]
   ]
 ];
@@ -279,15 +279,14 @@ phaseSpaceOuterCombinations[expression_, cuts_List] := Module[
   ];
   arguments = Select[arguments, ! FreeQ[ObjectPart[#, 2], Alternatives @@ cuts] &];
   combinations = phaseSpaceOuterCombination[ObjectPart[#, 2], cuts] & /@ arguments;
-  (* On the support of a vanishing transverse-projection constraint over C, a
-     transverse vector v gives v.(sum C) = 0: a combination read from such a
-     v-functional that contains all of C (with its common coefficient) depends
-     only on the rest.  The integrand itself is unchanged. *)
+  (* The constraint already selects the total momentum of C as a coordinate.
+     A transverse functional of a larger total can use that coordinate plus
+     its complement. The full density, including nonzero recoil, is retained. *)
   combinations = MapThread[
     If[ListQ[#2], phaseSpaceSupportCombination[ObjectPart[#1, 1], #2, expression], #2] &,
     {arguments, combinations}];
   If[AnyTrue[combinations, FailureQ], SelectFirst[combinations, FailureQ],
-    Sort@DeleteDuplicates[DeleteCases[combinations, Nothing]]]
+    Sort@DeleteDuplicates[DeleteCases[combinations, None|Nothing]]]
 ];
 
 phaseSpaceSupportCombination[vector_, combination_List, expression_] := Module[
@@ -296,7 +295,7 @@ phaseSpaceSupportCombination[vector_, combination_List, expression_] := Module[
       ! MatchQ[Lookup[algebraSpaceData[ObjectPart[vector, 2]], "OrthogonalTo", None], {_, _}],
     Return[combination]];
   transverseSets = Cases[expression,
-    (KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> _}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> 0, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"])) :>
+    (KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> _}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> _, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"])) :>
       Sort[momenta], {0, Infinity}];
   Fold[If[SubsetQ[#1, #2] && Length[#1] > Length[#2], Complement[#1, #2], #1] &,
     combination, transverseSets]

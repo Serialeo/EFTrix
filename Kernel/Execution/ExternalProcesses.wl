@@ -19,7 +19,8 @@ executionCleanupOwnedProcesses[token_String,python_String] := Module[{result},
 
 executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := Module[
   {directory=None, stream=None, process=None, write, run, read, check, fail,
-   cleanup, cleaned, outcome, tag=Unique["backendExecution",{Temporary}],
+   cleanup, cleaned, outcome, supervisorStatus,releaseSupervisor,statusPath=None,
+   darwin=($OperatingSystem==="MacOSX"),tag=Unique["backendExecution",{Temporary}],
    ownershipToken=StringReplace[CreateUUID[],"-"->""],
    envExecutable=None,pythonExecutable=None,probe},
   fail[name_,data_:<||>] := Throw[Failure[name,data],tag];
@@ -34,17 +35,32 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
     {pythonExecutable,$executionCleanupHelper,"--probe"}],5,$Failed],$Failed];
   If[!AssociationQ[probe] || Lookup[probe,"ExitCode",None]=!=0,
     Return[Failure["BackendProcessCleanupUnavailable",<|"Probe"->probe|>]]];
+  supervisorStatus[] := Module[{result=Quiet@Check[Import[statusPath,"RawJSON"],$Failed]},
+    If[!AssociationQ[result] || !TrueQ[Lookup[result,"CleanupComplete",False]],
+      Failure["BackendDescendantCleanupFailed",<|"ProcessResult"->result|>],result]];
+  releaseSupervisor[] := Module[{started=AbsoluteTime[],status},
+    If[Quiet@Check[ProcessStatus[process],$Failed]==="Running",
+      Quiet@Check[WriteString[ProcessConnection[process,"StandardInput"],"cancel\n"],Null]];
+    While[Quiet@Check[ProcessStatus[process],$Failed]==="Running" && AbsoluteTime[]-started<6,
+      Quiet@Check[ReadString[process,EndOfBuffer],Null];
+      Quiet@Check[ReadString[ProcessConnection[process,"StandardError"],EndOfBuffer],Null];Pause[0.01]];
+    If[Quiet@Check[ProcessStatus[process],$Failed]==="Running",
+      Return[Failure["BackendDescendantCleanupFailed",<|"Status"->"Unconfirmed"|>]]];
+    status=supervisorStatus[];
+    If[!TrueQ[Quiet@Check[KillProcess[process];True,False]],
+      Return[Failure["BackendProcessReleaseFailed",<||>]]];
+    process=None;If[FailureQ[status],status,True]];
   cleanup[] := AbortProtect[Module[{failures={},status},
     If[MatchQ[process,_ProcessObject],
-      If[!TrueQ[Quiet@Check[KillProcess[process];True,False]],
-        AppendTo[failures,"ProcessRelease"]];
-      process=None];
-    If[StringQ[directory],
+      If[darwin,status=releaseSupervisor[];If[FailureQ[status],AppendTo[failures,status]],
+        If[!TrueQ[Quiet@Check[KillProcess[process];True,False]],
+          AppendTo[failures,"ProcessRelease"]];process=None]];
+    If[!darwin && StringQ[directory],
       status=executionCleanupOwnedProcesses[ownershipToken,pythonExecutable];
       If[FailureQ[status],AppendTo[failures,status]]];
     If[MatchQ[stream,_OutputStream],
       Quiet@Check[Close[stream];stream=None,AppendTo[failures,"StreamClose"]]];
-    If[StringQ[directory] && DirectoryQ[directory],
+    If[failures==={} && StringQ[directory] && DirectoryQ[directory],
       Quiet@Check[DeleteDirectory[directory,DeleteContents->True],
         AppendTo[failures,"DirectoryRemoval"]]];
     If[StringQ[directory] && FileExistsQ[directory],AppendTo[failures,"DirectoryRemains"]];
@@ -69,12 +85,16 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
     check[consume[chunk]];True
   ];
   run[arguments_List,limit_,consumeOutput_Function,consumeError_Function] := Module[
-    {started,status,code,value=Null,pull,chunk,done=False},
+    {started,status,code,value=Null,pull,chunk,done=False,command},
     If[!(limit===Infinity || (NumberQ[limit] && TrueQ[limit>0])),
       fail["InvalidBackendTimeConstraint",<|"TimeConstraint"->limit|>]];
     started=AbsoluteTime[];
+    statusPath=FileNameJoin[{directory,"process-"<>CreateUUID[]<>".json"}];
+    command=If[darwin,
+      Join[{pythonExecutable,$executionCleanupHelper,"--supervise",statusPath,ownershipToken,"--"},arguments],
+      Join[{envExecutable,"EFTRIX_EXECUTION_TOKEN="<>ownershipToken},arguments]];
     AbortProtect[process=Quiet@Check[StartProcess[
-      Join[{envExecutable,"EFTRIX_EXECUTION_TOKEN="<>ownershipToken},arguments],
+      command,
       ProcessDirectory->directory],$Failed]];
     If[!MatchQ[process,_ProcessObject],fail["BackendProcessStartFailed"]];
     pull[] := Module[{},
@@ -101,13 +121,17 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
       fail["BackendTimeLimit",<|"TimeConstraint"->limit|>]];
     code=Quiet@Check[ProcessInformation[process,"ExitCode"],$Failed];
     If[!IntegerQ[code],fail["BackendExitStatusUnavailable"]];
+    If[darwin,
+      status=check[supervisorStatus[]];
+      If[code=!=0,fail["BackendProcessSupervisorFailed",<|"ProcessResult"->status|>]];
+      code=Lookup[status,"BackendExitCode",None];
+      If[!IntegerQ[code],fail["BackendExitStatusUnavailable"]]];
     (* KillProcess also closes the managed streams and releases a finished
        process. Dropping the Wolfram reference alone leaves those resources
        registered. Preserve the exit code before releasing the handle. *)
-    AbortProtect[
+    AbortProtect[If[darwin,check[releaseSupervisor[]],
       If[!TrueQ[Quiet@Check[KillProcess[process];True,False]],
-        fail["BackendProcessReleaseFailed"]];
-      process=None];
+        fail["BackendProcessReleaseFailed"]];process=None]];
     <|"ExitCode"->code,"Value"->value|>
   ];
   outcome=CheckAbort[Catch[Catch[

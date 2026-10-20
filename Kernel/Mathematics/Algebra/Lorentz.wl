@@ -8,7 +8,7 @@ ClearAll[
   lorentzOrthogonalQ, lorentzScalarProduct, lorentzScalarProductValue, lorentzMetricStep,
   lorentzVectorPairStep, lorentzPolarizationProjectorData,
   lorentzPolarizationProjectorVectorContraction,
-  lorentzPolarizationProjectorTerms,
+  lorentzPolarizationProjectorTerms, lorentzPolarizationProjectorExpression,
   lorentzPolarizationProjectorAppliedVectorTerms,
   lorentzPolarizationProjectorChainContraction,
   lorentzPolarizationProjectorPairContraction,
@@ -23,10 +23,14 @@ lorentzVectorQ[Inactive[Total][terms_List]] := Module[{nonzero=DeleteCases[terms
   nonzero =!= {} && AllTrue[nonzero, lorentzVectorQ]
 ];
 lorentzVectorQ[Inactive[Apply][Times, factors_List]] := Count[lorentzVectorQ /@ factors, True] === 1;
+lorentzVectorQ[Inactive[Conjugate][vector_]] := lorentzVectorQ[vector];
 lorentzVectorQ[_] := False;
 lorentzVectorSpace[(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> space_}]?(RecordQ["Momentum"]))] := space;
 lorentzVectorSpace[(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> space_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"]))] := space;
 lorentzVectorSpace[(_?(RecordQ["RayMomentum"]))] := None;
+lorentzVectorSpace[Inactive[Conjugate][vector_]] := lorentzVectorSpace[vector];
+
+lorentzVectorCompatibleQ[Inactive[Conjugate][vector_],space_] := lorentzVectorCompatibleQ[vector,space];
 
 lorentzVectorCompatibleQ[Inactive[Total][terms_List], space_] := With[
   {nonzero = DeleteCases[terms, 0]},
@@ -65,7 +69,7 @@ lorentzVectorTerms[Inactive[Apply][Times, factors_List], space_] := Module[{vect
   {canonicalizeIRProduct[{coefficient, ObjectPart[#, 1]}], ObjectPart[#, 2]} & /@
     lorentzVectorTerms[FirstArgument[vectors], space]
 ];
-lorentzVectorTerms[vector : ((_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["RayMomentum"]))), space_] := (
+lorentzVectorTerms[vector : ((_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["RayMomentum"])) | Inactive[Conjugate][_?lorentzVectorQ]), space_] := (
   If[! lorentzVectorCompatibleQ[vector, space],
     algebraFail["VectorSpaceMismatch", <|"Vector" -> vector, "Space" -> space|>]];
   {{(1), vector}}
@@ -253,6 +257,17 @@ lorentzPolarizationProjectorTerms[data_Association] := Module[
         (-1), rr, Inactive[Power][kr, (-2)]}],
       "Left" -> momentum, "Right" -> momentum|>
   }
+];
+
+(* Expand one projector only when the compact contractions cannot advance. *)
+lorentzPolarizationProjectorExpression[data_Association] := With[
+  {space=data["Space"],indices=data["Indices"]},
+  canonicalizeIRSum[Map[Function[term,canonicalizeIRProduct[
+    Prepend[If[term["Kind"]==="Metric",
+      {algebraMetricTensor[space,indices[[1]],indices[[2]]]},
+      {algebraVectorTensor[space,term["Left"],indices[[1]]],
+       algebraVectorTensor[space,term["Right"],indices[[2]]]}],term["Coefficient"]]]],
+    lorentzPolarizationProjectorTerms[data]]]
 ];
 
 (* Contract the free leg of a projector term with an external vector while
@@ -537,6 +552,8 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
     ],
     {position, positions}
   ];
+  If[positions=!={},Return[ReplacePart[factors,First[positions]->
+    lorentzPolarizationProjectorExpression[lorentzPolarizationProjectorData[factors[[First[positions]]]]]],Module]];
   factors
 ], lorentzStepTag];
 

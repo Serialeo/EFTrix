@@ -1,18 +1,21 @@
-"""Stop processes carrying one EFTrix execution workspace's environment token.
+"""Own the external processes of one EFTrix execution workspace.
 
 This is a runtime resource helper, not a scientific result or a saved job state.
 Linux pidfds keep signals tied to the process inspected even if a PID is reused.
-macOS has no pidfd; there the token is read again immediately before every
-signal, so a signal only reaches a process that still carries the token.
-macOS withholds the environment of Apple platform binaries such as /bin/sh
-from other processes, so such descendants cannot be identified by the token.
+On macOS a supervisor holds the unreaped leader of a private process group
+until all its live members are gone. Apple platform descendants are included
+without inspecting their environment, and the group ID cannot be reused.
+Descendants that start a new session are found by the execution token and
+signalled through their Darwin audit identity, not a reusable PID alone.
 """
 
 import ctypes
+import errno
+import json
 import os
 import select
 import signal
-import struct
+import subprocess
 import sys
 import time
 
@@ -89,89 +92,217 @@ def stop_marked(token):
             os.close(descriptor)
 
 
-CTL_KERN = 1
-KERN_ARGMAX = 8
-KERN_PROCARGS2 = 49
+class DarwinShortBSDInfo(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint32) for name in
+                ("pid", "ppid", "pgid", "status")]
+    _fields_ += [("comm", ctypes.c_char * 16)]
+    _fields_ += [(name, ctypes.c_uint32) for name in
+                ("flags", "uid", "gid", "ruid", "rgid", "svuid", "svgid", "reserved")]
 
 
-def darwin_libraries():
-    libc = ctypes.CDLL(None, use_errno=True)
+class DarwinUniqueInfo(ctypes.Structure):
+    _fields_ = [("uuid", ctypes.c_ubyte * 16),
+                ("uniqueid", ctypes.c_uint64), ("parent_uniqueid", ctypes.c_uint64),
+                ("idversion", ctypes.c_uint32), ("reserved", ctypes.c_uint32 * 5)]
+
+
+def darwin_pids(kind, value):
     libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-    return libc, libproc
+    # proc_listpids returns bytes, not a PID count.
+    while True:
+        ctypes.set_errno(0)
+        size = libproc.proc_listpids(kind, value, None, 0)
+        if size < 0 or (size == 0 and ctypes.get_errno()):
+            raise OSError(ctypes.get_errno(), "process group listing failed")
+        pids = (ctypes.c_int * (size // ctypes.sizeof(ctypes.c_int) + 32))()
+        ctypes.set_errno(0)
+        used = libproc.proc_listpids(kind, value, pids, ctypes.sizeof(pids))
+        if used < 0 or (used == 0 and ctypes.get_errno()):
+            raise OSError(ctypes.get_errno(), "process group listing failed")
+        if used < ctypes.sizeof(pids):
+            break
+    return [pid for pid in pids[:used // ctypes.sizeof(ctypes.c_int)] if pid > 0]
 
 
-def darwin_sysctl(libc, name, size):
-    mib = (ctypes.c_int * len(name))(*name)
-    buffer = ctypes.create_string_buffer(size)
-    length = ctypes.c_size_t(size)
-    if libc.sysctl(mib, len(name), buffer, ctypes.byref(length), None, 0) != 0:
+def darwin_pidinfo(pid, flavor, structure):
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    info = structure()
+    ctypes.set_errno(0)
+    count = libproc.proc_pidinfo(pid, flavor, 0, ctypes.byref(info), ctypes.sizeof(info))
+    if count == 0 and ctypes.get_errno() == errno.ESRCH:
         return None
-    return buffer.raw[:length.value]
+    if count != ctypes.sizeof(info):
+        raise OSError(ctypes.get_errno(), "process identity/status unavailable")
+    return info
 
 
-def darwin_environment(libc, argmax, pid):
-    """Environment strings of a process owned by this user, or None."""
-    data = darwin_sysctl(libc, (CTL_KERN, KERN_PROCARGS2, pid), argmax)
-    if data is None or len(data) < 4:
-        return None
-    argc = struct.unpack_from("i", data)[0]
-    position = data.find(b"\0", 4)
-    if position < 0:
-        return None
-    while position < len(data) and data[position] == 0:
-        position += 1
-    strings = data[position:].split(b"\0")
-    return strings[argc:]
+def darwin_live_group(pgid):
+    live = []
+    for pid in darwin_pids(2, pgid):  # PROC_PGRP_ONLY
+        info = darwin_pidinfo(pid, 13, DarwinShortBSDInfo)
+        if info is not None and info.pgid == pgid and info.status != 5:  # SZOMB
+            live.append(pid)
+    return live
 
 
-def darwin_marked(libc, libproc, argmax, token):
-    count = libproc.proc_listallpids(None, 0)
-    if count <= 0:
-        raise OSError("process listing unavailable")
-    pids = (ctypes.c_int * (2 * count))()
-    count = libproc.proc_listallpids(pids, ctypes.sizeof(pids))
-    if count <= 0:
-        raise OSError("process listing unavailable")
-    marked = []
-    for pid in pids[:count]:
-        if pid <= 0 or pid == os.getpid():
+def darwin_environment(pid):
+    libc = ctypes.CDLL(None, use_errno=True)
+    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+    size = ctypes.c_size_t()
+    if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0:
+        raise OSError(ctypes.get_errno(), "process environment size unavailable")
+    buffer = ctypes.create_string_buffer(size.value)
+    if libc.sysctl(mib, 3, buffer, ctypes.byref(size), None, 0) != 0:
+        raise OSError(ctypes.get_errno(), "process environment unavailable")
+    raw = buffer.raw[:size.value]
+    argc = ctypes.c_int.from_buffer_copy(raw).value
+    position = raw.index(b"\0", ctypes.sizeof(ctypes.c_int)) + 1
+    while position < len(raw) and raw[position] == 0:
+        position += 1  # executable-path padding
+    for _ in range(argc):
+        position = raw.index(b"\0", position) + 1
+    return raw[position:].split(b"\0")
+
+
+def darwin_marked_processes(token, pgid):
+    marked = {}
+    for pid in darwin_pids(4, os.getuid()):  # PROC_UID_ONLY
+        if pid == os.getpid():
             continue
-        environment = darwin_environment(libc, argmax, pid)
-        if environment is not None and KEY + token in environment:
-            marked.append(pid)
+        info = darwin_pidinfo(pid, 13, DarwinShortBSDInfo)
+        if info is None or info.status == 5 or info.pgid == pgid or info.uid != os.getuid():
+            continue
+        before = darwin_pidinfo(pid, 17, DarwinUniqueInfo)
+        if before is None:
+            continue
+        try:
+            environment = darwin_environment(pid)
+        except ValueError as error:
+            after = darwin_pidinfo(pid, 17, DarwinUniqueInfo)
+            if (after is None or before.uniqueid != after.uniqueid
+                    or before.idversion != after.idversion):
+                continue  # exec/exit raced the environment read; rescan.
+            raise OSError(errno.EIO, "process environment incomplete") from error
+        except OSError as error:
+            # Platform binaries can conceal their environment. Same-group
+            # children still belong to the held-leader cleanup path.
+            if error.errno in (errno.ESRCH, errno.EPERM, errno.EACCES, errno.EINVAL):
+                continue
+            raise
+        after = darwin_pidinfo(pid, 17, DarwinUniqueInfo)
+        if (after is not None and before.uniqueid == after.uniqueid
+                and before.idversion == after.idversion and KEY + token in environment):
+            marked[(pid, after.uniqueid)] = after.idversion
     return marked
 
 
-def darwin_stop_marked(token):
-    libc, libproc = darwin_libraries()
-    argmax = struct.unpack("i", darwin_sysctl(libc, (CTL_KERN, KERN_ARGMAX), 4))[0]
+def darwin_refresh_marked(known):
+    for pid, uniqueid in list(known):
+        identity = darwin_pidinfo(pid, 17, DarwinUniqueInfo)
+        info = darwin_pidinfo(pid, 13, DarwinShortBSDInfo)
+        if identity is None or identity.uniqueid != uniqueid or info is None or info.status == 5:
+            del known[(pid, uniqueid)]
+        else:
+            known[(pid, uniqueid)] = identity.idversion
+
+
+def darwin_signal(pid, version, signum):
+    audit = (ctypes.c_uint32 * 8)()
+    audit[5], audit[7] = pid, version
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    result = libproc.proc_signal_with_audittoken(ctypes.byref(audit), signum)
+    # This API returns errno itself; the kernel holds the matching process
+    # identity while signalling it. An intervening exec is retried next scan.
+    if result not in (0, errno.ESRCH):
+        raise OSError(result, "owned process signal failed")
+
+
+def child_exit_status(child):
+    return os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+
+
+def stop_owned_group(child, token):
+    # Do not poll/wait/reap child before this function completes. Its PID
+    # anchors this group even when the command has already exited.
+    known = {}
     for signum in (signal.SIGTERM, signal.SIGKILL):
         deadline = time.monotonic() + 1.5
         while True:
-            marked = darwin_marked(libc, libproc, argmax, token)
-            if not marked:
+            group = darwin_live_group(child.pid)
+            darwin_refresh_marked(known)
+            known.update(darwin_marked_processes(token, child.pid))
+            if not group and not known:
                 return True
-            for pid in marked:
-                environment = darwin_environment(libc, argmax, pid)
-                if environment is None or KEY + token not in environment:
-                    continue
+            if group:
                 try:
-                    os.kill(pid, signum)
+                    os.killpg(child.pid, signum)
                 except ProcessLookupError:
                     pass
+            for (pid, _), version in known.items():
+                darwin_signal(pid, version, signum)
             if time.monotonic() >= deadline:
                 break
-            time.sleep(0.05)
-    time.sleep(0.05)
-    return not darwin_marked(libc, libproc, argmax, token)
+            time.sleep(0.02)
+    darwin_refresh_marked(known)
+    known.update(darwin_marked_processes(token, child.pid))
+    if not darwin_live_group(child.pid) and not known:
+        return True
+    return False
+
+
+def supervise(command, status_path, token):
+    child = None
+    complete = False
+    result = {"CleanupComplete": False}
+    cancelled = False
+
+    def cancel(_signum, _frame):
+        nonlocal cancelled
+        cancelled = True
+
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
+    try:
+        # Inherited output pipes carry backend bytes directly to Wolfram.
+        # The supervisor never blocks on forwarding output and can always
+        # receive cancellation, even when a backend filled an output pipe.
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True,
+                                 env={**os.environ, "EFTRIX_EXECUTION_TOKEN": token})
+        while child_exit_status(child) is None and not cancelled:
+            if select.select([sys.stdin.buffer], [], [], 0.02)[0]:
+                os.read(sys.stdin.fileno(), 4096)  # Any control input or EOF cancels.
+                cancelled = True
+        complete = stop_owned_group(child, token.encode("ascii"))
+        if complete:
+            result = {"BackendExitCode": child.wait(), "CleanupComplete": True}
+    except (OSError, ValueError) as error:
+        result["Error"] = str(error)
+    finally:
+        if child is None:
+            complete = True
+            result["CleanupComplete"] = True
+        if child is not None and not complete:
+            try:
+                complete = stop_owned_group(child, token.encode("ascii"))
+                if complete:
+                    result = {"BackendExitCode": child.wait(), "CleanupComplete": True,
+                              **({"Error": result["Error"]} if "Error" in result else {})}
+            except OSError as error:
+                result["Error"] = str(error)
+        temporary = status_path + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as stream:
+            json.dump(result, stream)
+        os.replace(temporary, status_path)
+    return 0 if complete and "Error" not in result else 2
 
 
 def darwin_probe():
-    libc, libproc = darwin_libraries()
-    argmax = struct.unpack("i", darwin_sysctl(libc, (CTL_KERN, KERN_ARGMAX), 4))[0]
-    environment = darwin_environment(libc, argmax, os.getpid())
-    if environment is None or libproc.proc_listallpids(None, 0) <= 0:
-        raise OSError("process environment unavailable")
+    if not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
+        raise OSError("unreaped child status unavailable")
+    darwin_live_group(os.getpgrp())
+    darwin_pidinfo(os.getpid(), 17, DarwinUniqueInfo)
+    darwin_environment(os.getpid())
+    ctypes.CDLL("/usr/lib/libproc.dylib").proc_signal_with_audittoken
 
 
 def main():
@@ -185,12 +316,16 @@ def main():
                 signal.pidfd_send_signal(descriptor, 0)
                 os.close(descriptor)
             return 0
-        except (AttributeError, OSError, TypeError, struct.error):
+        except (AttributeError, OSError, TypeError, ValueError):
             return 2
+    if darwin and len(sys.argv) >= 6 and sys.argv[1] == "--supervise" and sys.argv[4] == "--":
+        return supervise(sys.argv[5:], sys.argv[2], sys.argv[3])
     if len(sys.argv) != 2 or not sys.argv[1]:
         return 2
     token = sys.argv[1].encode("ascii")
-    return 0 if (darwin_stop_marked(token) if darwin else stop_marked(token)) else 1
+    if darwin:
+        return 2
+    return 0 if stop_marked(token) else 1
 
 
 if __name__ == "__main__":

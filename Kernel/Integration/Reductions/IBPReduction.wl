@@ -48,19 +48,20 @@ ibpReductionPrepare[input_Association,context_Association] := Module[{projection
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
   If[!AllTrue[projection[[2,"Problems"]],kiraReductionInput[#]=!=None&],Return[None]];
   <|"Projection"->projection,"Backend"->context["IBPBackend"],
-    "Conditions"->(ibpReductionKinematicConditions[input,#]&/@projection[[2,"Problems"]]),
+    "Conditions"->(ibpReductionKinematicConditions[input,#,mathematical["ParameterRules"]]&/@projection[[2,"Problems"]]),
     "SourceIntegrationData"->mathematical["SourceIntegrationData"]|>
 ];
 
 ibpReductionKinematicConditions[
   input_Association,
-  problem_?(RecordQ["IBPProblem"])
+  problem_?(RecordQ["IBPProblem"]),
+  parameterRules_List
 ] := Module[{conditions, permitted},
-  conditions = DeleteDuplicates@Join[
+  conditions = DeleteDuplicates@DeleteCases[Join[
     analyticConditionList[Lookup[input, "Assumptions", True]],
     Lookup[Lookup[input, "AnalyticContext", <||>], "Conditions", {}],
     problem[[2,"BranchConditions"]]
-  ];
+  ]/.parameterRules,True];
   permitted = Union[
     problem[[2, "Parameters"]],
     analyticExpressionScalarSymbols[problem[[2, "Dimension"]]]

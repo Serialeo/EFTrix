@@ -103,6 +103,7 @@ reportHTMLTable[headers_List,rows_List] := "<table><thead><tr>"<>
   StringJoin[("<tr>"<>StringJoin[("<td>"<>#<>"</td>")&/@#]<>"</tr>")&/@rows]<>"</tbody></table>";
 reportTeX[x_Integer] := ToString[x];
 reportTeX[x_Rational] := If[x<0,"-",""]<>"\\frac{"<>ToString[Abs[Numerator[x]]]<>"}{"<>ToString[Denominator[x]]<>"}";
+reportTeX[x_Real] := ToString[TeXForm[x]];
 reportTeX[I] := "i";
 reportTeX[Pi] := "\\pi";
 reportTeX[E] := "e";
@@ -176,7 +177,8 @@ reportAffineScalar[x_] := Module[{symbols,coefficients},
   If[AllTrue[coefficients,Total[FirstArgument[#]]<=1 && MatchQ[Last[#],_Integer|_Rational]&],Together[x],x]
 ];
 reportPower[b_,e_] := Module[{base=reportTeX[b]},
-  If[MatchQ[b,(_?(RecordQ["Sum"]))|_Plus|(_?(RecordQ["Product"]))|_Times|(_?(RecordQ["ScalarProduct"]))|_Dot] &&
+  If[MatchQ[b,(_?(RecordQ["Sum"]))|_Plus|(_?(RecordQ["Product"]))|_Times|(_?(RecordQ["ScalarProduct"]))|_Dot|
+      _Complex|((_Integer|_Rational|_Real)?Negative)] &&
       !(StringStartsQ[base,"\\left("] && StringEndsQ[base,"\\right)"]),
     base="\\left("<>base<>"\\right)"];
   "{"<>base<>"}^{"<>reportTeX[reportAffineScalar[e]]<>"}"
@@ -191,6 +193,7 @@ reportTeX[Inactive[Gamma][x_]] := reportFunction["\\Gamma",{x}];
 reportTeX[Inactive[Abs][x_]] := "\\left|"<>reportTeX[x]<>"\\right|";
 reportTeX[Inactive[BesselJ][n_, x_]] := reportFunction["J_{"<>reportTeX[n]<>"}",{x}];
 reportTeX[Inactive[BesselK][n_, x_]] := reportFunction["K_{"<>reportTeX[n]<>"}",{x}];
+reportTeX[Inactive[Conjugate][x_]] := "\\overline{"<>reportTeX[x]<>"}";
 reportHypergeometric[a_List,b_List,z_,regularized : (True|False) : False] :=
   "{}_{"<>ToString[Length[a]]<>"}"<>If[regularized,"\\widetilde{F}","F"]<>"_{"<>ToString[Length[b]]<>"}\\!\\left(\\begin{matrix}"<>
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@a,","]<>"\\\\"<>StringRiffle[reportTeX[reportAffineScalar[#]]&/@b,","]<>
@@ -275,7 +278,9 @@ reportTeX[(KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> x_}]?(RecordQ["Tr
 (* Element[a|b,domain] states that each of a and b lies in the domain. *)
 reportTeX[x_Alternatives] := StringRiffle[reportTeX/@(ExpressionArguments[x]),",\\,"];
 reportTeX[x:(Equal|Unequal|Less|LessEqual|Greater|GreaterEqual|And|Or|Element)[__]] :=
-  StringRiffle[reportTeX/@(ExpressionArguments[x]),Switch[Head[x],Equal,"=",Unequal,"\\ne ",Less,"<",LessEqual,"\\le ",
+  StringRiffle[Map[If[MemberQ[{And,Or},Head[#]] && Head[#]=!=Head[x],
+      "\\left("<>reportTeX[#]<>"\\right)",reportTeX[#]]&,ExpressionArguments[x]],
+    Switch[Head[x],Equal,"=",Unequal,"\\ne ",Less,"<",LessEqual,"\\le ",
     Greater,">",GreaterEqual,"\\ge ",And,"\\;\\land\\;",Or,"\\;\\lor\\;",Element,"\\in "]];
 reportTeX[Not[value_]] := "\\neg\\left("<>reportTeX[value]<>"\\right)";
 reportTeX[value_Inequality] := reportTeX[And @@
@@ -309,7 +314,7 @@ reportTeX[Dot[a_,g_Symbol,b_]] := reportScalarProduct[a,b,reportTeX[g]];
 reportTeX[x_Dot] := StringRiffle[reportVectorFactor/@(ExpressionArguments[x]),"\\,"];
 reportTeX[Indexed[v_,{i_Integer}]] := "{"<>reportVectorFactor[v]<>"}_{"<>ToString[i]<>"}";
 reportTeX[BoundaryValuePower[b_,p_,s_,w_]] := "\\left("<>reportTeX[b]<>
-  If[s===0,"",If[s===1,"+","-"]<>If[w===1,"",reportTeX[w]]<>"i0"]<>"\\right)^{"<>reportTeX[p]<>"}";
+  If[s===0,"",If[s===1,"+","-"]<>If[w===1,"","\\left("<>reportTeX[w]<>"\\right)\\,"]<>"i0"]<>"\\right)^{"<>reportTeX[p]<>"}";
 reportTeX[Inactive[DiracDelta][(KeyValuePattern[{"Vector"->v_,"Dimension"->d_}]?(RecordQ["VectorDelta"]))]] :=
   "\\delta^{("<>reportTeX[d]<>")}"<>"\\!\\left("<>reportTeX[v]<>"\\right)";
 reportTeX[Inactive[IdentityMatrix][d_]] := "\\mathbf{1}_{"<>reportTeX[d]<>"}";

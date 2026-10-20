@@ -5,8 +5,7 @@ ClearAll[
   forwardGraphVertexCanonicalColor,
   forwardGraphEdgeCanonicalColor,
   forwardGraphBuildVertex,
-  forwardGraphBuildEdge,
-  forwardGraphPerturbativeOrder
+  forwardGraphBuildEdge
 ];
 
 forwardGraphFieldData[
@@ -106,11 +105,6 @@ forwardGraphBuildEdge[
     ]|>
 ];
 
-forwardGraphPerturbativeOrder[vertices_List] := KeySort@Merge[
-  (ObjectPart[#, 2]["PerturbativeOrder"] &) /@ vertices,
-  Total
-];
-
 BuildForwardGraphIRFromQGRAF[
   forwardGraphID_,
   (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
@@ -128,7 +122,7 @@ BuildForwardGraphIRFromQGRAF[
       "Edges" -> edges,
       "LoopOrder" -> topology["LoopOrder"],
       "ConnectedComponentCount" -> topology["ConnectedComponentCount"],
-      "PerturbativeOrder" -> forwardGraphPerturbativeOrder[vertices],
+      "PerturbativeOrder" -> problemData["CalculationSpecification"][[2,"PerturbativeOrder"]],
       "CombinatorialFactor" -> diagramData["CombinatorialFactor"]
     |>;
   graphIR = <|"DiagramID" -> forwardGraphID, "Topology" -> graphData|>;

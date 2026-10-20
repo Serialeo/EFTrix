@@ -22,7 +22,7 @@
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
   mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
   mplLinearApart,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplGlueStep,mplWordAt,mplGlue,mplQuadraticCovers,mplIntegrate01,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
-  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplConjugateCoefficients,$mplIntegrals,$mplCoordinatePowers,$mplFinalIntegration,
+  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVSum,mplMZVReduce,mplConjugateCoefficients,$mplIntegrals,$mplCoordinatePowers,$mplFinalIntegration,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
 $mplCoordinatePowers=<||>;
@@ -518,7 +518,12 @@ mplMZVTable[n_Integer] := mplMZVTable[n] = Module[{admissible,unknowns,relations
   Association[First[solution]/.Rule[mplZ[s_],v_]:>Rule[s,Expand[v]]]
 ];
 mplMZVReduce[{m_Integer}] := Zeta[m];
-mplMZVReduce[s_List] := Lookup[mplMZVTable[Total[s]],Key[s]];
+(* Independent multiple zeta constants retain their convergent nested sum. *)
+mplMZVSum[s_List] := mplMZVSum[s] = Module[{n=Table[executionSymbol["mzvIndex"],Length[s]]},
+  Inactive[Sum]@@Join[{Times@@MapThread[Power,{n,-s}]},
+    MapIndexed[{#1,1,If[First[#2]===1,Infinity,n[[First[#2]-1]]-1]}&,n]]];
+mplMZVReduce[s_List] := Lookup[mplMZVTable[Total[s]],Key[s],mplZ[s]]/.
+  mplZ[t_List]:>mplMZVSum[t];
 
 (* The dlog of a rational function of y as {multiplicity, root} pairs of its
    linear factors; None when a factor is not linear in y. *)

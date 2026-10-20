@@ -4,7 +4,7 @@
 (* Finite-dimensional bilinear algebra with a symbolic dimension. All facts
    are supplied in the mathematical integral; there is no model registry. *)
 ClearAll[vectorIntegralScope,vectorIntegralDot,vectorIntegralDotValue,vectorIntegralCached,vectorIntegralPrimitiveDot,
-  vectorIntegralTerms,vectorIntegralNormalize,vectorIntegralContainsQ,
+  vectorIntegralTerms,vectorIntegralVectorData,vectorIntegralNormalize,vectorIntegralContainsQ,
   vectorIntegralDimension,vectorIntegralEnergy,vectorIntegralInvariantConditions];
 (* Products and projection Grams depend only on the geometry; each is
    computed once per geometry scope. *)
@@ -16,8 +16,15 @@ vectorIntegralCached[key_,value_] := Which[
   !AssociationQ[$vectorGeometryCache],value,
   KeyExistsQ[$vectorGeometryCache,key],$vectorGeometryCache[key],
   True,With[{result=value},AssociateTo[$vectorGeometryCache,key->result];result]];
-vectorIntegralTerms[vector_] := Module[{variables=Keys[$vectorGeometry["Vectors"]],rules},
-  rules=CoefficientRules[Expand[vector],variables];
+vectorIntegralVectorData[Conjugate[v_]] := vectorIntegralVectorData[v];
+vectorIntegralVectorData[v_] := $vectorGeometry["Vectors"][v];
+vectorIntegralTerms[vector_] := Module[{variables=Keys[$vectorGeometry["Vectors"]],rules,expanded,real},
+  real=Select[variables,Lookup[vectorIntegralVectorData[#],"Domain",None]===Reals&];
+  expanded=vector//.{Conjugate[x_Plus]:>Total[Conjugate/@(List@@x)],
+    Conjugate[x_Times]:>Times@@(Conjugate/@(List@@x))};
+  expanded=expanded/.Thread[(Conjugate/@real)->real];
+  variables=Join[variables,Conjugate/@Complement[variables,real]];
+  rules=CoefficientRules[Expand[expanded],variables];
   ({Last[#],variables[[First@FirstPosition[First[#],1]]]}&)/@
     Select[rules,Total[First[#]]===1&]
 ];
@@ -25,7 +32,7 @@ vectorIntegralContainsQ[expression_,variables_List] := !FreeQ[expression,Alterna
 vectorIntegralPrimitiveDot[g_,a_,b_] := Module[{metric=$vectorGeometry["Metrics"][g],rule,va,vb,subspaces},
   rule=SelectFirst[metric["GramRules"],MemberQ[{Dot[a,g,b],Dot[b,g,a]},First[#]]&,None];
   If[rule=!=None,Return[Last[rule]]];
-  va=$vectorGeometry["Vectors"][a];vb=$vectorGeometry["Vectors"][b];
+  va=vectorIntegralVectorData[a];vb=vectorIntegralVectorData[b];
   subspaces=Select[{va["Metric"],vb["Metric"]},Lookup[$vectorGeometry["Metrics"][#],"ParentSpace",None]===g&];
   If[AnyTrue[subspaces,Function[s,With[{orthogonal=$vectorGeometry["Metrics"][s]["OrthogonalTo"]},
       (va["Metric"]===s&&MemberQ[orthogonal,b])||(vb["Metric"]===s&&MemberQ[orthogonal,a])]]],Return[0]];
@@ -60,13 +67,14 @@ vectorIntegralDimension[expression_] := Which[
   NumericQ[expression],0,
   KeyExistsQ[$vectorParameters,expression],$vectorParameters[expression]["MassDimension"],
   KeyExistsQ[$vectorGeometry["Vectors"],expression],$vectorGeometry["Vectors"][expression]["MassDimension"],
+  Head[expression]===Conjugate,vectorIntegralDimension[First[expression]],
   Head[expression]===Times,Total[vectorIntegralDimension/@(List@@expression)],
   Head[expression]===Plus,vectorIntegralDimension[First[expression]],
   Head[expression]===Power&&NumberQ[Last[expression]],Last[expression]vectorIntegralDimension[First[expression]],
   MatchQ[expression,Dot[_,_,_]],vectorIntegralDimension[expression[[1]]]+vectorIntegralDimension[expression[[3]]],
   True,$vectorParameters[expression]["MassDimension"]];
 vectorIntegralInvariantConditions[dot:Dot[a_,g_,b_]] := Module[{v,w,m,sign},
-  v=$vectorGeometry["Vectors"][a];w=$vectorGeometry["Vectors"][b];
+  v=vectorIntegralVectorData[a];w=vectorIntegralVectorData[b];
   If[Lookup[v,"Domain",None]=!=Reals||Lookup[w,"Domain",None]=!=Reals,Return[True]];
   If[a=!=b||v["Metric"]=!=w["Metric"],Return[Element[dot,Reals]]];
   m=$vectorGeometry["Metrics"][v["Metric"]];

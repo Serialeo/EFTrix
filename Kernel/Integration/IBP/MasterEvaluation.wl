@@ -88,7 +88,7 @@ ClearAll[
   ibpMasterEvaluationInputItems,ibpMasterEvaluationInput,ibpMasterLocalIntegrals,ibpMasterLocalProblem,ibpMasterLocalValue,
   ibpMasterEvaluationItemInputs,ibpMasterEvaluationRestoreInput,
   ibpMasterEvaluationRestore,ibpMasterEvaluationItemResult,
-  ibpMasterEvaluationValues,ibpMapCanonicalEvaluation,ibpOrderMasterEvaluations];
+  ibpMasterEvaluationValues,ibpMapCanonicalEvaluation,ibpOrderMasterEvaluations,ibpCanonicalEvaluationForm];
 ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
   data=HoldComplete[arguments]/.
     (KeyValuePattern[{"Reduction"->reduction_Association}]?(RecordQ["IBPReductionResult"])):>KeyTake[reduction,{"Results","Masters"}];
@@ -107,6 +107,10 @@ ibpMasterWorkKey[arguments___] := Module[{data,symbols,temporary,rules},
 
 ibpOrderMasterEvaluations[masters_List,evaluations_List] :=
   Lookup[AssociationThread[ibpMasterEvaluationIntegral/@evaluations,evaluations],masters,Missing["NotFound"]];
+
+ibpCanonicalEvaluationForm[problem_,value_] := First@ibpIntegralCanonicalForms[problem,
+  {ibpMasterEvaluationIntegral[value]},DeleteDuplicates@Join[value[[2,"KinematicConditions"]],
+    Flatten[Cases[value[[2,"Expression"]],ConditionalExpression[_,c_]:>analyticConditionList[c],{0,Infinity}],1]]];
 
 (* A value of the representative integral is a value of every member under
    the bijection of their canonical symbol lists. Conditions are expressed in
@@ -144,8 +148,8 @@ ibpMasterEvaluationBase[originalItems_List] := Module[
     If[!KeyExistsQ[classes,key],AssociateTo[classes,key->{}]];
     classes[key]=Append[classes[key],{i,master}]],
     {masters[[i]],ibpIntegralCanonicalForms[items[[i,"Problem"]],masters[[i]],items[[i,"Requirements","KinematicConditions"]]]}];
-    Do[member=Lookup[forms,Key[{i,ibpMasterEvaluationIntegral[value]}],None];
-      If[member=!=None && !KeyExistsQ[classValues,member["Key"]],
+    Do[member=ibpCanonicalEvaluationForm[items[[i,"Problem"]],value];
+      If[!KeyExistsQ[classValues,member["Key"]],
         AssociateTo[classValues,member["Key"]-><|"Value"->value,"Symbols"->member["Symbols"]|>]],
       {value,items[[i,"Known"]]}],{i,Length[items]}];
   ibpMasterEvaluationValues[<|"Items"->items,"OriginalItems"->originalItems,

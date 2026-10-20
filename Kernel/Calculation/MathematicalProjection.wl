@@ -83,7 +83,8 @@ physicalVectorTerms[expression_, loop_] := Module[
   {factors, vectorPositions, scalar, converted, nested},
   Which[
     SameQ[expression, (0)], {},
-    MatchQ[expression, (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"]))], {{expression, 1}},
+    MatchQ[expression, (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) |
+      Inactive[Conjugate][_?(RecordQ["ExternalVector"])]], {{expression, 1}},
     MatchQ[expression, Inactive[Total][_List]],
       nested = physicalVectorTerms[#, loop] & /@ ObjectPart[expression, 1];
       If[AnyTrue[nested, FailureQ], SelectFirst[nested, FailureQ],
@@ -178,6 +179,12 @@ ClearAll[physicalScalarLower,physicalVectorLower,physicalMetricLower,
   physicalCompileIntegral,physicalParameterData];
 physicalMetricLower[space_?(RecordQ["AlgebraSpace"])] :=
   Symbol["EFTrix`Mathematics`Metrics`g"<>IntegerString[Hash[space,"SHA256"],36]];
+ClearAll[physicalMomentumSpace];
+physicalMomentumSpace[p_] := Module[{spaces,candidates},
+  spaces=DeleteDuplicates@Cases[p,v:((_?(RecordQ["Momentum"]))|(_?(RecordQ["ExternalVector"]))):>v["VectorSpace"],{0,Infinity}];
+  candidates=DeleteDuplicates@Join[spaces,DeleteCases[Lookup[algebraSpaceData/@spaces,"ParentSpace",None],None]];
+  SelectFirst[candidates,lorentzVectorCompatibleQ[p,#]&]
+];
 physicalVectorLower[v_?(RecordQ["Momentum"])] :=
   Symbol["EFTrix`Mathematics`Vectors`v"<>IntegerString[Hash[v,"SHA256"],36]];
 physicalVectorLower[(KeyValuePattern[{"ExternalVector" -> id_, "VectorSpace" -> space_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"]))] :=
@@ -195,6 +202,7 @@ physicalScalarLower[Inactive[Log][x_]] := Log[physicalScalarLower[x]];
 physicalScalarLower[Inactive[Gamma][x_]] := Gamma[physicalScalarLower[x]];
 physicalScalarLower[Inactive[BesselJ][n_, x_]] := BesselJ[physicalScalarLower[n],physicalScalarLower[x]];
 physicalScalarLower[Inactive[BesselK][n_, x_]] := BesselK[physicalScalarLower[n],physicalScalarLower[x]];
+physicalScalarLower[Inactive[Conjugate][x_]] := Conjugate[physicalScalarLower[x]];
 physicalScalarLower[Inactive[HeavisideTheta][x_]] := HeavisideTheta[physicalScalarLower[x]];
 physicalScalarLower[Inactive[DiracDelta][x_]] := DiracDelta[physicalScalarLower[x]];
 physicalScalarLower[Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference_}, "Properties" -> d_Association}]?(RecordQ["Tensor"]))]] :=
@@ -210,7 +218,7 @@ physicalScalarLower[(KeyValuePattern[{"PositiveEnergyVector" -> p_}]?(RecordQ["P
 physicalScalarLower[(KeyValuePattern[{"Base" -> b_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["ScalarPropagatorDenominator"]))] :=
   BoundaryValuePower[physicalScalarLower[b],-physicalScalarLower[n],s,1];
 physicalScalarLower[(KeyValuePattern[{"Momentum" -> p_, "Mass" -> m_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["PropagatorDenominator"]))] := With[
-  {g=FirstArgument@DeleteDuplicates@Cases[p,(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> g_}]?(RecordQ["Momentum"]))|(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> g_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"])):>g,{0,Infinity}]},
+  {g=physicalMomentumSpace[p]},
   BoundaryValuePower[physicalScalarLower[<|"Metric" -> g, "LeftVector" -> p, "RightVector" -> p|>]-physicalScalarLower[m]^2,-physicalScalarLower[n],s,1]];
 physicalScalarLower[tensor:(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> a_List, "Properties" -> d_Association}]?(RecordQ["Tensor"]))] /;
     MemberQ[{"LinearDenominator","ScalarDenominator"},Lookup[tensor["Properties"],"AlgebraRole",None]] :=
@@ -220,7 +228,7 @@ physicalScalarLower[tensor:(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Ar
    already occur in the scalar density and are preserved there exactly once. *)
 physicalScalarLower[(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> {_}, "Properties" -> KeyValuePattern["AlgebraRole"->"MomentumMeasure"]}]?(RecordQ["Tensor"]))] := 1;
 physicalScalarLower[(KeyValuePattern[{"OnShellMomentum" -> p_, "Mass" -> m_}]?(RecordQ["OnShellDelta"]))] := With[
-  {g=FirstArgument@DeleteDuplicates@Cases[p,(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> g_}]?(RecordQ["Momentum"]))|(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> g_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"])):>g,{0,Infinity}]},
+  {g=physicalMomentumSpace[p]},
   DiracDelta[physicalScalarLower[<|"Metric" -> g, "LeftVector" -> p, "RightVector" -> p|>]-physicalScalarLower[m]^2]];
 physicalScalarLower[c_?(RecordQ["CutStateConstraintDelta"])] := physicalConstraintLower[c]["Distribution"];
 physicalScalarLower[x_?AtomQ] /; !AssociationQ[x] := x;
@@ -230,7 +238,7 @@ physicalScalarLower[x_] := Map[physicalScalarLower,x];
 physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"ProjectionDirection" -> n_}]?(RecordQ["CutStateLightConeProjection"])), "Target" -> t_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))] :=
  Module[{v=physicalVectorLower/@momenta,g=physicalMetricLower[ObjectPart[n, 2]],direction=physicalVectorLower[n],a},
   a=Dot[direction,g,Total[v]];If[t=!=0,a=physicalScalarLower[t]-a];
-  <|"Distribution"->DiracDelta[a],"Variables"->v,"Target"->physicalScalarLower[t],
+  <|"Distribution"->DiracDelta[a],"Variables"->DeleteDuplicates[physicalVectorLower/@Cases[momenta,_?(RecordQ["Momentum"]),{0,Infinity}]],"Target"->physicalScalarLower[t],
     "Projection"-><|"Kind"->"LinearFunctional","Vector"->direction,"Metric"->g,"Dimension"->1|>|>];
 physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> space_}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> t_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))] :=
  Module[{d=algebraSpaceData[space],g,basis,gram,inverse,projector,v,a},
@@ -242,7 +250,7 @@ physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValue
     Sum[ObjectPart[inverse, i, j] Dot[Inactive[TensorProduct][ObjectPart[basis, i],ObjectPart[basis, j]],g],
       {i,Length[basis]},{j,Length[basis]}];
   v=physicalVectorLower/@momenta;a=Dot[projector,Total[v]];If[t=!=0,a=physicalScalarLower[t]-a];
-  <|"Distribution"->Inactive[DiracDelta][<|"Vector"->a,"Dimension"->physicalScalarLower[d["Dimension"]]|>],"Variables"->v,"Target"->physicalScalarLower[t],
+  <|"Distribution"->Inactive[DiracDelta][<|"Vector"->a,"Dimension"->physicalScalarLower[d["Dimension"]]|>],"Variables"->DeleteDuplicates[physicalVectorLower/@Cases[momenta,_?(RecordQ["Momentum"]),{0,Infinity}]],"Target"->physicalScalarLower[t],
     "Projection"-><|"Kind"->"OrthogonalProjection","Matrix"->projector,"Metric"->g,
       "KernelBasis"->basis,"KernelGram"->gram,
       "Dimension"->physicalScalarLower[d["Dimension"]]|>|>];
@@ -290,7 +298,7 @@ physicalCompileIntegral[data_Association,request_Association] := Module[
     "Domain"->Reals,"Measure"->"Lebesgue"|>],data["IntegrationVariables"]];
   residual=data["ConstraintReduction"]["ResidualConstraints"];
   c=physicalConstraintLower/@residual;
-  momentumConstraints=DeleteDuplicates@Cases[data["Expression"],
+  momentumConstraints=DeleteDuplicates@Cases[{data["Expression"],data["SourceMomentumMap"]},
     delta:Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {_}, "Properties" -> _Association}]?(RecordQ["Tensor"]))]:>delta,{0,Infinity}];
   momentumData=physicalMomentumConstraintLower[#,Lookup[v,"Variable",{}]]&/@momentumConstraints;
   (* Each constraint distribution of the expression is lowered once, by the

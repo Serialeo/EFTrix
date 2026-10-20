@@ -127,7 +127,7 @@ kiraIBPKinematicParameters[
    factor preserves the line's prescription; the renderer retains it for
    conversion of the returned reduction rules. *)
 ibpQuadraticPropagatorData[
-  denominator_, momenta_List, scalarRules_List, parameters_List
+  denominator_, momenta_List, scalarRules_List
 ] := Module[{expanded, matrix, pivot, factor, weights, momentum, massSquared},
   expanded = Expand[denominator];
   matrix = Table[D[expanded, momenta[[i]], momenta[[j]]]/2,
@@ -141,8 +141,7 @@ ibpQuadraticPropagatorData[
   weights = matrix[[pivot]]/factor;
   momentum = weights . momenta;
   massSquared = Expand[Expand[factor momentum^2 - expanded] /. scalarRules]/factor;
-  If[! FreeQ[massSquared, Alternatives @@ momenta] ||
-      ! ibpInputRationalScalarQ[massSquared, parameters],
+  If[! FreeQ[massSquared, Alternatives @@ momenta],
     Return[None]];
   <|"Momentum" -> momentum, "MassSquared" -> massSquared, "Factor" -> factor|>
 ];
@@ -162,12 +161,12 @@ ibpKiraLoopDegree[polynomial_, loops_List] := Module[{rules},
 ibpKiraPropagatorData[
   denominator_, loops_List, external_List, scalarRules_List, parameters_List,
   topSector_, cut_, prescription_
-] := Module[{quadratic, degree},
-  quadratic = ibpQuadraticPropagatorData[
-    denominator, Join[loops, external], scalarRules, parameters
+] := Module[{data, degree},
+  data = ibpQuadraticPropagatorData[
+    denominator, Join[loops, external], scalarRules
   ];
-  If[quadratic =!= None,
-    Return[Join[quadratic, <|"Kind" -> "Quadratic"|>]]
+  If[data =!= None && ibpInputRationalScalarQ[data["MassSquared"], parameters],
+    Return[Join[data, <|"Kind" -> "Quadratic"|>]]
   ];
   degree = ibpKiraLoopDegree[denominator, loops];
   If[!(degree === 1 || (prescription === 0 && degree === 2 &&

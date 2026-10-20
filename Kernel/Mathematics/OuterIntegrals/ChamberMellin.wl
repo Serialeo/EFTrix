@@ -37,14 +37,26 @@ outerChamberMonomial[term_,xi_Symbol,assumptions_] := Module[{factors},
   If[MemberQ[factors,None],None,{Times@@factors[[All,1]],Total[factors[[All,2]]],Total[factors[[All,3]]]}]];
 
 outerChamberMellin[f_,v_Symbol,{l_,u_},assumptions_] := Module[
-  {xi=executionSymbol["xi"],interval,h,terms,monomials,groups},
+  {xi=executionSymbol["xi"],interval,h,terms,monomials,groups,value,alpha,beta,conditions},
   If[!FreeQ[{l,u},Infinity|DirectedInfinity],Return[None]];
   interval=assumptions&&0<xi<1;
-  h=outerPositivePowers[(u-l) (f/.v->l+(u-l) xi),interval];
+  h=Together[outerPositivePowers[(u-l) (f/.v->l+(u-l) xi),interval]];
   terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[h]];
   monomials=outerChamberMonomial[#,xi,interval]&/@terms;
   If[MemberQ[monomials,None],Return[None]];
   groups=GatherBy[monomials,{Expand[#[[2]]],Expand[#[[3]]]}&];
-  <|"Value"->Total[Map[Total[#[[All,1]]] Gamma[#[[1,2]]+1] Gamma[#[[1,3]]+1]/Gamma[#[[1,2]]+#[[1,3]]+2]&,groups]],
-    "Conditions"->Flatten[{Re[#[[1,2]]]>-1,Re[#[[1,3]]]>-1}&/@groups]|>
+  groups=Select[groups,Together[Total[#[[All,1]]]]=!=0&];
+  conditions=Flatten[{Re[#[[1,2]]]>-1,Re[#[[1,3]]]>-1}&/@groups];
+  If[AnyTrue[groups,Function[g,AnyTrue[{g[[1,2]]+1,g[[1,3]]+1},IntegerQ[#] && #<=0&]]],
+    (* Independent endpoint regulators preserve cancellation at each endpoint;
+       a common regulator would also cancel unrelated endpoint divergences. *)
+    alpha=executionSymbol["mellinLeft"];beta=executionSymbol["mellinRight"];
+    value=Total[Map[Total[#[[All,1]]] Gamma[#[[1,2]]+1+alpha] Gamma[#[[1,3]]+1+beta]/
+      Gamma[#[[1,2]]+#[[1,3]]+2+alpha+beta]&,groups]];
+    value=Limit[Limit[value,alpha->0],beta->0];
+    If[!FreeQ[value,Indeterminate|_DirectedInfinity|_Limit],Return[None]];
+    conditions=DeleteCases[conditions,False],
+    value=Total[Map[Total[#[[All,1]]] Gamma[#[[1,2]]+1] Gamma[#[[1,3]]+1]/
+      Gamma[#[[1,2]]+#[[1,3]]+2]&,groups]]];
+  <|"Value"->value,"Conditions"->conditions|>
 ];

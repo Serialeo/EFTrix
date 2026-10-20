@@ -224,7 +224,7 @@ integralSupportDeclared[integral_ScalarIntegral,conditions_] := Module[
   If[!FreeQ[integral[[3]],_ScalarIntegral|_DiracDelta|_Derivative],Return[integral]];
   parts=integralThetaFactors[integral[[3]]];If[Last[parts]==={},Return[integral]];
   common=Select[integralConditionClauses[First[parts]],FreeQ[#,Alternatives@@variables]&];
-  chart=integralSupportCells[First/@Last[parts],variables,integral[[2]],conditions&&And@@common];
+  chart=integralSupportCells[Join@@(List@@@Last[parts]),variables,integral[[2]],conditions&&And@@common];
   If[chart===None,Return[integral]];
   body=First[parts] Times@@(HeavisideTheta/@chart["Arguments"]);
   ScalarIntegral[variables,chart["Domains"],body,properties]

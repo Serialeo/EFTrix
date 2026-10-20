@@ -7,6 +7,7 @@
   "BoundaryValuePower",
   "BuildIBPFamilyInventory",
   "RunKiraReduction",
+  "EvaluateAMFlowIntegral",
   "DefineIntegralReduction",
   "IntegralReductionValue",
   "IntegralReductionRemainder",

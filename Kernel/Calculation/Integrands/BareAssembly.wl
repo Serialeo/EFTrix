@@ -35,8 +35,7 @@ ClearAll[
   assemblySourceContraction,
   assemblySourceContributionRecords,
   assemblyChoiceGroup,
-  assemblyChoiceRadices,
-  assemblyChoiceCount,
+  assemblyChoicePlan,
   assemblyChoiceCombinationAt,
   assemblyRealizationKey,
   assemblyRealizationRecord,
@@ -380,6 +379,8 @@ assemblyBulkVertexContributionRecords[
               ];
               <|
                 "Kind" -> "BulkVertex",
+                "PerturbativeOrder" -> data["PerturbativeOrder"],
+                "EFTPower" -> data["EFTPower"],
                 "ComponentLabel" -> vertexLabel,
                 "Branch" -> branch,
                 "StatisticsSlots" -> data["Slots"],
@@ -468,6 +469,8 @@ assemblyVirtualEdgeContributionRecords[
               ];
               <|
                 "Kind" -> "VirtualEdge",
+                "PerturbativeOrder" -> data["PerturbativeOrder"],
+                "EFTPower" -> data["EFTPower"],
                 "ComponentLabel" -> edgeLabel,
                 "Branch" -> branch,
                 "StatisticsSlots" -> data["Slots"],
@@ -591,6 +594,8 @@ assemblySourceContributionRecords[
                     ruleIDs = termData["RuleIDs"];
                     <|
                       "Kind" -> "SourceVertex",
+                      "PerturbativeOrder" -> sourceData["PerturbativeOrder"],
+                      "EFTPower" -> sourceData["EFTPower"],
                       "ComponentLabel" -> vertexLabel,
                       "Branch" -> branch,
                       "SourceVertexID" -> sourceVertexID,
@@ -646,24 +651,30 @@ assemblyChoiceGroup[kind_String, componentLabel_, choices_] := If[FailureQ[choic
   |>
 ];
 
-assemblyChoiceRadices[groups_List] := Length[#1["Choices"]] & /@ groups;
+(* Count complete choices at the declared total grade. Suffix counts retain
+   negative grades and assignment multiplicities without enumerating products. *)
+assemblyChoicePlan[groups_List,budget_Association,power_] := Module[
+  {names=Keys[budget],grades,target,suffix,counts,total,key},
+  target=Append[Lookup[budget,names,0],power];
+  grades=Map[Append[Lookup[#["PerturbativeOrder"],names,0],#["EFTPower"]]&,Lookup[groups,"Choices",{}],{2}];
+  suffix=ConstantArray[<||>,Length[groups]+1];
+  suffix[[-1]]=Association[ConstantArray[0,Length[target]]->1];
+  Do[counts=Counts[grades[[i]]];total=<||>;
+    KeyValueMap[Function[{grade,multiplicity},KeyValueMap[Function[{rest,count},
+      key=grade+rest;total[key]=Lookup[total,Key[key],0]+multiplicity count],suffix[[i+1]]]],counts];
+    suffix[[i]]=total,{i,Length[groups],1,-1}];
+  <|"Groups"->groups,"Grades"->grades,"Target"->target,"SuffixCounts"->suffix,
+    "Count"->Lookup[First[suffix],Key[target],0]|>
+];
 
-assemblyChoiceCount[groups_List] := Times @@ assemblyChoiceRadices[groups];
-
-assemblyChoiceCombinationAt[groups_List, index_Integer] := Module[
-  {radices, remainder, positions},
-  radices = assemblyChoiceRadices[groups];
-  remainder = index - 1;
-    positions = ConstantArray[1, Length[radices]];
-    Do[
-      ObjectPart[positions, position] = Mod[remainder, ObjectPart[radices, position]] + 1;
-      remainder = Quotient[remainder, ObjectPart[radices, position]],
-      {position, Length[radices], 1, -1}
-    ];
-    MapThread[
-      ObjectPart[#1["Choices"], #2] &,
-      {groups, positions}
-    ]
+assemblyChoiceCombinationAt[plan_Association,index_Integer] := Module[
+  {remaining=plan["Target"],rank=index,chosen={},block,grade},
+  Do[Do[grade=plan["Grades"][[i,j]];
+      block=Lookup[plan["SuffixCounts"][[i+1]],Key[remaining-grade],0];
+      If[rank>block,rank-=block,
+        AppendTo[chosen,plan["Groups"][[i,"Choices",j]]];remaining-=grade;Break[]],
+      {j,Length[plan["Grades"][[i]]]}],{i,Length[plan["Groups"]]}];
+  chosen
 ];
 
 assemblyRealizationKey[cutGraphID_, combination_List] := Prepend[
@@ -706,9 +717,9 @@ assemblyRealizationRecord[
 
 assemblyRealizationAt[
   cutGraphID_,
-  groups_List,
+  plan_Association,
   index_Integer
-] := assemblyRealizationRecord[cutGraphID, assemblyChoiceCombinationAt[groups, index]];
+] := assemblyRealizationRecord[cutGraphID, assemblyChoiceCombinationAt[plan, index]];
 
 assemblyGraphRealizationGroups[
   problemData_Association,
@@ -973,11 +984,16 @@ assemblyMeasurementIndexRules[cutContributions_List] := Flatten[
 
 assemblySourceMomentumFactor[
   (KeyValuePattern[{"RoutingMode" -> "PositionSpace", "SourceRouting" -> data_Association}]?(RecordQ["SourceMomentumRouting"]))
-] := data["FourierPhase"];
+] := Inactive[Apply][Times,Prepend[assemblyResidualMomentumFactor/@data["ResidualMomentumConstraints"],data["FourierPhase"]]];
 
 assemblySourceMomentumFactor[
   (KeyValuePattern[{"RoutingMode" -> "FixedTransfer", "SourceRouting" -> data_Association}]?(RecordQ["SourceMomentumRouting"]))
-] := data["MomentumConstraint"];
+] := Inactive[Apply][Times,Prepend[assemblyResidualMomentumFactor/@data["ResidualMomentumConstraints"],data["MomentumConstraint"]]];
+
+ClearAll[assemblyResidualMomentumFactor];
+assemblyResidualMomentumFactor[delta:Inactive[DiracDelta][
+  (KeyValuePattern[{"Tensor"->"MomentumConstraint","Properties"->KeyValuePattern["MomentumSpace"->space_]}]?(RecordQ["Tensor"]))]] :=
+  Inactive[Apply][Times,{lorentzMomentumMeasureNormalization[algebraSpaceData[space]["Dimension"]]^-1,delta}];
 
 assemblyGrassmannOddEdgeQ[
   (KeyValuePattern[{"EdgeID" -> _, "Properties" -> data_Association}]?(RecordQ["GraphEdge"]))
@@ -1123,6 +1139,7 @@ assemblySharedBareIntegrandData[
 ] := Module[
   {
     realizationGroups,
+    realizationPlan,
     realizationCount,
     cutContributions,
     cutKernels,
@@ -1138,7 +1155,9 @@ assemblySharedBareIntegrandData[
   },
   realizationGroups = assemblyGraphRealizationGroups[problemData, cutGraph];
   If[FailureQ[realizationGroups], Return[realizationGroups]];
-  realizationCount = assemblyChoiceCount[realizationGroups];
+  realizationPlan=With[{request=problemData["CalculationSpecification"][[2]]},
+    assemblyChoicePlan[realizationGroups,request["PerturbativeOrder"],request["PowerCounting"][[2,"LeadingPower"]]]];
+  realizationCount = realizationPlan["Count"];
   cutContributions = assemblyCutContributions[cutData];
   cutKernels = Lookup[cutContributions, "Kernel", {}];
   cutMeasureData = assemblyCutMeasureData[cutContributions];
@@ -1173,7 +1192,7 @@ assemblySharedBareIntegrandData[
     irParameterDeclarations[measurementData["Parameters"]]],(_?(RecordQ["ScalarParameter"]))],irParameterDeclarationKey];
   <|
     "StatisticsContext" -> assemblyStatisticsContext[problemData, cutData],
-    "RealizationGroups" -> realizationGroups,
+    "RealizationPlan" -> realizationPlan,
     "RealizationCount" -> realizationCount,
     "CutContributions" -> cutContributions,
     "CutKernels" -> cutKernels,
@@ -1408,6 +1427,6 @@ assemblyBareIntegrandAt[integrandID_, data_Association, realizationIndex_Integer
   assemblyBareIntegrandForRealization[
     integrandID, data["Problem"], data["CutGraph"], data["Routing"],
     data["Shared"], assemblyRealizationAt[
-      ObjectPart[data["CutGraph"], 1], data["Shared"]["RealizationGroups"], realizationIndex
+      ObjectPart[data["CutGraph"], 1], data["Shared"]["RealizationPlan"], realizationIndex
     ]
   ];

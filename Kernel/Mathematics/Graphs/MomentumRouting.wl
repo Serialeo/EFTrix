@@ -10,7 +10,7 @@ ClearAll[
   momentumComponentPosition,
   momentumMergeComponents,
   momentumTreeStep,
-  momentumSpanningTree,
+  momentumSpanningForest,
   momentumNonTreeEdges,
   momentumCutEndpoint,
   momentumEndpointForBranches,
@@ -130,10 +130,10 @@ momentumTreeStep[
   ]
 ];
 
-momentumSpanningTree[
+momentumSpanningForest[
   vertices_List,
   orderedEdges_List
-] := Last@Fold[
+] := Fold[
   momentumTreeStep,
   {({ObjectPart[#, 1]} &) /@ vertices, {}},
   orderedEdges
@@ -368,11 +368,12 @@ momentumBranchRouting[
     treeCoefficients,
     treeAssignments,
     loopAssignments,
+    components, residualConstraints = {},
     vertexIndex = momentumLabelIndex[cutData["ForwardVertexLabels"]],
     edgeIndex = momentumLabelIndex[edgeLabels]
   },
   sourceID = momentumBranchSourceID[vertices, branch];
-  treeEdges = momentumSpanningTree[vertices, orderedVirtualEdges];
+  {components,treeEdges} = momentumSpanningForest[vertices, orderedVirtualEdges];
   nonTreeEdges = momentumNonTreeEdges[
     orderedVirtualEdges,
     treeEdges
@@ -398,19 +399,22 @@ momentumBranchRouting[
       nonTreeEdges,
       Length[orderedCutEdges]
     ];
-  treeCoefficients = momentumTreeCoefficientMatrix[
-    treeEdges,
-    vertices,
-    sourceID,
-    rightHandSide
-  ];
-  treeAssignments = momentumEdgeAssignments[
-    vertexIndex,
-    edgeIndex,
-    treeEdges,
-    momentumLinearExpression[#, basis] & /@ treeCoefficients,
-    branch
-  ];
+  (* Solve each virtual component with its own root. A component without
+     the source retains its last conservation equation as a vector delta. *)
+  treeAssignments = Join@@Map[Function[component,Module[{positions,ownVertices,ownEdges,root,rhs},
+    positions=Select[Range[Length[vertices]],MemberQ[component,ObjectPart[vertices[[#]],1]]&];
+    ownVertices=vertices[[positions]];
+    ownEdges=Select[treeEdges,MemberQ[component,momentumEdgeData[#]["Source"]]&];
+    root=If[MemberQ[component,sourceID],sourceID,ObjectPart[First[ownVertices],1]];
+    rhs=rightHandSide[[positions]];
+    If[!MemberQ[component,sourceID],AppendTo[residualConstraints,
+      Inactive[DiracDelta][<|"Tensor"->"MomentumConstraint","Indices"->{},
+        "Arguments"->{momentumLinearExpression[Total[rhs],basis]},
+        "Properties"-><|"MomentumSpace"->momentumSpace|>|>]]];
+    treeCoefficients=momentumTreeCoefficientMatrix[ownEdges,ownVertices,root,rhs];
+    momentumEdgeAssignments[vertexIndex,edgeIndex,ownEdges,
+      momentumLinearExpression[#,basis]&/@treeCoefficients,branch]
+  ]],components];
   (* each non-tree edge carries exactly its loop momentum *)
   loopAssignments = momentumEdgeAssignments[
     vertexIndex,
@@ -427,6 +431,7 @@ momentumBranchRouting[
         loopMomenta
       }
     ],
+    "ResidualMomentumConstraints" -> residualConstraints,
     "EdgeMomentumAssignments" -> Join[
       treeAssignments,
       loopAssignments
@@ -572,6 +577,9 @@ RouteCutGraphMomenta[
     contractData,
     cutMomenta
   ];
+  sourceRouting=Append[sourceRouting,"SourceRouting"->Append[sourceRouting["SourceRouting"],
+    "ResidualMomentumConstraints"->Join[tRouting["ResidualMomentumConstraints"],
+      antiTRouting["ResidualMomentumConstraints"]]]];
   <|"RoutingID" -> {cutGraphID, contractID, "CanonicalRouting"}, "MomentumRouting" -> <|
       "CutMomentumBasis" -> cutBasis,
       "TLoopMomentumBasis" -> tRouting["LoopMomentumBasis"],

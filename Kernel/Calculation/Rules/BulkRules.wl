@@ -4,7 +4,7 @@
 ClearAll[bulkFamilyMultiplicities, instantiateBulkVertexFamily,
   compileBulkVertexFamilies, bulkSymmetrizeKernel];
 
-bulkFamilyMultiplicities[id_, data_Association, target_Association] := Module[
+bulkFamilyMultiplicities[id_, data_Association, target_Association, maximum_Integer] := Module[
   {grade, lower, positive},
   grade = Lookup[data, "PerturbativeOrderPerMultiplicity", None];
   lower = Lookup[data, "MinimumMultiplicity", None];
@@ -13,9 +13,9 @@ bulkFamilyMultiplicities[id_, data_Association, target_Association] := Module[
       ! ContainsAll[Keys[target], Keys[grade]],
     Return[Failure["InvalidBulkVertexFamilyGrade", <|"FamilyID" -> id|>]]];
   positive = Select[Keys[grade], grade[#] > 0 &];
-  If[positive === {} || ! AllTrue[Values[target], IntegerQ[#] && # >= 0 &],
+  If[positive === {},
     Return[Failure["UnboundedBulkVertexFamily", <|"FamilyID" -> id, "Grade" -> grade|>]]];
-  Range[lower, Min[Quotient[target[#], grade[#]] & /@ positive]]
+  Range[lower, maximum]
 ];
 
 (* A full Bose vertex has one assignment. Permute each leg's momentum and all
@@ -34,11 +34,14 @@ bulkSymmetrizeKernel[kernel_, bindings_List, slots_List, positions_List] := Modu
     Return[Failure["NonidenticalBulkSymmetricSlots", <|"Slots" -> group|>]]];
   referenced = Select[group, Function[slot,
     ! FreeQ[{kernel, bindings}, (KeyValuePattern[{"Ray" -> slot["SlotID"]}]?(RecordQ["RayMomentum"]))] ||
+      ! FreeQ[{kernel, bindings}, (KeyValuePattern[{"ExternalMomentum" -> slot["SlotID"]}]?(RecordQ["ExternalMomentum"]))] ||
       AnyTrue[slot["Indices"], ! FreeQ[{kernel, bindings}, #] &]]];
   multiplicity = Factorial[Length[group] - Length[referenced]];
   terms = Map[Function[images,
     rules = Join[
       MapThread[(KeyValuePattern[{"Ray" -> #1["SlotID"]}]?(RecordQ["RayMomentum"])) -> <|"Ray" -> #2["SlotID"]|> &,
+        {referenced, images}],
+      MapThread[(KeyValuePattern[{"ExternalMomentum" -> #1["SlotID"]}]?(RecordQ["ExternalMomentum"])) -> <|"ExternalMomentum" -> #2["SlotID"]|> &,
         {referenced, images}],
       Flatten[MapThread[Thread[#1["Indices"] -> #2["Indices"]] &, {referenced, images}], 1]
     ];
@@ -88,13 +91,14 @@ instantiateBulkVertexFamily[
   |>]|>
 ];
 
-compileBulkVertexFamilies[families_, target_Association] := Module[
+compileBulkVertexFamilies[families_, target_Association, bounds_Association] := Module[
   {rules, counts, failure},
   If[! MatchQ[families, {(___?(RecordQ["BulkVertexFamily"]))}] ||
       ! AllTrue[families, MatchQ[#, (KeyValuePattern[{"FamilyID" -> _, "Expansion" -> _Association}]?(RecordQ["BulkVertexFamily"]))] &] ||
       ! DuplicateFreeQ[FirstArgument /@ families],
     Return[Failure["InvalidBulkVertexFamilies", <||>]]];
-  counts = bulkFamilyMultiplicities[ObjectPart[#, 1], ObjectPart[#, 2], target] & /@ families;
+  counts = bulkFamilyMultiplicities[ObjectPart[#, 1], ObjectPart[#, 2], target,
+    bounds[calculationIndexKey[FirstArgument[#]]]] & /@ families;
   failure = SelectFirst[counts, FailureQ, None];
   If[FailureQ[failure], Return[failure]];
   rules = Flatten[MapThread[Function[{family, multiplicities},

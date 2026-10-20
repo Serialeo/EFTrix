@@ -38,7 +38,7 @@ calculationCutRuleData[(KeyValuePattern[{"RuleID" -> _, "CutKernel" -> data_Asso
 calculationCutSelectedRules[
   (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
   (KeyValuePattern[{"SchemeID" -> _, "Prescription" -> schemeData_Association}]?(RecordQ["CutScheme"]))
-] := Module[{rules, requested, available, unknown},
+] := Module[{rules, requested, available, unknown, prescriptions, bound},
   rules = calculationCutDatabaseData[problemData["RuleDatabase"]]["CutRules"];
   requested = Lookup[schemeData, "CutRuleIDs", None];
   If[!ListQ[requested] || !DuplicateFreeQ[requested],
@@ -47,7 +47,13 @@ calculationCutSelectedRules[
   If[!DuplicateFreeQ[available], Return[Failure["DuplicateCutRuleDefinition", <||>]]];
   unknown = Complement[requested, available];
   If[unknown =!= {}, Return[Failure["UnknownCutRuleIDs", <|"CutRuleIDs" -> unknown|>]]];
-  Select[rules, MemberQ[requested, calculationCutRuleID[#]] &]
+  rules=Select[rules, MemberQ[requested, calculationCutRuleID[#]] &];
+  prescriptions=DeleteDuplicates@Cases[rules,
+    (KeyValuePattern[{"PrescriptionID"->id_,"Factor"->_}]?(RecordQ["CutPhaseSpaceFactor"])):>id,{0,Infinity}];
+  bound=Lookup[problemData["RapidityRegulatorContext"],"PrescriptionID",None];
+  If[bound=!=None && prescriptions=!={} && prescriptions=!={bound},Return[Failure["CutPhaseSpacePrescriptionBindingMismatch",
+    <|"CutPrescriptions"->prescriptions,"BoundPrescription"->bound|>]]];
+  rules
 ];
 
 calculationCutEdgeFieldPair[edge_?(RecordQ["GraphEdge"])] := SortBy[
@@ -211,7 +217,7 @@ calculationCutBuildCandidate[
     rules,
     marks
   ];
-  <|"CutID" -> {forwardGraphID, "RawCut", assignments}, "Selection" -> <|
+  <|"CutID" -> {forwardGraphID, "RawCut", assignments, marks}, "Selection" -> <|
       "ForwardGraph" -> forwardGraph,
       "CutSchemeID" -> schemeID,
       "MomentumSpace" -> schemeData["MomentumSpace"],

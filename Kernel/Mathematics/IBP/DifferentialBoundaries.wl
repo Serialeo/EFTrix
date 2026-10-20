@@ -85,7 +85,7 @@ ibpCorner[limits_List,letters_List,conditions_] := Module[{rules={},variables={}
 (* Exponents and leading coefficient of exp(phi), phi = sum c log(b), at a
    corner, or None. *)
 ibpCornerPotential[phi_,corner_Association] := Module[{terms,exponents,lead=1,logs,c,l},
-  terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[phi]];
+  terms=DeleteCases[If[Head[#]===Plus,List@@#,{#}]&[Expand[phi]],0];
   exponents=ConstantArray[0,Length[corner["Variables"]]];
   Do[logs=Cases[term,_Log,{0,Infinity}];
     If[Length[logs]=!=1,Return[None,Module]];
@@ -198,15 +198,14 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
 (* Euler scalings of the masters of a system: rational weights w on the
    invariants for which Omega = sum_i w_i s_i A_(s_i) is a constant diagonal
    matrix, so that sum_i w_i s_i dM_k/ds_i = Omega_kk M_k. For master k each
-   chamber where it is not zero must also be a cone: its inequalities that
-   are not weighted homogeneous follow from those that are (inequations
-   exclude sets of measure zero). The orbit lambda^w s (lambda > 0) then
+   chamber where it is not zero must also be a cone: its complete Boolean
+   condition is invariant under the weighted scaling. The orbit lambda^w s (lambda > 0) then
    stays in its chamber, and M_k(lambda^w s) = lambda^Omega_kk M_k(s). For
    each master, the weights with its degree; {} when there is none, the
    system has no invariant, or the weights are not unique up to scale. *)
 ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
   {invariants=system["Invariants"],n=Length[system["Masters"]],w,omega,coefficients,equations,basis,vector,
-   homogeneousQ,coneQ},
+   coneQ,scale,integerWeights},
   If[invariants==={},Return[ConstantArray[{},n]]];
   w=Table[executionSymbol["eulerWeight"],Length[invariants]];
   omega=Total[MapThread[#1 #2 system["Matrices"][#2]&,{w,invariants}]];
@@ -217,12 +216,12 @@ ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
   basis=If[equations==={},IdentityMatrix[Length[w]],NullSpace[D[equations,{w}]]];
   If[Length[basis]=!=1,Return[ConstantArray[{},n]]];
   vector=First[basis]/SelectFirst[First[basis],#=!=0&];
-  homogeneousQ[c_] := With[{p=Together[c[[1]]-c[[2]]]},AllTrue[{Numerator[p],Denominator[p]},
-    Length[DeleteDuplicates[Keys[CoefficientRules[#,invariants]].vector]]<=1&]];
-  coneQ[chamber_] := Module[{inequalities=Cases[If[Head[chamber]===And,List@@chamber,{chamber}],
-      (Greater|Less|GreaterEqual|LessEqual|Equal)[_,_]],homogeneous},
-    homogeneous=Select[inequalities,homogeneousQ];
-    AllTrue[Complement[inequalities,homogeneous],TrueQ[Simplify[#,And@@homogeneous]]&]];
+  scale=executionSymbol["positiveScale"];
+  integerWeights=(LCM@@Denominator[vector]) vector;
+  (* The entire Boolean domain, including disjunctions and spectator
+     parameters, must be invariant along every positive scaling orbit. *)
+  coneQ[chamber_] := TrueQ[FullSimplify[Equivalent[chamber,
+    chamber/.Thread[invariants->(scale^integerWeights invariants)]],scale>0]];
   Table[If[AllTrue[Pick[chambers,#=!=0&/@values[[All,k]]],coneQ],
     {vector->Together[omega[[k,k]]/.Thread[w->vector]]},{}],{k,n}]
 ];
@@ -243,14 +242,20 @@ ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,c
   letters=Select[DeleteDuplicates@Flatten[(First/@FactorList[Denominator[Together[#]]])&/@
       Flatten[Values[system["Matrices"]]]],!FreeQ[#,Alternatives@@invariants]&];
   letters=DeleteDuplicatesBy[letters,Abs[#]&];
-  nonempty=FindInstance[#,Select[analyticExpressionScalarSymbols[#],FreeQ[problem[[2,"Dimension"]],#]&],Reals]=!={}&;
+  nonempty=FindInstance[#,analyticExpressionScalarSymbols[#],Complexes]=!={}&;
   chambers=Select[(conditions&&And@@MapThread[#1 #2>0&,{#,letters}])&/@Tuples[{1,-1},Length[letters]],nonempty];
   (* a chamber of the letters is split where the cut support changes *)
   chambers=Flatten@Map[Function[chamber,With[{factors=parametricSupportFactors[problem,First[masters],chamber,invariants]},
     If[factors===None || factors==={},{chamber},
       Select[(chamber&&And@@MapThread[#1 #2>0&,{#,factors}])&/@Tuples[{1,-1},Length[factors]],nonempty]]]],chambers];
+  (* Positive real charts cover only their open chambers. A complex domain
+     or an included wall needs another representation; keep the original
+     integral through the existing None route instead of supplying zero. *)
+  If[chambers==={} || !TrueQ[Block[{$Assumptions=True},Resolve[
+    ForAll[Evaluate[analyticExpressionScalarSymbols[{conditions,chambers}]],Implies[conditions,Or@@chambers]],
+    Complexes]]],Return[None]];
   parameters=Join[invariants,Complement[analyticExpressionScalarSymbols[
-    {data["Dimension"],ibpIntegralEffectivePowers[#,data]&/@masters}],invariants]];
+    {data["Dimension"],ibpIntegralEffectivePowers[#,data]&/@masters,chambers}],invariants]];
   functions=Table[executionSymbol["master"],Length[masters]];
   references=(#@@parameters)&/@functions;
   values=ibpTriangularValues[problem,system,letters,#,references]&/@chambers;
@@ -284,7 +289,7 @@ ibpDifferentialMasterEvaluations[problem_?(RecordQ["IBPProblem"]),masters_List,r
   If[backend===None || masters==={},Return[<||>]];
   invariants=Select[Keys[data["KinematicInvariantDimensions"]],
     !FreeQ[{data["Propagators"],data["ScalarProducts"]},#]&];
-  conditions=And@@requirements["KinematicConditions"]&&And@@(Element[#,Reals]&/@invariants);
+  conditions=And@@requirements["KinematicConditions"];
   system=ibpFamilyDifferentialSystem[problem,
     <|"ReductionID"->{problem[[1]],"DifferentialMasters"},"Reduction"-><|"Results"->{},"Masters"->masters|>|>,invariants,backend];
   If[FailureQ[system],Return[system]];
