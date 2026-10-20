@@ -140,10 +140,15 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
   If[variables==={},Return[{If[TrueQ[Simplify[validity,facts]],inner,ConditionalExpression[inner,validity]],conditions,{}}]];
   remaining=KeyDrop[functions,Select[Keys[functions],FreeQ[functions[#][[2]],ScalarIntegral|Inactive|Alternatives@@Keys[functions]]&]];
   references=DeleteDuplicates@Cases[inner,g_Symbol[___]/;KeyExistsQ[remaining,g],{0,Infinity}];
-   (* Euler integrals through the declared ordered limits on their validity domain. *)
+   (* Euler integrals through the declared ordered limits on their validity
+     domain. An inequation in the integration variables excludes a set of
+     measure zero, and the variables are real on the domain; conditions on
+     the parameters alone are kept. *)
   euler[g_] := Module[{v,result},
     If[limits==={},Return[None]];
-    v=Simplify[validity,facts && And@@conditions && Element[variables,Reals] &&
+    v=Simplify[validity/.{u_Unequal/;!FreeQ[u,Alternatives@@variables]->True,
+        Element[e_,Reals]/;!FreeQ[e,Alternatives@@variables]->True},
+      facts && And@@conditions && Element[variables,Reals] &&
       And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables)];
     If[!FreeQ[v,Alternatives@@variables],Return[None]];
     result=outerEulerIntegral[g,variables,domains,facts && And@@conditions && v,functions,identities,limits];

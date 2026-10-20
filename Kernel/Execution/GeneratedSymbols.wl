@@ -25,7 +25,9 @@ executionSymbol[base_String,attributes_List] := Unique[executionSymbolContext[]<
    and the other symbols replaced by their colors, evaluated so that its
    orderless arguments are sorted without names. Symbols of equal colors
    follow first occurrence; fixed symbols keep the first numbers. The
-   canonical form is the expression evaluated with the numbers in place. *)
+   canonical form is the expression evaluated with the numbers in place;
+   messages of that evaluation (a function whose parameters are numbers) are
+   not errors of the mathematics. *)
 ClearAll[executionGeneratedSymbols,executionCanonicalRename,executionCanonicalOrdered,
   executionCanonicalSymbols,executionCanonicalForm,executionSymbolColors];
 executionGeneratedSymbols[held_HoldComplete] := DeleteDuplicates@Cases[held,
@@ -35,7 +37,7 @@ executionCanonicalRename[held_HoldComplete,symbols_List] := Module[{index,positi
   index=AssociationThread[symbols,Table[Indexed["GeneratedSymbol",{i}],{i,Length[symbols]}]];
   positions=Position[held,s_Symbol/;KeyExistsQ[index,HoldComplete[s]],{0,Infinity},Heads->True];
   ReplacePart[held,Thread[positions->Lookup[index,Extract[held,positions,HoldComplete]]]]];
-executionCanonicalOrdered[held_HoldComplete,symbols_List] := HoldComplete@@{ReleaseHold[executionCanonicalRename[held,symbols]]};
+executionCanonicalOrdered[held_HoldComplete,symbols_List] := HoldComplete@@{Quiet[ReleaseHold[executionCanonicalRename[held,symbols]]]};
 executionSymbolColors[held_HoldComplete,symbols_List,fixed_List] := Module[
   {index=AssociationThread[symbols,Range[Length[symbols]]],positions,owners,parents,colors,rules,signature,next,count=0},
   positions=Position[held,s_Symbol/;KeyExistsQ[index,HoldComplete[s]],{0,Infinity},Heads->True];
@@ -45,7 +47,7 @@ executionSymbolColors[held_HoldComplete,symbols_List,fixed_List] := Module[
   While[True,
     rules=Dispatch[MapThread[(#1/.HoldComplete[s_]:>HoldPattern[s])->Indexed["GeneratedSymbolColor",#2]&,{symbols,colors}]];
     signature=GroupBy[Transpose[{Lookup[index,owners],MapThread[Function[{owner,parent},
-      Hash[ReleaseHold[(parent/.(owner/.HoldComplete[s_]:>(HoldPattern[s]->"GeneratedSymbolMarker")))/.rules]]],
+      Hash[Quiet[ReleaseHold[(parent/.(owner/.HoldComplete[s_]:>(HoldPattern[s]->"GeneratedSymbolMarker")))/.rules]]]],
       {owners,parents}]}],First->Last,Sort];
     next=Table[{colors[[i]],Lookup[signature,i,{}]},{i,Length[symbols]}];
     next=Lookup[AssociationThread[#,Range[Length[#]]]&[Union[next]],next];
