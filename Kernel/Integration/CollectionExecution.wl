@@ -82,7 +82,8 @@ integralExecutionSourcesOf[state_Association,indices_List] :=
 
 (* Identity of a collection item across invocations: its method and input,
    with runtime capabilities replaced by references and generated symbols
-   (name$n) numbered by first occurrence; association keys are included. A
+   (name$n) numbered canonically (executionCanonicalSymbols); association
+   keys are included. A
    result is recorded in the numbering of its input, the result's own
    generated symbols following, and is renamed into the symbols of the
    current input when used. *)
@@ -90,11 +91,11 @@ integralItemForm[expr_,rules_List] := (HoldComplete[expr]/.rules)/.Association->
 integralItemKey[method_String,input_,rules_List] := IntegerString[Hash[
   executionCanonicalForm[integralItemForm[{method,input},rules]],"SHA256"],16,64];
 integralItemCanonicalResult[input_,result_,rules_List] := Module[{inSymbols,held},
-  inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
+  inSymbols=executionCanonicalSymbols[integralItemForm[input,rules]];
   held=integralItemForm[result,rules];
-  executionCanonicalRename[held,Join[inSymbols,Complement[executionGeneratedSymbols[held],inSymbols]]]];
+  executionCanonicalOrdered[held,executionCanonicalSymbols[held,inSymbols]]];
 integralItemRestoreResult[input_,canonical_HoldComplete,rules_List] := Module[{inSymbols,back,extra},
-  inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
+  inSymbols=executionCanonicalSymbols[integralItemForm[input,rules]];
   back=MapIndexed[Replace[#1,HoldComplete[s_]:>(Indexed["GeneratedSymbol",#2]:>s)]&,inSymbols];
   extra=Map[#->executionSymbol["itemSymbol"]&,
     Complement[DeleteDuplicates@Cases[canonical,Indexed["GeneratedSymbol",{_Integer}],{0,Infinity},Heads->True],
@@ -549,6 +550,7 @@ integralExecutionResultSummary[value_] := Which[
     <|"Plan"->Replace[integralExecutionPacketMethod[<|"Kind"->"Evaluate","Input"->value["Input"]|>],
       Except[_String]->"None"]|>,
   AssociationQ[value] && KeyExistsQ[value,"Inputs"],<|"CollectionItems"->Length[value["Inputs"]]|>,
+  AssociationQ[value] && KeyExistsQ[value,"Deferred"],<|"Deferred"->Length[value["Deferred"]]|>,
   True,<||>];
 integralExecutionFailureTags[failure_Failure] := Module[{next},
   next[f_] := With[{data=f[[2]]},If[!AssociationQ[data],None,

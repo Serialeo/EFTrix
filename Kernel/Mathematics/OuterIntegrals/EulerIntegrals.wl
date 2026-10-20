@@ -841,11 +841,27 @@ eulerMellinIntegrate[terms_List,x_List,steps_List,val0_] := Catch[Module[{beta,d
     With[{s=reduce[Most[prefix]]},If[s===None,None,eulerReduce[s,Last[prefix],x]]]]];
   attempt[order_] := Catch[Module[{nodes,value,total=0},
     nodes=eulerMellinNodes[terms,order,order,val0];
-    Do[value=eulerLeaves[{#["Coefficient"],eulerDensity[#]}&/@node[[1]],node[[2]],steps,node[[2]]];
+    Do[value=$eulerLeafIntegral[{#["Coefficient"],eulerDensity[#]}&/@node[[1]],node[[2]],steps,node[[2]]];
       If[value===None,Throw[None,eulerMellinIntegrate]];total+=value,{node,nodes}];total
   ],eulerMellinIntegrate];
   eulerOrderSearch[x,{},reduce,attempt]
 ],eulerIntegrate|eulerMellinIntegrate];
+
+(* The independent integrals of a sum, a whole cube and the leaves of one
+   ordered Mellin node or of one sector dimension, are evaluated through
+   $eulerCubeIntegral and $eulerLeafIntegral (with the node's order, or
+   Automatic). A caller may bind them to supply known values or to defer an
+   integral: eulerDeferred[key] then stands for its value, and a sum holding
+   one is returned once all of its independent parts are named, before any
+   operation that needs the value. eulerCubeIntegrate and
+   eulerLeafIntegrate evaluate one such integral on its own. *)
+ClearAll[eulerDeferred,eulerCubeIntegrate,eulerLeafIntegrate,$eulerCubeIntegral,$eulerLeafIntegral];
+eulerCubeIntegrate[piece_Association,steps_List] := Block[{$mplIntegrals=<||>},eulerIntegrate[{piece},steps]];
+eulerLeafIntegrate[pairs_List,variables_List,steps_List,order_] :=
+  Block[{$eulerSigns=<||>,$eulerZeros=<||>,$orderedLimitSeriesCache=<||>,$mplIntegrals=<||>},
+    eulerLeaves[pairs,variables,steps,order]];
+$eulerCubeIntegral=eulerCubeIntegrate;
+$eulerLeafIntegral=eulerLeaves;
 
 (* An ordered-limit tree with no nonzero leaf. *)
 eulerZeroTreeQ[tree_] := Which[
@@ -954,7 +970,7 @@ eulerIntegrate[pieces_List,steps_List] := Catch[Block[{$eulerSigns=<||>,$eulerZe
     Join@@MapIndexed[Function[{p,k},With[{y=Take[canonical,Length[p[[1]]]]},
       {#,If[FreeQ[#[[2]],_mplGlue],0,First[k]]}&/@eulerGlueLeaves[eulerPieceRename[p[[2]],p[[1]],y],y,val0]]],
       Select[resolved,AssociationQ[Last[#]]&]]];
-  Total[values]+Total@KeyValueMap[Function[{key,group},With[{value=eulerLeaves[group,Take[canonical,First[key]],steps]},
+  Total[values]+Total@KeyValueMap[Function[{key,group},With[{value=$eulerLeafIntegral[group,Take[canonical,First[key]],steps,Automatic]},
       If[value===None,Throw[None,eulerIntegrate],value]]],
     GroupBy[leaves,{Length[#[[1,3]]],#[[2]]}&,Map[Function[l,{l[[1,1]],l[[1,2]]/.Thread[l[[1,3]]->Take[canonical,Length[l[[1,3]]]]]}]]]]
 ]],eulerIntegrate];

@@ -19,7 +19,7 @@
    and Hoffman relations, which give them all up to weight 7. Components
    carrying mplGlue[..] are pieces glued along their first variable z,
    integrated piecewise at their breakpoints (mplGlueStep). *)
-ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
+ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplLogAbs,mplFactorList,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
   mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
   mplLinearApart,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplGlueStep,mplWordAt,mplGlue,mplQuadraticCovers,mplIntegrate01,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVSum,mplMZVReduce,mplConjugateCoefficients,$mplIntegrals,$mplCoordinatePowers,$mplFinalIntegration,
@@ -46,12 +46,26 @@ mplShuffleWords[u_List,v_List] := mplShuffleWords[u,v] = Join[Prepend[#,First[u]
    without zero in (0, 1) gives Log[Abs[c]] + G(-c/d; x), or Log[Abs[d]] +
    G(0; x) when c = 0. Factor over exact algebraic constants; a factor
    still of higher degree in x stays. *)
-mplLog[p_,x_Symbol] := With[{r=Together[p]},
+mplLog[p_,x_Symbol] := Module[{r=Together[p],numerator,denominator},
+  numerator=mplFactorList[Numerator[r],x];denominator=mplFactorList[Denominator[r],x];
+  If[numerator===$Failed || denominator===$Failed,Return[Log[p]]];
   Total[Map[Function[pe,With[{f=pe[[1]],m=pe[[2]]},m Which[
-      FreeQ[f,x] || Exponent[f,x]>1,Log[Abs[f]],
+      FreeQ[f,x] || Exponent[f,x]>1,mplLogAbs[f],
       (f/.x->0)===0,Log[Abs[Coefficient[f,x]]]+mplG[{0},x],
       True,Log[Abs[f/.x->0]]+mplG[{-(f/.x->0)/Coefficient[f,x]},x]]]],
-    Join[FactorList[Numerator[r],Extension->All],{#[[1]],-#[[2]]}&/@FactorList[Denominator[r],Extension->All]]]]];
+    Join[numerator,{#[[1]],-#[[2]]}&/@denominator]]]];
+
+(* Log|b^e| = e Log|b| for the real exponents of the regulated powers. *)
+mplLogAbs[Power[b_,e_]] /; !IntegerQ[e] := e mplLogAbs[b];
+mplLogAbs[f_] := Log[Abs[f]];
+
+(* FactorList over the exact algebraic constants. Powers free of x with a
+   symbolic or fractional exponent of a symbol are factored as atoms;
+   $Failed when the expression is not a polynomial otherwise. *)
+mplFactorList[p_,x_Symbol] := Module[{atoms=<||>,factors},
+  factors=Quiet[FactorList[p/.q:Power[a_,b_]/;FreeQ[q,x] && !IntegerQ[b] && !(NumericQ[a] && NumericQ[b]):>
+    Lookup[atoms,Key[q],atoms[q]=Unique["mplAtom",{Temporary}]],Extension->All]];
+  If[Head[factors]=!=List,$Failed,factors/.(Reverse/@Normal[atoms])]];
 
 (* The n-th shuffle power of a word as word -> multiplicity, equal words
    merged after every factor. *)
@@ -156,7 +170,7 @@ mplReversePolynomial[e_,x_,t_] := Module[{go},
 mplLinearParts[r_,x_] := Catch[Module[{terms=If[Head[r]===Plus,List@@r,{r}],reaped,n,d,fl,poles,constant,bases,powers,slopes,roots,cs,co,m,a,b,rev,k,v},
  reaped=Reap[Do[
   n=Numerator[t];d=Denominator[t];If[!PolynomialQ[d,x],Throw[None,mplLinearParts]];
-  fl=FactorList[d,Extension->All];poles=Select[fl,!FreeQ[First[#],x]&];
+  fl=mplFactorList[d,x];If[fl===$Failed,Throw[None,mplLinearParts]];poles=Select[fl,!FreeQ[First[#],x]&];
   If[!AllTrue[poles,Exponent[First[#],x]===1&],Throw[None,mplLinearParts]];
   constant=Times@@(First[#]^Last[#]&/@Select[fl,FreeQ[First[#],x]&]);
   bases=First/@poles;powers=Last/@poles;slopes=Coefficient[#,x]&/@bases;
@@ -469,8 +483,8 @@ mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,l
         v=Together[-Coefficient[d,x,0]/Coefficient[d,x]];
         Return[Expand[Together[n/Coefficient[d,x]] * mplValue1[Prepend[w,v]]]]
       ];
-      If[FreeQ[n,x]&&PolynomialQ[d,x],
-        factors=FactorList[d,Extension->All];poles=Select[factors,!FreeQ[First[#],x]&];
+      If[FreeQ[n,x]&&PolynomialQ[d,x]&&(factors=mplFactorList[d,x])=!=$Failed,
+        poles=Select[factors,!FreeQ[First[#],x]&];
         If[Length[poles]===1&&Exponent[poles[[1,1]],x]===1&&poles[[1,2]]>1,
           {linear,m}=First[poles];a=Together[-Coefficient[linear,x,0]/Coefficient[linear,x]];
           c=Together[n/(Coefficient[linear,x]^m (Times@@(First[#]^Last[#]&/@Select[factors,FreeQ[First[#],x]&])))];
@@ -527,8 +541,10 @@ mplMZVReduce[s_List] := Lookup[mplMZVTable[Total[s]],Key[s],mplZ[s]]/.
 
 (* The dlog of a rational function of y as {multiplicity, root} pairs of its
    linear factors; None when a factor is not linear in y. *)
-mplLinearFactors[d_,y_Symbol] := Module[{p=Together[d],factors},
-  factors=Join[FactorList[Numerator[p],Extension->All],{#[[1]],-#[[2]]}&/@FactorList[Denominator[p],Extension->All]];
+mplLinearFactors[d_,y_Symbol] := Module[{p=Together[d],numerator,denominator,factors},
+  numerator=mplFactorList[Numerator[p],y];denominator=mplFactorList[Denominator[p],y];
+  If[numerator===$Failed || denominator===$Failed,Return[None]];
+  factors=Join[numerator,{#[[1]],-#[[2]]}&/@denominator];
   factors=Select[factors,!FreeQ[#[[1]],y]&];
   If[!AllTrue[factors,PolynomialQ[#[[1]],y] && Exponent[#[[1]],y]===1&],Return[None]];
   {#[[2]],Together[-(#[[1]]/.y->0)/Coefficient[#[[1]],y]]}&/@factors

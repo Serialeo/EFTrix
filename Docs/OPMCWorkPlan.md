@@ -37,7 +37,7 @@ OPMC 的有序极限（`Examples/OPMC/QuarkDGLAP.wl`）：
 | M1 | 平面波转动平均；非整数权重投影成切割参数 | `Kernel/Mathematics/Integrals/TransversePlaneWave.wl`、`Kernel/Mathematics/IBP/NativeProjection.wl` |
 | M2 | Kira 导数约化得到 dM/ds = A_s M，主积分基对求导闭合 | `Kernel/Mathematics/IBP/DifferentialSystems.wl` |
 | M3 | 对角（阿贝尔）系统解为字母幂次之积；边界取参数区域的角点渐近（早先为动量空间光锥区域展开，已删除） | `Kernel/Mathematics/IBP/DifferentialBoundaries.wl`、`Kernel/Mathematics/Asymptotics/ParametricBoundaries.wl` |
-| M4 | 06：每个外层标量积分（各组最外层积分的每个项类）为一项；生成积分和腔室 Mellin 积分；有序展开 | `Kernel/Mathematics/OuterIntegrals/`、`Kernel/Mathematics/Expansions/OrderedLimits.wl`、`Kernel/Integration/Reductions/OuterIntegration.wl` |
+| M4 | 06：每个外层标量积分（各组最外层积分的每个项类）为一项，Euler 路线的每个立方体、每个有序 Mellin 节点或每一维扇区叶的积分也各为一项（延迟子项，逐项落盘与续跑）；生成积分和腔室 Mellin 积分；有序展开 | `Kernel/Mathematics/OuterIntegrals/`、`Kernel/Mathematics/Expansions/OrderedLimits.wl`、`Kernel/Integration/Reductions/OuterIntegration.wl` |
 
 验证：
 
