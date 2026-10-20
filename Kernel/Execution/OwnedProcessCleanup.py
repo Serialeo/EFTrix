@@ -7,12 +7,16 @@ until all its live members are gone. Apple platform descendants are included
 without inspecting their environment, and the group ID cannot be reused.
 Descendants that start a new session are found by the execution token and
 signalled through their Darwin audit identity, not a reusable PID alone.
+A forked reaper stops the group when the supervisor itself is killed. Every
+backend runs with a bound on the size of each file it writes, its own output
+streams included, so a runaway backend cannot fill the volume.
 """
 
 import ctypes
 import errno
 import json
 import os
+import resource
 import select
 import signal
 import subprocess
@@ -21,6 +25,7 @@ import time
 
 
 KEY = b"EFTRIX_EXECUTION_TOKEN="
+FILE_SIZE_LIMIT = 16 * 1024**3
 
 
 def marked_processes(token):
@@ -250,8 +255,39 @@ def stop_owned_group(child, token):
     return False
 
 
+def limit_file_size():
+    # A backend writes its output into files (Wolfram buffers stdout in a
+    # stream file). Bound every file it writes, so that a runaway backend is
+    # stopped by SIGXFSZ instead of filling the volume.
+    stat = os.statvfs(".")
+    limit = min(FILE_SIZE_LIMIT, stat.f_bavail * stat.f_frsize // 4)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+
+def start_reaper(child, token):
+    # The supervisor can itself be killed. A forked reaper then sees its
+    # parent change and stops the backend group, which would otherwise run on
+    # with no owner.
+    supervisor = os.getpid()
+    reaper = os.fork()
+    if reaper:
+        return reaper
+    try:
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for descriptor in (0, 1, 2):
+            os.dup2(devnull, descriptor)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        while os.getppid() == supervisor:
+            time.sleep(0.2)
+        stop_owned_group(child, token.encode("ascii"))
+    finally:
+        os._exit(0)
+
+
 def supervise(command, status_path, token):
     child = None
+    reaper = None
     complete = False
     result = {"CleanupComplete": False}
     cancelled = False
@@ -267,7 +303,9 @@ def supervise(command, status_path, token):
         # The supervisor never blocks on forwarding output and can always
         # receive cancellation, even when a backend filled an output pipe.
         child = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True,
-                                 env={**os.environ, "EFTRIX_EXECUTION_TOKEN": token})
+                                 env={**os.environ, "EFTRIX_EXECUTION_TOKEN": token},
+                                 preexec_fn=limit_file_size)
+        reaper = start_reaper(child, token)
         while child_exit_status(child) is None and not cancelled:
             if select.select([sys.stdin.buffer], [], [], 0.02)[0]:
                 os.read(sys.stdin.fileno(), 4096)  # Any control input or EOF cancels.
@@ -289,6 +327,9 @@ def supervise(command, status_path, token):
                               **({"Error": result["Error"]} if "Error" in result else {})}
             except OSError as error:
                 result["Error"] = str(error)
+        if reaper is not None:
+            os.kill(reaper, signal.SIGKILL)
+            os.waitpid(reaper, 0)
         temporary = status_path + ".tmp"
         with open(temporary, "w", encoding="utf-8") as stream:
             json.dump(result, stream)
@@ -318,6 +359,9 @@ def main():
             return 0
         except (AttributeError, OSError, TypeError, ValueError):
             return 2
+    if len(sys.argv) >= 4 and sys.argv[1] == "--limited" and sys.argv[2] == "--":
+        limit_file_size()
+        os.execvp(sys.argv[3], sys.argv[3:])
     if darwin and len(sys.argv) >= 6 and sys.argv[1] == "--supervise" and sys.argv[4] == "--":
         return supervise(sys.argv[5:], sys.argv[2], sys.argv[3])
     if len(sys.argv) != 2 or not sys.argv[1]:

@@ -92,10 +92,12 @@ outerIntegrationCollectionPrepare[prepared_List] := Module[{items,index,memberIt
 ];
 
 (* Exact normal forms of rational expressions are taken by the Fermat of the
-   configured IBP backend; a failed process fails the item. *)
+   configured IBP backend, and by Together for an expression with more
+   variables than Fermat adjoins; a failed process fails the item. *)
 outerIntegrationEvaluateScalar[input_Association] := Catch[Block[{$outerRationalNormal=Function[expressions,
     With[{forms=fermatNormalForms[expressions,input["IBPBackend"]]},
-      If[FailureQ[forms],Throw[forms,outerIntegrationEvaluateScalar],forms]]]},
+      If[FailureQ[forms],Throw[forms,outerIntegrationEvaluateScalar],
+        MapThread[If[#2===None,Together[#1],#2]&,{expressions,forms}]]]]},
   AssociationThread[{"Value","Conditions","Truncation"},
     outerIntegrateScalar[input["Integral"],input["Facts"],input["Functions"],input["FunctionIdentities"],
       input["OrderedLimits"]]]],outerIntegrationEvaluateScalar];

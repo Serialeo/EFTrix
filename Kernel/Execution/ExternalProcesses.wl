@@ -90,9 +90,11 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
       fail["InvalidBackendTimeConstraint",<|"TimeConstraint"->limit|>]];
     started=AbsoluteTime[];
     statusPath=FileNameJoin[{directory,"process-"<>CreateUUID[]<>".json"}];
+    (* The helper bounds the size of every file the backend writes. *)
     command=If[darwin,
       Join[{pythonExecutable,$executionCleanupHelper,"--supervise",statusPath,ownershipToken,"--"},arguments],
-      Join[{envExecutable,"EFTRIX_EXECUTION_TOKEN="<>ownershipToken},arguments]];
+      Join[{pythonExecutable,$executionCleanupHelper,"--limited","--",envExecutable,
+        "EFTRIX_EXECUTION_TOKEN="<>ownershipToken},arguments]];
     AbortProtect[process=Quiet@Check[StartProcess[
       command,
       ProcessDirectory->directory],$Failed]];
