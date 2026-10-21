@@ -136,7 +136,9 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
   blocked=KeyDrop[blocked,new];
   Do[If[KeyExistsQ[plan["ClassValues"],key] || KeyExistsQ[context["Selections"],key],Continue[]];
     classMembers=plan["Classes"][key];selection=None;waiting=False;
-    Do[i=First[member];id=context["PreparationTasks"][i];
+    Do[i=First[member];id=Lookup[context["PreparationTasks"],i,None];
+      (* A member already valued in its own item is not solved there. *)
+      If[id===None || !MemberQ[context["InputItems"][[id,"Integrals"]],Last[member]],Continue[]];
       If[!KeyExistsQ[results,id],waiting=True;
         blocked[id]=Append[Lookup[blocked,id,{}],key];Break[]];
       prepared=results[id];If[FailureQ[prepared],Continue[]];

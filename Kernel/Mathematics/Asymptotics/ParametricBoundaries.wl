@@ -72,7 +72,7 @@
    continued meromorphically in the exponents. Other integrands are not of
    this form (None). *)
 ClearAll[pbS,pbLinear,pbSign,pbBaikov,pbFactors,pbPointChart,pbSphereData,pbSphereCharts,
-  pbSupportSign,pbSplit,pbTrivialCut,pbSupport,pbVirtualLine,pbConeSplit,pbVirtualCharts,parametricSupportFactors,pbExponents,pbVertices,pbMinkowski,pbFacetNormals,pbInitial,pbCornerStep,pbMonomialSplit,
+  pbSupportSign,pbSplit,pbTrivialCut,pbSupport,pbVirtualLine,pbConeSplit,pbVirtualCharts,parametricSupportFactors,parametricSupportEmptyQ,pbExponents,pbVertices,pbMinkowski,pbFacetNormals,pbInitial,pbCornerStep,pbMonomialSplit,
   pbFacetValue,pbFacetValueOf,pbFacetValueRecursive,parametricBoundaryCharts,parametricCornerConstant,pbParabolaRep,pbAuxiliaryLimit,
   $pbFacetValues];
 $pbFacetValues=None;
@@ -439,13 +439,35 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
 
 (* Irreducible factors of the support functions whose sign is not fixed on
    the chamber: the chamber is split by their signs so that the support is
-   decided on every piece. None when there is no support description. *)
+   decided on every piece. With them, for every function, the sign of its
+   other factors and the parity of each split factor in it: <|"Factors",
+   "Signs" -> {{sign, parities}..}|>, sign 0 when not fixed. None when
+   there is no support description. *)
 parametricSupportFactors[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],conditions_,invariants_List] := Module[
-  {support=pbSupport[problem,integral,conditions]},
+  {support=pbSupport[problem,integral,conditions],lists,factors,variables,point,signs,undecided},
   If[support===None,Return[None]];
-  Select[DeleteDuplicatesBy[Select[Flatten[(First/@FactorList[#])&/@
-      Flatten[{Numerator[#],Denominator[#]}&/@Together/@support["Functions"]]],
-    !FreeQ[#,Alternatives@@invariants]&],Abs],pbSign[#,conditions]===0&]];
+  lists=Join@@(FactorList/@{Numerator[#],Denominator[#]})&/@(Together/@support["Functions"]);
+  factors=DeleteDuplicatesBy[Select[Flatten[Map[First,lists,{2}]],!FreeQ[#,Alternatives@@invariants]&],Abs];
+  (* A factor of both signs at points of the chamber has no fixed sign;
+     the others are decided as before. *)
+  variables=analyticExpressionScalarSymbols[conditions];
+  point=FindInstance[conditions,variables,Complexes];
+  signs=Map[Function[f,With[{at=If[point==={},0,Sign[f/.First[point]]]},
+    If[MemberQ[{-1,1},at] && FindInstance[conditions && at f<0,variables,Complexes]=!={},0,pbSign[f,conditions]]]],factors];
+  undecided=Pick[factors,signs,0];
+  <|"Factors"->undecided,"Signs"->Map[Function[list,Module[{sign=1,parities=ConstantArray[0,Length[undecided]],k,orientation},
+    Do[If[FreeQ[f[[1]],Alternatives@@invariants],sign*=pbSign[f[[1]],conditions]^f[[2]],
+        k=SelectFirst[Range[Length[factors]],Abs[factors[[#]]]===Abs[f[[1]]]&];
+        orientation=Which[factors[[k]]===f[[1]],1,Expand[factors[[k]]+f[[1]]]===0,-1,True,0];
+        If[signs[[k]]===0,
+          parities[[First@FirstPosition[undecided,factors[[k]],{1},{1}]]]+=f[[2]];sign*=orientation^f[[2]],
+          sign*=(orientation signs[[k]])^f[[2]]]],{f,list}];
+    {sign,Mod[parities,2]}]],lists]|>];
+
+(* Whether the support is empty on the piece where the split factors have
+   the given signs: one of its functions is negative there. *)
+parametricSupportEmptyQ[split_Association,pattern_List] :=
+  AnyTrue[split["Signs"],#[[1]] Times@@(pattern^#[[2]])===-1&];
 
 (* Positive charts of a family integral on a chamber of its invariants: a
    list of charts, "Empty", or None when the support is not decided there. *)
