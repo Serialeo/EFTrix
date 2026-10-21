@@ -550,7 +550,6 @@ integralExecutionResultSummary[value_] := Which[
     <|"Plan"->Replace[integralExecutionPacketMethod[<|"Kind"->"Evaluate","Input"->value["Input"]|>],
       Except[_String]->"None"]|>,
   AssociationQ[value] && KeyExistsQ[value,"Inputs"],<|"CollectionItems"->Length[value["Inputs"]]|>,
-  AssociationQ[value] && KeyExistsQ[value,"Deferred"],<|"Deferred"->Length[value["Deferred"]]|>,
   True,<||>];
 integralExecutionFailureTags[failure_Failure] := Module[{next},
   next[f_] := With[{data=f[[2]]},If[!AssociationQ[data],None,

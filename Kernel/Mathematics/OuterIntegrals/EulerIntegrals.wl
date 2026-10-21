@@ -10,18 +10,15 @@
    vanishes on its boundary only on faces x_S = v_S on which it vanishes
    identically, decided exactly.
 
-   Rational coordinates with finite endpoint values are integrated exactly
-   by solving for a rational primitive, reducing the dimension first.
-   Ordered Mellin integration: when no coupled divergent face remains and
-   the units have same-sign Bernstein
+   Ordered Mellin integration: when the units have same-sign Bernstein
    coefficients, their initial forms have no zero in the positive angular
    domains. Integrate the original cube in a linearly reducible order as
    an iterated finite part, and add the resonant radial Taylor coefficients
-   on the coordinate boundary rays. The pivot is the last supported coordinate in
+   on every boundary ray. The pivot is the last supported coordinate in
    that order. Its other coordinates range over the entire positive
    orthant, compactified to a cube; only the prefix before the pivot is
-   continued recursively. Coupled divergent faces instead require the
-   sector domains and Jacobians below. Every node retains the
+   continued recursively. This supplies endpoint and overlapping-face
+   poles without introducing sector interfaces. Every node retains the
    induced order. Separable cubes instead have their exact Gamma value.
 
    Sectors, for cubes outside that form: at a face x_S = v_S, |S| >= 2,
@@ -55,12 +52,11 @@
    other than -1 at the point the finite part at the end of the integral of
    the expanded integrand is the expansion of its meromorphic continuation.
    Taylor coefficients are taken from truncated power series of the
-   expression tree. Each complete leaf prefactor is multiplied into its
-   integrand. Parameters are processed in the declared order, each by
-   Laurent, PrincipalParts and Limit operations before the next parameter;
-   the resulting spatial coefficients are integrated. Negative powers of an
-   auxiliary delta retain all physical parameters exactly, while only its
-   regular coefficient follows the user's truncation. *)
+   expression tree. All leaves of one dimension, with their exact
+   prefactors, are expanded jointly in the regulators through the declared
+   order, and their distinct parts are integrated together by multiple
+   polylogarithms in one linearly reducible variable order
+   (Polylogarithms.wl), each with finite parts at the ends. *)
 ClearAll[eulerPositional,eulerBernsteinSign,eulerSign,eulerFactorize,eulerExponentInteger,eulerStrata,eulerFaceZerosQ,eulerLocal,eulerStrip,eulerMonomialUnitQ,
   eulerResolutionRays,eulerRayExponent,eulerUnits,eulerCheckZeros,eulerDivergentFaces,eulerMapTerms,eulerSectors,eulerResolve,eulerUnitsReducibleQ,eulerChain,eulerChainIntervals,eulerRename,
   $eulerSigns,$eulerZeros];
@@ -339,7 +335,7 @@ eulerRename[t_Association,x_List,y_List] := With[{r=Thread[x->y]},
     "High"->AssociationThread[y,Lookup[t["High"],x]],"Units"->(t["Units"]/.r)|>];
 
 ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerEndpointJet,eulerExpand,eulerExpandSubtraction,eulerExpandTerms,eulerUnsubtracted,
-  eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerBetaValue,eulerLeafOrder,eulerLeaves,eulerZeroTreeQ,eulerClasses,eulerLimitPoint,eulerTruncation,
+  eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerOrderSearch,eulerProductSeries,eulerLambdaSeries,eulerCoefficient0,eulerBetaValue,eulerLeafOrder,eulerLeaves,eulerZeroTreeQ,eulerClasses,eulerLimitPoint,eulerTruncation,
   eulerClassGroups,eulerClass,eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -544,6 +540,64 @@ eulerOrderSearch[x_List,prefix_List,reduce_,try_] := If[Length[prefix]===Length[
       {v,Select[x,FreeQ[prefix,#]&]}];
     result]];
 
+(* The product series of OrderedLimits.wl; a product without a Laurent
+   series is not of this form. *)
+eulerProductSeries[e_,v_,n_Integer] := With[{s=orderedLimitProductSeries[e,v,n]},If[s===None,Throw[None,eulerIntegrate],s]];
+
+(* The Laurent series of e in x through x^n over its expression tree: sums
+   and products are combined as truncated series and never distributed; a
+   power b^(e0 + x e1) with b free of x is b^e0 Sum[(x e1 Log[b])^j/j!];
+   every other factor depending on x by its product series. Each node is
+   expanded through the order its cofactors leave: lower bounds of the
+   orders of the nodes give the order each node is needed through, the
+   largest over its places. Kinds: 1 free of x, 2 sum, 3 product,
+   4 nonnegative integer power, 5 power b^(e0 + x e1), 6 other. *)
+eulerLambdaSeries[e_,x_,n_Integer] := Module[{low=<||>,need=<||>,done=<||>,kind,lower,require,series},
+  kind[q_] := Which[FreeQ[q,x],1,Head[q]===Plus,2,Head[q]===Times,3,
+    Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>=0,4,
+    Head[q]===Power && FreeQ[q[[1]],x] && PolynomialQ[q[[2]],x] && Exponent[q[[2]],x]===1,5,
+    True,6];
+  (* the order of an other factor is that of its series *)
+  lower[q_] := Lookup[low,Key[q],low[q]=Switch[kind[q],
+    1,If[q===0,Infinity,0],
+    2,Min[lower/@List@@q],
+    3,Total[lower/@List@@q],
+    4,q[[2]] lower[q[[1]]],
+    5,0,
+    6,Module[{m=n,s},
+      While[True,s=eulerProductSeries[q,x,m];If[s[[3]]=!={},Break[]];If[m>n+12,Throw[None,eulerIntegrate]];m+=4];
+      s[[4]]/s[[6]]]]];
+  require[q_,r_] := If[kind[q]=!=1 && r>Lookup[need,Key[q],-Infinity],need[q]=r;
+    Switch[kind[q],
+      2,Scan[require[#,r]&,List@@q],
+      3,With[{fs=List@@q},With[{ls=lower/@fs},If[FreeQ[ls,Infinity],
+        MapThread[require[#1,r-(Total[ls]-#2)]&,{fs,ls}]]]],
+      4,If[q[[2]]>0 && lower[q[[1]]]=!=Infinity,require[q[[1]],r-(q[[2]]-1) lower[q[[1]]]]],
+      _,Null]];
+  (* a sum collects the coefficients of each power once *)
+  series[q_] := If[kind[q]===1,q,Lookup[done,Key[q],done[q]=With[{r=Lookup[need,Key[q],n]},Switch[kind[q],
+    2,Module[{parts=GroupBy[Join@@Map[If[Head[#]===SeriesData,
+          Select[MapIndexed[Function[{c,i},{#[[4]]+First[i]-1,c}],#[[3]]],#[[1]]<=r && #[[2]]=!=0&],
+          If[r>=0,{{0,#}},{}]]&,series/@List@@q],First->Last,Plus@@#&]},
+      If[parts===<||>,SeriesData[x,0,{},r+1,r+1,1],
+        With[{l=Min[Keys[parts]]},SeriesData[x,0,Table[Lookup[parts,k,0],{k,l,r}],l,r+1,1]]]],
+    3,If[lower[q]===Infinity,0,Times@@(series/@List@@q)],
+    4,series[q[[1]]]^q[[2]],
+    5,With[{l=Coefficient[q[[2]],x] Log[q[[1]]]},
+      q[[1]]^(q[[2]]/.x->0) (1+Sum[(x l)^j/j!,{j,1,Max[r,0]}])+SeriesData[x,0,{},r+1,r+1,1]],
+    6,eulerProductSeries[q,x,r]]]]];
+  If[lower[e]===Infinity,Return[SeriesData[x,0,{},n+1,n+1,1]]];
+  require[e,n];
+  With[{s=series[e]},If[Head[s]===SeriesData,s,SeriesData[x,0,{s},0,n+1,1]]]
+];
+
+(* Extract the constant Laurent coefficient from the product series.
+   This avoids asking SeriesCoefficient to resolve the full product again. *)
+eulerCoefficient0[e_,v_,point_] := If[point===0,
+  SeriesCoefficient[eulerProductSeries[e,v,0],0],
+  Module[{t},SeriesCoefficient[eulerProductSeries[e/.v->point+t,t,0],0]]
+];
+
 (* Exact separable Euler integrals; no choice of a MPL order is needed. *)
 eulerBetaValue[h_,x_List] := Catch[Module[
  {bases=Join[x,1-x],powers,rules,poly,coeffs,result,atom,parts,factors,lo,hi,scale,weights,args},
@@ -590,72 +644,96 @@ eulerLeafOrder[h_,vars_List,try_] := Module[{tried=<||>,attempt,value,bases,sets
  eulerOrderSearch[vars,{},{}&,attempt]
 ];
 
-(* Integrate the coefficients of the declared nested expansion. Endpoint
-   prefactors are part of each complete leaf before any Laurent step.
-   The auxiliary regulator is expanded first: its negative coefficients
-   retain all physical parameters exactly, while its regular coefficient
-   follows the user's ordered limits. *)
+(* The integrals of c_i h_i over the same leaf variables, c_i the factor
+   free of them, as one sum. Separable endpoint powers have an exact Gamma
+   value; the other leaves are expanded jointly in the regulators of the
+   ordered limits through the sum of the declared Laurent orders: the
+   coordinates of the Laurent steps and the deviation of each
+   principal-part parameter from its point scale with lambda; a
+   coefficient step contributes only its zeroth power. Each h_i is expanded
+   to the order the leading power of c_i leaves, its coefficients split by
+   their factors in the regulators; a part whose factor, times c_i, has no
+   ordered-limit expansion is omitted. The distinct parts of all leaves are
+   integrated together by multiple polylogarithms, preferring linearly
+   reducible orders (eulerLeafOrder); when the union does not integrate,
+   in groups of leaves whose letters keep a linearly
+   reducible order. The series are taken over the expression trees
+   (eulerLambdaSeries). None when a leaf integrates in no order. *)
 ClearAll[eulerLeaves];
 eulerLeaves[pairs_List,leaf_List,steps_List,fixedOrder_:Automatic] := Catch[Module[
-  {auxiliary,physical,regulators,back,split,register,rebuild,expand,protected,prepare,
-   spaces=<||>,marker,values,expressions,own={},parts,integrated},
-  auxiliary=SelectFirst[steps,#["Operation"]==="Coefficient"&,None];
-  physical=Select[steps,#["Operation"]=!="Coefficient"&];
-  regulators=Alternatives@@DeleteDuplicates@Flatten[
-    {#["Parameter"],Lookup[#,"Coordinate",#["Parameter"]]}&/@physical];
-  back[e_] := e/.Map[If[KeyExistsQ[#,"Relation"],
-    #["Coordinate"]->(#["Coordinate"]/.Solve[#["Relation"]==#["Parameter"],#["Coordinate"]][[1]]),
-    Nothing]&,physical];
+  {lambda,laurent,fixed,deviations,scale,order,series,lead,regulators,split,back,contributesQ,
+   exact={},rest={},expansions,spaces,ids,integrated},
+  (* A Mellin node is a finite part in a prescribed order. Its endpoint
+     poles belong to its descendants, so Gamma continuation here would
+     count them twice. A zero-dimensional node remains exact. *)
+  If[fixedOrder==={} && leaf==={},Return[Total[Times@@@pairs]]];
+  Do[With[{beta=If[leaf==={} || fixedOrder=!=Automatic,None,eulerBetaValue[pair[[2]],leaf]]},
+    If[beta=!=None,AppendTo[exact,pair[[1]] beta],AppendTo[rest,pair]]],{pair,pairs}];
+  If[rest==={},Return[Total[exact]]];
+  laurent=Select[steps,MemberQ[{"Laurent","Coefficient"},#["Operation"]]&];
+  fixed=DeleteDuplicatesBy[Cases[steps,s_/;MemberQ[{"PrincipalParts","Limit"},s["Operation"]]:>s],#["Parameter"]&];
+  deviations=Table[Unique["deviation"],{Length[fixed]}];
+  (* parameters through their coordinates, deviations from the points *)
+  scale[e_] := e/.MapThread[#1["Parameter"]->#1["Point"]+lambda #2&,{fixed,deviations}]/.
+    Map[If[KeyExistsQ[#,"Relation"],
+      #["Parameter"]->(#["Relation"]/.#["Coordinate"]->#["Point"]+lambda #["Coordinate"]),
+      #["Parameter"]->#["Point"]+lambda #["Parameter"]]&,laurent];
+  (* a part homogeneous of degree d in the scaled regulators reaches the
+     coefficient of the declared orders n_i only when d <= Sum[n_i] *)
+  order=Total[Lookup[laurent,"Order",0]];
+  series[e_,n_] := eulerLambdaSeries[scale[e],lambda,n];
+  lead[s_] := If[s[[3]]==={},s[[5]],s[[4]]];
+  (* a coefficient as {regulator factor, part in the leaf variables}: the
+     parts are integrated with numeric coefficients, each once *)
+  regulators=Alternatives@@Join[deviations,Map[Lookup[#,"Coordinate",#["Parameter"]]&,laurent]];
   split[e_] := orderedLimitMonomialParts[e,regulators,Alternatives@@leaf];
-  register[e_] := If[leaf==={},e,Total[Map[Function[part,With[{h=Last[part]},
-    If[!KeyExistsQ[spaces,h],AssociateTo[spaces,h->(Length[spaces]+1)]];
-    First[part] marker[spaces[h]]]],split[e]]]];
-  rebuild[node_] := Which[
-    FailureQ[node],Throw[None,eulerLeaves],
-    AssociationQ[node] && node["Operation"]==="Laurent",
-      Total[KeyValueMap[(node["Variable"]-node["Point"])^#1 rebuild[#2]&,node["Coefficients"]]],
-    AssociationQ[node] && node["Operation"]==="PrincipalParts",
-      If[!FreeQ[Lookup[node["Poles"],"Location",{}],Alternatives@@leaf],Throw[None,eulerLeaves]];
-      Total[(node["Parameter"]-#["Location"])^-#["Order"] rebuild[#["Residue"]]&/@node["Poles"]]+
-        rebuild[node["Remainder"]],
-    True,register[node]];
-  expand[e_] := back[rebuild[orderedLimitExpansion[e,physical]]];
-  (* An auxiliary pole is never removed by truncating a physical parameter.
-     Its coefficient is integrated exactly, or the route remains unfinished. *)
-  protected[e_,variables_List] := Module[{beta,value},
-    If[variables==={} || e===0,Return[e]];
-    beta=If[fixedOrder===Automatic,eulerBetaValue[e,variables],None];
-    If[beta=!=None,Return[beta]];
-    value=If[fixedOrder===Automatic,eulerLeafOrder[e,variables,mplIntegrate[{e},#]&],
-      mplIntegrate[{e},fixedOrder]];
-    If[value===None,Throw[None,eulerLeaves],First[value]]];
-  prepare[e_,variables_List,exactQ_] := Module[{series,coefficients,negative,regular},
-    If[auxiliary===None,Return[If[exactQ,e,expand[e]]]];
-    series=orderedLimitLaurent[e,<|"Parameter"->auxiliary["Parameter"],"Point"->auxiliary["Point"],"Order"->0|>];
-    If[FailureQ[series],Throw[None,eulerLeaves]];
-    coefficients=series["Coefficients"];
-    negative=KeySelect[coefficients,#<0&];
-    regular=Lookup[coefficients,0,0];
-    Total[KeyValueMap[(auxiliary["Parameter"]-auxiliary["Point"])^#1 protected[#2,variables]&,negative]]+
-      If[exactQ,regular,expand[regular]]];
-  expressions=Map[Function[pair,Module[{beta,value},
-    (* Mellin nodes already account for their endpoint descendants. *)
-    beta=If[leaf==={} || fixedOrder=!=Automatic,None,eulerBetaValue[pair[[2]],leaf]];
-    value=If[beta===None,prepare[Times@@pair,leaf,False],prepare[pair[[1]] beta,{},True]];
-    AppendTo[own,DeleteDuplicates@Cases[value,marker[i_Integer]:>i,{0,Infinity}]];
-    value]],pairs];
-  If[spaces===<||>,Return[Total[expressions]]];
-  parts=Keys[spaces];
-  integrated=If[fixedOrder===Automatic,
-    eulerLeafOrder[Total[parts],leaf,mplIntegrate[parts,#]&],mplIntegrate[parts,fixedOrder]];
-  If[integrated===None && fixedOrder=!=Automatic,Throw[None,eulerLeaves]];
-  If[integrated===None,
-    integrated=ConstantArray[0,Length[parts]];
-    Do[With[{indices=indices0},If[indices=!={},
-      values=eulerLeafOrder[Total[parts[[indices]]],leaf,mplIntegrate[parts[[indices]],#]&];
-      If[values===None,Throw[None,eulerLeaves]];
-      integrated[[indices]]=values]],{indices0,own}]];
-  Total[expressions]/.marker[i_Integer]:>integrated[[i]]
+  (* back to the regulators *)
+  back[e_] := e/.lambda->1/.MapThread[#2->#1["Parameter"]-#1["Point"]&,{fixed,deviations}]/.
+    Map[If[KeyExistsQ[#,"Relation"],#["Coordinate"]->(#["Coordinate"]/.Solve[#["Relation"]==#["Parameter"],#["Coordinate"]][[1]]),
+      Nothing]&,laurent];
+  (* a part with regulator factor kappa in the coefficient of lambda^k
+     contributes when the ordered limits of c kappa, the coefficient steps
+     taking the zeroth power, are not zero. A remainder of order zero is
+     not 1; negative powers of O[lambda] attempt to invert an empty series,
+     so its order is constructed explicitly. *)
+  contributesQ[sc_,kappa_,k_] := Module[{e=back[Normal[sc+SeriesData[lambda,0,{},order-k+1,order-k+1,1]] lambda^k kappa],tree},
+    Do[e=eulerCoefficient0[e,step["Parameter"],step["Point"]],{step,Select[steps,#["Operation"]==="Coefficient"&]}];
+    tree=orderedLimitExpansion[e,Select[steps,#["Operation"]=!="Coefficient"&]];
+    FailureQ[tree] || !eulerZeroTreeQ[tree]];
+  (* {sc, sh, contributing parts of each coefficient of sh} of each leaf *)
+  expansions=Map[Function[pair,Module[{sh=series[pair[[2]],order-lead[series[pair[[1]],order]]],sc},
+    sc=series[pair[[1]],order-lead[sh]];
+    {sc,sh,If[leaf==={},{},MapIndexed[Function[{e,k},Select[split[e],contributesQ[sc,First[#],sh[[4]]+First[k]-1]&]],sh[[3]]]]}]],rest];
+  If[leaf=!={},
+    spaces=DeleteDuplicates[Last/@Flatten[expansions[[All,3]],2]];
+    ids=AssociationThread[spaces,Range[Length[spaces]]];
+    integrated=If[spaces==={},{},If[fixedOrder===Automatic,
+      eulerLeafOrder[Total[rest[[All,2]]],leaf,mplIntegrate[spaces,#]&],mplIntegrate[spaces,fixedOrder]]];
+    If[integrated===None && fixedOrder=!=Automatic,Throw[None,eulerLeaves]];
+    If[integrated===None,
+      (* leaves in groups whose letters keep a linearly reducible order,
+         each group in one integration; a group that does not integrate
+         gives its leaves their own orders *)
+      integrated=ConstantArray[0,Length[spaces]];
+      Module[{own,letters,reducibleQ,groups={},integrateParts},
+        own=Map[DeleteDuplicates[Last/@Flatten[#[[3]],1]]&,expansions];
+        letters=Map[eulerIrreducible[Join[DeleteDuplicates@Cases[#,Power[p_,a_]/;!FreeQ[p,Alternatives@@leaf] && !(IntegerQ[a]&&a>=0):>p,
+          {0,Infinity}],leaf,1-leaf],leaf]&,own];
+        reducibleQ[set_] := reducibleQ[set]=Module[{sets=<||>,reduce},
+          reduce[prefix_] := Lookup[sets,Key[prefix],sets[prefix]=If[prefix==={},set,
+            With[{r=reduce[Most[prefix]]},If[r===None,None,eulerReduce[r,Last[prefix],leaf]]]]];
+          eulerOrderSearch[leaf,{},reduce,#&]=!=None];
+        Do[If[own[[i]]=!={},With[{k=SelectFirst[Range[Length[groups]],reducibleQ[Union[groups[[#,2]],letters[[i]]]]&,None]},
+            If[k===None,AppendTo[groups,{{i},letters[[i]]}],groups[[k]]={Append[groups[[k,1]],i],Union[groups[[k,2]],letters[[i]]]}]]],
+          {i,Length[own]}];
+        integrateParts[parts_] := eulerLeafOrder[Total[parts],leaf,mplIntegrate[parts,#]&];
+        Do[With[{parts=DeleteDuplicates[Join@@own[[g[[1]]]]]},With[{values=integrateParts[parts]},
+            If[values=!=None,integrated[[Lookup[ids,parts]]]=values,
+              Do[With[{v=integrateParts[own[[i]]]},If[v===None,Throw[None,eulerLeaves]];integrated[[Lookup[ids,own[[i]]]]]=v],
+                {i,g[[1]]}]]]],{g,groups}]]];
+    expansions=Map[Function[ex,ReplacePart[ex,{2,3}->Map[Function[group,
+      Total[Map[First[#] integrated[[ids[Last[#]]]]&,group]]],ex[[3]]]]],expansions]];
+  Total[exact]+Total[back[Normal[#[[1]] #[[2]]]]&/@expansions]
 ],eulerLeaves];
 
 ClearAll[eulerDensity,eulerRawTerms,eulerPolynomialCoefficients,eulerMergeTerms,
@@ -783,18 +861,15 @@ eulerFaceRays[terms_List,x_List,active_List] := Module[{units,strata,faces,rays,
    residues, including overlaps and higher poles, with strictly decreasing
    active dimension. Build the finite-part nodes before integration so
    that an incompatible induced order can be retried on the whole tree.
-   Polynomial reduction is only an order heuristic: its resultants may
-   include letters absent from the actual finite part. Let mplIntegrate
-   decide whether each node integrates in this fixed order.
    Same-sign Bernstein coefficients are a sufficient form condition;
    positivity inside the cube alone does not exclude hidden initial zeros. *)
-eulerMellinNodes[terms_List,order_List,active_List,val0_] := Module[{x,rays,children},
+eulerMellinNodes[terms_List,order_List,active_List,val0_] := Module[{x,set,rays,children},
   If[terms==={},Return[{}]];
   x=First[terms]["Variables"];
   If[!AllTrue[eulerUnits[terms],eulerBernsteinSign[#,x]=!=None&],Throw[None,eulerMellinIntegrate]];
-  (* Coupled divergent faces require the full sector domains and Jacobians;
-     independent angular finite parts do not preserve their common cutoff. *)
-  If[eulerDivergentFaces[terms,x,val0]=!={},Throw[None,eulerMellinIntegrate]];
+  set=Fold[If[#1===None,None,eulerReduce[#1,#2,x]]&,
+    eulerIrreducible[Join[eulerUnits[terms],x,1-x],x],order];
+  If[set===None,Throw[None,eulerMellinIntegrate]];
   rays=eulerFaceRays[terms,x,active];
   children=Map[Function[ray,Module[{v,pivot,ts,prefix},
     v=Last[Select[active,MemberQ[Pick[x,ray[[2]],_?Positive],#]&]];
@@ -804,64 +879,21 @@ eulerMellinNodes[terms_List,order_List,active_List,val0_] := Module[{x,rays,chil
   Prepend[Join@@children,{terms,order}]
 ];
 
-(* A rational primitive A/D exists exactly when A' D-A D'=N D has a
-   polynomial solution. Its degree is bounded by max(deg D-1,deg N+1).
-   Only finite endpoint values are consumed; logarithmic primitives and
-   divergent coordinate ends remain for Mellin/sector integration. *)
-ClearAll[eulerRationalCoordinateValue];
-eulerRationalCoordinateValue[h_,v_Symbol] := Module[
-  {r=Together[h],n,d,degree,coefficients,a,solution,primitive,value},
-  If[r===0,Return[0]];
-  n=Numerator[r];d=Denominator[r];
-  If[!PolynomialQ[n,v] || !PolynomialQ[d,v],Return[None]];
-  degree=Max[Exponent[d,v]-1,Exponent[n,v]+1];
-  coefficients=Table[executionSymbol["rationalCoefficient"],degree+1];
-  a=coefficients.Table[v^i,{i,0,degree}];
-  solution=Solve[Thread[CoefficientList[Expand[D[a,v] d-a D[d,v]-n d],v]==0],coefficients];
-  If[solution==={},Return[None]];
-  primitive=Cancel[((a/.First[solution])/.Thread[coefficients->0])/d];
-  value=Together[Limit[primitive,v->1,Direction->"FromBelow"]-
-    Limit[primitive,v->0,Direction->"FromAbove"]];
-  If[FreeQ[value,Indeterminate|_DirectedInfinity|_Limit],value,None]
-];
-
-eulerMellinIntegrate[terms_List,x_List,steps_List,val0_] := Catch[Module[{beta,density,coordinate,value,rest,sets=<||>,reduce,attempt},
+eulerMellinIntegrate[terms_List,x_List,steps_List,val0_] := Catch[Module[{beta,sets=<||>,reduce,attempt},
   If[terms==={},Return[0]];
-  density=Total[#["Coefficient"] eulerDensity[#]&/@terms];
-  beta=eulerBetaValue[density,x];
+  beta=eulerBetaValue[Total[#["Coefficient"] eulerDensity[#]&/@terms],x];
   If[beta=!=None,Return[beta]];
   If[!AllTrue[eulerUnits[terms],eulerBernsteinSign[#,x]=!=None&],Return[None]];
-  Do[coordinate=eulerRationalCoordinateValue[density,v];
-    If[coordinate===None,Continue[]];
-    rest=DeleteCases[x,v];
-    value=If[rest==={},coordinate,eulerMellinIntegrate[eulerRawTerms[coordinate,rest],rest,steps,val0]];
-    If[value=!=None,Return[value,Module]],{v,x}];
   reduce[prefix_] := Lookup[sets,Key[prefix],sets[prefix]=If[prefix==={},
     eulerIrreducible[Join[eulerUnits[terms],x,1-x],x],
     With[{s=reduce[Most[prefix]]},If[s===None,None,eulerReduce[s,Last[prefix],x]]]]];
   attempt[order_] := Catch[Module[{nodes,value,total=0},
     nodes=eulerMellinNodes[terms,order,order,val0];
-    Do[value=$eulerLeafIntegral[{#["Coefficient"],eulerDensity[#]}&/@node[[1]],node[[2]],steps,node[[2]]];
+    Do[value=eulerLeaves[{#["Coefficient"],eulerDensity[#]}&/@node[[1]],node[[2]],steps,node[[2]]];
       If[value===None,Throw[None,eulerMellinIntegrate]];total+=value,{node,nodes}];total
   ],eulerMellinIntegrate];
   eulerOrderSearch[x,{},reduce,attempt]
 ],eulerIntegrate|eulerMellinIntegrate];
-
-(* The independent integrals of a sum, a whole cube and the leaves of one
-   ordered Mellin node or of one sector dimension, are evaluated through
-   $eulerCubeIntegral and $eulerLeafIntegral (with the node's order, or
-   Automatic). A caller may bind them to supply known values or to defer an
-   integral: eulerDeferred[key] then stands for its value, and a sum holding
-   one is returned once all of its independent parts are named, before any
-   operation that needs the value. eulerCubeIntegrate and
-   eulerLeafIntegrate evaluate one such integral on its own. *)
-ClearAll[eulerDeferred,eulerCubeIntegrate,eulerLeafIntegrate,$eulerCubeIntegral,$eulerLeafIntegral];
-eulerCubeIntegrate[piece_Association,steps_List] := Block[{$mplIntegrals=<||>},eulerIntegrate[{piece},steps]];
-eulerLeafIntegrate[pairs_List,variables_List,steps_List,order_] :=
-  Block[{$eulerSigns=<||>,$eulerZeros=<||>,$orderedLimitSeriesCache=<||>,$mplIntegrals=<||>},
-    eulerLeaves[pairs,variables,steps,order]];
-$eulerCubeIntegral=eulerCubeIntegrate;
-$eulerLeafIntegral=eulerLeaves;
 
 (* An ordered-limit tree with no nonzero leaf. *)
 eulerZeroTreeQ[tree_] := Which[
@@ -943,7 +975,7 @@ eulerGlueLeaves[p_Association,x_List,val0_] := Module[{glue=p["Glue"],b,a,pieces
 
 (* The statement of the expansion that gives the value. *)
 eulerTruncation=<|"Definition"->"EulerIntegrals","Remainder"->
-  "Separable Euler integrals are continued exactly as Gamma ratios. Rational coordinates with finite endpoint values are integrated exactly before dimensional recursion. For cubes without coupled divergent faces, whose units have same-sign Bernstein coefficients and whose ordered Mellin nodes integrate by multiple polylogarithms in a common fixed order, the cube is integrated as an iterated endpoint finite part. Resonant coordinate endpoint Taylor coefficients contribute exact factors (1/(alpha+k)). Coupled divergent faces and the remaining cubes are resolved into sectors with their actual domains and Jacobians, where resonant endpoint Taylor terms are subtracted and integrated exactly. Finite-part nodes do not use Gamma continuation. Each complete leaf prefactor is multiplied into its integrand. Parameters are processed in the declared order by Laurent, PrincipalParts and Limit operations, and the resulting spatial coefficients are integrated. Negative powers of an auxiliary delta retain all physical parameters exactly; only its regular coefficient follows the user's truncation.",
+  "Separable Euler integrals are continued exactly as Gamma ratios. For cubes whose units have same-sign Bernstein coefficients and whose ordered Mellin nodes are linearly reducible, the original cube is integrated as an iterated endpoint finite part in one fixed order. Resonant radial Taylor coefficients on all boundary rays contribute exact factors w_p/(alpha+k), with the entire positive angular domain and recursive continuation of the prefix before the last supported coordinate; these terms supply endpoint, overlap and higher poles. The remaining cubes are resolved into sectors with singularities on coordinate faces, where resonant endpoint Taylor terms are subtracted and integrated exactly. Finite-part nodes do not use Gamma continuation. Leaf integrands, with their exact prefactors, are expanded jointly in the coordinates of the Laurent steps and the deviations of the other parameters from their points through the declared Laurent orders under the integral; terms of higher joint order, and parts whose ordered limits vanish, are omitted.",
   "Constants"->"Multiple polylogarithms mplG[w, 1] with a letter a in (0, 1) are taken at a - I 0."|>;
 
 (* The integral of a sum of pieces through the declared ordered limits.
@@ -970,7 +1002,7 @@ eulerIntegrate[pieces_List,steps_List] := Catch[Block[{$eulerSigns=<||>,$eulerZe
     Join@@MapIndexed[Function[{p,k},With[{y=Take[canonical,Length[p[[1]]]]},
       {#,If[FreeQ[#[[2]],_mplGlue],0,First[k]]}&/@eulerGlueLeaves[eulerPieceRename[p[[2]],p[[1]],y],y,val0]]],
       Select[resolved,AssociationQ[Last[#]]&]]];
-  Total[values]+Total@KeyValueMap[Function[{key,group},With[{value=$eulerLeafIntegral[group,Take[canonical,First[key]],steps,Automatic]},
+  Total[values]+Total@KeyValueMap[Function[{key,group},With[{value=eulerLeaves[group,Take[canonical,First[key]],steps]},
       If[value===None,Throw[None,eulerIntegrate],value]]],
     GroupBy[leaves,{Length[#[[1,3]]],#[[2]]}&,Map[Function[l,{l[[1,1]],l[[1,2]]/.Thread[l[[1,3]]->Take[canonical,Length[l[[1,3]]]]]}]]]]
 ]],eulerIntegrate];

@@ -408,24 +408,26 @@ outerEulerPieces[pairs_List,regulator_,facts_] := Catch[Module[{cubes},
 
 (* The integral of f over the variables through the declared ordered limits
    as a sum of Euler integrals, or None; the regular value at delta=0 of the
-   regulated sum. Since the regulator is the same function for all groups
-   and cubes, the sum is linear in them: each group is integrated in the
-   first of its orders in which every cube of its cells integrates, each
-   cube on its own ($eulerCubeIntegral). A sum with a deferred cube
-   (eulerDeferred) is returned before its delta coefficient is taken. *)
+   regulated sum. The groups are integrated together in their first
+   orders. Since the regulator is the same function for all of them, the
+   delta^0 coefficient is also the sum over the groups integrated
+   separately: when the whole does not integrate, each group is, in the
+   first of its orders in which it does. The integrals share their
+   polylogarithmic integrals ($mplIntegrals). *)
 outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
  Module[{delta=executionSymbol["delta"],steps,data,value,series,poles},
   steps=Prepend[limits,<|"Operation"->"Coefficient","Parameter"->delta,"Point"->0|>];
   data=outerEulerChambers[f,variables,domains,facts,functions,identities,delta,steps];
   If[data===None,Return[None]];
-  value=Catch[Total[Map[Function[chamber,
-    Module[{v=None,pieces,values},
-      Do[pieces=outerEulerPieces[{{chamber,candidate}},data["Regulator"],facts];
-        If[pieces=!=None,values=$eulerCubeIntegral[#,steps]&/@pieces;
-          If[!MemberQ[values,None],v=Total[values]]];
+  value=With[{pieces=outerEulerPieces[{#,First[#["Candidates"]]}&/@data["Chambers"],data["Regulator"],facts]},
+    If[pieces===None,None,Block[{$mplIntegrals=<||>},eulerIntegrate[pieces,steps]]]];
+  If[value===None,value=Catch[Total[Map[Function[chamber,
+    Module[{v=None},
+      Do[With[{pieces=outerEulerPieces[{{chamber,candidate}},data["Regulator"],facts]},
+          If[pieces=!=None,v=Block[{$mplIntegrals=<||>},eulerIntegrate[pieces,steps]]]];
         If[v=!=None,Break[]],{candidate,chamber["Candidates"]}];
-      If[v===None,Throw[None,outerEulerIntegral],v]]],data["Chambers"]]],outerEulerIntegral];
-  If[value===None || !FreeQ[value,_eulerDeferred],Return[value]];
+      If[v===None,Throw[None,outerEulerIntegral],v]]],data["Chambers"]]],outerEulerIntegral]];
+  If[value===None,Return[None]];
   (* The auxiliary cutoff has no finite-part prescription. A genuine pole
      has no regular value; physical regulators in its residue stay exact. *)
   series=orderedLimitLaurent[value,<|"Parameter"->delta,"Point"->0,"Order"->0|>];
