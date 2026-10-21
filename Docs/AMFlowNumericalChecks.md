@@ -74,10 +74,10 @@ C |Jacobian| κ^α Γ(α+1) sqrt(π) Product[(-s_j)^ν_j].
 
 ## 版本与配置
 
-本次安装使用官方 **AMFlow 2.0** 的最新主线提交
-[`2b751f08f48efcf9257b966af3e42bf8f9b35b7a`](https://gitlab.com/multiloop-pku/amflow/-/commit/2b751f08f48efcf9257b966af3e42bf8f9b35b7a)
-（2026-10-13，2026-10-19 再次核对），本机位于 `Config/AMFlow/`，不纳入 Git。
-版本与来源保存在安装目录的 `EFTrix-install.json`。模块不假定这个安装位置。
+本地安装为官方 **AMFlow 2.0**，固定提交
+[`2b751f08f48efcf9257b966af3e42bf8f9b35b7a`](https://gitlab.com/multiloop-pku/amflow/-/commit/2b751f08f48efcf9257b966af3e42bf8f9b35b7a)，
+本机位于 `Toolchain/amflow-2.0/`，不纳入 Git。模块不假定这个安装位置；
+本地路径统一由 `Config/local.env` 声明，完整工具链配置见 [Toolchain.md](Toolchain.md)。
 
 按[官方安装说明](https://gitlab.com/multiloop-pku/amflow/-/blob/2b751f08f48efcf9257b966af3e42bf8f9b35b7a/README.md)
 在 AMFlow 的 `ibp_interface/Kira/install.m` 设置 Kira 与 Fermat 可执行文件路径。
@@ -102,13 +102,14 @@ C |Jacobian| κ^α Γ(α+1) sqrt(π) Product[(-s_j)^ν_j].
 
 ## 调用与结果
 
-已有 `problem`、其族积分 `integral` 和明确的数值替换 `point` 时：
+已有 `problem`、其族积分 `integral` 和明确的数值替换 `point` 时，
+在通过 `Runtime/eftrix-exec` 启动、已载入本地环境配置的内核中调用：
 
 ```wl
 Get[FileNameJoin[{projectRoot, "Kernel", "Mathematics.wl"}]];
 numeric = EFTrix`EvaluateAMFlowIntegral[
   problem, integral, point,
-  <|"PackageFile" -> FileNameJoin[{projectRoot, "Config", "AMFlow", "AMFlow.m"}]|>
+  <|"PackageFile" -> Environment["EFTRIX_AMFLOW_PACKAGE"]|>
 ];
 ```
 

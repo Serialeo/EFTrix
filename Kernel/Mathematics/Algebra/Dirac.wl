@@ -351,8 +351,13 @@ diracJoinMatrixStep[factors_List] := Catch[Module[{trace, replacement},
   diracCloseMatrixStep[factors]
 ], diracStepTag];
 
-diracClosedMatrixNetwork[factors_List] := Module[{current, next},
+diracClosedMatrixNetwork[factors_List] := Module[{current, next, terms},
   current = flattenIRProductFactors[factors];
+  (* Expose alternative endpoint networks, not sums inside ordered words. *)
+  terms = algebraProductTermsSelective[current,
+    Function[term, ! FreeQ[term, (_?(RecordQ["MatrixElement"]))]]];
+  If[terms =!= {current},
+    Return[canonicalizeIRSum[diracClosedMatrixNetwork /@ terms]]];
   While[True,
     next = diracCloseMatrixStep[current];
     If[SameQ[next, current], Break[]]; current = next

@@ -105,9 +105,6 @@ familyReportHTML[result_?(RecordQ["FamilyStage"]),inputReport_:None,overviewRepo
   reportDocument["03 — "<>declarations["Source"]["Name"],
     "<p class='eyebrow'>"<>graphReportEscape[declarations["Source"]["Name"]]<>"</p>"<>
     "<h1>03</h1>"<>navigation<>
-    "<p>Results of input preparation. Source integral IDs retain the numbering from 02.</p>"<>
-    If[prepared==={},"","<p>The prepared groups are inputs to 04. Group numbers are local to 03; "<>
-      "use source integral IDs to follow their results into 04.</p>"]<>
     reportHTMLTable[{"03 status","Count"},summary]<>
     familyReportSourceIndex[data,entries,inputReport]<>StringJoin[Lookup[entries,"HTML",{}]],
     "ProgressiveMath"->True]

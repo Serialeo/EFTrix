@@ -147,18 +147,18 @@ calculationReportHTML[result_,links_List] := Catch[Block[
   presentation=data["Presentation"];source=presentation["Source"];model=presentation["Model"];
   If[KeyExistsQ[data,"Outer"],
     kinds=ObjectPart[#, 2, "Kind"]&/@data["Outer"]["Outcomes"];
-    formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>
-      " is the sum of "<>ToString[Count[kinds,"Remainder"]]<>" outer integral groups of evaluated masters and "<>
-      ToString[Count[kinds,"Value"]]<>" analytic values; the outer integrations are not performed.</p></section>"];
+    formula="<section id='result'><h2>Result</h2>"<>
+      graphReportTable[{"Result","Count"},{{"Outer integral groups",Count[kinds,"Remainder"]},
+        {"Analytic values",Count[kinds,"Value"]}}]<>"</section>"];
   If[KeyExistsQ[data,"Expansion"],
     kinds=ObjectPart[#, 2, "Kind"]&/@data["Expansion"]["Outcomes"];
-    formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>" is the sum of "<>
-      ToString[Count[kinds,"Value"]]<>" analytic values"<>If[MemberQ[kinds,"Remainder"],
-        " and "<>ToString[Count[kinds,"Remainder"]]<>" outer integrals not completed","; every outer integral is performed"]<>". "<>
-      Which[data["Expansion"]["OrderedExpansion"]===None,"The ordered expansion needs the complete value.",
-        FailureQ[data["Expansion"]["OrderedExpansion"]],"The ordered expansion failed: "<>
-          graphReportEscape[ObjectPart[data["Expansion"]["OrderedExpansion"], 1]]<>".",
-        True,"Its ordered expansion in the declared limits is in the stage report."]<>"</p></section>"];
+    formula="<section id='result'><h2>Result</h2>"<>
+      graphReportTable[{"Result","Count"},{{"Analytic values",Count[kinds,"Value"]},
+        {"Incomplete outer integrals",Count[kinds,"Remainder"]}}]<>
+      Which[data["Expansion"]["OrderedExpansion"]===None,"<p>The ordered expansion needs the complete value.</p>",
+        FailureQ[data["Expansion"]["OrderedExpansion"]],"<p>The ordered expansion failed: "<>
+          graphReportEscape[ObjectPart[data["Expansion"]["OrderedExpansion"], 1]]<>".</p>",
+        True,""]<>"</section>"];
   If[KeyExistsQ[data,"Reduction"],
     kinds=ObjectPart[#, 2, "Kind"]&/@data["Reduction"]["Outcomes"];
     formula="<section id='result'><h2>Current stage</h2><p>"<>

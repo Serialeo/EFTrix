@@ -265,9 +265,7 @@ reductionReportDefinitions[catalog_Association] := Module[{rows},
      "<a href='#family-"<>ToString[master["Family"]]<>"'>"<>reportMath["\\mathcal F_{"<>ToString[master["Family"]]<>"}"]<>"</a>",
      reportMath["("<>StringRiffle[reportTeX/@master["Powers"],","]<>")"]}]]],catalog["Masters"]];
   "<section id='definitions'><h2>Shared definitions</h2>"<>
-    "<p>In "<>reportMath["M_{f,r}"]<>", f is the integral-family number and r the master number within that family. "<>
-    "These labels are local to this report and do not reuse the preparation-group numbers in 03. "<>
-    "Follow source integral IDs to relate the stages. Families and masters follow the upstream catalog; without a catalog they are defined per source problem. Scalar and vector arguments follow the order listed for each family. Regulators remain symbolic at this stage.</p>"<>
+    "<p>"<>reportMath["M_{f,r}"]<>": f = family, r = master. Arguments follow each family's listed order.</p>"<>
     reportDisplay["\\mathcal D(P,a;c,\\sigma)=\\begin{cases}(P+i0\\sigma)^{-a}&c=0\\\\"<>
       "\\dfrac{(-1)^{a-1}}{(a-1)!}\\delta^{(a-1)}(P)&c=1\\end{cases}"]<>
     reportDisplay["\\mathcal F_f(\\boldsymbol a;\\boldsymbol u;\\boldsymbol p)="<>
@@ -276,7 +274,7 @@ reductionReportDefinitions[catalog_Association] := Module[{rows},
       "\\prod_{j:\\,q_{f,j}\\ne0}\\theta\\!\\left((q_{f,j})^0\\right)"]<>
     reportDisplay["M_{f,r}(\\boldsymbol u;\\boldsymbol p)="<>
       "\\mathcal F_f(\\boldsymbol a_{f,r};\\boldsymbol u;\\boldsymbol p)"]<>
-    "<p>Each family's table has "<>reportMath["N_f"]<>" rows specifying its polynomials, cut flags, prescriptions and energy vectors. Powers below are the full effective powers, including symbolic shifts. All other measure factors remain in the source coefficients.</p>"<>
+    "<p>Effective powers include symbolic shifts; other measure factors are in the source coefficients.</p>"<>
     "<h3>Master catalog</h3>"<>reportHTMLTable[{"Master","Family","Effective powers a"},rows]<>
     StringJoin@MapIndexed[reductionReportKinematics[#1,First[#2]]&,catalog["Kinematics"]]<>
     StringJoin@MapIndexed[reductionReportFamily[#1,First[#2]]&,catalog["Families"]]<>"</section>"
@@ -342,8 +340,6 @@ reductionReportHTML[result:(_?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage
           reductionReportMasterLinks[catalog["Sources"][First[position]]],""]<>"</article>")|>],outcomes];
   sections=StringJoin[Map[Function[kind,
     "<section class='outcome-group'><h2>"<>labels[kind]<>"</h2>"<>
-      If[kind==="Values","<p>These are the analytic values available in this result; "<>
-        "they may include values completed before the displayed reductions.</p>",""]<>
       StringJoin[Lookup[Select[sections,#["Class"]===kind&],"HTML"]]<>"</section>"],activeClasses]];
   <|"HTML"->reportDocument[title<>" — "<>declarations["Source"]["Name"],
     "<p class='eyebrow'>"<>graphReportEscape[declarations["Source"]["Name"]]<>"</p>"<>
@@ -354,16 +350,12 @@ reductionReportHTML[result:(_?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage
     reductionReportPendingCollections[data]<>
     If[definitions==="","","<p><a href='#definitions'>Shared family and master definitions</a></p>"]<>
     If[coefficients===<||>,"",
-      "<p>"<>reportMath["C_{i,c,t}"]<>" is the exact scalar coefficient of master term t in component c of integral i "<>
-      "(the first integral listed for a grouped outcome). "<>
-      "The superscript "<>reportMath["[i,c]"]<>" on a master identifies its arguments in that source component; "<>
-      "it does not define a new master. Exact parameter and vector bindings accompany the coefficients. "<>
-      reportMath["\\mathcal L_{i,c}"]<>" denotes the unevaluated functional carrying that component's external factor, "<>
-      "parameter integrals and outer integrals with their original measures and domains. "<>
-      "These integrations are not evaluated by the displayed reduction. Their complete definitions are retained alongside the coefficients. "<>
-      "<a href='"<>graphReportEscape[coefficientFile]<>
-        "' download>Download exact coefficient definitions</a>. "<>
-      "Coefficient expressions are kept in the result data rather than expanded in this basis report.</p>"]<>
+      "<p>"<>reportMath["C_{i,c,t}"]<>": scalar coefficient of master term t in component c of integral i "<>
+      "(first ID for grouped integrals). "<>reportMath["[i,c]"]<>": source-component arguments. "<>
+      reportMath["\\mathcal L_{i,c}"]<>": external factor and unevaluated parameter/outer integrations, "<>
+      "with original measures and domains.</p>"<>
+      "<p><a href='"<>graphReportEscape[coefficientFile]<>
+        "' download>Download exact coefficient definitions</a>.</p>"]<>
     If[rows==={},"",reportHTMLTable[
       If[showDimensions,{"Integral","Result","Integrations retained"},{"Integral","Result"}],
       If[showDimensions,rows,Most/@rows]]]<>definitions<>sections,"ProgressiveMath"->True],

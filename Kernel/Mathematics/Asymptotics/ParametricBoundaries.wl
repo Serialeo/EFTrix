@@ -267,7 +267,11 @@ pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditio
    exhausted real decision is undecided, never a conclusion. *)
 pbSupportSign[functions_List,invariants_List,conditions_] := Module[{signs,system,instance},
   system=conditions && And@@(Numerator[Together[#]] Denominator[Together[#]]>0&/@functions);
-  instance=MemoryConstrained[TimeConstrained[FindInstance[system,invariants,Complexes],600,$Aborted],2*1024^3,$Aborted];
+  If[system===True,Return[1]];
+  If[system===False,Return[-1]];
+  (* Chamber conditions can contain free parameters besides the invariants. *)
+  instance=MemoryConstrained[TimeConstrained[FindInstance[system,
+      Union[invariants,analyticExpressionScalarSymbols[system]],Complexes],600,$Aborted],2*1024^3,$Aborted];
   If[instance==={},Return[-1]];
   signs=pbSign[#,conditions]&/@functions;
   Which[AllTrue[signs,#===1&],1,MemberQ[signs,-1],-1,True,0]];
