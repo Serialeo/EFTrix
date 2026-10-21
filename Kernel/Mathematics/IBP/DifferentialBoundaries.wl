@@ -237,23 +237,27 @@ ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
    and its scalings M_k[lambda^w1 a1, ..] == lambda^d M_k[a1, ..] for every
    lambda > 0. *)
 ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,conditions_] := Module[
-  {masters=system["Masters"],invariants=system["Invariants"],data=problem[[2]],letters,nonempty,chambers,
+  {masters=system["Masters"],invariants=system["Invariants"],data=problem[[2]],letters,nonempty,realQ,chambers,
    parameters,functions,references,values,bound,scalings,lambda},
   letters=Select[DeleteDuplicates@Flatten[(First/@FactorList[Denominator[Together[#]]])&/@
       Flatten[Values[system["Matrices"]]]],!FreeQ[#,Alternatives@@invariants]&];
   letters=DeleteDuplicatesBy[letters,Abs[#]&];
   nonempty=FindInstance[#,analyticExpressionScalarSymbols[#],Complexes]=!={}&;
+  (* The chambers are all nonempty sign patterns of the letters and, within
+     each, of the factors that decide its cut support. They cover the domain
+     up to the walls where one of these polynomials vanishes, which are null
+     sets, exactly when the polynomials are real on it. A complex domain
+     needs another representation; keep the original integral through the
+     None route instead of supplying zero. *)
+  realQ[domain_,f_] := Reduce[domain && !Element[f,Reals],analyticExpressionScalarSymbols[{domain,f}],Complexes]===False;
+  If[!AllTrue[letters,realQ[conditions,#]&],Return[None]];
   chambers=Select[(conditions&&And@@MapThread[#1 #2>0&,{#,letters}])&/@Tuples[{1,-1},Length[letters]],nonempty];
   (* a chamber of the letters is split where the cut support changes *)
   chambers=Flatten@Map[Function[chamber,With[{factors=parametricSupportFactors[problem,First[masters],chamber,invariants]},
-    If[factors===None || factors==={},{chamber},
-      Select[(chamber&&And@@MapThread[#1 #2>0&,{#,factors}])&/@Tuples[{1,-1},Length[factors]],nonempty]]]],chambers];
-  (* Positive real charts cover only their open chambers. A complex domain
-     or an included wall needs another representation; keep the original
-     integral through the existing None route instead of supplying zero. *)
-  If[chambers==={} || !TrueQ[Block[{$Assumptions=True},Resolve[
-    ForAll[Evaluate[analyticExpressionScalarSymbols[{conditions,chambers}]],Implies[conditions,Or@@chambers]],
-    Complexes]]],Return[None]];
+    Which[factors===None || factors==={},{chamber},
+      !AllTrue[factors,realQ[chamber,#]&],Return[None,Module],
+      True,Select[(chamber&&And@@MapThread[#1 #2>0&,{#,factors}])&/@Tuples[{1,-1},Length[factors]],nonempty]]]],chambers];
+  If[chambers==={},Return[None]];
   parameters=Join[invariants,Complement[analyticExpressionScalarSymbols[
     {data["Dimension"],ibpIntegralEffectivePowers[#,data]&/@masters,chambers}],invariants]];
   functions=Table[executionSymbol["master"],Length[masters]];

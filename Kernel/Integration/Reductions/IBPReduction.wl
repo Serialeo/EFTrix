@@ -48,20 +48,20 @@ ibpReductionPrepare[input_Association,context_Association] := Module[{projection
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
   If[!AllTrue[projection[[2,"Problems"]],kiraReductionInput[#]=!=None&],Return[None]];
   <|"Projection"->projection,"Backend"->context["IBPBackend"],
-    "Conditions"->(ibpReductionKinematicConditions[input,#,mathematical["ParameterRules"]]&/@projection[[2,"Problems"]]),
+    "Conditions"->(ibpReductionKinematicConditions[mathematical["Conditions"],#]&/@projection[[2,"Problems"]]),
     "SourceIntegrationData"->mathematical["SourceIntegrationData"]|>
 ];
 
+(* The conditions of the projected integral and of the family that involve
+   only the family's parameters. *)
 ibpReductionKinematicConditions[
-  input_Association,
-  problem_?(RecordQ["IBPProblem"]),
-  parameterRules_List
+  projected_List,
+  problem_?(RecordQ["IBPProblem"])
 ] := Module[{conditions, permitted},
   conditions = DeleteDuplicates@DeleteCases[Join[
-    analyticConditionList[Lookup[input, "Assumptions", True]],
-    Lookup[Lookup[input, "AnalyticContext", <||>], "Conditions", {}],
+    projected,
     problem[[2,"BranchConditions"]]
-  ]/.parameterRules,True];
+  ],True];
   permitted = Union[
     problem[[2, "Parameters"]],
     analyticExpressionScalarSymbols[problem[[2, "Dimension"]]]

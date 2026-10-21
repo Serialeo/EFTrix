@@ -43,8 +43,13 @@ transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,M
   others=Complement[transversePlaneWaveVectors[{expression,
     input["Constraints"]},definitions],Join[loops,{w}]];
   If[!SubsetQ[basis,others] || !SubsetQ[basis,Lookup[$vectorGeometry,"FutureDirections",{}]],Return[None]];
+  (* The first component of a loop momentum is its energy along the sum of
+     the future directions, which lies in the span of B, so the rotations fix
+     it. Without future directions, as for every other component, it is a
+     coordinate that the rotations need not fix. *)
   If[!FreeQ[{expression,input["Constraints"]}/.definitions,
-      Indexed[v_,_]/;MemberQ[loops,v]],Return[None]];
+      Indexed[v_,i_]/;MemberQ[loops,v] &&
+        !(MatchQ[i,1|{1}] && Lookup[$vectorGeometry,"FutureDirections",{}]=!={})],Return[None]];
   (* Products of the parts orthogonal to B, through the inverse Gram matrix
      of B formed once. *)
   gram=Table[vectorIntegralDot[parent,a,b],{a,basis},{b,basis}];

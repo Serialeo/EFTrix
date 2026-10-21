@@ -571,8 +571,12 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
         (#1["BackendMomentum"] -> (#1["Scale"]#1["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}]) & /@ externalRecords),
         (Indexed[#["BackendMomentum"],1]->vectorIntegralEnergy[#["Scale"](#["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}])]&/@externalRecords)]
     |>|>;
+  (* The conditions of the projected integral: those of the source on its
+     parameter subspace, with the domains of the chart coordinates and the
+     plane-wave invariant that the projection introduced. *)
   <|"Projection"->ibpProjectionCollectComponents[projection],
-    "ParameterRules"->parameterRules,
+    "Conditions"->DeleteCases[DeleteDuplicates@Join[analyticConditionList[projectionInput["Assumptions"]],
+      Lookup[Lookup[projectionInput,"AnalyticContext",<||>],"Conditions",{}]],True],
     "SourceIntegrationData"->Join[KeyTake[sourceInput,{"Constraints","Assumptions","Geometry","Parameters"}],
       <|"Integration"->Append[input["Integration"],"Variables"->
         Select[input["Integration"]["Variables"],MemberQ[held,#["Variable"]]&]]|>]|>
