@@ -220,9 +220,11 @@ outerScalarClasses[integral:ScalarIntegral[variables_List,domains_List,body_,pro
       ScalarIntegral[variables,domains,If[validity===True,#,ConditionalExpression[#,validity]],properties]&/@
         outerTermClasses[If[Head[body]===ConditionalExpression,body[[1]],body],variables]]];
 
+(* Logarithms of positive rationals are written as logarithms of primes. *)
 outerSubstituteIntegrals[expression_,integrals_List,results_List,facts_] := Module[{value},
   value=expression/.Thread[integrals->results[[All,1]]];
   value=value/.(head:Gamma|PolyGamma)[arguments__]:>head@@(Together/@{arguments});
+  value=value/.Log[r:(_Integer|_Rational)/;r>0]:>Total[#[[2]] Log[#[[1]]]&/@FactorInteger[r]];
   If[FreeQ[value,_ScalarIntegral],value=outerGammaCanonical[value]];
   <|"Expression"->value,
     "Conditions"->With[{conditions=And@@Join@@results[[All,2]]},analyticConditionList[
