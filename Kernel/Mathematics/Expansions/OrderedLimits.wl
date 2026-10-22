@@ -22,7 +22,7 @@
    poles, which is an error of this step. Nodes are associations with an
    "Operation" key; everything else is a leaf. *)
 ClearAll[$orderedLimitSeriesCache,orderedLimitSubstitutions,orderedLimitMonomialParts,orderedLimitProductSeries,orderedLimitSeries,orderedLimitLaurent,orderedLimitPoles,orderedLimitPrincipal,
-  orderedLimitApply,orderedLimitExpansion];
+  orderedLimitApply,orderedLimitExpansion,orderedLimitRealLog,orderedLimitRealForm];
 
 (* The values the later Laurent steps give their parameters at their points. *)
 orderedLimitSubstitutions[steps_List] := Map[Function[step,
@@ -192,3 +192,39 @@ orderedLimitExpansion[value_,steps_List] := Block[{$orderedLimitSeriesCache=<||>
         {j,i+1,Length[list]}]],{i,Length[list]}];
   tree
 ]];
+
+(* The logarithm of a real x whose factors have signs known under the facts,
+   on the principal branch: the logarithms of the absolute values of its
+   factors, a rational content as logarithms of primes, plus I Pi when x is
+   negative. Another argument keeps its logarithm. *)
+orderedLimitRealLog[x_,facts_] := Module[{r=Together[x],factors,content,signs},
+  If[!FreeQ[r,_Complex],Return[Log[x]]];
+  factors=Join[FactorList[Numerator[r]],{#[[1]],-#[[2]]}&/@FactorList[Denominator[r]]];
+  content=Times@@(#[[1]]^#[[2]]&/@Select[factors,NumericQ[#[[1]]]&]);
+  factors=Select[factors,!NumericQ[#[[1]]]&];
+  signs=Map[Which[TrueQ[Simplify[#>=0,facts]],1,TrueQ[Simplify[#<=0,facts]],-1,True,0]&,factors[[All,1]]];
+  If[MemberQ[signs,0] || !TrueQ[Element[content,Reals]],Return[Log[x]]];
+  If[MatchQ[Abs[content],_Integer|_Rational],Total[#[[2]] Log[#[[1]]]&/@FactorInteger[Abs[content]]],Log[Abs[content]]]+
+    Total[MapThread[#3 Log[#2 #1]&,{factors[[All,1]],signs,factors[[All,2]]}]]+
+    If[Sign[content] Times@@(signs^factors[[All,2]])<0,I Pi,0]];
+
+(* The leaves of a tree in a manifestly real form under the facts: their
+   logarithms of real arguments are taken apart on the principal branch
+   (orderedLimitRealLog), and each leaf is collected in its logarithms,
+   polylogarithmic, zeta and PolyGamma constants, EulerGamma and Sqrt[Pi],
+   every coefficient over a common denominator. Imaginary parts that cancel
+   do not appear. *)
+orderedLimitRealForm[tree_,facts_] := Module[{logs=<||>,log,leaf,map,constant,root},
+  log[x_] := Lookup[logs,Key[x],logs[x]=orderedLimitRealLog[x,facts]];
+  leaf[e_] := Module[{f=e/.Log[x_]:>log[x],atoms,symbols},
+    atoms=DeleteDuplicates@Cases[f,_Log|_PolyLog|_Zeta|_PolyGamma|EulerGamma,{0,Infinity}];
+    symbols=Array[constant,Length[atoms]];
+    f=f/.Thread[atoms->symbols]/.Power[Pi,p_]:>root^(2 p)/.Pi->root^2;
+    Collect[f,Append[symbols,root],Together]/.root->Sqrt[Pi]/.Thread[symbols->atoms]];
+  map[node_] := Which[
+    AssociationQ[node] && node["Operation"]==="Laurent",Append[node,"Coefficients"->Map[map,node["Coefficients"]]],
+    AssociationQ[node] && node["Operation"]==="PrincipalParts",
+      Join[node,<|"Poles"->Map[Append[#,"Residue"->map[#["Residue"]]]&,node["Poles"]],"Remainder"->map[node["Remainder"]]|>],
+    True,leaf[node]];
+  map[tree]
+];

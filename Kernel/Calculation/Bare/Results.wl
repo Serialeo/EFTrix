@@ -280,7 +280,9 @@ bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expr
       "OuterIntegrals"->"The value of each integrated outer integral group is the meromorphic continuation from the ConvergenceDomain stated in the BranchConventions of its AnalyticContext.",
       "OrderedLimits"->"The steps of Request.OrderedLimits act in order. Laurent: the series in its coordinate about its point up to its order, all other parameters fixed. PrincipalParts: the principal parts at the poles in the parameter that coincide with its point when every later Laurent coordinate is at its point. Limit: the parameter at its point in the remainder of its principal parts."|>]|>];
   (* An integral left in the expression or in a function it reaches leaves the
-     value incomplete; only a complete value is expanded. *)
+     value incomplete; only a complete value is expanded. Its coefficients are
+     written in a manifestly real form under the declared assumptions. *)
   Append[result,"OrderedExpansion"->If[FreeQ[{expression,Values[functions]},_ScalarIntegral],
-    orderedLimitExpansion[integralExpandFunctions[expression,functions],data["Request"]["OrderedLimits"]],None]]
+    With[{tree=orderedLimitExpansion[integralExpandFunctions[expression,functions],data["Request"]["OrderedLimits"]]},
+      If[FailureQ[tree],tree,orderedLimitRealForm[tree,data["Assumptions"]]]],None]]
 ];
