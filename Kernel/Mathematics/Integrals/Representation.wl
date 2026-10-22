@@ -195,7 +195,7 @@ integralRepresentationData[inputs_List,declarations_Association] := Module[
       KeyTake[parameters,analyticExpressionScalarSymbols[KeyTake[input,
         {"Expression","Assumptions","AnalyticContext","AnalyticDomain"}]]]]]],renamed];
   geometry=integralRepresentationGeometry[geometry,{definitions,
-    KeyTake[#,{"Expression","Integration","Constraints","Assumptions","AnalyticContext","AnalyticDomain"}]&/@renamed}];
+    KeyTake[#,{"Expression","Integration","Constraints"}]&/@renamed}];
   free=Union[analyticExpressionScalarSymbols[{integralRepresentationExpression/@renamed,definitions,geometry}],
     Flatten[Map[Function[input,Complement[
       analyticExpressionScalarSymbols[KeyTake[input,{"Assumptions","AnalyticContext","AnalyticDomain"}]],
@@ -231,8 +231,6 @@ integralRepresentationExpression[input_Association] := Module[{variables=input["
    analytic layer. Only functions actually present in the delivered formula
    are included. Their continuation is mathematical, never model dependent. *)
 integralRepresentationFunctions[expression_] := Association@DeleteCases[{
-  If[FreeQ[expression,_mplG],Nothing,
-    mplG-><|"Definition"->"mplG[word,z] is the iterated integral G(word;z). G({},z)=1; G({0,...,0},z)=Log[z]^n/n! for n zeros; otherwise G({a,rest...},z)=Integral[G({rest...},t)/(t-a),{t,0,z}], with the positive-real tangential base point at 0. Nonzero letters on the real integration path are approached as a-I epsilon, epsilon->0+. At z=1 use the tangential endpoint value: the coefficient of r^0 (Log[r])^0 in G(word,1-r) as r->0+. Take the epsilon boundary at fixed positive r before this endpoint finite part. Log uses its principal branch."|>],
   If[FreeQ[expression,Inactive[DiracDelta][_?(RecordQ["VectorDelta"])]],Nothing,
     Inactive[DiracDelta]-><|
       "Definition"->"Inactive[DiracDelta][<|\"Vector\"->v,\"Dimension\"->d|>] is the d-dimensional Dirac distribution in the declared real coordinate space or projected subspace. In orthonormal coordinates it is product(DiracDelta[v_j],j=1..d), with Lebesgue measure and integral 1. Its Gaussian representation uses the positive coordinate norm sum(v_j^2,j=1..d): (4 Pi t)^(-d/2) Exp[-sum(v_j^2)/(4 t)], t->0 from above. Symbolic d is continued dimensionally with the enclosing integral; the coordinate norm does not replace the declared bilinear metric."|>]

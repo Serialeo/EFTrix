@@ -49,7 +49,6 @@
   {"Execution", "ExternalProcesses.wl"},
   {"Backends", "IBP", "Input.wl"},
   {"Backends", "IBP", "Kira.wl"},
-  {"Backends", "AMFlow.wl"},
   {"Backends", "Fermat.wl"},
 
   (* Admission, module registration, execution and collection scheduling. *)

@@ -238,9 +238,6 @@ canonicalizeIR[Inactive[Power][base_, exponent_]] :=
   canonicalizeIRPower[canonicalizeIR[base], canonicalizeIR[exponent]];
 canonicalizeIR[Inactive[Exp][argument_]] := With[{value = canonicalizeIR[argument]},
   If[MatchQ[value, (_?(RecordQ["Scalar"]))], (Exp[value]), Inactive[Exp][value]]];
-canonicalizeIR[Inactive[Conjugate][argument_]] := With[{value=canonicalizeIR[argument]},
-  Which[Head[value]===Inactive[Conjugate],First[value],ordinaryCoefficientQ[value],Conjugate[value],
-    True,Inactive[Conjugate][value]]];
 canonicalizeIR[(value_?ordinaryCoefficientQ)] := (value);
 (* The ordinary scalar 0 also stands for the zero vector (an empty momentum sum or a
    transverse component fixed to zero); a bilinear form vanishes on it. *)

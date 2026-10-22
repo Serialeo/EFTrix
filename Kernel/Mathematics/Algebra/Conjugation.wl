@@ -76,7 +76,6 @@ conjugationMomentum[momentum_, data_Association] := Module[{map, image},
 (* Association keys describe semantics. IDs, ordering labels and backend maps
    are not mathematical coefficients and are not subject to complex conjugation. *)
 conjugationMetadataValue[key_, value_, data_Association] := Which[
-  MemberQ[{"Domain","MassDimension"},key],value,
   MemberQ[{"Field", "ConjugateField"}, key],
     conjugationLookup[data, "Fields", value],
   key === "Representation", conjugationLookup[data, "Representations", value],
@@ -156,9 +155,7 @@ conjugationIR[momentum_?(RecordQ["RayMomentum"]), data_Association] := Module[{s
   If[sign === 1, image, Inactive[Apply][Times, {(-1), image}]]
 ];
 conjugationIR[(KeyValuePattern[{"ExternalVector" -> id_, "VectorSpace" -> space_, "Declaration" -> properties_Association}]?(RecordQ["ExternalVector"])), data_Association] :=
-  With[{vector=<|"ExternalVector" -> id, "VectorSpace" -> conjugationLookup[data, "AlgebraSpaces", space],
-      "Declaration" -> conjugationMetadata[properties, data]|>},
-    If[Lookup[properties,"Domain",Reals]===Reals,vector,Inactive[Conjugate][vector]]];
+  <|"ExternalVector" -> id, "VectorSpace" -> conjugationLookup[data, "AlgebraSpaces", space], "Declaration" -> conjugationMetadata[properties, data]|>;
 conjugationIR[(KeyValuePattern[{"Field" -> id_}]?(RecordQ["FieldReference"])), data_Association] :=
   <|"Field" -> conjugationLookup[data, "Fields", id]|>;
 conjugationIR[(KeyValuePattern[{"Representation" -> id_}]?(RecordQ["Representation"])), data_Association] :=
@@ -199,20 +196,6 @@ conjugationIR[Inactive[Log][argument_], data_Association] := (
       <|"Argument" -> HoldForm[argument]|>]];
   Inactive[Log][conjugationIR[argument, data]]
 );
-(* Reflection across a Bessel cut is not evaluation on its principal upper
-   bank. Keep the exact conjugate there (and when the argument's bank is
-   symbolic), after applying the declared images to its scalar arguments. *)
-ClearAll[conjugationBessel];
-conjugationBessel[function_,order_,argument_,data_Association] := Module[
-  {n=conjugationIR[order,data],z=conjugationIR[argument,data]},
-  If[(function===BesselJ && IntegerQ[order]) || conjugationBranchSafeBaseQ[argument],
-    Inactive[function][n,z],
-    canonicalizeIR[Inactive[Conjugate][Inactive[function][Inactive[Conjugate][n],Inactive[Conjugate][z]]]]]
-];
-conjugationIR[Inactive[BesselJ][n_,z_],data_Association] := conjugationBessel[BesselJ,n,z,data];
-conjugationIR[Inactive[BesselK][n_,z_],data_Association] := conjugationBessel[BesselK,n,z,data];
-conjugationIR[Inactive[Conjugate][argument_],data_Association] :=
-  canonicalizeIR[Inactive[Conjugate][conjugationIR[argument,data]]];
 conjugationIR[tensor_?(RecordQ["Tensor"]), data_Association] := conjugationTensor[tensor, data];
 (* A record whose values are all algebra is conjugated value by value; any
    other association is metadata. *)
@@ -229,7 +212,7 @@ conjugationIR[expression_List, data_Association] :=
   conjugationIR[#, data] & /@ expression;
 conjugationIR[expression_?AtomQ, _Association] := expression;
 conjugationIR[expression_, data_Association] /; MemberQ[
-  {"BoundExpression", "IndexBinding", "Abs", "Exp", "Gamma",
+  {"BoundExpression", "IndexBinding", "Abs", "Exp", "BesselJ", "BesselK", "Gamma",
     "Delta", "Theta", "PositiveEnergyTheta", "OnShellDelta", "PositionDifference",
     "CutPhaseSpaceFactor", "IntegrationVariable"}, ExpressionForm[expression]
 ] := algebraMapChildren[conjugationIR[#,data]&,expression];

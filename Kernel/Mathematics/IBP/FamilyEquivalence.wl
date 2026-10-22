@@ -19,7 +19,7 @@ ClearAll[
   ibpFamilyDirectionMap,
   ibpIntegralCanonicalForms,
   ibpIntegralCanonicalCandidate,
-  ibpVisitUnimodularSignMatrices,ibpPrimitiveLoopDirection,ibpIntegralLoopDirections
+  ibpUnimodularSignMatrices
 ];
 
 ibpFamilyCanonicalString[value_] := ToString[FullForm[Unevaluated[value]], InputForm];
@@ -291,16 +291,15 @@ ibpFamilyInverseMomentumRules[rules_List] := Map[
    propagators with effective powers, cut flags, prescriptions and cut
    energy momenta, the scalar products of the externals they use, and the
    domain conditions on their symbols. Loop momenta are rewritten in a
-   unimodular basis of cut energy momenta, or a minimum-volume basis of
-   primitive active propagator directions. The basis volume enters the key;
-   rank-deficient direction sets use streamed unimodular sign matrices.
-   Every other non-System symbol is renamed in
+   unimodular basis of cut energy momenta (all unimodular sign/permutation
+   bases without cuts), and every other non-System symbol is renamed in
    order of appearance; each integral takes the least key over the bases.
    Equal keys therefore define the same integral under the bijection of the
-   returned symbol lists. The full evaluation domain, including spectator
-   conditions, enters the key. A tie in the sorting order can only leave two
-   equal integrals apart, never identify different ones. Each candidate is
-   consumed immediately and only the least key is retained. *)
+   returned symbol lists. Pure inequalities only exclude measure-zero points
+   and do not enter the key. A tie in the sorting order can only leave two
+   equal integrals apart, never identify different ones. The bases of the
+   integrals' cut energy momenta and the family's propagators and cut
+   energy momenta in each basis are formed once for all of them. *)
 ibpIntegralCanonicalCandidate[records_List,dimension_,scalars_List,conditions_List,directions_List] := Module[
   {mapped=records,placeholder,symbols,renamed,local,rename,products,domain,key},
   local=Function[expression,DeleteDuplicates@Cases[expression,
@@ -313,8 +312,7 @@ ibpIntegralCanonicalCandidate[records_List,dimension_,scalars_List,conditions_Li
   products=Select[scalars,SubsetQ[symbols,local[First[#]]]&];
   products=SortBy[products,ToString[rename[First[#]],InputForm]&];
   symbols=Join[symbols,Select[local[Last/@products],Function[symbol,!MemberQ[symbols,symbol]]]];
-  domain=conditions;
-  symbols=Join[symbols,Select[local[domain],Function[symbol,!MemberQ[symbols,symbol]]]];
+  domain=Select[conditions,Head[#]=!=Unequal && SubsetQ[symbols,local[#]]&];
   renamed=Thread[symbols->(Indexed["IntegralSymbol",#]& /@Range[Length[symbols]])];
   key=ToString[{rename[dimension],mapped/.renamed,Sort[ToString[#,InputForm]&/@(directions/.renamed)],
     Sort[ToString[#,InputForm]&/@(products/.renamed)],
@@ -322,70 +320,29 @@ ibpIntegralCanonicalCandidate[records_List,dimension_,scalars_List,conditions_Li
   <|"Key"->key,"Symbols"->symbols|>
 ];
 
-(* Visit integral bases without materializing the Cartesian product of all
-   matrices. A prefix of a unimodular matrix has primitive maximal minors. *)
-ibpVisitUnimodularSignMatrices[n_Integer,visit_] := Module[{rows=Tuples[{-1,0,1},n],walk,last},
-  last[prefix_] := Module[{cofactors,fill},
-    cofactors=Table[(-1)^(n+j) Det[Map[Delete[#,j]&,prefix]],{j,n}];
-    fill[row_,j_,sum_] := If[j>n,If[Abs[sum]===1,visit[Append[prefix,row]]],
-      If[Min[Abs[1-sum],Abs[-1-sum]]<=Total[Abs[Drop[cofactors,j-1]]],
-        Do[fill[Append[row,a],j+1,sum+a cofactors[[j]]],{a,{-1,0,1}}]]];
-    fill[{},1,0]];
-  walk[prefix_] := If[Length[prefix]===n-1,last[prefix],
-    Do[With[{next=Append[prefix,row]},
-      If[Apply[GCD,Flatten[Minors[next,Length[next]]]]===1,walk[next]]],{row,rows}]];
-  Which[n===0,visit[{}],n===1,Scan[visit,{{{-1}},{{1}}}],True,walk[{}]]
-];
-
-(* Primitive integer directions of rank-one loop quadratics. Their set is
-   covariant under GL(Z), including a family with no cut energy momenta. *)
-ibpPrimitiveLoopDirection[row_List] := Module[{first,ratios,integers},
-  first=SelectFirst[row,#=!=0&,None];If[first===None,Return[None]];
-  ratios=Cancel[#/first]&/@row;
-  If[!AllTrue[ratios,MatchQ[#,_Integer|_Rational]&],Return[None]];
-  integers=(LCM@@(Denominator/@ratios)) ratios;
-  integers/Apply[GCD,integers]
-];
-ibpIntegralLoopDirections[propagators_List,momenta_List,loops_List] := DeleteDuplicates@DeleteCases[
-  Join[Map[Function[p,Module[{matrix,row},
-    If[!PolynomialQ[p,loops],Return[None,Module]];
-    matrix=Table[D[p,a,b]/2,{a,loops},{b,loops}];
-    If[!FreeQ[matrix,Alternatives@@loops] || MatrixRank[matrix]=!=1,Return[None,Module]];
-    row=SelectFirst[matrix,AnyTrue[#,#=!=0&]&,{}];ibpPrimitiveLoopDirection[row]]],propagators],
-    ibpPrimitiveLoopDirection[Coefficient[#,loops]]&/@momenta],None];
+(* The unimodular matrices with entries -1, 0, 1. *)
+ibpUnimodularSignMatrices[n_Integer] := ibpUnimodularSignMatrices[n]=Select[Tuples[{-1,0,1},{n,n}],Abs[Det[#]]===1&];
 
 ibpIntegralCanonicalForms[problem_?(RecordQ["IBPProblem"]),integrals_List,conditions_List] := Module[
-  {data=problem[[2]],loops,energy,canonical},
+  {data=problem[[2]],loops,energy,canonical,bases=<||>,transformed=<||>,basesOf,transformedIn},
   loops=data["LoopMomenta"];
   energy=Lookup[data,"CutEnergyMomenta",ConstantArray[0,Length[data["Propagators"]]]];
   canonical=Table[Indexed["IntegralLoop",i],{i,Length[loops]}];
-  Map[Function[integral,Module[{powers,active,momenta,cutBases,directions,flowBases,determinant,
-      best=None,candidate,visit,visitFlow},
+  basesOf[momenta_] := Lookup[bases,Key[momenta],bases[momenta]=With[{subsets=Select[Flatten[Permutations/@
+        Subsets[momenta,{Length[loops]}],1],Abs[Det[Outer[Coefficient,#,loops]]]===1&]},
+    If[subsets=!={},
+      Map[Function[subset,With[{m=Outer[Coefficient,subset,loops],shift=Expand[subset/.Thread[loops->0]]},
+        Thread[loops->Expand[Inverse[m].(canonical-shift)]]]],subsets],
+      Map[Thread[loops->#.canonical]&,ibpUnimodularSignMatrices[Length[loops]]]]]];
+  (* the propagators and cut energy momenta of the family in a basis *)
+  transformedIn[rules_] := Lookup[transformed,Key[rules],transformed[rules]=
+    {Expand[#/.rules]&/@data["Propagators"],Expand[#/.rules]&/@energy}];
+  Map[Function[integral,Module[{powers,active,momenta},
     powers=ibpIntegralEffectivePowers[integral,data];
     active=Union[Flatten@Position[data["Cut"],1],Flatten@Position[powers,p_/;p=!=0,{1},Heads->False]];
     momenta=DeleteDuplicates@Select[Expand/@energy[[active]],#=!=0 && !FreeQ[#,Alternatives@@loops]&];
-    visit[rules_,volume_:1] := (
-      candidate=ibpIntegralCanonicalCandidate[Table[
-        {Expand[data["Propagators"][[i]]/.rules],powers[[i]],data["Cut"][[i]],data["Prescription"][[i]],
-          Expand[energy[[i]]/.rules]},{i,active}],
-        data["Dimension"],data["ScalarProducts"],conditions,Lookup[data,"FutureDirections",{}]];
-      candidate=Append[candidate,"Key"->ToString[{volume,candidate["Key"]},InputForm]];
-      If[best===None || OrderedQ[{candidate["Key"],best["Key"]}],best=candidate]);
-    If[loops==={},visit[{}];Return[best,Module]];
-    cutBases=Select[Subsets[momenta,{Length[loops]}],Abs[Det[Outer[Coefficient,#,loops]]]===1&];
-    If[cutBases=!={},
-      Do[With[{m=Outer[Coefficient,subset,loops],shift=Expand[subset/.Thread[loops->0]]},
-        visit[Thread[loops->Expand[Inverse[m].(canonical-shift)]]]],
-        {basis,cutBases},{subset,Permutations[basis]}],
-      directions=ibpIntegralLoopDirections[data["Propagators"][[active]],momenta,loops];
-      flowBases=Select[Subsets[directions,{Length[loops]}],Det[#]=!=0&];
-      If[flowBases==={},
-        ibpVisitUnimodularSignMatrices[Length[loops],Function[m,visit[Thread[loops->m.canonical]]]],
-        determinant=Min[Abs[Det[#]]&/@flowBases];
-        flowBases=Select[flowBases,Abs[Det[#]]===determinant&];
-        visitFlow[basis_] := With[{inverse=Inverse[basis]},
-          Do[visit[Thread[loops->inverse.(sign canonical)],determinant],
-            {sign,Tuples[{-1,1},Length[loops]]}]];
-        Do[Scan[visitFlow,Permutations[basis]],{basis,flowBases}]]];
-    best]],integrals]
+    First@SortBy[Map[Function[rules,With[{t=transformedIn[rules]},
+        ibpIntegralCanonicalCandidate[Table[{t[[1,i]],powers[[i]],data["Cut"][[i]],data["Prescription"][[i]],t[[2,i]]},{i,active}],
+          data["Dimension"],data["ScalarProducts"],conditions,Lookup[data,"FutureDirections",{}]]]],
+      basesOf[momenta]],#["Key"]&]]],integrals]
 ];

@@ -83,7 +83,6 @@ $EFTrixImplementationFiles = Join[$EFTrixMathematicsFiles,{
   {"Calculation", "SpecificationResolution.wl"},
   {"Calculation", "Rules", "SourceOperators.wl"},
   {"Calculation", "Rules", "BulkRules.wl"},
-  {"Calculation", "Rules", "ExpansionBounds.wl"},
   {"Calculation", "MatrixElementCompilation.wl"},
   {"Calculation", "Rules", "WilsonLines.wl"},
   {"IR", "Graphs.wl"},

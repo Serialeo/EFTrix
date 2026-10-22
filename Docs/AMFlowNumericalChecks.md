@@ -1,5 +1,7 @@
 # AMFlow 独立数值路径
 
+> 现状（2026-10-22）：此后端随代码回到 10-18（7d1f7a8）而不在当前代码中，实现见提交 d5fa5bc；本文记录其设计与当时的核对结果。
+
 `EvaluateAMFlowIntegral[problem, integral, point, backend]` 从一个 `IBPProblem`
 和一个族积分直接计算固定维数、固定运动学点的数值。AMFlow 自行约化、构造辅助质量
 微分方程并确定边界；入口不接收 EFTrix 的 04 约化表、05 微分方程、边界常数或解析值。

@@ -96,10 +96,21 @@ orderedLimitProductSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,
 
 (* The Laurent series of e in c about c0 through order n: a series is
    linear, so a sum is expanded term by term, each product by its product
-   series, or by Series when it has none. *)
-orderedLimitSeries[e_,{c_,c0_,n_}] := With[{shifted=If[c0===0,e,e/.c->c0+c]},
-  Total[Map[Function[t,With[{s=orderedLimitProductSeries[t,c,n]},If[s===None,Series[t,{c,0,n}],s]]],
-    If[Head[shifted]===Plus,List@@shifted,{shifted}]]]];
+   series, or by Series when it has none. The sum collects the coefficients
+   of each power once: SeriesData arithmetic normalizes the coefficients at
+   every addition. *)
+orderedLimitSeries[e_,{c_,c0_,n_}] := Module[{shifted=If[c0===0,e,e/.c->c0+c],series,data,plain,high,parts},
+  series=Map[Function[t,With[{s=orderedLimitProductSeries[t,c,n]},If[s===None,Series[t,{c,0,n}],s]]],
+    If[Head[shifted]===Plus,List@@shifted,{shifted}]];
+  data=Select[series,Head[#]===SeriesData&];plain=Select[series,Head[#]=!=SeriesData&];
+  If[data==={} || !FreeQ[plain,c] || AnyTrue[data,#[[6]]=!=1&],Return[Total[series]]];
+  high=Min[#[[5]]&/@data];
+  parts=GroupBy[Select[Join[If[high>0,{{0,Total[plain]}},{}],
+      Join@@Map[Function[s,MapIndexed[{s[[4]]+First[#2]-1,#1}&,s[[3]]]],data]],First[#]<high && Last[#]=!=0&],
+    First->Last,Total];
+  If[parts===<||>,SeriesData[c,0,{},high,high,1],
+    With[{low=Min[Keys[parts]]},SeriesData[c,0,Table[Lookup[parts,k,0],{k,low,high-1}],low,high,1]]]
+];
 
 orderedLimitLaurent[e_,step_Association] := Module[{c=Lookup[step,"Coordinate",step["Parameter"]],value,series,lowest},
   value=If[KeyExistsQ[step,"Relation"],e/.step["Parameter"]->step["Relation"],e];
@@ -114,7 +125,7 @@ orderedLimitLaurent[e_,step_Association] := Module[{c=Lookup[step,"Coordinate",s
 ];
 
 (* Pole locations of e in p coinciding with point when the substitutions hold. *)
-orderedLimitPoles[e_,p_Symbol,point_,later_List] := Module[{target=Fold[ReplaceAll,point,later],arguments,linear,locations={},
+orderedLimitPoles[e_,p_Symbol,point_,later_List] := Module[{target=point/.later,arguments,linear,locations={},
     offending,denominators},
   offending=Cases[e,f_[args__]/;!FreeQ[{args},p] && !MemberQ[{Plus,Times,Power,Gamma,PolyGamma,Log,Exp},f]:>f,{0,Infinity}];
   If[offending=!={},Return[Failure["OrderedLimitPolesUndetermined",<|"Functions"->DeleteDuplicates[offending]|>]]];
@@ -124,12 +135,12 @@ orderedLimitPoles[e_,p_Symbol,point_,later_List] := Module[{target=Fold[ReplaceA
   arguments=DeleteDuplicates@Join[Cases[e,Gamma[a_]/;!FreeQ[a,p]:>a,{0,Infinity}],
     Cases[e,PolyGamma[_,a_]/;!FreeQ[a,p]:>a,{0,Infinity}]];
   Do[If[!PolynomialQ[a,p] || Exponent[a,p]=!=1,Return[Failure["OrderedLimitPolesUndetermined",<|"Argument"->a|>],Module]];
-    linear=Together[Fold[ReplaceAll,a/.p->target,later]];
+    linear=Together[(a/.p->target)/.later];
     If[IntegerQ[linear] && linear<=0,AppendTo[locations,Together[(linear-(a/.p->0))/Coefficient[a,p]]]],{a,arguments}];
   (* 1/Gamma is entire: a reciprocal Gamma function has no pole *)
   denominators=DeleteDuplicates@Cases[e,Power[b_,k_Integer?Negative]/;!FreeQ[b,p] && Head[b]=!=Gamma:>b,{0,Infinity}];
   Do[If[!PolynomialQ[b,p],Return[Failure["OrderedLimitPolesUndetermined",<|"Denominator"->b|>],Module]];
-    Do[If[Together[Fold[ReplaceAll,r,later]-target]===0,AppendTo[locations,Together[r]]],{r,p/.Solve[b==0,p]}],{b,denominators}];
+    Do[If[Together[(r/.later)-target]===0,AppendTo[locations,Together[r]]],{r,p/.Solve[b==0,p]}],{b,denominators}];
   DeleteDuplicatesBy[locations,Together]
 ];
 
@@ -157,29 +168,16 @@ orderedLimitApply[node_,step_Association,later_List] := Which[
       total=Total[KeyValueMap[(c-node["Point"])^#1 (#2/.step["Parameter"]->step["Point"])&,node["Coefficients"]]];
       orderedLimitLaurent[total,<|"Parameter"->c,"Point"->node["Point"],"Order"->node["Order"]|>]],
   node["Operation"]==="Laurent",
-    Module[{children=Map[orderedLimitApply[#,step,later]&,node["Coefficients"]],point=node["Point"]},
-      If[step["Operation"]==="Limit" && step["Parameter"]=!=node["Variable"],
-        point=With[{q=step["Parameter"],p=step["Point"]},Limit[point,q->p]]];
-      If[AnyTrue[children,FailureQ],SelectFirst[Values[children],FailureQ],
-        Join[node,<|"Point"->point,"Coefficients"->children|>]]],
+    Module[{children=Map[orderedLimitApply[#,step,later]&,node["Coefficients"]]},
+      If[AnyTrue[children,FailureQ],SelectFirst[Values[children],FailureQ],Append[node,"Coefficients"->children]]],
   node["Operation"]==="PrincipalParts",
-    Module[{poles,remainder,point=node["Point"],p=node["Parameter"],value},
-      If[step["Operation"]==="Limit" && step["Parameter"]=!=p,
-        point=With[{q=step["Parameter"],a=step["Point"]},Limit[point,q->a]];
-        (* Moving poles may collide with each other or with the remainder.
-           Take their combined limit before extracting the new principal part. *)
-        If[FreeQ[{Lookup[node["Poles"],"Residue"],node["Remainder"]},_Association],
-          value=Total[(#["Residue"] (p-#["Location"])^-#["Order"])&/@node["Poles"]]+node["Remainder"];
-          value=With[{q=step["Parameter"],a=step["Point"]},Limit[value,q->a]];
-          Return[orderedLimitPrincipal[value,<|"Parameter"->p,"Point"->point|>,later],Module]]];
+    Module[{poles,remainder},
       poles=If[step["Operation"]==="Limit" && step["Parameter"]===node["Parameter"],node["Poles"],
-        Map[Function[pole,Join[pole,<|"Residue"->orderedLimitApply[pole["Residue"],step,later],
-          "Location"->If[step["Operation"]==="Limit",With[{q=step["Parameter"],a=step["Point"]},
-            Limit[pole["Location"],q->a]],pole["Location"]]|>]],node["Poles"]]];
+        Map[Append[#,"Residue"->orderedLimitApply[#["Residue"],step,later]]&,node["Poles"]]];
       remainder=orderedLimitApply[node["Remainder"],step,later];
       Which[AnyTrue[poles,FailureQ[#["Residue"]]&],SelectFirst[Lookup[poles,"Residue"],FailureQ],
         FailureQ[remainder],remainder,
-        True,Join[node,<|"Point"->point,"Poles"->poles,"Remainder"->remainder|>]]],
+        True,Join[node,<|"Poles"->poles,"Remainder"->remainder|>]]],
   True,node
 ];
 

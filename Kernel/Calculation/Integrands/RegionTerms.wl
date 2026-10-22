@@ -42,8 +42,6 @@ regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutDat
   specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
   definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
   basis = ObjectPart[problem, 2, "LightConeBasis"];
-  If[basis===None,Return[If[Lookup[definition,"ZeroBins",<||>]===<||>,None,
-    Failure["MissingLightConeBasis",<|"ZeroBins"->definition["ZeroBins"]|>]]]];
   relative = Association@KeyValueMap[Function[{parent, limit},
     With[{p = regionModeWeights[definition, basis, parent], l = regionModeWeights[definition, basis, limit]},
       parent -> If[FailureQ[p], p, If[FailureQ[l], l, l - p]]]], Lookup[definition, "ZeroBins", <||>]];
@@ -115,7 +113,7 @@ regionFlagBasis[chain_List, m_Integer] := Module[{rows = {}, modes = {}, dims = 
    the term is kept for a longer chain. *)
 regionDecision[records_List, matrix_?MatrixQ, weights_List, context_Association, lead_] := Module[
   {dT=context["TransverseDimension"],full,scaling},
-  full=lcRegionLeading[records,matrix,weights,dT,lead,Lookup[context,"Facts",True]];
+  full=lcRegionLeading[records,matrix,weights,dT,lead];
   If[FailureQ[full] || full["Outcome"]==="EmptySupport",Return[full]];
   scaling=lcHomogeneousScaling[lcChangeBasis[full["Records"],matrix],Length[matrix],dT];
   If[scaling===None,
@@ -143,23 +141,18 @@ regionChainTerm[records_List, chain_List, context_Association, decide_] := Modul
 
 (* The integrands that remain from one materialized integrand, and the
    records of every decision. *)
-regionIntegrandTerms[integrand_?(RecordQ["CutPhaseSpaceIntegrand"]),None] :=
-  <|"Integrands"->{integrand},"Records"->{}|>;
-
 regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
    regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
-   leadingRecords = <||>, decisions = <||>, lead, decide, facts},
+   leadingRecords = <||>, decisions = <||>, lead, decide},
   If[data["Expression"] === (0), Return[<|"Integrands" -> {integrand}, "Records" -> {}|>]];
   dT = cutContext["TransverseDimension"];
   sys = lcSystem[data["LightConeBasis"], momenta, dT];
-  facts=And@@Flatten[KeyValueMap[Function[{parameter,record},With[{declaration=record["Declaration"]},
-    Join[{Element[parameter,declaration["Domain"]]},Lookup[declaration,"Assumptions",{}]]]],data["Parameters"]]];
-  context = Join[cutContext, <|"Momenta" -> momenta, "Normalization" -> sys["N"],"Facts"->facts,
+  context = Join[cutContext, <|"Momenta" -> momenta, "Normalization" -> sys["N"],
     "Loops" -> Cases[Join @@ Lookup[data, {"TLoopMomentumBasis", "AntiTLoopMomentumBasis"}],
       (KeyValuePattern[{"BasisEdge" -> _, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :> sys["Index"][momentum]]|>];
   factors = lcTerms[sys, data["Expression"]];
-  originals = (lcRefineRecord[#,facts]& /@ lcRecords[sys, #]) & /@ factors;
+  originals = lcRecords[sys, #] & /@ factors;
   (* A term is scaleless under a scaling of all its momenta, or through a
      scaleless loop subintegral at fixed remaining momenta. *)
   scalings = Function[term, With[{scaling = lcHomogeneousScaling[term, Length[momenta], dT]},
@@ -178,7 +171,7 @@ regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPha
      one scaling, and each decision, is computed once for this integrand. *)
   lead[record_, rules_, maps_, d_] := With[{key = {record, maps}},
     If[KeyExistsQ[leadingRecords, key], leadingRecords[key],
-      leadingRecords[key] = lcLeadingRecord[record, rules, maps, d, facts]]];
+      leadingRecords[key] = lcLeadingRecord[record, rules, maps, d]]];
   decide[current_, matrix_, weights_] := With[{key = {current, matrix, weights}},
     If[KeyExistsQ[decisions, key], decisions[key],
       decisions[key] = regionDecision[current, matrix, weights, context, lead]]];

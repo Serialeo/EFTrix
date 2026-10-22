@@ -98,18 +98,20 @@ stageEncode[value_] := stageSymbols[stageShortNames[stageWrapLimits[stageStandar
 
 (* The base is linear in epsilon; the sign is the sign of the numeric factor
    of the epsilon coefficient, the remaining positive factor is the width. *)
-stageBoundaryValue[base_,power_] := Module[{coefficient,factors},
-  coefficient=Together[Coefficient[base,stageEpsilon]/I];
+stageBoundaryValue[sum_Plus,power_] := Module[{terms=ExpressionArguments[sum],linear,coefficient,factors},
+  linear=Select[terms,!FreeQ[#,stageEpsilon]&];
+  coefficient=Together[FirstArgument[linear]/(I stageEpsilon)];
   factors=FactorTermsList[coefficient];
-  BoundaryValuePower[base/.stageEpsilon->0,power,Sign[FirstArgument[factors]],
+  BoundaryValuePower[Total[Complement[terms,linear]],power,Sign[FirstArgument[factors]],
     Abs[FirstArgument[factors]] Times@@Rest[factors]]
 ];
 
 stageDecode[value_] := With[{epsilon=stageEpsilon},Module[{linearQ,decoded},
-  linearQ[base_] := PolynomialQ[base,epsilon] && Exponent[base,epsilon]===1;
+  linearQ[sum_] := Head[sum]===Plus && With[{linear=Select[ExpressionArguments[sum],!FreeQ[#,epsilon]&]},
+    Length[linear]===1 && FreeQ[FirstArgument[linear]/epsilon,epsilon]];
   decoded=stageOwnNames[stageSymbols[value,"Data`","EFTrix`"]]/.Inactive[Limit][body_,epsilon->0,Direction->"FromAbove"]:>With[{result=body/.{
       Power[base_,power_]/;linearQ[base]:>With[{boundary=stageBoundaryValue[base,power]},boundary/;True],
-      linear:(_Plus|_Times)/;linearQ[linear]:>With[{boundary=stageBoundaryValue[linear,1]},boundary/;True]}},result/;True];
+      sum_Plus/;linearQ[sum]:>With[{boundary=stageBoundaryValue[sum,1]},boundary/;True]}},result/;True];
   decoded//.Inactive[Integrate][body_,iterators:(_List|_Element)..,options___Rule]:>
     With[{result=ScalarIntegral[FirstArgument/@{iterators},
         Replace[{iterators},{{_,a_,b_}:>{a,b},Element[_,d_]:>d},{1}],body,

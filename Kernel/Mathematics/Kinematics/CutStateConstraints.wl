@@ -18,12 +18,12 @@ cutStateRoutedMomentum[
 
 cutStateProjectionExpression[
   (KeyValuePattern[{"ProjectionDirection" -> direction_?(RecordQ["Momentum"])}]?(RecordQ["CutStateLightConeProjection"])),
-  momentum_
+  momentum_?(RecordQ["Momentum"])
 ] := <|"Metric" -> ObjectPart[direction, 2], "LeftVector" -> direction, "RightVector" -> momentum|>;
 
 cutStateProjectionExpression[
   (KeyValuePattern[{"TransverseSpace" -> space_?(RecordQ["AlgebraSpace"])}]?(RecordQ["CutStateTransverseProjection"])),
-  momentum_
+  momentum_?(RecordQ["Momentum"])
 ] := <|"Tensor" -> "TransverseMomentumProjection", "Indices" -> {}, "Arguments" -> {momentum}, "Properties" -> <|
     "Space" -> space
   |>|>;

@@ -102,8 +102,7 @@ qgraf4RenderModel[
 
 qgraf4RenderDataFile[
   projection_Association,
-  files_Association,
-  loop_Integer
+  files_Association
 ] := StringRiffle[
   Join[
     {
@@ -120,10 +119,17 @@ qgraf4RenderDataFile[
           projection["ExternalDeclarations"]["Out"],
         ", "
       ] <> ";"],
-      "loops= " <> ToString[loop] <> ";",
+      "loops= " <> ToString[projection["LoopOrder"]] <> ";",
       "loop_momentum= qgk;",
       "options=;"
     },
+    Map[
+      "true = vsum[" <>
+        projection["PerturbativeOrderAliases"][#] <> ", " <>
+        ToString[projection["TargetPerturbativeOrder"][#]] <> ", " <>
+        ToString[projection["TargetPerturbativeOrder"][#]] <> "];" &,
+      projection["PerturbativeOrderNames"]
+    ],
     {""}
   ],
   "\n"
@@ -162,7 +168,7 @@ qgraf4BuildJob[
   |>;
   texts = <|
     "Model" -> qgraf4RenderModel[projection],
-    "Data" -> AssociationMap[qgraf4RenderDataFile[projection,files,#]&,projection["LoopOrders"]],
+    "Data" -> qgraf4RenderDataFile[projection, files],
     "Style" -> qgraf4RenderMachineStyle[]
   |>;
   <|"WorkID" -> workID, "QGRAFInput" -> <|
@@ -175,15 +181,15 @@ qgraf4BuildJob[
 ];
 
 RunQGRAF4[job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> data_Association}]?(RecordQ["QGRAFJob"]))] := Module[
-  {executable, files, texts,results},
+  {executable, files, texts},
   executable = data["Executable"];
   files = data["Files"];
   texts = data["Texts"];
-  results=Map[Function[loop,executionWithOwnedWorkspace[data["Directory"], "qgraf",
+  executionWithOwnedWorkspace[data["Directory"], "qgraf",
     Function[{directory, write, run}, Module[{localJob, process},
       localJob = <|"WorkID" -> job["WorkID"], "QGRAFInput" -> Join[data, <|"Directory" -> directory|>]|>;
       write[files["Model"], texts["Model"]];
-      write[files["Data"], texts["Data"][loop]];
+      write[files["Data"], texts["Data"]];
       write[files["Style"], texts["Style"]];
       process = executionCaptureProcess[run, {executable, files["Data"]}];
       If[FailureQ[process], Return[process, Module]];
@@ -191,11 +197,7 @@ RunQGRAF4[job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> data_Associatio
         Return[Failure["QGRAF4ExecutionFailed", <|"ProcessResult" -> process|>], Module]
       ];
       qgraf4ParseOutput[localJob]
-    ]]]],data["Projection"]["LoopOrders"]];
-  (* Each loop count restarts QGRAF's numbering; one job numbers its
-     diagrams consecutively over the loop counts in ascending order. *)
-  If[AnyTrue[results,FailureQ],SelectFirst[results,FailureQ],
-    MapIndexed[<|"QGRAFDiagramID"->{job["WorkID"],First[#2]},"DiagramData"->#1["DiagramData"]|>&,Join@@results]]
+    ]]]
 ];
 
 RunQGRAF4[job_] := Failure[

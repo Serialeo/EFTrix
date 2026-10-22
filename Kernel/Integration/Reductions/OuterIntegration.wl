@@ -16,15 +16,29 @@
    the integrations state, with any truncation stated in its branch
    conventions. A part no form accepts stays an integral; an item that failed
    leaves its integral in place, its failure reported with the item. The
-   functions stay declared at the stage. *)
+   functions stay declared at the stage.
+   An integral item computes everything but its Euler integrals once; each
+   of these comes back as a plan (MasterEulerForms.wl): its groups with
+   their candidate orders and the class results on success and on failure,
+   a symbol standing for the value in the item's result. The cubes of the
+   evaluated candidates of every group are formed in parallel, each within
+   the ranking time (Phase Pieces), and ranked (outerEulerRanking); the
+   cubes of the first are items of their own (Phase Cube). A group with a
+   cube of no value goes on with its next candidate, its cubes formed when
+   they are not yet, and when it has none left the Euler integral takes its
+   failure result; when every group has a value their sum is taken at
+   delta^0 (Phase Sum). The item's value is final when all its Euler
+   integrals are. Every item is recorded and resumed by itself. *)
 ClearAll[outerIntegrationFacts,outerVectorComponents,outerIntegrationPrepare,outerIntegrationCollectionPrepare,
-  outerIntegrationEvaluateScalar,outerIntegrationItemMembers,outerIntegrationAssemblyData,outerIntegrationAssemble];
+  outerIntegrationNormal,outerIntegrationEvaluateScalar,outerIntegrationEvaluate,outerIntegrationAdvance,
+  outerIntegrationOutcome,outerIntegrationItemMembers,outerIntegrationAssemblyData,outerIntegrationAssemble];
 
 DefineIntegralReduction["OuterIntegration",<|
   "Input"->"OuterIntegration",
   "Prepare"->outerIntegrationPrepare,
   "Collection"-><|"Prepare"->outerIntegrationCollectionPrepare,
-    "Evaluate"->outerIntegrationEvaluateScalar,"ItemMembers"->outerIntegrationItemMembers,
+    "Evaluate"->outerIntegrationEvaluate,"Advance"->outerIntegrationAdvance,
+    "ItemMembers"->outerIntegrationItemMembers,
     "AssemblyData"->outerIntegrationAssemblyData,"Assemble"->outerIntegrationAssemble,
     "FailedItems"->"Route"|>|>];
 
@@ -65,31 +79,144 @@ outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),context_Association]
         "OrderedLimits"->Lookup[integral,"OrderedLimits",{}],"IBPBackend"->context["IBPBackend"]|>]],Join@@classes]|>
 ];
 
-(* The distinct items of all groups; MemberItems lists the items of each
-   group, ItemMembers the groups that need each item. *)
-outerIntegrationCollectionPrepare[prepared_List] := Module[{items,index,memberItems},
+(* The distinct scalar integrals of all groups are the first items;
+   MemberItems lists those of each group. The context keeps every item's
+   input and the groups that need it (Members), the items already seen
+   (Seen), the integral items with Euler integrals pending (Pending) and
+   the final outcomes of the integral items (Outcomes). *)
+outerIntegrationCollectionPrepare[prepared_List] := Module[{items,index,memberItems,inputs},
   items=DeleteDuplicates[Join@@Lookup[prepared,"Items"]];
   index=AssociationThread[items,Range[Length[items]]];
   memberItems=Map[Function[group,Lookup[index,Key[#]]&/@group["Items"]],prepared];
-  <|"Inputs"->items,"Context"-><|"MemberItems"->memberItems,
-    "ItemMembers"->Lookup[GroupBy[Flatten[MapIndexed[Function[{group,k},{#,First[k]}&/@group],memberItems],1],
-      First->Last,DeleteDuplicates],Range[Length[items]]]|>|>
+  inputs=Append[#,"Phase"->"Integral"]&/@items;
+  <|"Inputs"->inputs,"Context"-><|"MemberItems"->memberItems,"Inputs"->inputs,
+    "Members"->Lookup[GroupBy[Flatten[MapIndexed[Function[{group,k},{#,First[k]}&/@group],memberItems],1],
+      First->Last,DeleteDuplicates],Range[Length[items]]],
+    "Seen"-><||>,"Pending"-><||>,"Outcomes"-><||>|>|>
 ];
 
 (* Exact normal forms of rational expressions are taken by the Fermat of the
-   configured IBP backend, or Together when its variable limit is exceeded; a failed process fails the item. *)
-outerIntegrationEvaluateScalar[input_Association] := Catch[Block[{$outerRationalNormal=Function[expressions,
-    With[{forms=fermatNormalForms[expressions,input["IBPBackend"]]},
-      If[FailureQ[forms],Throw[forms,outerIntegrationEvaluateScalar],
-        MapThread[If[#2===None,Together[#1],#2]&,{expressions,forms}]]]]},
+   configured IBP backend, and by Together for an expression with more
+   variables than Fermat adjoins; a failed process fails the item. *)
+SetAttributes[outerIntegrationNormal,HoldRest];
+outerIntegrationNormal[backend_Association,expression_] := Catch[Block[{$outerRationalNormal=Function[expressions,
+    With[{forms=fermatNormalForms[expressions,backend]},
+      If[FailureQ[forms],Throw[forms,outerIntegrationNormal],
+        MapThread[If[#2===None,Together[#1],#2]&,{expressions,forms}]]]]},expression],outerIntegrationNormal];
+
+outerIntegrationEvaluateScalar[input_Association] := outerIntegrationNormal[input["IBPBackend"],
   AssociationThread[{"Value","Conditions","Truncation"},
     outerIntegrateScalar[input["Integral"],input["Facts"],input["Functions"],input["FunctionIdentities"],
-      input["OrderedLimits"]]]],outerIntegrationEvaluateScalar];
+      input["OrderedLimits"]]]];
 
-outerIntegrationItemMembers[context_Association] := context["ItemMembers"];
+(* An integral item returns its result with the plans of its Euler
+   integrals (Pending); a cube, the next cubes of a group and the sum of a
+   plan return their Value. *)
+outerIntegrationEvaluate[input_Association] := Switch[input["Phase"],
+  "Integral",With[{reaped=Reap[Block[{$outerEulerPending=True},outerIntegrationEvaluateScalar[input]],outerEulerPending]},
+    If[FailureQ[First[reaped]] || Last[reaped]==={},First[reaped],Append[First[reaped],"Pending"->First[Last[reaped]]]]],
+  "Cube",<|"Value"->eulerCubeIntegrate[input["Piece"],input["Steps"]]|>,
+  "Pieces",With[{pieces=outerIntegrationNormal[input["IBPBackend"],
+      outerEulerCandidatePieces[input["Chamber"],input["Candidate"],input["Regulator"],input["Facts"],input["Seconds"]]]},
+    If[Head[pieces]===Failure,pieces,<|"Value"->pieces|>]],
+  "Sum",<|"Value"->outerEulerValue[input["Values"],input["Delta"]]|>];
+
+(* The final outcome of an item: Missing while it or its Euler integrals are
+   pending. *)
+outerIntegrationOutcome[context_Association,results_Association,i_Integer] := Which[
+  KeyExistsQ[context["Outcomes"],i],context["Outcomes"][i],
+  !KeyExistsQ[results,i] || KeyExistsQ[context["Pending"],i],Missing["Pending"],
+  True,results[i]];
+
+(* The state of every pending plan of an integral item advances as its
+   later items return: the cubes of the evaluated candidates of each group,
+   then the cubes of its candidates in their ranking until one has a value
+   for every cube, then the sum of the groups. An integral item is final
+   when all its plans are: their symbols are replaced by their values, or
+   by the failure results of plans with a group that has no candidate left.
+   A failed later item fails its integral item. *)
+outerIntegrationAdvance[context0_Association,results_Association] := Module[
+  {context=context0,inputs={},add,piecesItem,next,step,finish,changed=True},
+  add[input_,parent_Integer] := (AppendTo[inputs,input];
+    context["Inputs"]=Append[context["Inputs"],input];
+    context["Members"]=Append[context["Members"],context["Members"][[parent]]];
+    Length[context["Inputs"]]);
+  piecesItem[i_,r_,g_,k_,seconds_] := With[{plan=context["Pending"][i]["Plans"][[r]]["Plan"]},
+    add[<|"Phase"->"Pieces","Chamber"->plan["Chambers"][[g]]["Chamber"],"Candidate"->k,"Seconds"->seconds,
+      "Regulator"->plan["Regulator"],"Facts"->plan["Facts"],"IBPBackend"->context["Inputs"][[i]]["IBPBackend"]|>,i]];
+  (* group g of plan r goes on with the head of its queue *)
+  next[i_,r_,g_,queue_List] := Which[
+    queue==={},context[["Pending",Key[i],"Plans",r,"Value"]]=None,
+    MissingQ[queue[[1,2]]],context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Pieces",
+      "Item"->piecesItem[i,r,g,queue[[1,1]],Infinity],"Queue"->Rest[queue]|>,
+    True,context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Cubes","Queue"->Rest[queue],
+      "Items"->Map[add[<|"Phase"->"Cube","Piece"->#,"Steps"->context["Pending"][i]["Plans"][[r]]["Plan"]["Steps"]|>,i]&,
+        queue[[1,2]]]|>];
+  (* advance plan r of item i; True when something changed *)
+  step[i_,r_] := Module[{plan=context["Pending"][i]["Plans"][[r]],values,done=False},
+    If[KeyExistsQ[plan,"Value"] || KeyExistsQ[plan,"Sum"] && !KeyExistsQ[results,plan["Sum"]],Return[False,Module]];
+    If[KeyExistsQ[plan,"Sum"],
+      If[FailureQ[results[plan["Sum"]]],context[["Outcomes",Key[i]]]=results[plan["Sum"]];Return[True,Module]];
+      context[["Pending",Key[i],"Plans",r,"Value"]]=results[plan["Sum"]]["Value"];Return[True,Module]];
+    Do[With[{group=context["Pending"][i]["Plans"][[r]]["Groups"][[g]]},Switch[group["Wait"],
+      "Ranking",If[AllTrue[Values[group["Items"]],KeyExistsQ[results,#]&],
+        values=Lookup[results,Values[group["Items"]]];done=True;
+        If[AnyTrue[values,FailureQ],context[["Outcomes",Key[i]]]=SelectFirst[values,FailureQ];Return[True,Module]];
+        next[i,r,g,outerEulerRanking[Transpose[{Keys[group["Items"]],#["Value"]&/@values}],
+          Length[plan["Plan"]["Chambers"][[g]]["Chamber"]["Candidates"]]]]],
+      "Pieces",If[KeyExistsQ[results,group["Item"]],done=True;
+        With[{pieces=results[group["Item"]]},Which[
+          FailureQ[pieces],context[["Outcomes",Key[i]]]=pieces;Return[True,Module],
+          pieces["Value"]===None,next[i,r,g,group["Queue"]],
+          True,next[i,r,g,Prepend[group["Queue"],{0,pieces["Value"]}]]]]],
+      "Cubes",If[AllTrue[group["Items"],KeyExistsQ[results,#]&],
+        values=Lookup[results,group["Items"]];done=True;
+        Which[
+          AnyTrue[values,FailureQ],context[["Outcomes",Key[i]]]=SelectFirst[values,FailureQ];Return[True,Module],
+          MemberQ[#["Value"]&/@values,None],next[i,r,g,group["Queue"]],
+          True,context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Done","Value"->Total[#["Value"]&/@values]|>]]]],
+      {g,Length[plan["Groups"]]}];
+    plan=context["Pending"][i]["Plans"][[r]];
+    If[!KeyExistsQ[plan,"Value"] && AllTrue[plan["Groups"],#["Wait"]==="Done"&],done=True;
+      context[["Pending",Key[i],"Plans",r,"Sum"]]=add[<|"Phase"->"Sum","Values"->Lookup[plan["Groups"],"Value"],
+        "Delta"->plan["Plan"]["Delta"]|>,i]];
+    done];
+  (* the result of item i with the values or failure results of its plans *)
+  finish[i_] := Module[{pending=context["Pending"][i],result,chosen},
+    result=pending["Result"];
+    chosen=Map[If[#["Value"]===None,#["Record"]["Fallback"],Prepend[#["Record"]["Success"],#["Value"]]]&,pending["Plans"]];
+    context[["Outcomes",Key[i]]]=<|"Value"->(result["Value"]/.Thread[Lookup[pending["Plans"][[All,"Record"]],"Id"]->chosen[[All,1]]]),
+      "Conditions"->Join[result["Conditions"],Join@@chosen[[All,2]]],
+      "Truncation"->DeleteDuplicates[Join[result["Truncation"],Join@@chosen[[All,3]]]]|>];
+  Do[If[!KeyExistsQ[context["Seen"],i],
+      context["Seen"]=Append[context["Seen"],i->True];
+      If[AssociationQ[results[i]] && KeyExistsQ[results[i],"Pending"],
+        context["Pending"]=Append[context["Pending"],i-><|"Result"->KeyDrop[results[i],"Pending"],
+          "Plans"->Map[<|"Record"->KeyDrop[#,"Plan"],"Plan"->#["Plan"],"Groups"->ConstantArray[None,Length[#["Plan"]["Chambers"]]]|>&,
+            results[i]["Pending"]]|>];
+        Do[Do[With[{chamber=results[i]["Pending"][[r]]["Plan"]["Chambers"][[g]]["Chamber"]},
+            With[{evaluated=Select[Range[Length[chamber["Candidates"]]],chamber["Candidates"][[#,3]]=!=None&]},
+              If[evaluated==={},next[i,r,g,{#,Missing[]}&/@Range[Length[chamber["Candidates"]]]],
+                context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Ranking",
+                  "Items"->AssociationMap[piecesItem[i,r,g,#,$outerEulerRankSeconds]&,evaluated]|>]]],
+          {g,Length[results[i]["Pending"][[r]]["Plan"]["Chambers"]]}],{r,Length[results[i]["Pending"]]}]]],
+    {i,Keys[results]}];
+  While[changed,changed=False;
+    Do[Which[
+        KeyExistsQ[context["Outcomes"],i],context["Pending"]=KeyDrop[context["Pending"],i];changed=True,
+        AllTrue[context["Pending"][i]["Plans"],KeyExistsQ[#,"Value"]&],finish[i];context["Pending"]=KeyDrop[context["Pending"],i];changed=True,
+        True,Do[If[step[i,r],changed=True],{r,Length[context["Pending"][i]["Plans"]]}]],
+      {i,Keys[context["Pending"]]}]];
+  <|"Inputs"->inputs,"Context"->context,
+    "ReadyMembers"->Select[Range[Length[context["MemberItems"]]],Function[k,
+      NoneTrue[context["MemberItems"][[k]],MissingQ[outerIntegrationOutcome[context,results,#]]&]]]|>
+];
+
+outerIntegrationItemMembers[context_Association] := context["Members"];
 
 outerIntegrationAssemblyData[context_Association,results_Association,members_List] :=
-  Table[<|"Members"->{k},"Data"-><|"Results"->Lookup[results,context["MemberItems"][[k]]]|>|>,{k,members}];
+  Table[<|"Members"->{k},"Data"-><|"Results"->
+    (outerIntegrationOutcome[context,results,#]&/@context["MemberItems"][[k]])|>|>,{k,members}];
 
 (* A group none of whose integrals changed keeps its integral. *)
 outerIntegrationAssemble[data_Association,{prepared_Association}] := Module[

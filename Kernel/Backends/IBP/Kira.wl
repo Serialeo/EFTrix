@@ -17,7 +17,6 @@ ClearAll[
   kiraRenderKinematics,
   kiraRenderIntegralFamilies,
   kiraRenderTargets,
-  kiraPreserveDirectedDomainQ,
   kiraRenderJobs,
   kiraBuildFiles,
   kiraJobPaths,
@@ -258,13 +257,8 @@ kiraRenderTargets[
   ] <> "\n"
 ];
 
-(* Kira's geometric symmetry search does not carry i0 signs or directed cut
-   support. Such families must supply no discrete symmetry relations. *)
-kiraPreserveDirectedDomainQ[input_Association] :=
-  SubsetQ[input["Problem"][[2,"Prescription"]],{-1,1}] ||
-    AnyTrue[Lookup[input["Problem"][[2]],"CutEnergyMomenta",{}],# =!= 0 &] ||
-    Lookup[input["Problem"][[2]],"FutureDirections",{}] =!= {};
-
+(* Symmetry maps may exchange lines; with both i0 prescriptions present they
+   could identify integrals with different boundary values. *)
 kiraRenderJobs[input_Association,aliasData_Association] := StringRiffle[
   {
     "jobs:",
@@ -273,7 +267,8 @@ kiraRenderJobs[input_Association,aliasData_Association] := StringRiffle[
     "        select_mandatory_list:",
     "          - [" <> aliasData["FamilyName"] <> ", integrals]",
     "      reduce_automatic: true",
-    "      run_symmetries: " <> If[kiraPreserveDirectedDomainQ[input],"false","true"],
+    "      run_symmetries: " <> If[SubsetQ[input["Problem"][[2,"Prescription"]],{-1,1}],
+      "false","true"],
     "      run_initiate: true",
     "      run_triangular: false",
     "      run_back_substitution: false",
@@ -477,27 +472,15 @@ RunKiraReduction[(KeyValuePattern[{"WorkID" -> workID_, "KiraInput" -> data_Asso
   backendData=context["Backend"];
   If[!FileExistsQ[backendData["Executable"]] || !FileExistsQ[backendData["FermatExecutable"]],
     Return[Failure["KiraBackendFilesUnavailable",<||>]]];
-  backendData=Join[backendData,Map[ExpandFileName,KeyTake[backendData,{"Executable","FermatExecutable"}]]];
-  context=Append[context,"Backend"->backendData];
   (* One execution in an invocation-owned directory. Process failures propagate. *)
   executionWithOwnedWorkspace[backendData["JobDirectory"],"kira",
-    Function[{directory,write,run},Module[{paths,symmetryDirectory},
+    Function[{directory,write,run},Module[{paths},
       paths=kiraJobPaths[directory,context["AliasData"]];
       If[!TrueQ[Quiet@Check[CreateDirectory[paths["Config"]];True,False]],
         Return[Failure["KiraConfigDirectoryCreationFailed",<||>],Module]];
       write[FileNameJoin[{"config","kinematics.yaml"}],context["Files"]["Kinematics"]];
       write[FileNameJoin[{"config","integralfamilies.yaml"}],context["Files"]["IntegralFamilies"]];
       write["integrals",context["Files"]["Targets"]];
-      If[kiraPreserveDirectedDomainQ[context],
-        (* run_initiate also imports symmetries. Kira 3 reads these two files
-           as the supplied relation set; an empty set keeps the IBP equations
-           without imposing transformations of the directed integration domain. *)
-        symmetryDirectory=FileNameJoin[{"sectormappings",context["AliasData"]["FamilyName"]}];
-        If[!TrueQ[Quiet@Check[
-            CreateDirectory[FileNameJoin[{directory,symmetryDirectory}],CreateIntermediateDirectories->True];True,False]],
-          Return[Failure["KiraSymmetryDirectoryCreationFailed",<||>],Module]];
-        write[FileNameJoin[{symmetryDirectory,"sectorRelations"}],""];
-        write[FileNameJoin[{symmetryDirectory,"sectorSymmetries"}],""]];
       kiraExecuteReduction[workID,context,directory,write,run]
     ]]]
 ];

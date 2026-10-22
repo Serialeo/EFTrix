@@ -48,7 +48,7 @@ bareStageRemoveDirectory[directory_String] := (
   If[DirectoryQ[directory],Quiet@Check[DeleteDirectory[directory,DeleteContents->True],Null]];
   If[DirectoryQ[directory],Failure["StageDirectoryCleanupFailed",<|"Directory"->directory|>],Null]);
 
-bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage","ExpansionStage"},ExpressionForm[#]]&),context_Association,directory_String,workers_,clifford_,itemSeconds_:Infinity,
+bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage"},ExpressionForm[#]]&),context_Association,directory_String,workers_,clifford_,itemSeconds_:Infinity,
     stopAfter_:All] := Module[
   {reports={},failures={},itemFailures={},exclude={},openItems={},labels=<||>,written,assembly,families,reduction,
    round,remainders,final,name=None,previous=None,overview="index.html",result,stageWrite,
@@ -67,7 +67,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     ObjectPart[input, "CalculationSpecification", 2, "Goal"],ObjectPart[input, "Request", "Goal"]];
   offered=If[ExpressionForm[input]==="GraphStage",<||>,Lookup[input,"ItemResults",<||>]];
   withOffered[value_] := If[offered===<||> ||
-      !MemberQ[{"AssemblyStage","FamilyStage","ReductionStage","OuterStage","ExpansionStage"},ExpressionForm[value]],value,
+      !MemberQ[{"AssemblyStage","FamilyStage","ReductionStage","OuterStage"},ExpressionForm[value]],value,
     Append[value,"ItemResults"->offered]];
   (* The ordered limits of the request reach the mathematical modules of a round. *)
   roundContext[value_] := bareExecutionContext[Join[ObjectPart[value, "IntegrationContext"],
@@ -104,24 +104,19 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     If[FailureQ[summary],AppendTo[failures,<|"Stage"->stage<>"-summary","Cause"->summary|>]];
     name=stage;previous=stage<>".html";data];
   (* One round with item records, item events and isolated item failures. *)
-  roundRun[roundName_String,value_,stage_] := Module[{items=FileNameJoin[{directory,roundName<>"-items"}],out,recorder,recordItem},
+  roundRun[roundName_String,value_,stage_] := Module[{items=FileNameJoin[{directory,roundName<>"-items"}],out},
     If[!StringQ[Quiet@Check[CreateDirectory[items],$Failed]],
       Return[Failure["StageDirectoryCreationFailed",<|"Directory"->items|>],Module]];
     AppendTo[openItems,items];
     (* A 06 group refers to the master functions declared once at its stage:
        only its items are recorded. *)
-    recorder=bareStageItemRecorder[items,failureDirectory,labels,roundName];
-    If[stage==="Outer",
-      recordItem=recorder["CollectionItem"];
-      recorder=Append[KeyDrop[recorder,"SourceCompleted"],"CollectionItem"->Function[{key,item},
-        Module[{recorded=recordItem[key,item]},
-          If[!FailureQ[recorded],AssociateTo[offered,key->item]];recorded]]]];
-    out=Block[{$integralItemRecorder=recorder,
+    out=Block[{$integralItemRecorder=If[stage==="Outer",KeyDrop[#,"SourceCompleted"],#]&[
+          bareStageItemRecorder[items,failureDirectory,labels,roundName]],
         $executionLogContext=Join[$executionLogContext,<|"Round"->roundName|>]},
       bareReduceRound[value,workers,roundContext[value],stage,<|"Exclude"->exclude,"ItemTimeSeconds"->itemSeconds,
         "ItemResults"->offered|>]];
     If[FailureQ[out],Return[out,Module]];
-    If[stage=!="Outer",offered=KeyDrop[offered,out["Used"]]];
+    offered=KeyDrop[offered,out["Used"]];
     itemFailures=Join[itemFailures,MapIndexed[Join[<|"Stage"->roundName,
       "Sources"->bareStageItemLabel[labels,#1["Sources"]]|>,KeyTake[#1,{"Collection","Item"}],<|
       "Integrals"->Sort@DeleteDuplicates@Lookup[labels,integralSourceIDs[#1["Sources"]]],"Kind"->#1["Kind"],
@@ -129,7 +124,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
       "Failure"->integralExecutionFailureTags[#1["Failure"]],
       "File"->FileNameJoin[{failureDirectory,roundName<>"-"<>ToString[FirstArgument[#2]]<>".wxf"}]|>]&,out["Failures"]]];
     exclude=Union[exclude,integralSourceIDs[Lookup[Select[out["Failures"],#["Kind"]=!="CollectionItem"&],"Sources",{}]]];
-    withOffered[out["Result"]]];
+    out["Result"]];
   waitingQ[sources_List] := !IntersectingQ[integralSourceIDs[sources],exclude];
   waiting[value_,stage_] := Select[ObjectPart[value, "Outcomes"],bareOutcomeStage[#]===stage && waitingQ[ObjectPart[#, 2, "Sources"]]&];
   pendingCollections[value_,stage_] := Select[Lookup[value,"Collections",{}],
@@ -225,7 +220,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
       With[{next=roundRun["04-reduction-"<>ToString[round],reduction,All]},
         If[!FailureQ[next],settle[reduction,next,All]];reduction=next]];
     final=If[remainders==={} && !KeyExistsQ[reduction,"Collections"],reduction,None],
-    If[MemberQ[{"OuterStage","ExpansionStage"},ExpressionForm[input]],final=input,
+    If[ExpressionForm[input]==="OuterStage",final=input,
     If[ExpressionForm[input]==="ReductionStage",
       written=If[MemberQ[Join[bareOutcomeStage/@ObjectPart[input, "Outcomes"],
           Lookup[Lookup[input,"Collections",{}],"Stage",{}]],"Reduction"|"Masters"],
@@ -254,10 +249,8 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     If[FailureQ[summary],AppendTo[failures,<|"Stage"->"05-masters-summary","Cause"->summary|>]];
     previous="05-masters.html"];
   (* Stage 06: one round of outer integration items, then the ordered expansion. *)
-  If[MemberQ[{"OuterStage","ExpansionStage"},ExpressionForm[final]] && goal==="OrderedExpansion",
-    expansion=If[ExpressionForm[final]==="ExpansionStage" &&
-        final["OrderedExpansion"]=!=None && !FailureQ[final["OrderedExpansion"]],
-      final,roundRun["06-outer",final,"Outer"]];
+  If[ExpressionForm[final]==="OuterStage" && goal==="OrderedExpansion",
+    expansion=roundRun["06-outer",final,"Outer"];
     If[FailureQ[expansion],Return[failWithOverview[expansion]]];
     written=stageWrite["06-outer",expansion,WriteBareOrderedExpansionResult,
       WriteBareOrderedExpansionReport,<|"InputReport"->previous,"OverviewReport"->overview|>];

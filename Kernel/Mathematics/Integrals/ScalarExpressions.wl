@@ -71,9 +71,6 @@ analyticScalarStructureQ[value : (Root[_Function, _Integer] | AlgebraicNumber[_,
   FreeQ[value, _Real | _Failure | _Missing] && NumericQ[value];
 analyticScalarStructureQ[HypergeometricPFQ[a_List, b_List, z_]] :=
   AllTrue[Join[a,b,{z}], analyticScalarStructureQ];
-analyticScalarStructureQ[Inactive[Sum][body_,iterators:({_Symbol,_,_}..)]] :=
-  analyticScalarStructureQ[body] && AllTrue[Flatten[Rest/@{iterators}],
-    #===Infinity || #===-Infinity || analyticScalarStructureQ[#]&];
 analyticScalarStructureQ[HoldPattern[Piecewise[pieces_List,default_]]] :=
   AllTrue[pieces,MatchQ[#,{_,_}] && analyticScalarStructureQ[#[[1]]] &&
     analyticConditionStructureQ[#[[2]]] &] && analyticScalarStructureQ[default];
@@ -155,12 +152,6 @@ analyticExpressionScalarSymbols[HoldPattern[Function[variables_,body_]]] :=
       Context[Unevaluated[symbol]] =!= "System`" :> Unevaluated[symbol],
       {0,Infinity}]];
 analyticExpressionScalarSymbols[HoldPattern[Function[body_]]] := analyticExpressionScalarSymbols[body];
-analyticExpressionScalarSymbols[Inactive[Sum][body_,iterators__List]] := Module[
-  {bound={},free={},ranges={iterators}},
-  Do[free=Union[free,Complement[analyticExpressionScalarSymbols[Rest[range]],bound]];
-    AppendTo[bound,First[range]],{range,ranges}];
-  Union[free,Complement[analyticExpressionScalarSymbols[body],bound]]
-];
 analyticExpressionScalarSymbols[HoldPattern[Inactive[Limit][body_,variable_Symbol->target_]]] :=
   Union[Complement[analyticExpressionScalarSymbols[body],{variable}],
     analyticExpressionScalarSymbols[target]];

@@ -312,20 +312,15 @@ measurementDistinctTuples[base_List, arity_Integer] := Module[
   extend[{}, {}, arity]
 ];
 
-(* Substitution respects explicit reduction binders and the implicit
-   CandidateParticle binder of a collection predicate. *)
-measurementBind[expr_, binder_, element_] := Which[
-  SameQ[expr,binder],element,
-  AtomQ[expr] && !AssociationQ[expr],expr,
-  RecordQ["ReduceOver"][expr],Join[expr,<|
-    "Collection"->measurementBind[expr["Collection"],binder,element],
-    "Integrand"->If[SameQ[expr["BoundParticle"],binder],expr["Integrand"],
-      measurementBind[expr["Integrand"],binder,element]]|>],
-  RecordQ["ParticlesWhere"][expr] && SameQ[binder,CandidateParticle],expr,
-  RecordQ["ParticleAt"][expr] && SameQ[expr["ParticleCollection"],binder] && ListQ[element],
-    ObjectPart[element,expr["ParticlePosition"]],
-  True,Map[measurementBind[#,binder,element]&,expr]
-];
+measurementBind[
+  expr_,
+  binder_,
+  element_List
+] := (expr /. (KeyValuePattern[{"ParticleCollection" -> binder, "ParticlePosition" -> position_Integer}]?(RecordQ["ParticleAt"])) :> ObjectPart[element, position]) /.
+  binder -> element;
+
+measurementBind[expr_, binder_, element_?(RecordQ["MeasurementParticle"])] :=
+  expr /. binder -> element;
 
 measurementCompileExpression[
   (KeyValuePattern[{"Collection" -> domain_, "BoundParticle" -> binder_, "Reduction" -> operation_, "Integrand" -> body_}]?(RecordQ["ReduceOver"])),
@@ -353,7 +348,7 @@ measurementCompileExpression[
 ];
 
 measurementCompileExpression[
-  expr_?(AtomQ[#] && !AssociationQ[#] &),
+  expr_?AtomQ,
   _List,
   _?(RecordQ["MomentumRouting"])
 ] := expr;

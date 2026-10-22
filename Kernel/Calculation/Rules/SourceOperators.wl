@@ -107,13 +107,21 @@ instantiateEmissionTemplate[
 
 emissionMultiplicityValues[
   multiplicity_Integer,
-  _Integer
+  _Association,
+  _Association
 ] := {multiplicity};
 
 emissionMultiplicityValues[
   Indexed[Parameters`n, {_}],
-  upper_Integer
-] := Range[0, upper];
+  data_Association,
+  targetPerturbativeOrder_Association
+] := Range[
+  0,
+  Quotient[
+    targetPerturbativeOrder[data["PerturbativeOrderName"]],
+    data["PerturbativeOrderPerEmission"]
+  ]
+];
 
 instantiateSourceEmissionRuleData[
   _Integer,
@@ -163,7 +171,7 @@ perturbativeOrderWithinTargetQ[
   order_Association,
   target_Association
 ] := And @@ KeyValueMap[
-  Lookup[order,#1,0] <= #2 &,
+  order[#1] <= #2 &,
   target
 ];
 
@@ -425,8 +433,7 @@ validateSourceEmissionRule[
 wilsonLineContributions[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"LineID" -> lineID_, "Path" -> lineData_Association}]?(RecordQ["WilsonLine"])),
-  targetPerturbativeOrder_Association,
-  emissionBounds_Association
+  targetPerturbativeOrder_Association
 ] := Module[
   {ruleIDs, rules, mismatches, candidates},
   ruleIDs = Lookup[lineData, "EmissionRuleIDs", Missing["NotSpecified"]];
@@ -453,10 +460,7 @@ wilsonLineContributions[
         emissionRuleContribution[
           lineData,
           instantiateSourceEmissionRule[rule, #]
-        ] & /@ emissionMultiplicityValues[
-          ObjectPart[rule, 2, "Multiplicity"],
-          emissionBounds[calculationIndexKey[FirstArgument[rule]]]
-        ]
+        ] & /@ emissionMultiplicityValues[ObjectPart[rule, 2, "Multiplicity"], ObjectPart[rule, 2], targetPerturbativeOrder]
       ],
       rules
     ],
@@ -566,7 +570,6 @@ combineOrderedPair[
 compileSourceOperatorExpression[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"SlotID" -> factorID_, "LocalField" -> data_Association}]?(RecordQ["LocalField"])),
-  _Association,
   _Association
 ] := Module[{contribution},
   contribution = localFieldContribution[model, factorID, data];
@@ -576,16 +579,14 @@ compileSourceOperatorExpression[
 compileSourceOperatorExpression[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"LineID" -> lineID_, "Path" -> lineData_Association}]?(RecordQ["WilsonLine"])),
-  targetPerturbativeOrder_Association,
-  emissionBounds_Association
+  targetPerturbativeOrder_Association
 ] := Module[{resolvedLineData},
   resolvedLineData = sourceWilsonLineData[model, lineID, lineData];
   If[FailureQ[resolvedLineData], Return[resolvedLineData]];
   wilsonLineContributions[
     model,
     <|"LineID" -> lineID, "Path" -> resolvedLineData|>,
-    targetPerturbativeOrder,
-    emissionBounds
+    targetPerturbativeOrder
   ]
 ];
 
@@ -599,7 +600,7 @@ combineSourceProduct[factors_List, target_Association] := Module[
   {names=Keys[target], budget, orders, minimal, reach, states, next, value, harvested},
   If[AnyTrue[factors, SameQ[#, {}]&], Return[{}]];
   budget = Lookup[target, names];
-  orders = Map[Lookup[#["PerturbativeOrder"], names,0]&, factors, {2}];
+  orders = Map[Lookup[#["PerturbativeOrder"], names]&, factors, {2}];
   minimal[vectors_List] := With[{distinct = DeleteDuplicates[vectors]},
     Select[distinct, Function[a, NoneTrue[distinct, # =!= a && And@@Thread[# <= a] &]]]];
   reach = ConstantArray[{}, Length[factors] + 1];
@@ -620,45 +621,19 @@ combineSourceProduct[factors_List, target_Association] := Module[
   Lookup[states,"Value",{}]
 ];
 
-ClearAll[sourceMinimumOrder];
-sourceMinimumOrder[model_,expression_?(RecordQ["LocalField"]),names_List,emissionBounds_Association] := Module[{value},
-  value=localFieldContribution[model,expression["SlotID"],expression["LocalField"]];
-  If[FailureQ[value],value,Lookup[value["PerturbativeOrder"],names,0]]
-];
-sourceMinimumOrder[model_,expression_?(RecordQ["WilsonLine"]),names_List,emissionBounds_Association] := Module[{line,rules,orders},
-  line=sourceWilsonLineData[model,expression["LineID"],expression["Path"]];
-  If[FailureQ[line],Return[line]];
-  rules=sourceEmissionRuleByID[model,#]&/@line["EmissionRuleIDs"];
-  If[AnyTrue[rules,FailureQ],Return[SelectFirst[rules,FailureQ]]];
-  orders=Flatten[Map[Function[rule,With[{data=rule[[2]]},
-    Lookup[instantiateSourceEmissionRuleData[data["Multiplicity"],data,#]["PerturbativeOrder"],names,0]& /@
-      emissionMultiplicityValues[data["Multiplicity"],
-        emissionBounds[calculationIndexKey[FirstArgument[rule]]]]]],rules],1];
-  If[orders==={},ConstantArray[0,Length[names]],Min/@Transpose[orders]]
-];
-sourceMinimumOrder[model_,expression_?(RecordQ["OrderedProduct"]),names_List,emissionBounds_Association] := Module[{orders},
-  orders=sourceMinimumOrder[model,#,names,emissionBounds]&/@expression["OrderedOperators"];
-  If[AnyTrue[orders,FailureQ],SelectFirst[orders,FailureQ],Total[orders]]
-];
-sourceMinimumOrder[_,expression_,_,_] := Failure["InvalidSourceOperatorExpression",<|"Expression"->HoldForm[expression]|>];
-
 compileSourceOperatorExpression[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"OrderedOperators" -> factors_List}]?(RecordQ["OrderedProduct"])),
-  targetPerturbativeOrder_Association,
-  emissionBounds_Association
-] := Module[{compiledFactors,names=Keys[targetPerturbativeOrder],minimum,budget},
+  targetPerturbativeOrder_Association
+] := Module[{compiledFactors},
   If[factors === {},
     Return[Failure[
       "EmptyOrderedSourceOperatorProduct",
       <||>
     ]]
   ];
-  minimum=sourceMinimumOrder[model,#,names,emissionBounds]&/@factors;
-  If[AnyTrue[minimum,FailureQ],Return[SelectFirst[minimum,FailureQ]]];
-  budget=Lookup[targetPerturbativeOrder,names,0]-Total[minimum];
-  compiledFactors = MapThread[compileSourceOperatorExpression[model,#1,
-    AssociationThread[names,budget+#2], emissionBounds]&,{factors,minimum}];
+  compiledFactors =
+    compileSourceOperatorExpression[model, #, targetPerturbativeOrder] & /@ factors;
   If[AnyTrue[compiledFactors, FailureQ],
     Return[Failure[
       "OrderedSourceOperatorFactorCompilationFailed",
@@ -671,7 +646,6 @@ compileSourceOperatorExpression[
 compileSourceOperatorExpression[
   (_?(RecordQ["Model"])),
   expression_,
-  _Association,
   _Association
 ] := Failure[
   "InvalidSourceOperatorExpression",
@@ -682,7 +656,7 @@ sourceLocalFieldFactor[expression_, factorID_] := Module[{matches},
   matches = Cases[
     expression,
     factor : (KeyValuePattern[{"SlotID" -> factorID, "LocalField" -> _Association}]?(RecordQ["LocalField"])) :> factor,
-    {0, Infinity}
+    Infinity
   ];
   If[
     Length[matches] =!= 1,
@@ -698,7 +672,7 @@ sourceWilsonLineFactor[expression_, lineID_] := Module[{matches},
   matches = Cases[
     expression,
     line : (KeyValuePattern[{"LineID" -> lineID, "Path" -> _Association}]?(RecordQ["WilsonLine"])) :> line,
-    {0, Infinity}
+    Infinity
   ];
   If[
     Length[matches] =!= 1,
@@ -815,8 +789,7 @@ sourceOpenIndexRecord[
 compileSourceOperator[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"OperatorID" -> operatorID_, "Definition" -> data_Association}]?(RecordQ["SourceOperator"])),
-  targetPerturbativeOrder_Association,
-  emissionBounds_Association
+  targetPerturbativeOrder_Association
 ] := Module[
   {
     required,
@@ -875,8 +848,7 @@ compileSourceOperator[
   compiledExpression = compileSourceOperatorExpression[
     model,
     expression,
-    targetPerturbativeOrder,
-    emissionBounds
+    targetPerturbativeOrder
   ];
   If[FailureQ[compiledExpression], Return[compiledExpression]];
   contributions = Select[
@@ -941,19 +913,14 @@ materializeSourceVertex[
   openIndices_List,
   topologyKey_?(RecordQ["SourceTopologyKey"]),
   contributions_List
-] := Module[{openKeys=algebraIndexKey/@openIndices,scoped},
-  scoped={openIndices,sourceKernelTerms[topologyKey,contributions]}/.
-    (index_?(RecordQ["Index"])/;MemberQ[openKeys,algebraIndexKey[index]]):>
-      Append[index,"Scope"-><|"FreeScope"->{"SourceInsertion",branch,insertionID}|>];
-  <|"VertexID" -> {insertionID, topologyKey}, "SourceVertex" -> <|
+] := <|"VertexID" -> {insertionID, topologyKey}, "SourceVertex" -> <|
     "Branch" -> branch,
     "TopologyFields" -> ObjectPart[topologyKey, 2],
     "PerturbativeOrder" -> ObjectPart[topologyKey, 3],
     "EFTPower" -> ObjectPart[topologyKey, 4],
-    "KernelTerms" -> scoped[[2]],
-    "OpenIndices" -> scoped[[1]]
-  |>|>
-];
+    "KernelTerms" -> sourceKernelTerms[topologyKey, contributions],
+    "OpenIndices" -> openIndices
+  |>|>;
 
 (* Conjugate the materialized source at every requested emission multiplicity.
    Source syntax is interpreted here; the model's explicit map controls the
@@ -990,8 +957,7 @@ conjugateCompiledSourceOperator[model_?(RecordQ["Model"]), operatorID_, compiled
 materializeSourceOperatorInsertion[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"InsertionID" -> insertionID_, "Insertion" -> insertionData_Association}]?(RecordQ["OperatorInsertion"])),
-  targetPerturbativeOrder_Association,
-  emissionBounds_Association
+  targetPerturbativeOrder_Association
 ] := Module[
   {
     required,
@@ -1021,8 +987,7 @@ materializeSourceOperatorInsertion[
   compiledOperator = compileSourceOperator[
     model,
     operator,
-    targetPerturbativeOrder,
-    emissionBounds
+    targetPerturbativeOrder
   ];
   If[FailureQ[compiledOperator], Return[compiledOperator]];
   If[TrueQ[Lookup[insertionData, "Conjugate", False]],
@@ -1049,21 +1014,19 @@ materializeSourceOperatorInsertion[
 materializeSourceVertexCatalog[
   model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> _Association}]?(RecordQ["Model"])),
   (KeyValuePattern[{"ContractID" -> contractID_, "Insertions" -> contractData_Association}]?(RecordQ["SourceContract"])),
-  expansionBounds_Association,
+  targetPerturbativeOrder_Association,
   specificationID_
 ] := Module[{tVertices, antiTVertices},
   tVertices = materializeSourceOperatorInsertion[
     model,
     contractData["TInsertion"],
-    expansionBounds["Sources"]["TInsertion"],
-    expansionBounds["Emissions"]
+    targetPerturbativeOrder
   ];
   If[FailureQ[tVertices], Return[tVertices]];
   antiTVertices = materializeSourceOperatorInsertion[
     model,
     contractData["AntiTInsertion"],
-    expansionBounds["Sources"]["AntiTInsertion"],
-    expansionBounds["Emissions"]
+    targetPerturbativeOrder
   ];
   If[FailureQ[antiTVertices], Return[antiTVertices]];
   <|"CatalogID" -> {modelID, contractID, specificationID}, "Vertices" -> <|

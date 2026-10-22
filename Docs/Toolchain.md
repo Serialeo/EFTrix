@@ -1,6 +1,6 @@
 # 本地工具链
 
-计算工具安装在项目的 `Toolchain/`；两个 MCP 服务安装在用户级目录 `~/.local/opt/WolframMCP/` 与 `~/.local/opt/mathematica-mcp/`。无需 sudo，不修改全局 PATH。MCP 连接设置仅保存在项目的 `.pi/mcp.json`，不注册到用户级全局 MCP 配置。`Toolchain/`、`Config/local.env`、`.pi/` 不纳入 Git；复用现有 Wolfram 15.0 安装与许可证。
+计算工具安装在项目的 `Toolchain/`；两个 MCP 服务安装在用户级目录 `~/.local/opt/WolframMCP/` 与 `~/.local/opt/mathematica-mcp/`。无需 sudo，不修改全局 PATH。MCP 连接设置仅保存在项目根的通用 `.mcp.json`（标准 `mcpServers` 格式），不注册到用户级全局 MCP 配置；`.pi/mcp.json` 是指向它的符号链接，供 Pi 读取。`Toolchain/`、`Config/local.env`、`.mcp.json`、`.pi/` 不纳入 Git；复用现有 Wolfram 15.0 安装与许可证。
 
 ## 安装位置
 
@@ -24,12 +24,12 @@ QGRAF 与 Kira 的来源、安装及构建说明见各自目录的 `INSTALLATION
 
 AMFlow 的 `ibp_interface/Kira/install.m` 指向本项目的 Kira 与 Fermat，使用 Mathematica 微分方程求解器。AMFlow API 见 [AMFlowNumericalChecks.md](AMFlowNumericalChecks.md)。
 
-计算路径与项目级 MCP 配置含本机绝对路径。移动项目时，需同步修改 `Config/local.env`、AMFlow 的 `install.m`，以及 `.pi/mcp.json` 中的项目根参数和 `EFTRIX_SOURCE_ROOT`。两个用户级 MCP 服务无需随项目移动；移动服务本身时需重建虚拟环境并更新调用路径。
+计算路径与项目级 MCP 配置含本机绝对路径。移动项目时，需同步修改 `Config/local.env`、AMFlow 的 `install.m`，以及 `.mcp.json` 中的项目根参数和 `EFTRIX_SOURCE_ROOT`。两个用户级 MCP 服务无需随项目移动；移动服务本身时需重建虚拟环境并更新调用路径。
 
 ## MCP 与实时 Notebook
 
-两个服务各自包含源码、独立 `venv/`、`kernel.py` 和 `runtime/`。依赖版本见各自的 `requirements.lock.txt`，安装说明见各自的 `EFTrix-install.md`。Wolfram LSP 公开七个源码导航与诊断工具；Mathematica MCP 使用含 12 个工具的 lean profile。
+两个服务各自包含源码、独立 `venv/`、`kernel.py` 和 `runtime/`。依赖版本见各自的 `requirements.lock.txt`，安装说明见各自的 `EFTrix-install.md`。Wolfram LSP 经启动器 `~/.local/opt/WolframMCP/lsp.py` 在服务端只注册七个源码导航与诊断工具；Mathematica MCP 使用含 12 个工具的 lean profile。两者均在服务端裁剪，所有客户端看到相同的工具集。`timeout` 为 Pi 等客户端的单次请求超时（秒），不识别该字段的客户端忽略它。
 
 实时 Notebook 控制由 `~/.local/opt/mathematica-mcp/addon/MathematicaMCP.wl` 提供。用户级 `~/.Wolfram/Kernel/init.m` 已配置自动加载：仅 Notebook 前端内核启动时启用，监听 `127.0.0.1:9881`，命令行与 LSP 内核不启动此插件。通过 Mathematica MCP 的 `status` 检查连接，前端连接成功时 `connection_mode` 为 `addon`。
 
-Pi 首次加载项目 MCP 配置时，由用户执行 `/trust` 保存信任，再执行 `/reload`；通过 `/mcp` 查看服务状态。
+Pi 首次加载项目 MCP 配置时，由用户执行 `/trust` 保存信任，再执行 `/reload`；通过 `/mcp` 查看服务状态。Claude Code 直接读取 `.mcp.json`，首次使用时批准项目 MCP 服务。

@@ -48,11 +48,33 @@ rapidityMaterializeCutPhaseSpaceIntegrand[
   declarations = CutMeasurePhaseSpaceFactors[data["CutMeasureData"]];
 
   binding = context["Binding"];
-  prescription = If[binding === None,None,context["Prescription"]];
-  rapidityFactors = If[binding === None,{},rapidityPhaseSpaceFactor[context, #] & /@ declarations];
+  If[binding === None,
+    If[declarations =!= {},
+      Return[Failure[
+        "RapidityBindingRequired",
+        <|"CutPhaseSpaceFactors" -> declarations|>
+      ]]
+    ];
+    materializedData = Join[
+      KeyTake[
+        data,
+        cutPhaseSpaceIntegrandInheritedKeys
+      ],
+      <|
+        "CutParticles" -> rapidityMaterializedCutParticles[data["CutParticles"]],
+        "RapidityFactors" -> {},
+        "RapidityRegulatorBinding" -> None,
+        "RapidityRegulatorPrescription" -> None
+      |>
+    ];
+    Return[<|"IntegrandID" -> integrandID, "CutPhaseSpaceIntegrand" -> materializedData|>]
+  ];
+
+  prescription = context["Prescription"];
+  rapidityFactors = rapidityPhaseSpaceFactor[context, #] & /@ declarations;
   materializationRules = MapThread[
     Rule,
-    {declarations, If[binding === None,ConstantArray[1,Length[declarations]],rapidityFactors]}
+    {declarations, rapidityFactors}
   ];
   expression = data["Expression"] /. materializationRules;
   integrationDomainExpression = data["IntegrationDomainExpression"] /. materializationRules;

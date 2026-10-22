@@ -124,7 +124,7 @@ ibpSourceMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks
    one of its items is restored; a member is reported ready once. *)
 ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := integralWithEvaluationScope[Module[
   {context=initial,plan=initial["Plan"],inputs={},add,fresh,new,blocked,classes,decided={},items,touched,
-   members,ready,key,classMembers,i,k,id,prepared,selection,waiting,required,keys,values,value,symbols,restoredQ,form},
+   members,ready,key,classMembers,i,k,id,prepared,selection,waiting,required,keys,values,value,symbols,restoredQ},
   add[input_,metadata_] := (AppendTo[inputs,input];
     context["Tasks"]=Append[context["Tasks"],metadata];Length[context["Tasks"]]);
   fresh=TrueQ[context["Fresh"]];context["Fresh"]=False;
@@ -136,17 +136,13 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
   blocked=KeyDrop[blocked,new];
   Do[If[KeyExistsQ[plan["ClassValues"],key] || KeyExistsQ[context["Selections"],key],Continue[]];
     classMembers=plan["Classes"][key];selection=None;waiting=False;
-    Do[i=First[member];id=Lookup[context["PreparationTasks"],i,None];
-      (* A member already valued in its own item is not solved there. *)
-      If[id===None || !MemberQ[context["InputItems"][[id,"Integrals"]],Last[member]],Continue[]];
+    Do[i=First[member];id=context["PreparationTasks"][i];
       If[!KeyExistsQ[results,id],waiting=True;
         blocked[id]=Append[Lookup[blocked,id,{}],key];Break[]];
       prepared=results[id];If[FailureQ[prepared],Continue[]];
       k=First@FirstPosition[context["InputItems"][[id,"Integrals"]],Last[member]];
       If[!AssociationQ[prepared[[k]]],Continue[]];
-      form=ibpCanonicalEvaluationForm[plan["Items"][[i,"Problem"]],prepared[[k,"Value"]]];
-      If[form["Key"]=!=key,Continue[]];
-      selection=<|"Item"->i,"Integral"->Last[member],"Task"->id,"Position"->k,"Symbols"->form["Symbols"]|>;
+      selection=<|"Item"->i,"Integral"->Last[member],"Task"->id,"Position"->k|>;
       Break[],{member,classMembers}];
     If[waiting,Continue[]];
     AssociateTo[context[["Selections"]],key->selection];AppendTo[decided,key],{key,classes}];
@@ -164,7 +160,7 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
         value=plan["ClassValues"][key]["Value"];symbols=plan["ClassValues"][key]["Symbols"],
         selection=context["Selections"][key];If[selection===None,Continue[]];
         value=results[selection["Task"]][[selection["Position"],"Value"]];
-        symbols=selection["Symbols"]];
+        symbols=plan["Forms"][{selection["Item"],selection["Integral"]}]["Symbols"]];
       AppendTo[values,<|"Integral"->integral,"Value"->value,"Symbols"->symbols,
         "TargetSymbols"->plan["Forms"][{i,integral}]["Symbols"]|>],{integral,required}];
     id=If[values==={},None,add[ibpMasterEvaluationRestoreInput[plan,i,values],

@@ -2,7 +2,7 @@
    is mathematical data from assembly; no physical notation is accepted here. *)
 ClearAll[ibpNativeCoordinates,ibpNativeToCoordinates,ibpNativeProjectWeights,
   ibpNativeConeSign,ibpNativeFixedSignBoundaries,ibpNativeShells,ibpNativeBoundaryDirection,ibpNativeDenominators,ibpNativeFactors,ibpNativeSummands,ibpNativeComponents,
-  ibpNativeProjection,ibpNativeProjectionWith,ibpNativeParameterDimensions,ibpNativeParameterRules];
+  ibpNativeProjection,ibpNativeProjectionWith,ibpNativeParameterDimensions];
 
 ibpNativeShells[expression_,loops_List] := Module[{shells,terms,records={},p,g,positive,negative,support},
   shells=DeleteDuplicates@Cases[expression,
@@ -58,11 +58,10 @@ ibpNativeCoordinates[input_Association,loops_List] := Module[
      assumptions; an outer coordinate of either sign is then a coefficient,
      never a denominator. Candidate sets are tried in order until one
      qualifies; all rows are solved on a set at once. *)
-  solve[set_] := If[set==={},ConstantArray[{},Length[available]],
-    Transpose[LinearSolve[Transpose[rows[[set]]],Transpose[rows]]]];
+  solve[set_] := Transpose[LinearSolve[Transpose[rows[[set]]],Transpose[rows]]];
   signedQ[c_] := AllTrue[Flatten[c],
     MemberQ[{-1,1},Refine[Sign[Denominator[Together[#]]],input["Assumptions"]]]&];
-  Do[If[e>0 && MatrixRank[rows[[set]]]=!=e,Continue[]];
+  Do[If[MatrixRank[rows[[set]]]=!=e,Continue[]];
     coefficients=solve[set];
     If[first===None,first={set,coefficients}];
     If[signedQ[coefficients],basis=set;Break[]],
@@ -322,24 +321,6 @@ ibpNativeDenominators[components_List,cuts_List,symbolic_List,loops_List,coordin
 ibpNativeParameterDimensions[parameters_List,input_Association] := Association@Map[
   #->input["Parameters"][#]["MassDimension"]&,parameters];
 
-(* Affine equalities with exact constant coefficients select a parameter
-   subspace before denominator coordinates are formed. RREF chooses free
-   parameters without choosing a root of a nonlinear relation. *)
-ibpNativeParameterRules[input_Association,regulator_] := Module[
-  {parameters=Keys[input["Parameters"]],facts,equations,rows,pivot},
-  If[AssociationQ[regulator],parameters=DeleteCases[parameters,regulator["Parameter"]]];
-  If[parameters==={},Return[{}]];
-  facts=Flatten[{input["Assumptions"],Lookup[input["AnalyticContext"],"Conditions",{}]}/.And->List];
-  equations=Flatten[(Most[List@@#]-Rest[List@@#])&/@Select[facts,Head[#]===Equal&]];
-  equations=Select[Expand[equations],PolynomialQ[#,parameters] &&
-    AllTrue[CoefficientRules[#,parameters],Total[First[#]]<=1 && MatchQ[Last[#],_Integer|_Rational]&]&];
-  If[equations==={},Return[{}]];
-  rows=RowReduce[Append[Coefficient[#,parameters],-(#/.Thread[parameters->0])]&/@equations];
-  Map[Function[row,pivot=SelectFirst[Range[Length[parameters]],row[[#]]=!=0&,None];
-    If[pivot===None,Nothing,parameters[[pivot]]->
-      (Last[row]-Total[MapThread[Times,{ReplacePart[Most[row],pivot->0],parameters}]])]],rows]
-];
-
 (* The regulated projection is tried first when the first declared ordered
    limit is a Laurent expansion; a family it cannot form is projected with
    every weight. *)
@@ -361,7 +342,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
    rawSubfamilies,subfamilies,componentIntegralRows,componentIntegralGroups,componentIntegralIndex,
    componentCombinations,components,dimension,externalMomenta,
    excludedSymbols,familyPolynomials,parameters,parameterDimensions,dimensionSymbols,kinematicParameters,
-   kinematicDimensions,branchConditions,problems,cutMomenta,futureDirections,blockFactorization,projection,plane,planeRules={},sourceInput,parameterRules},
+   kinematicDimensions,branchConditions,problems,cutMomenta,futureDirections,blockFactorization,projection,plane,planeRules={},sourceInput},
   chart=vectorIntegralConstraintChart[source];input=chart["Input"];
   $vectorParameters=input["Parameters"];
   momenta=Lookup[input["Integration"]["Variables"],"Variable",{}];If[momenta==={},Return[None]];
@@ -370,9 +351,6 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
      vector is not a family momentum. Its invariant is a parameter of the
      projection only; outer factors carry its definition. *)
   sourceInput=input;
-  parameterRules=ibpNativeParameterRules[input,regulator];
-  input=Map[#/.parameterRules&,input];
-  $vectorParameters=input["Parameters"];$vectorGeometry=input["Geometry"];$vectorGeometryCache=<||>;
   plane=transversePlaneWave[input,loops];
   If[AssociationQ[plane],input=plane["Input"];$vectorParameters=input["Parameters"];
     planeRules=(#["Value"]->#["Expression"]&)/@plane["Invariants"]];
@@ -571,12 +549,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
         (#1["BackendMomentum"] -> (#1["Scale"]#1["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}]) & /@ externalRecords),
         (Indexed[#["BackendMomentum"],1]->vectorIntegralEnergy[#["Scale"](#["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}])]&/@externalRecords)]
     |>|>;
-  (* The conditions of the projected integral: those of the source on its
-     parameter subspace, with the domains of the chart coordinates and the
-     plane-wave invariant that the projection introduced. *)
   <|"Projection"->ibpProjectionCollectComponents[projection],
-    "Conditions"->DeleteCases[DeleteDuplicates@Join[analyticConditionList[projectionInput["Assumptions"]],
-      Lookup[Lookup[projectionInput,"AnalyticContext",<||>],"Conditions",{}]],True],
     "SourceIntegrationData"->Join[KeyTake[sourceInput,{"Constraints","Assumptions","Geometry","Parameters"}],
       <|"Integration"->Append[input["Integration"],"Variables"->
         Select[input["Integration"]["Variables"],MemberQ[held,#["Variable"]]&]]|>]|>

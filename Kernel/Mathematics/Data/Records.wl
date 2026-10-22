@@ -215,7 +215,7 @@ ordinaryCoefficientQ[x_] := Which[
   Head[x]===Symbol,!MemberQ[{True,False,$Failed,$Aborted,Indeterminate,ComplexInfinity,Infinity},x],
   StringQ[x] || AssociationQ[x] || ListQ[x] || MatchQ[x,_Failure|_Missing|_Rule|_RuleDelayed],False,
   Head[x]===Inactive[Total] || Head[x]===Inactive[Apply] || Head[x]===Inactive[Power] ||
-    Head[x]===Inactive[Exp] || Head[x]===Inactive[Abs] || Head[x]===Inactive[Log] || Head[x]===Inactive[Conjugate] ||
+    Head[x]===Inactive[Exp] || Head[x]===Inactive[Abs] || Head[x]===Inactive[Log] ||
     Head[x]===Inactive[Gamma] || Head[x]===Inactive[BesselJ] || Head[x]===Inactive[BesselK] ||
     MemberQ[{NonCommutativeMultiply,Dot,Tr,DiracDelta,HeavisideTheta},Head[x]],False,
   MatchQ[x,Indexed[Parameters`n,{_}]|Indexed[Indices`i,{_}]],True,
@@ -223,7 +223,7 @@ ordinaryCoefficientQ[x_] := Which[
 ];
 (* Forms fixed by the head alone. *)
 $expressionHeadForms=<|Inactive[Total]->"Sum",Inactive[Power]->"Power",Inactive[Exp]->"Exp",
-  Inactive[Abs]->"Abs",Inactive[Log]->"Log",Inactive[Conjugate]->"Conjugate",Inactive[Gamma]->"Gamma",Inactive[BesselJ]->"BesselJ",
+  Inactive[Abs]->"Abs",Inactive[Log]->"Log",Inactive[Gamma]->"Gamma",Inactive[BesselJ]->"BesselJ",
   Inactive[BesselK]->"BesselK",Inactive[DiracDelta]->"Delta",Inactive[HeavisideTheta]->"Theta"|>;
 ExpressionForm[value_] := Which[
   KeyExistsQ[$expressionHeadForms,Head[value]],$expressionHeadForms[Head[value]],

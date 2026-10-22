@@ -48,13 +48,14 @@
    powers with non-integer exponents only, rational parts in normal form
    and those with the same powers, monomials and denominator factors
    combined, are the terms of one piece (EulerIntegrals.wl).
-   The pieces of all groups are integrated together; when they do not
-   integrate, each group separately, in the first of its orders in which
-   it does. Another form is not of this module (None). *)
+   Each group is integrated in the first of its orders in which every cube
+   of its cells integrates, each cube on its own. Another form is not of
+   this module (None). *)
 ClearAll[outerMasterPieces,outerElementaryValue,outerLocalExponent,outerPrimitiveDirection,outerPointwise,outerLinearReferences,
   outerEulerBodies,outerBooleGroups,outerPowerAtomForm,outerPowerAtoms,outerPowerAtom,outerNormalForms,outerSignatureParts,
-   outerDenominators,outerCubeMap,outerCubePowerFactors,outerCubeTerms,
-  outerSkeletons,outerLinearInnermostQ,outerEulerChambers,outerEulerPieces,outerEulerIntegral];
+  outerDenominators,outerCubeMap,outerCubeTerms,
+  outerSkeletons,outerLinearInnermostQ,outerEulerRegulator,outerEulerChambers,outerEulerPieces,outerEulerCandidatePieces,
+  outerEulerRanking,$outerEulerRankSeconds,outerEulerPlan,outerEulerValue,outerEulerIntegral];
 
 (* The exact normal form of a list of rational expressions; the integration
    of stage 06 binds it to its configured backend. *)
@@ -246,35 +247,17 @@ outerDenominators[e_,variables_List,inner_List] := DeleteDuplicates[Select[Flatt
 
 (* {cube variables, map, Jacobian} of a cylindrical cell in its order: a
    finite interval maps affinely, (l, Infinity) by x = l/(1 - s) for l > 0
-   and by x = l + s/(1 - s) otherwise. Negative half-lines use
-   x = u - (1 - s)/s; the real line uses the difference of the two
-   half-line maps. Each map carries its full positive Jacobian. *)
+   and by x = l + s/(1 - s) otherwise. *)
 outerCubeMap[cell_Association,order_List,facts_] := Module[{s=Table[executionSymbol["s"],{Length[order]}],rules={},jacobian=1},
   Do[With[{b=cell["Bounds"][order[[j]]],x=order[[j]]},
       Which[
-         FreeQ[b,_DirectedInfinity],AppendTo[rules,x->(b[[1]]+(b[[2]]-b[[1]]) s[[j]]/.rules)];jacobian=jacobian (b[[2]]-b[[1]]/.rules),
-         FreeQ[b[[1]],_DirectedInfinity] && b[[2]]===Infinity && outerSignOn[b[[1]],facts && cell["Condition"]]===1,
+        FreeQ[b,Infinity],AppendTo[rules,x->(b[[1]]+(b[[2]]-b[[1]]) s[[j]]/.rules)];jacobian=jacobian (b[[2]]-b[[1]]/.rules),
+        FreeQ[b[[1]],Infinity] && b[[2]]===Infinity && outerSignOn[b[[1]],facts && cell["Condition"]]===1,
           AppendTo[rules,x->(b[[1]]/.rules)/(1-s[[j]])];jacobian=jacobian (b[[1]]/.rules)/(1-s[[j]])^2,
-         FreeQ[b[[1]],_DirectedInfinity] && b[[2]]===Infinity,AppendTo[rules,x->(b[[1]]/.rules)+s[[j]]/(1-s[[j]])];
+        FreeQ[b[[1]],Infinity] && b[[2]]===Infinity,AppendTo[rules,x->(b[[1]]/.rules)+s[[j]]/(1-s[[j]])];
           jacobian=jacobian/(1-s[[j]])^2,
-         b[[1]]===-Infinity && FreeQ[b[[2]],_DirectedInfinity],
-           AppendTo[rules,x->(b[[2]]/.rules)-(1-s[[j]])/s[[j]]];jacobian=jacobian/s[[j]]^2,
-         b==={-Infinity,Infinity},AppendTo[rules,x->s[[j]]/(1-s[[j]])-(1-s[[j]])/s[[j]]];
-           jacobian=jacobian (1/(1-s[[j]])^2+1/s[[j]]^2),
         True,Throw[None,outerEulerPieces]]],{j,Length[order]}];
   {s,rules,jacobian}
-];
-
-(* A noninteger power may be split over a real positive denominator only.
-   Move a fixed negative denominator sign to the numerator first. *)
-outerCubePowerFactors[Power[base_,power_],variables_List] := Module[
-  {r=Together[base],numerator,denominator,sign},
-  numerator=Numerator[r];denominator=Denominator[r];
-  If[denominator===1,Return[{{numerator,power}}]];
-  If[IntegerQ[power],Return[{{numerator,power},{denominator,-power}}]];
-  sign=outerSignOn[denominator,And@@Join[Thread[variables>0],Thread[variables<1]]];
-  If[sign===0,Throw[None,outerEulerPieces]];
-  {{sign numerator,power},{sign denominator,-power}}
 ];
 
 (* The terms of integrands on the cubes of cells, {integrand, cube
@@ -309,7 +292,7 @@ outerCubeTerms[cubes_List] := Module[{parts,rationals,split,groups,sums,combined
   combined=Map[If[Length[#]===1,First[#],Lookup[sums,Key[#]]]&,Values[#]]&/@groups;
   MapThread[Function[{g,cs,c},Select[MapThread[Function[{key,rational},<|"Coefficient"->1,"Numerator"->Numerator[rational],
       "Factors"->Join[{{Denominator[rational],-1}},key[[2]],
-         Flatten[outerCubePowerFactors[#,c[[2]]]&/@key[[1]],1],c[[5]]]|>],
+        Flatten[{{Numerator[Together[#[[1]]]],#[[2]]},{Denominator[Together[#[[1]]]],-#[[2]]}}&/@key[[1]],1],c[[5]]]|>],
     {Keys[g],cs}],#["Numerator"]=!=0&]],{groups,combined,cubes}]
 ];
 
@@ -334,6 +317,15 @@ outerLinearInnermostQ[condition_,order_List] := With[{v=Last[order]},
       Function[d,With[{r=Together[d]},
         AllTrue[Join[FactorList[Numerator[r]],FactorList[Denominator[r]]],Exponent[#[[1]],v]<=1&]]]]]]];
 
+(* |P|^delta for each denominator P on a cube: P of fixed sign there, the
+   sign of its factors in the cube variables and of its constant under the
+   facts; None when a sign is not fixed. *)
+outerEulerRegulator[regulator_Association,s_List,rules_List] := Catch[Map[Function[p,
+  With[{m=Together[p/.rules]},Module[{fl=FactorList[m],own,sign},
+    own=Select[fl,!FreeQ[#[[1]],Alternatives@@s]&];
+    sign=outerSignOn[Times@@Power@@@Complement[fl,own],regulator["Facts"]] Times@@(eulerSign[#[[1]],s]^#[[2]]&/@own);
+    If[sign===0,Throw[None,outerEulerRegulator]];{sign m,regulator["Delta"]}]]],regulator["Denominators"]],outerEulerRegulator];
+
 (* The support groups of an integrand f over the variables, each with its
    candidate variable orders, and the regulator; None for another form.
    A group is <|"Integrand" -> {condition, integrand}, "Candidates" ->
@@ -344,35 +336,33 @@ outerLinearInnermostQ[condition_,order_List] := With[{v=Last[order]},
    cells None until needed. Only orders whose innermost variable enters the
    support condition linearly are candidates (outerLinearInnermostQ). The
    count uses the power skeletons of the terms (their numerators omitted,
-   the most singular exponent of each base). The regulator gives the
-   factors of Prod |P|^delta on a cell's cube. *)
+   the most singular exponent of each base). The regulator, the
+   denominators P with the facts and delta, gives the factors of
+   Prod |P|^delta on a cell's cube (outerEulerRegulator). *)
 outerEulerChambers[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,delta_,steps_List] :=
  Catch[Block[{$eulerSigns=<||>,$eulerZeros=<||>},Module[
-  {bodies,chambers,denominators,cutting,regulator,cost,point,val0},
+  {bodies,chambers,denominators,cutting,clean,regulator,cost,point,val0},
   bodies=outerEulerBodies[f,variables,domains,functions,identities];
   If[bodies===None,Throw[None,outerEulerChambers]];
+  clean[c_] := c/.{Element[_,Reals]->True,_Unequal->True};
   point=eulerLimitPoint[steps];
   val0[e_] := With[{v=Together[e/.point]},If[NumericQ[v] && Im[v]==0,v,Throw[None,outerEulerChambers]]];
-  (* Keep parameter restrictions: a parameter equality is not a
-     measure-zero subset of the integration coordinates. *)
+  (* the support groups of each body, {body, condition, integrand}; groups
+     that differ by sets of measure zero only are one *)
   chambers=Join@@Map[Function[b,KeyValueMap[{b,#1,#2}&,GroupBy[outerBooleGroups[b["Integrand"]],
-    Simplify[b["Condition"] && And@@#[[1]],facts && Element[b["Variables"],Reals]]&,Total[#[[All,2]]]&]]],bodies];
+    clean[b["Condition"] && And@@#[[1]]]&,Total[#[[All,2]]]&]]],bodies];
   denominators=outerDenominators[chambers[[All,3]],variables,Join@@bodies[[All,"Inner"]]];
   (* the denominators with a zero on a support refine it by their signs *)
   cutting=Select[denominators,Function[p,!AllTrue[chambers,outerScaleEmptyQ[p==0 && #[[2]],facts]&]]];
   chambers=Join@@Map[Function[c,Map[{c[[1]],c[[2]] && And@@MapThread[#1 #2>0&,{#,cutting}],c[[3]]}&,Tuples[{1,-1},Length[cutting]]]],chambers];
-  (* |P| on a cell: P of fixed sign there, the sign of its factors in the
-     cube variables and of its constant under the facts *)
-  regulator[s_,rules_] := Map[Function[p,With[{m=Together[p/.rules]},Module[{fl=FactorList[m],own,sign},
-    own=Select[fl,!FreeQ[#[[1]],Alternatives@@s]&];
-    sign=outerSignOn[Times@@Power@@@Complement[fl,own],facts] Times@@(eulerSign[#[[1]],s]^#[[2]]&/@own);
-    If[sign===0,Throw[None,outerEulerChambers]];{sign m,delta}]]],denominators];
+  regulator=<|"Denominators"->denominators,"Facts"->facts,"Delta"->delta|>;
   (* {sectors, units, cells} of the skeletons on the cells of an order *)
   cost[skeletons_,cells_,order_] := Catch[Total[Map[Function[cell,
     Module[{s,rules,jacobian,terms,sectors},
       {s,rules,jacobian}=outerCubeMap[cell,order,facts];
       terms=eulerFactorize/@Map[<|"Variables"->s,"Coefficient"->1,"Numerator"->1,
-        "Factors"->Join[{{jacobian,1}},{#[[1]]/.rules,#[[2]]}&/@#,regulator[s,rules]]|>&,skeletons];
+        "Factors"->Join[{{jacobian,1}},{#[[1]]/.rules,#[[2]]}&/@#,
+          Replace[outerEulerRegulator[regulator,s,rules],None:>Throw[None,outerEulerChambers]]]|>&,skeletons];
       sectors=eulerSectors[s,terms,val0,0];
       {Total[eulerPieceCount/@sectors],Length[eulerUnits[Join@@(eulerPieceTerms/@sectors)]],1}]],cells]],eulerIntegrate];
   (* orders are evaluated in the order of the permutations, up to six,
@@ -394,44 +384,64 @@ outerEulerChambers[f_,variables_List,domains_Association,facts_,functions_Associ
    candidate} each, one cube each cell; the cells of a candidate not yet
    evaluated are formed here, None when they are not of cell form with
    rational bounds. *)
-outerEulerPieces[pairs_List,regulator_,facts_] := Catch[Module[{cubes},
+outerEulerPieces[pairs_List,regulator_Association,facts_] := Catch[Module[{cubes},
   cubes=Join@@Map[Function[pair,Module[{integrand=pair[[1]]["Integrand"],order=pair[[2,2]],cells=pair[[2,3]]},
     If[cells===None,cells=outerSupportCells[integrand[[1]],order,facts];
       If[cells===None || !FreeQ[Map[#["Bounds"]&,cells],Power[_,_Rational]|Root],Throw[None,outerEulerPieces]]];
-    Map[Function[cell,With[{m=outerCubeMap[cell,order,facts],
-        support=And@@Select[If[Head[cell["Condition"]]===And,List@@cell["Condition"],{cell["Condition"]}],
-          FreeQ[#,Alternatives@@order]&]},
-      {integrand[[2]],m[[1]],m[[2]],m[[3]],regulator[m[[1]],m[[2]]],Boole[Simplify[support,facts]]}]],cells]]],pairs];
-  MapThread[Function[{cube,terms},<|"Variables"->cube[[2]],
-    "Terms"->(Append[#,"Coefficient"->cube[[6]] #["Coefficient"]]&/@terms)|>],
-    {cubes,outerCubeTerms[cubes]}]],outerEulerPieces];
+    Map[With[{m=outerCubeMap[#,order,facts]},{integrand[[2]],m[[1]],m[[2]],m[[3]],
+      Replace[outerEulerRegulator[regulator,m[[1]],m[[2]]],None:>Throw[None,outerEulerPieces]]}]&,cells]]],pairs];
+  MapThread[<|"Variables"->#1[[2]],"Terms"->#2|>&,{cubes,outerCubeTerms[cubes]}]],outerEulerPieces];
 
-(* The integral of f over the variables through the declared ordered limits
-   as a sum of Euler integrals, or None; the regular value at delta=0 of the
-   regulated sum. The groups are integrated together in their first
-   orders. Since the regulator is the same function for all of them, the
-   delta^0 coefficient is also the sum over the groups integrated
-   separately: when the whole does not integrate, each group is, in the
-   first of its orders in which it does. The integrals share their
-   polylogarithmic integrals ($mplIntegrals). *)
-outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
- Module[{delta=executionSymbol["delta"],steps,data,value,series,poles},
+(* The cubes of candidate k of a group, None when its cells do not form
+   them, $Aborted when forming them takes longer than the seconds given. *)
+outerEulerCandidatePieces[chamber_Association,k_Integer,regulator_Association,facts_,seconds_] :=
+  TimeConstrained[outerEulerPieces[{{chamber,chamber["Candidates"][[k]]}},regulator,facts],seconds,$Aborted];
+
+(* The order in which the candidates of a group are integrated, from the
+   cubes of its evaluated candidates formed within the ranking time
+   ({k, pieces or None or $Aborted} each): those formed first, by the size of
+   their cubes, the smallest first, and by their order of cost when equal;
+   then, their cubes Missing until needed, those that took longer to form
+   and the candidates not evaluated, in their order. The skeletons that rank
+   the candidates omit the numerators, which the cell maps can make much
+   larger in one order than in another. *)
+$outerEulerRankSeconds=120;
+outerEulerRanking[formed_List,count_Integer] := With[{ready=Select[formed,ListQ[#[[2]]]&]},
+  Join[SortBy[ready,{Total[LeafCount/@#[[2]]],#[[1]]}&],
+    {#,Missing[]}&/@Join[Select[formed,#[[2]]===$Aborted&][[All,1]],Complement[Range[count],formed[[All,1]]]]]];
+
+(* The Euler integrals of f over the variables through the declared ordered
+   limits, as data: delta, the steps of the limits, the regulator and the
+   groups with their candidate orders; None for another form. Since the
+   regulator is the same function for all groups and cubes, the integral is
+   linear in them: each group is integrated in the first of its candidates,
+   in the order of outerEulerRanking, in which every cube integrates, each
+   cube on its own (eulerCubeIntegrate), and the value is the delta^0
+   coefficient of the sum over the groups (outerEulerValue). *)
+outerEulerPlan[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
+ Module[{delta=executionSymbol["delta"],steps,data},
   steps=Prepend[limits,<|"Operation"->"Coefficient","Parameter"->delta,"Point"->0|>];
   data=outerEulerChambers[f,variables,domains,facts,functions,identities,delta,steps];
   If[data===None,Return[None]];
-  value=With[{pieces=outerEulerPieces[{#,First[#["Candidates"]]}&/@data["Chambers"],data["Regulator"],facts]},
-    If[pieces===None,None,Block[{$mplIntegrals=<||>},eulerIntegrate[pieces,steps]]]];
-  If[value===None,value=Catch[Total[Map[Function[chamber,
-    Module[{v=None},
-      Do[With[{pieces=outerEulerPieces[{{chamber,candidate}},data["Regulator"],facts]},
-          If[pieces=!=None,v=Block[{$mplIntegrals=<||>},eulerIntegrate[pieces,steps]]]];
-        If[v=!=None,Break[]],{candidate,chamber["Candidates"]}];
-      If[v===None,Throw[None,outerEulerIntegral],v]]],data["Chambers"]]],outerEulerIntegral]];
-  If[value===None,Return[None]];
-  (* The auxiliary cutoff has no finite-part prescription. A genuine pole
-     has no regular value; physical regulators in its residue stay exact. *)
-  series=orderedLimitLaurent[value,<|"Parameter"->delta,"Point"->0,"Order"->0|>];
-  If[FailureQ[series],Return[None]];
-  poles=Values@KeySelect[series["Coefficients"],#<0&];
-  If[!AllTrue[poles,TrueQ[Simplify[#==0,facts]]&],Return[None]];
-  Lookup[series["Coefficients"],0,0]];
+  <|"Delta"->delta,"Steps"->steps,"Regulator"->data["Regulator"],"Facts"->facts,
+    "Chambers"->(<|"Chamber"->#|>&/@data["Chambers"])|>
+];
+
+(* The delta^0 coefficient of the sum of the values of the groups, term by
+   term: products need no full series. *)
+outerEulerValue[values_List,delta_] := With[{value=Total[values]},
+  Total[eulerCoefficient0[#,delta,0]&/@If[Head[value]===Plus,List@@value,{value}]]];
+
+(* The Euler integrals of a plan evaluated in place, or None. *)
+outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
+ Module[{plan=outerEulerPlan[f,variables,domains,facts,functions,identities,limits],values},
+  If[plan===None,Return[None]];
+  values=Map[Function[group,Module[{chamber=group["Chamber"],queue,pieces,cubes},
+    queue=outerEulerRanking[Map[{#,outerEulerCandidatePieces[chamber,#,plan["Regulator"],plan["Facts"],$outerEulerRankSeconds]}&,
+      Select[Range[Length[chamber["Candidates"]]],chamber["Candidates"][[#,3]]=!=None&]],Length[chamber["Candidates"]]];
+    Do[pieces=If[MissingQ[candidate[[2]]],outerEulerCandidatePieces[chamber,candidate[[1]],plan["Regulator"],plan["Facts"],Infinity],candidate[[2]]];
+      If[pieces===None,Continue[]];
+      cubes=eulerCubeIntegrate[#,plan["Steps"]]&/@pieces;
+      If[!MemberQ[cubes,None],Return[Total[cubes],Module]],{candidate,queue}];
+    None]],plan["Chambers"]];
+  If[MemberQ[values,None],None,outerEulerValue[values,plan["Delta"]]]];

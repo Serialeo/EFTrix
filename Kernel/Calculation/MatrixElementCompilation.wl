@@ -210,8 +210,7 @@ compileRapidityPrescriptionIndex[prescriptions_] := Module[
 
 compileRuleDatabaseFromContext[
   model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> data_Association}]?(RecordQ["Model"])),
-  context_Association,
-  expansionBounds_Association
+  context_Association
 ] := Module[
   {
     perturbativeOrder,
@@ -234,8 +233,7 @@ compileRuleDatabaseFromContext[
   If[FailureQ[vertexRules], Return[vertexRules]];
   familyRules = compileBulkVertexFamilies[
     Lookup[data, "BulkVertexFamilies", {}],
-    perturbativeOrder,
-    expansionBounds["Families"]
+    perturbativeOrder
   ];
   If[FailureQ[familyRules], Return[familyRules]];
   vertexRules = Join[vertexRules, familyRules];
@@ -663,11 +661,12 @@ CompileMatrixElementProblem[
     candidateModelData,
     candidateModel,
     ruleDatabase,
+    targetPerturbativeOrder,
     rapidityBinding,
     rapidityContext,
     rapidityRegulatorValidation,
     sourceVertexCatalog,
-    lightConeBasis,parameterDeclarations,scaleSymbols,declaredSymbols,expansionBounds
+    lightConeBasis,parameterDeclarations,scaleSymbols,declaredSymbols
   },
   lightConeBasis = Lookup[modelData, "LightConeBasis", None];
   If[lightConeBasis =!= None,
@@ -691,10 +690,9 @@ CompileMatrixElementProblem[
     <|"SourceEmissionRules" -> sourceEmissionRules|>
   ];
   candidateModel = <|"ModelID" -> modelID, "Definition" -> candidateModelData|>;
-  expansionBounds = compileRuleExpansionBounds[candidateModel, contract, context];
-  If[FailureQ[expansionBounds], Return[expansionBounds]];
-  ruleDatabase = compileRuleDatabaseFromContext[candidateModel, context, expansionBounds];
+  ruleDatabase = compileRuleDatabaseFromContext[candidateModel, context];
   If[FailureQ[ruleDatabase], Return[ruleDatabase]];
+  targetPerturbativeOrder = context["PerturbativeOrder"];
   rapidityBinding = compileSourceRapidityBinding[
     candidateModel,
     contract
@@ -719,7 +717,7 @@ CompileMatrixElementProblem[
   sourceVertexCatalog = materializeSourceVertexCatalog[
     candidateModel,
     contract,
-    expansionBounds,
+    targetPerturbativeOrder,
     specificationID
   ];
   If[FailureQ[sourceVertexCatalog], Return[sourceVertexCatalog]];

@@ -895,6 +895,11 @@ eulerMellinIntegrate[terms_List,x_List,steps_List,val0_] := Catch[Module[{beta,s
   eulerOrderSearch[x,{},reduce,attempt]
 ],eulerIntegrate|eulerMellinIntegrate];
 
+(* The integral of a sum of pieces is the sum of the integrals of its
+   cubes; eulerCubeIntegrate integrates one cube on its own. *)
+ClearAll[eulerCubeIntegrate];
+eulerCubeIntegrate[piece_Association,steps_List] := Block[{$mplIntegrals=<||>},eulerIntegrate[{piece},steps]];
+
 (* An ordered-limit tree with no nonzero leaf. *)
 eulerZeroTreeQ[tree_] := Which[
   AssociationQ[tree] && tree["Operation"]==="Laurent",AllTrue[Values[tree["Coefficients"]],eulerZeroTreeQ],

@@ -14,22 +14,12 @@ executionSymbolContext[] := If[KeyExistsQ[$executionSymbolContexts,$ProcessID],
 executionSymbol[base_String] := Unique[executionSymbolContext[]<>base<>"$",{Temporary}];
 executionSymbol[base_String,attributes_List] := Unique[executionSymbolContext[]<>base<>"$",attributes];
 
-(* Mathematics is named and compared up to renaming of its generated symbols,
-   independently of the process that created them. Association heads are
-   made inert so that keys are renamed. Renaming locates every occurrence
-   once and replaces them by position, so its cost does not grow with the
-   number of symbols times the size. The order of orderless arguments
-   depends on the names, so first occurrence alone is not canonical. The
-   symbols are ordered by colors refined from their occurrences: each
-   occurrence contributes its enclosing expression, with the symbol marked
-   and the other symbols replaced by their colors, evaluated so that its
-   orderless arguments are sorted without names. Symbols of equal colors
-   follow first occurrence; fixed symbols keep the first numbers. The
-   canonical form is the expression evaluated with the numbers in place;
-   messages of that evaluation (a function whose parameters are numbers) are
-   not errors of the mathematics. *)
-ClearAll[executionGeneratedSymbols,executionCanonicalRename,executionCanonicalOrdered,
-  executionCanonicalSymbols,executionCanonicalForm,executionSymbolColors];
+(* Mathematics is named and compared up to renaming of its generated symbols:
+   they are numbered by first occurrence, independently of the process that
+   created them. Association heads are made inert so that keys are renamed.
+   Renaming locates every occurrence once and replaces them by position, so
+   its cost does not grow with the number of symbols times the size. *)
+ClearAll[executionGeneratedSymbols,executionCanonicalRename,executionCanonicalForm];
 executionGeneratedSymbols[held_HoldComplete] := DeleteDuplicates@Cases[held,
   s_Symbol/;StringMatchQ[SymbolName[Unevaluated[s]],__~~"$"~~DigitCharacter..]:>HoldComplete[s],
   {0,Infinity},Heads->True];
@@ -37,28 +27,5 @@ executionCanonicalRename[held_HoldComplete,symbols_List] := Module[{index,positi
   index=AssociationThread[symbols,Table[Indexed["GeneratedSymbol",{i}],{i,Length[symbols]}]];
   positions=Position[held,s_Symbol/;KeyExistsQ[index,HoldComplete[s]],{0,Infinity},Heads->True];
   ReplacePart[held,Thread[positions->Lookup[index,Extract[held,positions,HoldComplete]]]]];
-executionCanonicalOrdered[held_HoldComplete,symbols_List] := HoldComplete@@{Quiet[ReleaseHold[executionCanonicalRename[held,symbols]]]};
-executionSymbolColors[held_HoldComplete,symbols_List,fixed_List] := Module[
-  {index=AssociationThread[symbols,Range[Length[symbols]]],positions,owners,parents,colors,rules,signature,next,count=0},
-  positions=Position[held,s_Symbol/;KeyExistsQ[index,HoldComplete[s]],{0,Infinity},Heads->True];
-  owners=Extract[held,positions,HoldComplete];
-  parents=Extract[held,Most/@positions,HoldComplete];
-  colors=Map[If[MemberQ[fixed,#],{"Fixed",Position[fixed,#][[1,1]]},{"Free"}]&,symbols];
-  While[True,
-    rules=Dispatch[MapThread[(#1/.HoldComplete[s_]:>HoldPattern[s])->Indexed["GeneratedSymbolColor",#2]&,{symbols,colors}]];
-    signature=GroupBy[Transpose[{Lookup[index,owners],MapThread[Function[{owner,parent},
-      Hash[Quiet[ReleaseHold[(parent/.(owner/.HoldComplete[s_]:>(HoldPattern[s]->"GeneratedSymbolMarker")))/.rules]]]],
-      {owners,parents}]}],First->Last,Sort];
-    next=Table[{colors[[i]],Lookup[signature,i,{}]},{i,Length[symbols]}];
-    next=Lookup[AssociationThread[#,Range[Length[#]]]&[Union[next]],next];
-    If[Length[Union[next]]===count,Break[]];
-    count=Length[Union[next]];colors=next];
-  colors];
-executionCanonicalSymbols[held_HoldComplete,fixed_List:{}] := Module[{symbols,present,free,colors},
-  symbols=executionGeneratedSymbols[held];present=Select[fixed,MemberQ[symbols,#]&];
-  free=DeleteCases[symbols,Alternatives@@fixed];
-  If[Length[free]<2,Return[Join[fixed,free]]];
-  colors=executionSymbolColors[held,Join[present,free],present];
-  Join[fixed,free[[Ordering[Drop[colors,Length[present]]]]]]];
 executionCanonicalForm[held_HoldComplete] := With[{form=held/.Association->Inactive[Association]},
-  executionCanonicalOrdered[form,executionCanonicalSymbols[form]]];
+  executionCanonicalRename[form,executionGeneratedSymbols[form]]];

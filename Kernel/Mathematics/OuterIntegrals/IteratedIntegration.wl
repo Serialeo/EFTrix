@@ -10,7 +10,7 @@
    truncation stated; without, a class in which they depend on every
    remaining variable stays an integral. Otherwise the other master
    functions are substituted,
-   each Piecewise as a sum over its first-matching pieces, and the
+   each Piecewise on disjoint chambers as a sum over its pieces, and the
    terms are classed again by their support. The support gives cylindrical
    cells (Support.wl); in each cell a variable is integrated innermost when
    every v-dependent kernel of the integrand, after linear splitting, is
@@ -20,18 +20,19 @@
    converges; the value is the meromorphic continuation from there. A cell in
    which no form accepts any remaining variable stays an integral over its
    remaining variables, its support a Boole factor; under declared ordered
-   limits the class is then a sum of Euler integrals instead. *)
-ClearAll[outerOneDimensional,outerDiracDelta,outerIntegrateCell,outerTermClasses,outerElementaryFunctions,
+   limits the class is then a sum of Euler integrals instead. A caller that
+   evaluates the cubes of the Euler integrals itself sets $outerEulerPending
+   and receives their plans (outerEulerPending) in place of their values. *)
+ClearAll[$outerEulerPending,outerEulerPending,outerOneDimensional,outerDiracDelta,outerIntegrateCell,outerTermClasses,outerElementaryFunctions,
   outerIntegrateSupport,outerIntegrateClass,outerIntegrateScalar,
   outerGammaOffset,outerGammaCanonical,outerScalarIntegrals,outerScalarClasses,outerSubstituteIntegrals,
   $outerOneDimensionalForms];
 $outerOneDimensionalForms={outerGeneratingIntegral,outerChamberMellin};
+$outerEulerPending=False;
 
 (* Only the parts that depend on v are distributed; a coefficient free of v
    keeps its form. *)
-outerOneDimensional[f_,v_Symbol,bounds_List,assumptions_] := Module[{terms,kernels,results,whole},
-  whole=outerChamberMellin[f,v,bounds,assumptions];
-  If[whole=!=None,Return[whole]];
+outerOneDimensional[f_,v_Symbol,bounds_List,assumptions_] := Module[{terms,kernels,results},
   terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[f,v]];
   kernels=GroupBy[Map[Function[term,With[{factors=If[Head[term]===Times,List@@term,{term}]},
       {Times@@Select[factors,!FreeQ[#,v]&],Times@@Select[factors,FreeQ[#,v]&]}]],terms],First->Last,Total];
@@ -60,7 +61,7 @@ outerDiracDelta[f_,v_Symbol,{l_,u_},assumptions_] := Module[{deltas,w,a,root,mag
 ];
 
 (* {value, conditions} of the integral of f over a cell, any variable order. *)
-outerIntegrateCell[{},condition_,f_,facts_] := {If[TrueQ[Simplify[condition,facts]],f,f Boole[condition]],{}};
+outerIntegrateCell[{},_,f_,_] := {f,{}};
 outerIntegrateCell[variables_List,condition_,f_,facts_] := Module[{cells,parts},
   Do[
     cells=outerSupportCells[condition,Append[DeleteCases[variables,v],v],facts];
@@ -93,14 +94,13 @@ outerTermClasses[inner_,variables_List] := Values@GroupBy[If[Head[inner]===Plus,
   Sort@DeleteDuplicates@Cases[#,DiracDelta[x_]/;!FreeQ[x,Alternatives@@variables],{0,Infinity}]&,Total];
 
 (* f with the master functions free of integrals and of other functions
-   substituted; Piecewise branches retain their first-match semantics. *)
+   substituted; a Piecewise on disjoint chambers is the sum over its pieces. *)
 outerElementaryFunctions[f_,functions_Association] := Module[{elementary},
   elementary=Select[Keys[functions],FreeQ[functions[#][[2]],ScalarIntegral|Inactive|Alternatives@@Keys[functions]]&];
   If[elementary==={},f,
     f/.r:(g_Symbol[___]/;MemberQ[elementary,g]):>With[{value=functions[g]@@r},
       If[Head[value]===Piecewise,
-        Total[MapIndexed[#1[[1]] Boole[#1[[2]] && !Or@@Take[value[[1,All,2]],First[#2]-1]]&,value[[1]]]]+
-          If[value[[2]]===0,0,value[[2]] Boole[!Or@@value[[1,All,2]]]],value]]]
+        Total[#[[1]] Boole[#[[2]]]&/@value[[1]]]+If[value[[2]]===0,0,value[[2]] Boole[!Or@@value[[1,All,2]]]],value]]]
 ];
 
 (* {value, conditions} of an integrand over its support; a support that is
@@ -123,15 +123,14 @@ outerIntegrateSupport[inner_,validity_,variables_List,domains_Association,proper
   {Total[results[[All,1]]],Join@@results[[All,2]]}
 ];
 
-outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,properties_,facts_,
+outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties_,facts_,
     functions_Association,identities_Association,limits_List] := Module[
-  {variables=variables0,domains=domains0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts},
+  {variables=variables0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts},
   While[True,
     delta=None;
     Do[delta=outerDiracDelta[inner,v,domains[v],facts];If[delta=!=None,Break[]],{v,variables}];
     If[delta===None,Break[]];
     inner=delta["Value"];validity=validity/.delta["Point"];
-    domains=KeyDrop[domains,delta["Point"][[1]]]/.delta["Point"];
     variables=DeleteCases[variables,delta["Point"][[1]]]];
   scaled=If[variables==={},None,outerScaleIntegral[inner,variables,domains,validity,facts,functions,identities]];
   If[scaled=!=None,inner=scaled["Integrand"];validity=scaled["Validity"];
@@ -140,24 +139,28 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
   If[variables==={},Return[{If[TrueQ[Simplify[validity,facts]],inner,ConditionalExpression[inner,validity]],conditions,{}}]];
   remaining=KeyDrop[functions,Select[Keys[functions],FreeQ[functions[#][[2]],ScalarIntegral|Inactive|Alternatives@@Keys[functions]]&]];
   references=DeleteDuplicates@Cases[inner,g_Symbol[___]/;KeyExistsQ[remaining,g],{0,Infinity}];
-   (* Euler integrals through the declared ordered limits on their validity
-     domain. An inequation in the integration variables excludes a set of
-     measure zero, and the variables are real on the domain; conditions on
-     the parameters alone are kept. *)
-  euler[g_] := Module[{v,result},
-    If[limits==={},Return[None]];
-    v=Simplify[validity/.{u_Unequal/;!FreeQ[u,Alternatives@@variables]->True,
-        Element[e_,Reals]/;!FreeQ[e,Alternatives@@variables]->True},
-      facts && And@@conditions && Element[variables,Reals] &&
-      And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables)];
-    If[!FreeQ[v,Alternatives@@variables],Return[None]];
-    result=outerEulerIntegral[g,variables,domains,facts && And@@conditions && v,functions,identities,limits];
-    If[result===None,None,ConditionalExpression[result,v]]];
+  (* Euler integrals through the declared ordered limits; the inequations
+     and real domains of the validity exclude sets of measure zero. With
+     $outerEulerPending a class whose result without them is known
+     (fallback) is not integrated here: its plan is sown (outerEulerPending)
+     with the class results on success and on failure, and a symbol stands
+     for its value. *)
+  euler[g_,fallback_] := Which[
+    limits==={} || !TrueQ[Simplify[validity/.{_Unequal->True,Element[_,Reals]->True},facts && And@@conditions &&
+      And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables)]],None,
+    TrueQ[$outerEulerPending] && fallback=!=None,
+      With[{plan=outerEulerPlan[g,variables,domains,facts && And@@conditions,functions,identities,limits]},
+        If[plan===None,None,With[{id=executionSymbol["euler"]},
+          Sow[<|"Id"->id,"Plan"->plan,"Success"->{conditions,{eulerTruncation}},"Fallback"->fallback|>,outerEulerPending];
+          {id,{},{}}]]],
+    True,With[{e=outerEulerIntegral[g,variables,domains,facts && And@@conditions,functions,identities,limits]},
+      If[e===None,None,{e,conditions,{eulerTruncation}}]]];
   If[references=!={},
-    value=euler[inner];
-    If[value=!=None,Return[{value,conditions,{eulerTruncation}}]];
-    If[AllTrue[variables,!FreeQ[references,#]&],
-      Return[{ScalarIntegral[variables,Lookup[domains,variables],ConditionalExpression[inner,validity],properties],conditions,{}}]]];
+    With[{fallback=If[AllTrue[variables,!FreeQ[references,#]&],
+        {ScalarIntegral[variables,Lookup[domains,variables],ConditionalExpression[inner,validity],properties],conditions,{}},None]},
+      value=euler[inner,fallback];
+      If[value=!=None,Return[value]];
+      If[fallback=!=None,Return[fallback]]]];
   original=inner;
   inner=Expand[outerElementaryFunctions[inner,functions],_Boole];
   parts=KeyValueMap[(Times@@#1) Total[#2/.Thread[#1->1]]&,
@@ -167,19 +170,16 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
   parts=outerIntegrateSupport[#,validity,variables,domains,properties,facts && And@@conditions]&/@parts;
   value=Total[parts[[All,1]]];
   (* a class with references has had its Euler integrals tried above *)
-  If[references==={} && !FreeQ[value,ScalarIntegral],With[{e=euler[original]},If[e=!=None,Return[{e,conditions,{eulerTruncation}}]]]];
+  If[references==={} && !FreeQ[value,ScalarIntegral],
+    With[{e=euler[original,{value,Join[conditions,Join@@parts[[All,2]]],{}}]},If[e=!=None,Return[e]]]];
   {value,Join[conditions,Join@@parts[[All,2]]],{}}
 ];
 
 outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,properties_],facts_,
-    functions_Association,identities_Association,limits_List] := Module[{domains,inner=body,validity=True,results,signs},
+    functions_Association,identities_Association,limits_List] := Module[{domains,inner=body,validity=True,results},
   If[!MatchQ[domains0,{{_,_}..}],Return[{integral,{},{}}]];
-  (* An interval reversed under the facts is integrated forward with a sign.
-     Endpoints that follow outer coordinates keep their declared order. *)
-  signs=Refine[Sign[#[[2]]-#[[1]]],facts]&/@domains0;
-  domains=AssociationThread[variables,MapThread[If[#2===-1,Reverse[#1],#1]&,{domains0,signs}]];
+  domains=AssociationThread[variables,domains0];
   If[Head[inner]===ConditionalExpression,validity=inner[[2]];inner=inner[[1]]];
-  inner=(-1)^Count[signs,-1] inner;
   results=outerIntegrateClass[#,variables,domains,validity,properties,facts,functions,identities,limits]&/@
     outerTermClasses[inner,variables];
   {Total[results[[All,1]]],Join@@results[[All,2]],DeleteDuplicates[Join@@results[[All,3]]]}
@@ -187,8 +187,9 @@ outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,
 
 (* Gamma functions whose arguments differ by integers are written through the
    member of their class with the smallest numeric offset; terms with the
-   same Gamma functions are combined over a common denominator. Only the
-   Gamma functions are distributed; a value without them is left as it is. *)
+   same Gamma functions are collected, their coefficients left as they are.
+   Only the Gamma functions are distributed; a value without them is left
+   as it is. *)
 outerGammaOffset[x_] := With[{terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[x]]},Total[Select[terms,NumericQ]]];
 outerGammaCanonical[expression_] /; FreeQ[expression,_Gamma] := expression;
 outerGammaCanonical[expression_] := Module[{arguments,classes,rules},
@@ -200,7 +201,7 @@ outerGammaCanonical[expression_] := Module[{arguments,classes,rules},
       IntegerQ[n] && n>0,Gamma[a]->Times@@Table[representative+j,{j,0,n-1}] Gamma[representative],
       IntegerQ[n],Gamma[a]->Gamma[representative]/Times@@Table[a+j,{j,0,-n-1}],
       True,Nothing]]],class]]],classes];
-  Collect[Expand[expression/.Gamma[a_]:>Gamma[Expand[a]]/.rules,_Gamma],_Gamma,Together]
+  Collect[Expand[expression/.Gamma[a_]:>Gamma[Expand[a]]/.rules,_Gamma],_Gamma]
 ];
 
 (* The outermost scalar integrals of an expression are independent, and so

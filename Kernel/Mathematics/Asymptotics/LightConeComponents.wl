@@ -35,10 +35,10 @@
    that is not homogeneous only removes candidate weights. *)
 
 ClearAll[lcSystem, lcLinear, lcElementaryDot, lcDot, lcConstantQ, lcConstant, lcValue,
-  lcRational, lcTermProducts, lcTerms, lcRecord, lcRecords, lcRefineRecord, lcSymbolQ, lcMomentaIn, lcSubstitute,
+  lcRational, lcTermProducts, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
   lcTransverseRules, lcEliminate, lcChangeBasis,
   lcScalingMaps, lcScalingRules, lcLowest, lcLeadingPolynomial, lcLeadingRational,
-  lcLeadingRecord, lcJointDeltaLeading, lcThetaSupportQ, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight,
+  lcLeadingRecord, lcThetaSupportQ, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight,
   lcHomogeneousScaling, lcSupportReduction, lcLoopSymbolQ, lcDependsQ, lcQuadraticForm,
   lcPerpDot, lcBDot, lcBSum, lcBScale, lcLeePomeransky, lcScalelessSubintegral, lcOrdinaryIR, lcRationalIR, lcSymbolIR, lcRecordIR, lcTermIR,
   lcLambda, lcA, lcC, lcG, lcE, lcGT, lcET, lcX, lcXT];
@@ -266,12 +266,7 @@ lcLeadingRational[{num_, den_}, rules_] := Module[{n, d},
 (* Algebraic region coefficients. Fourier kernels remain exact: a pointwise
    Taylor expansion of a phase does not establish an expansion of its integral.
    Delta support is carried into the subsequent complete-integrand calculation. *)
-(* Apply declared scalar facts before choosing a lowest scaling power. *)
-lcRefineRecord[record_Association,facts_] := Join[record,
-  If[KeyExistsQ[record,"Rational"],<|"Rational"->lcRational[Simplify[Divide@@record["Rational"],facts]]|>,<||>],
-  Association@Map[#->Simplify[record[#],facts]&,Intersection[Keys[record],{"Coefficients","Exponent","Power"}]]];
-
-lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_,facts_:True] := Module[
+lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Module[
   {lead, coefficients, e, kind = record["Kind"], fixed},
   Switch[kind,
     "Constant" | "Measure", {0, record},
@@ -291,71 +286,21 @@ lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_,facts_:T
       lead = lcLeadingRational[record["Rational"], rules];
       Which[
         lead === None, Failure["VanishingRegionDeltaArgument", <|"Factor" -> record["Source"]|>],
-        FreeQ[ObjectPart[lead, 2], _?lcSymbolQ],
-          If[TrueQ[Simplify[Divide@@lead[[2]]!=0,facts]],"Empty",
-            Failure["UndecidedRegionDelta",<|"Factor"->record["Source"],"Condition"->(Divide@@lead[[2]]!=0)|>]],
+        FreeQ[ObjectPart[lead, 2], _?lcSymbolQ], "Empty",
         True, {-ObjectPart[lead, 1], Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "VectorDelta",
       coefficients = Expand[record["Coefficients"] . ObjectPart[maps, 3]];
-      lead = If[#===0,None,lcLeadingRational[lcRational[#],{}]]&/@coefficients;
-      If[DeleteCases[lead,None]==={},Return[Failure["VanishingRegionDeltaArgument",<|"Factor"->record["Source"]|>]]];
-      e = Min[First/@DeleteCases[lead,None]];
-      {-transverseDimension e, Append[record, "Coefficients" ->
-        (If[#===None||First[#]=!=e,0,Divide@@Last[#]]&/@lead)]},
+      e = Min[lcLowest /@ DeleteCases[coefficients, 0]];
+      {-transverseDimension e, Append[record, "Coefficients" -> (Coefficient[#, lcLambda, e] & /@ coefficients)]},
     "Theta",
       lead = lcLeadingRational[record["Rational"], rules];
-      Which[lead === None,Failure["UndecidedRegionTheta", <|"Factor" -> record["Source"]|>],
-        TrueQ[Divide@@lead[[2]]>0],{0,<|"Kind"->"Constant","Source"->1|>},
-        TrueQ[Divide@@lead[[2]]<0],"Empty",
-        True,{0, Append[record, "Rational" -> ObjectPart[lead, 2]]}],
+      If[lead === None || FreeQ[ObjectPart[lead, 2], _?lcSymbolQ],
+        Failure["UndecidedRegionTheta", <|"Factor" -> record["Source"]|>],
+        {0, Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "Unknown",
       fixed = AllTrue[record["Momenta"], Function[j, AllTrue[maps, ObjectPart[#, j] === UnitVector[Length[#], j] &]]];
       If[fixed, {0, record}, Failure["UnexpandedRegionFactor", <|"Factor" -> record["Source"]|>]]
   ]
-];
-
-(* Constraint shears have unit determinant. Before taking leading powers,
-   eliminate exact pivot roots from the other deltas, choosing pivots of
-   lowest lambda order so independent constraints stay independent. Pivot
-   rows retain their coefficient and hence their delta Jacobian. *)
-lcJointDeltaLeading[records_List,rules_,maps_,transverseDimension_,facts_:True] := Module[
-  {indices,scaled,pending,candidates,pivot,i,j,c,row,root,others,scalar,variables,num,den,
-   coefficient,leading,identity=IdentityMatrix[Length[First[maps]]]},
-  indices=Select[Range[Length[records]],MemberQ[{"Delta","VectorDelta"},records[[#,"Kind"]]]&];
-  scaled=Association@Map[Function[k,k->If[records[[k,"Kind"]]==="VectorDelta",
-    Append[records[[k]],"Coefficients"->Together[records[[k,"Coefficients"]].maps[[3]]]],
-    First[lcSubstitute[{records[[k]]},rules]]]],indices];
-  scalar=Select[indices,scaled[#]["Kind"]==="Delta"&];
-  pending=Complement[indices,scalar];
-  While[pending=!={},
-    candidates=Flatten[Table[row=scaled[k]["Coefficients"];
-      Table[If[row[[col]]===0,Nothing,
-        {First[lcLeadingRational[lcRational[row[[col]]],{}]],k,col}],{col,Length[row]}],{k,pending}],1];
-    If[candidates==={},Break[]];
-    pivot=First[SortBy[candidates,First]];{i,j}=Rest[pivot];row=scaled[i]["Coefficients"];
-    pending=DeleteCases[pending,i];
-    root=Association@Table[If[col===j,Nothing,col->Together[-row[[col]]/row[[j]]]],{col,Length[row]}];
-    Do[c=scaled[k]["Coefficients"];
-      scaled[k]=Append[scaled[k],"Coefficients"->Together[c-c[[j]] row/row[[j]]]],{k,pending}];
-    Do[scaled[k]=First[lcSubstitute[{scaled[k]},lcTransverseRules[j,root]]],{k,scalar}]
-  ];
-  pending=scalar;
-  While[pending=!={},
-    candidates=Flatten[Table[{num,den}=scaled[k]["Rational"];
-      If[!FreeQ[den,_?lcSymbolQ],{},
-        variables=DeleteDuplicates@Cases[num,_?lcSymbolQ,{0,Infinity}];
-        Table[coefficient=Coefficient[num,v];
-          If[Exponent[num,v]=!=1 || coefficient===0 || !FreeQ[coefficient,_?lcSymbolQ] ||
-              First[lcLeadingRational[lcRational[coefficient/den],{}]]=!=
-                First[lcLeadingRational[scaled[k]["Rational"],{}]],Nothing,
-            {First[lcLeadingRational[lcRational[coefficient/den],{}]],k,v}],{v,variables}]],{k,pending}],1];
-    If[candidates==={},Break[]];
-    pivot=First[SortBy[candidates,First]];{i,j}=Rest[pivot];num=scaled[i]["Rational"][[1]];
-    root=Together[j-num/Coefficient[num,j]];pending=DeleteCases[pending,i];
-    Do[scaled[k]=First[lcSubstitute[{scaled[k]},{j->root}]],{k,pending}]
-  ];
-  Association@Map[Function[k,k->lcLeadingRecord[lcRefineRecord[scaled[k],facts],{},
-    {identity,identity,identity},transverseDimension,facts]],indices]
 ];
 
 (* Whether the leading positive-energy conditions theta(L_i) > 0 with
@@ -379,15 +324,14 @@ lcThetaSupportQ[forms_List] := Module[{linear, variables, coefficients, y},
    Power is the algebraic degree, including the measure Jacobian; it is not a
    selection rule or the asymptotic degree of the oscillatory integral.
    lead gives the leading term of one record under the scaling maps. *)
-lcRegionLeading[records_List,matrix_?MatrixQ,weights_List,transverseDimension_,lead_:lcLeadingRecord,facts_:True] := Module[
+lcRegionLeading[records_List,matrix_?MatrixQ,weights_List,transverseDimension_,lead_:lcLeadingRecord] := Module[
   {maps,rules,m=Length[matrix],cheap,costly,results,jacobian,leading},
   maps=lcScalingMaps[matrix,weights];
   rules=lcScalingRules[m,maps];
   jacobian=Total[ObjectPart[weights, All, 1]+ObjectPart[weights, All, 2]+transverseDimension ObjectPart[weights, All, 3]];
   cheap=Select[Range[Length[records]],!MemberQ[{"Value","Denominator"},ObjectPart[records, #, "Kind"]]&];
   costly=Complement[Range[Length[records]],cheap];
-  results=lcJointDeltaLeading[records,rules,maps,transverseDimension,facts];
-  Do[If[!KeyExistsQ[results,i],results[i]=lead[records[[i]],rules,maps,transverseDimension]],{i,cheap}];
+  results=Association[#->lead[ObjectPart[records, #],rules,maps,transverseDimension]&/@cheap];
   If[AnyTrue[results,FailureQ],Return[SelectFirst[Values[results],FailureQ]]];
   If[MemberQ[results,"Empty"|"Vanishing"],Return[<|"Outcome"->"EmptySupport"|>]];
   If[!lcThetaSupportQ[Cases[Values[results],{_,r_Association/;r["Kind"]==="Theta"}:>
@@ -616,9 +560,7 @@ lcLeePomeransky[records_List, reduce_, loops_List, normalization_] := Module[
   linear = Table[lcBSum[Table[lcBScale[ObjectPart[forms, i, 2, s], ObjectPart[xs, i]], {i, Length[xs]}]], {s, Length[loops]}];
   constant = Sum[ObjectPart[xs, i] ObjectPart[forms, i, 3], {i, Length[xs]}];
   uPolynomial = Expand[Det[quadratic]];
-  (* A singular quadratic form can still have its zero modes fixed by linear
-     denominators. The Gaussian polynomial criterion does not apply there. *)
-  If[uPolynomial === 0, Return[None]];
+  If[uPolynomial === 0, Return[<|"Momenta" -> loops, "Propagators" -> Length[xs], "Degree" -> None|>]];
   adj = Together[Det[quadratic] Inverse[quadratic]];
   fPolynomial = Expand[Sum[ObjectPart[adj, s, t] lcBDot[ObjectPart[linear, s], ObjectPart[linear, t], normalization], {s, Length[loops]}, {t, Length[loops]}] - uPolynomial constant];
   gPolynomial = Expand[uPolynomial + fPolynomial];
@@ -680,11 +622,10 @@ lcRecordIR[sys_Association, original_Association, record_Association] := Module[
     "Theta", Inactive[HeavisideTheta][lcRationalIR[sys, record["Rational"]]],
     "VectorDelta",
       coefficients = record["Coefficients"];
-      If[! MatchQ[record["Source"], (KeyValuePattern[{"Mode" -> _, "Projection" -> _?(RecordQ["CutStateTransverseProjection"]), "Target" -> _, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
+      If[! AllTrue[DeleteCases[coefficients, 0], # === 1 &] ||
+          ! MatchQ[record["Source"], (KeyValuePattern[{"Mode" -> _, "Projection" -> _?(RecordQ["CutStateTransverseProjection"]), "Target" -> _, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
         Failure["UnrepresentableRegionTransverseDelta", <|"Coefficients" -> coefficients|>],
-        ReplaceObjectPart[record["Source"], 4 -> MapThread[
-          If[#1===0,Nothing,If[#1===1,#2,Inactive[Apply][Times,{#1,#2}]]] &,
-          {coefficients,sys["Momenta"]}]]]
+        ReplaceObjectPart[record["Source"], 4 -> Pick[sys["Momenta"], coefficients, 1]]]
   ]
 ];
 
