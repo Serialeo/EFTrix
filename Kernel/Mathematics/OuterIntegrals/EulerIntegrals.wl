@@ -896,9 +896,11 @@ eulerMellinIntegrate[terms_List,x_List,steps_List,val0_] := Catch[Module[{beta,s
 ],eulerIntegrate|eulerMellinIntegrate];
 
 (* The integral of a sum of pieces is the sum of the integrals of its
-   cubes; eulerCubeIntegrate integrates one cube on its own. *)
+   cubes; eulerCubeIntegrate integrates one cube on its own, its multiple
+   polylogarithms at 1 written as standard constants where they reduce. *)
 ClearAll[eulerCubeIntegrate];
-eulerCubeIntegrate[piece_Association,steps_List] := Block[{$mplIntegrals=<||>},eulerIntegrate[{piece},steps]];
+eulerCubeIntegrate[piece_Association,steps_List] := Block[{$mplIntegrals=<||>},
+  With[{value=eulerIntegrate[{piece},steps]},If[value===None,None,mplStandard[value]]]];
 
 (* An ordered-limit tree with no nonzero leaf. *)
 eulerZeroTreeQ[tree_] := Which[
@@ -981,7 +983,7 @@ eulerGlueLeaves[p_Association,x_List,val0_] := Module[{glue=p["Glue"],b,a,pieces
 (* The statement of the expansion that gives the value. *)
 eulerTruncation=<|"Definition"->"EulerIntegrals","Remainder"->
   "Separable Euler integrals are continued exactly as Gamma ratios. For cubes whose units have same-sign Bernstein coefficients and whose ordered Mellin nodes are linearly reducible, the original cube is integrated as an iterated endpoint finite part in one fixed order. Resonant radial Taylor coefficients on all boundary rays contribute exact factors w_p/(alpha+k), with the entire positive angular domain and recursive continuation of the prefix before the last supported coordinate; these terms supply endpoint, overlap and higher poles. The remaining cubes are resolved into sectors with singularities on coordinate faces, where resonant endpoint Taylor terms are subtracted and integrated exactly. Finite-part nodes do not use Gamma continuation. Leaf integrands, with their exact prefactors, are expanded jointly in the coordinates of the Laurent steps and the deviations of the other parameters from their points through the declared Laurent orders under the integral; terms of higher joint order, and parts whose ordered limits vanish, are omitted.",
-  "Constants"->"Multiple polylogarithms mplG[w, 1] with a letter a in (0, 1) are taken at a - I 0."|>;
+  "Constants"->"Multiple polylogarithms G(a_1..a_n; 1) = Integrate[G(a_2..a_n; t)/(t - a_1), {t, 0, 1}], G(; t) = 1, with a letter a in (0, 1) taken at a - I 0, are written through standard constants and HarmonicPolyLog[w, 1] where their letters lie in {0, ±1}, {0, 1, 2} or {0, 1/2, 1}; any other one remains mplG[{a_1..a_n}, 1]."|>;
 
 (* The integral of a sum of pieces through the declared ordered limits.
    Try exact Gamma integration and the ordered Mellin form on each cube.

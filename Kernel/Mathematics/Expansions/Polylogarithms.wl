@@ -16,13 +16,15 @@
      zeta(s1,..,sk) = Sum[1/(n1^s1 .. nk^sk), n1 > .. > nk > 0],
    G(0^(s1-1) 1 .. 0^(sk-1) 1; 1) = (-1)^k zeta(s1,..,sk),
    reduced to products of single zeta values by the finite double shuffle
-   and Hoffman relations, which give them all up to weight 7. Components
+   and Hoffman relations, which give them all up to weight 7; values with
+   letters in {0, ±1}, {0, 1, 2} or {0, 1/2, 1} are written as standard
+   constants through harmonic polylogarithms at 1 (mplStandard). Components
    carrying mplGlue[..] are pieces glued along their first variable z,
    integrated piecewise at their breakpoints (mplGlueStep). *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
   mplPolynomialJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
   mplLinearApart,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplGlueStep,mplWordAt,mplGlue,mplQuadraticCovers,mplIntegrate01,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplConjugate,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
-  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplConjugateCoefficients,$mplIntegrals,$mplCoordinatePowers,$mplFinalIntegration,
+  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplStandard,mplStandardValue,mplConjugateCoefficients,$mplIntegrals,$mplCoordinatePowers,$mplFinalIntegration,
   mplFibrationCached,$mplFibrationCache];
 $mplIntegrals=None;
 $mplCoordinatePowers=<||>;
@@ -519,6 +521,34 @@ mplMZVTable[n_Integer] := mplMZVTable[n] = Module[{admissible,unknowns,relations
 ];
 mplMZVReduce[{m_Integer}] := Zeta[m];
 mplMZVReduce[s_List] := Lookup[mplMZVTable[Total[s]],Key[s]];
+
+(* Values at 1 with letters in {0, ±1}, {0, 1, 2} or {0, 1/2, 1} as standard
+   constants. Leading ones and trailing zeros are moved out by the shuffles
+   with {1} and {0}, G(1; 1) = G(0; 1) = 0, so every word is finite at both
+   ends. Letters in {0, ±1}: G(w; 1) = (-1)^(number of letters 1) H(w; 1),
+   the harmonic polylogarithm at 1 (HarmonicPolyLog). Letters in {0, 1, 2}
+   reflect into them, G(a_1..a_n; 1) = (-1)^n G(1 - a_n..1 - a_1; 1).
+   Letters in {0, 1/2, 1} become b = 2 a - 1 in {-1, 0, 1} on a path from -1
+   to 1 passing above 0 (a - I 0). Split at 0, its half circle gives
+   (-I Pi)^k/k! for k letters 0, the piece from 0 to 1 the regularized
+   G(b_1..b_i; 1), and the piece from -1 to 0, reversed under s -> -s,
+   (-1)^(n-j) G(-b_n..-b_(j+1); 1). A value of another alphabet stays. *)
+mplStandard[e_] := e/.mplG[w_List,1]:>mplStandardValue[w];
+mplStandardValue[w_List] := mplStandardValue[w] = Module[{n=Length[w],m,b},
+  Which[
+    w==={},1,
+    !(SubsetQ[{-1,0,1},w] || SubsetQ[{0,1,2},w] || SubsetQ[{0,1/2,1},w]),mplG[w,1],
+    DeleteDuplicates[w]==={0},0,
+    First[w]===1,m=LengthWhile[w,#===1&];
+      -Total[mplStandardValue/@DeleteCases[mplShuffle[{1},Rest[w]],w]]/m,
+    Last[w]===0,m=LengthWhile[Reverse[w],#===0&];
+      -Total[mplStandardValue/@DeleteCases[mplShuffle[Most[w],{0}],w]]/m,
+    SubsetQ[{-1,0,1},w],(-1)^Count[w,1] HarmonicPolyLog[w,1],
+    SubsetQ[{0,1,2},w],(-1)^n mplStandardValue[Reverse[1-w]],
+    True,b=2 w-1;
+      Sum[If[AllTrue[b[[i+1;;j]],#===0&],
+        mplStandardValue[Take[b,i]] (-I Pi)^(j-i)/(j-i)! (-1)^(n-j) mplStandardValue[Reverse[-Drop[b,j]]],0],
+        {j,0,n},{i,0,j}]]];
 
 (* The dlog of a rational function of y as {multiplicity, root} pairs of its
    linear factors; None when a factor is not linear in y. *)
