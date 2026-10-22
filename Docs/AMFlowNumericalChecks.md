@@ -1,7 +1,5 @@
 # AMFlow 独立数值路径
 
-> 现状（2026-10-22）：此后端随代码回到 10-18（7d1f7a8）而不在当前代码中，实现见提交 d5fa5bc；本文记录其设计与当时的核对结果。
-
 `EvaluateAMFlowIntegral[problem, integral, point, backend]` 从一个 `IBPProblem`
 和一个族积分直接计算固定维数、固定运动学点的数值。AMFlow 自行约化、构造辅助质量
 微分方程并确定边界；入口不接收 EFTrix 的 04 约化表、05 微分方程、边界常数或解析值。
@@ -176,3 +174,27 @@ numeric = EFTrix`EvaluateAMFlowIntegral[
 （`n²=1`、未来指向），确认 measurement δ 不会被误作第二条物理壳层而算成零。
 负能量空支撑严格得零，塌缩阈值和高阶 cut 正确返回 `None`。官方 CodeInspector 无报告项。
 检查在内存和一次性诊断目录中进行，不建立永久测试套件。
+
+### 2026-10-22：恢复到当前代码并全量核对 Order2 主积分
+
+后端取自 d5fa5bc，随 `Kernel/Mathematics/ImplementationFiles.wl` 加载，`EvaluateAMFlowIntegral`
+为公开名。当前 `ibpQuadraticPropagatorData` 多一个参数表参数，虚圈转换按新接口传入族的
+`Parameters`；否则二次传播子数据不求值，所有虚圈与固定测量后的虚圈都会返回 `None`。
+
+核对对象是 05 的实际求值输入：从 04 的 `MasterIntegralCombination` 经
+`ibpSourceMasterEvaluationPrepare`、`ibpSourceMasterCollectionPrepare` 得到 74 个族任务
+（单位尺度的 IBP 问题、待求主积分与运动学条件），每个任务用 05 的
+`ibpMasterEvaluationItemInputs` 求出解析值，再把同一问题、同一主积分交给 AMFlow
+（工作精度 30，展开阶 50/20）。点取在声明的定义域内、使该主积分取非零分支的有理点
+（随机取样，不行则由分支条件 `FindInstance`）。解析值中的路径积分逐层数值积分，Mellin
+边界常数的极限在收敛区内直接取值，因此维数取在各表示的收敛区中：一般 `D=46/5`；
+RV 顶扇区的 Mellin 积分要求 `D<6` 或 `D<4`，相应取 `D=26/5`（3 个）与 `D=18/5`（4 个）。
+
+| 结果 | 主积分数 |
+|---|---:|
+| 05 的 116 个主积分中与 AMFlow 一致（最大相对差 4×10⁻¹⁴，多数 10⁻¹⁵–10⁻¹⁶） | 116 |
+| 其中闭式 / 含路径积分与 Mellin 边界常数 | 70 / 46 |
+| AMFlow 转换：椭球角积分 / 固定测量后的虚圈 / 抛物支撑 / δ 完全消元 / 无 cut 虚圈 | 75 / 33 / 4 / 2 / 2 |
+
+纯虚圈族 42、44 的分支条件含该族参数之外的符号（`Element[projection, Reals]`），AMFlow 的
+定义域检查无法判真；核对时只保留只含族参数的条件，生产数据未改。
