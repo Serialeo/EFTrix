@@ -58,11 +58,10 @@ bareNumericalReset[directory_String] := Module[{paths,removed,items,log,failures
   <|"Items"->items,"Log"->log,"Failures"->failures|>
 ];
 
-bareNumericalPublish[data_Association,directory_String,paths_Association] := Module[{written,links,summary,upstream},
+bareNumericalPublish[data_Association,directory_String,paths_Association] := Module[{written,links,upstream},
   written=bareStageItemWrite[FileNameJoin[{directory,"07-numerical.wxf"}],data];
   If[FailureQ[written],Return[written]];
-  summary=bareNumericalSummary[data];
-  If[summary["Complete"],written=bareStageRemoveDirectory[paths["Items"]];If[FailureQ[written],Return[written]]];
+  If[data["Summary"]["Complete"],written=bareStageRemoveDirectory[paths["Items"]];If[FailureQ[written],Return[written]]];
   upstream[name_] := If[FileExistsQ[FileNameJoin[{directory,name}]],name,None];
   written=WriteBareNumericalCheckReport[FileNameJoin[{directory,"07-numerical.html"}],data,
     "AssemblyReport"->upstream["02-assembly.html"],"InputReport"->upstream["06-outer.html"],"OverviewReport"->"index.html"];

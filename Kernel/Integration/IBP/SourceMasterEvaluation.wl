@@ -18,7 +18,7 @@ ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_]
     SortBy[known,ibpMasterEvaluationIntegral],requirements,execution];
 
 ibpSourceMasterEvaluationPrepare[input_?(RecordQ["MasterIntegralCombination"]),context_Association] := Module[
-  {data=input[[2]],execution=KeyTake[context,{"IBPBackend"}],net,requirements,known},
+  {data=input[[2]],execution=KeyTake[context,{"IBPBackend"}],requirements,known},
   If[!KeyExistsQ[execution,"IBPBackend"],Return[None]];
   If[data["MasterResults"]=!={} && AllTrue[data["MasterResults"],ListQ[#] || integralUnresolvedWorkQ[
       ibpSourceMasterExhaustedKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
@@ -27,19 +27,14 @@ ibpSourceMasterEvaluationPrepare[input_?(RecordQ["MasterIntegralCombination"]),c
   (* The current source producer already contracted these coefficients.
      Admission only consumes them; a later basis change is contracted at
      its own producing boundary, not again on every continuation. *)
-  net={data["Projection"],data["Reductions"]};
-  known=Table[With[{old=First@FirstPosition[First/@data["Projection"][[2,"Problems"]],p[[1]]]},
-    If[data["MasterResults"]==={}, {},
-      If[ListQ[data["MasterResults"][[old]]],data["MasterResults"][[old]],data["MasterResults"][[old,2,"Evaluations"]]]]],
-    {p,net[[1,2,"Problems"]]}];
-  requirements=Table[With[{old=First@FirstPosition[First/@data["Projection"][[2,"Problems"]],p[[1]]]},
-    <|"KinematicConditions"->
+  known=If[data["MasterResults"]==={},ConstantArray[{},Length[data["Reductions"]]],
+    If[ListQ[#],#,#[[2,"Evaluations"]]]&/@data["MasterResults"]];
+  requirements=Table[<|"KinematicConditions"->
       If[data["MasterResults"]==={},data["KinematicConditions"][[i]],
-        If[ListQ[data["MasterResults"][[old]]],DeleteDuplicates@Flatten[#[[2,"KinematicConditions"]]&/@known[[i]],1],
-          data["MasterResults"][[old,2,"KinematicConditions"]]]]|>],
-    {i,Length[net[[2]]]},{p,{net[[1,2,"Problems",i]]}}];
-  Join[<|"Projection"->net[[1]],"Reductions"->net[[2]],"Known"->known,
-    "Requirements"->Flatten[requirements,1],"Execution"->execution|>,KeyTake[data,{"SourceIntegrationData"}]]
+        If[ListQ[data["MasterResults"][[i]]],DeleteDuplicates@Flatten[#[[2,"KinematicConditions"]]&/@known[[i]],1],
+          data["MasterResults"][[i,2,"KinematicConditions"]]]]|>,{i,Length[known]}];
+  Join[<|"Projection"->data["Projection"],"Reductions"->data["Reductions"],"Known"->known,
+    "Requirements"->requirements,"Execution"->execution|>,KeyTake[data,{"SourceIntegrationData"}]]
 ];
 
 ibpSourceMasterCollectionPrepare[prepared_List] := Module[

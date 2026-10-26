@@ -303,8 +303,7 @@ eulerChain[x_List,terms_List,children_List] := Module[{plain,moved,b,a,pieces},
    the images of the faces u_b, u_a = 0, 1 of its cube; the pieces ordered
    so that consecutive intervals meet and cover (0, 1) for every a in
    (0, 1), decided exactly. None otherwise. *)
-eulerChainIntervals[children_List,x_List,b_,a_] := Module[{zz,aa,ub,ua,ends,lessQ,chain,rest,next},
-  {zz,aa}=Table[Unique["chain"],{2}];
+eulerChainIntervals[children_List,x_List,b_,a_] := Module[{aa=Unique["chain"],ends,lessQ,chain,rest,next},
   (* ForAll holds its variable: inject the symbol itself *)
   lessQ[p_,q_] := With[{v=aa},TrueQ[Resolve[ForAll[v,0<v<1,Together[p]<=Together[q]],Reals]]];
   ends[c_] := Module[{zmap=c["Map"][[b]],amap=If[a===None,aa,c["Map"][[a]]],cands},

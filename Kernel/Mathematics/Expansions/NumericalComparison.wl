@@ -23,16 +23,13 @@ numericalExpansionCoefficients[tree_,numeric_] := Module[{coefficients=<||>,walk
 numericalExpansionComparison[reference_Association,numeric_Association,tolerance_Association,accuracy_Association] :=
  Module[{rows,keys=Union[Keys[reference],Keys[numeric]]},
   rows=Map[Function[key,Module[{a=Lookup[reference,Key[key],0],n=Lookup[numeric,Key[key],<|"Value"->0,"Error"->0|>],
-      difference,allowed,rounding},
+      difference,allowed},
     difference=Abs[n["Value"]-a];
     allowed=Max[tolerance["ErrorMultiplier"] n["Error"],tolerance["RelativeTolerance"] Abs[a],tolerance["AbsoluteTolerance"]];
-    rounding=10^-14 Max[1,Abs[a]];
     <|"Coefficient"->key,"Reference"->a,"Value"->n["Value"],"Error"->n["Error"],
       "AbsoluteDifference"->difference,"RelativeDifference"->If[TrueQ[a==0],Missing["ZeroReference"],difference/Abs[a]],
       "Tolerance"->allowed,"Passed"->TrueQ[difference<=allowed],
-      "RequestedAccuracyMet"->TrueQ[n["Error"]<=Max[accuracy["RelativeError"] Abs[n["Value"]],accuracy["AbsoluteError"]]],
-      "WithinFiveEstimatedErrors"->TrueQ[difference<=5 n["Error"]],
-      "WithinFiveErrorsWithRoundingAllowance"->TrueQ[difference<=5 n["Error"]+rounding]|>]],keys];
+      "RequestedAccuracyMet"->TrueQ[n["Error"]<=Max[accuracy["RelativeError"] Abs[n["Value"]],accuracy["AbsoluteError"]]]|>]],keys];
   <|"Coefficients"->rows,"Passed"->AllTrue[rows,TrueQ[#["Passed"]]&],
     "Counts"-><|"Compared"->Length[rows],"Passed"->Count[Lookup[rows,"Passed"],True],
       "RequestedAccuracyMet"->Count[Lookup[rows,"RequestedAccuracyMet"],True]|>,

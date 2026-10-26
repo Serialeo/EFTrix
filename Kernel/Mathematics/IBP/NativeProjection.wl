@@ -532,9 +532,6 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
     ],
     subfamilies
   ];
-  If[AnyTrue[problems, FailureQ],
-    Return[SelectFirst[problems, FailureQ], Module]
-  ];
   blockFactorization = ibpProjectionFactorIndependentLoopBlocks[
     problems, components
   ];
