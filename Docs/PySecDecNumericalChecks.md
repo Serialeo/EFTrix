@@ -70,9 +70,7 @@ check = CheckBareNumericalResult[pending, "StageDirectory" -> directory];
 这是 OPMC 的 RR、软夸克对和 RV 完整积分数值比较后端。2026-10-25 已从
 重新生成的 02，通过当前公开入口完成全部 57 个源的生成、编译、积分与比较。
 它只接收 02 的原始数学积分、声明的有序极限与数值点，不读取 03–06 的
-积分族、约化表、主积分、边界常数或解析值。AMFlow 是另一条独立入口，
-用于固定维数、固定运动学点的族积分；其主积分验证见
-[AMFlowNumericalChecks.md](AMFlowNumericalChecks.md)。
+积分族、约化表、主积分、边界常数或解析值。
 
 ## 实现与调用链
 

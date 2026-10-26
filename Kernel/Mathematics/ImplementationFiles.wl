@@ -50,7 +50,6 @@
   {"Execution", "ExternalProcesses.wl"},
   {"Backends", "IBP", "Input.wl"},
   {"Backends", "IBP", "Kira.wl"},
-  {"Backends", "AMFlow.wl"},
   {"Backends", "PySecDec.wl"},
   {"Backends", "Fermat.wl"},
 

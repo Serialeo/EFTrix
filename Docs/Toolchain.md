@@ -10,24 +10,21 @@
 | FORM / TFORM | 5.0.2 | `Toolchain/form-5.0.2-x86_64-linux/{form,tform}` |
 | Kira / FireFly | Kira 3.1，静态构建，含 FireFly/FLINT | `Toolchain/kira-3.1/bin/kira` |
 | Fermat | 7.9b | `Toolchain/fermat-7.9b/Ferl7/fer64` |
-| AMFlow | 2.0，提交 `2b751f08f48efcf9257b966af3e42bf8f9b35b7a` | `Toolchain/amflow-2.0/AMFlow.m` |
 | pySecDec | 1.6.6，独立 Python 环境 | `Toolchain/pysecdec-1.6.6/bin/python` |
 | Wolfram LSP | wolfram-mcp 0.2.0 | `~/.local/opt/WolframMCP/` |
 | Mathematica MCP | mathematica-mcp-full 1.1.2 | `~/.local/opt/mathematica-mcp/` |
 
-QGRAF 与 Kira 的来源、安装及构建说明见各自目录的 `INSTALLATION.md`。保留源码、QGRAF 的本地编译器与编译产物。FORM 来自 [官方 release](https://github.com/form-dev/form/releases/tag/v5.0.2)，Fermat 来自 [作者网站](https://home.bway.net/lewis/fermat.html)，AMFlow 来自 [官方仓库](https://gitlab.com/multiloop-pku/amflow)。
+QGRAF 与 Kira 的来源、安装及构建说明见各自目录的 `INSTALLATION.md`。保留源码、QGRAF 的本地编译器与编译产物。FORM 来自 [官方 release](https://github.com/form-dev/form/releases/tag/v5.0.2)，Fermat 来自 [作者网站](https://home.bway.net/lewis/fermat.html)。
 
 各工具遵守自身许可证，不随 EFTrix 再分发。QGRAF 仅限获许可的学术研究与教学用途；Fermat 商业用途须取得作者授权。
 
 ## 计算入口
 
-`Config/local.env` 声明 `EFTRIX_WOLFRAM_KERNEL`、`EFTRIX_QGRAF`、`EFTRIX_FORM`、`EFTRIX_TFORM`、`EFTRIX_KIRA`、`EFTRIX_FERMAT`、`EFTRIX_AMFLOW_PACKAGE` 与 `EFTRIX_PYSECDEC_PYTHON`。`Runtime/eftrix-exec` 和 `Runtime/eftrix-kernel` 自动加载这些设置；调用方已有的环境变量优先。
+`Config/local.env` 声明 `EFTRIX_WOLFRAM_KERNEL`、`EFTRIX_QGRAF`、`EFTRIX_FORM`、`EFTRIX_TFORM`、`EFTRIX_KIRA`、`EFTRIX_FERMAT` 与 `EFTRIX_PYSECDEC_PYTHON`。`Runtime/eftrix-exec` 和 `Runtime/eftrix-kernel` 自动加载这些设置；调用方已有的环境变量优先。
 
-AMFlow 的 `ibp_interface/Kira/install.m` 指向本项目的 Kira 与 Fermat，使用 Mathematica 微分方程求解器。AMFlow API 见 [AMFlowNumericalChecks.md](AMFlowNumericalChecks.md)。
+pySecDec 从 02 的原始数学积分计算有序展开的数值系数；07 阶段显式调用它并与 06 对照，支持逐项保存与续跑。API、运行命令与已完成验证的范围见 [PySecDecNumericalChecks.md](PySecDecNumericalChecks.md)。该数值后端由调用方显式使用，不参与解析生产路线的算法选择。
 
-pySecDec 从 02 的原始数学积分计算有序展开的数值系数；07 阶段显式调用它并与 06 对照，支持逐项保存与续跑。API、运行命令与已完成验证的范围见 [PySecDecNumericalChecks.md](PySecDecNumericalChecks.md)。这两个数值后端都由调用方显式使用，不参与解析生产路线的算法选择。
-
-计算路径与项目级 MCP 配置含本机绝对路径。移动项目时，需同步修改 `Config/local.env`、AMFlow 的 `install.m`，以及 `.mcp.json` 中的项目根参数和 `EFTRIX_SOURCE_ROOT`。两个用户级 MCP 服务无需随项目移动；移动服务本身时需重建虚拟环境并更新调用路径。
+计算路径与项目级 MCP 配置含本机绝对路径。移动项目时，需同步修改 `Config/local.env`，以及 `.mcp.json` 中的项目根参数和 `EFTRIX_SOURCE_ROOT`。两个用户级 MCP 服务无需随项目移动；移动服务本身时需重建虚拟环境并更新调用路径。
 
 ## MCP 与实时 Notebook
 

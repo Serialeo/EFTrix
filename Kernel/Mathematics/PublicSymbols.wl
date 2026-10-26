@@ -7,7 +7,6 @@
   "BoundaryValuePower",
   "BuildIBPFamilyInventory",
   "RunKiraReduction",
-  "EvaluateAMFlowIntegral",
   "EvaluatePySecDecIntegral",
   "DefineIntegralReduction",
   "IntegralReductionValue",
