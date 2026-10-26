@@ -130,6 +130,9 @@ calculationReportData[result_?(RecordQ["OuterStage"])] :=
 calculationReportData[result_?(RecordQ["ExpansionStage"])] :=
   <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"],
     "Expansion"->result|>;
+calculationReportData[result_?(RecordQ["NumericalCheckStage"])] :=
+  <|"LoopOrder"->result["Request"]["LoopOrder"],"Presentation"->result["Presentation"],
+    "NumericalCheck"->bareNumericalSummary[result]|>;
 calculationReportData[_] := Failure["CalculationStageResultRequired",<||>];
 
 calculationReportLinks[links_List] := If[
@@ -145,6 +148,12 @@ calculationReportHTML[result_,links_List] := Catch[Block[
   data=calculationReportData[result];If[FailureQ[data],Return[data,Module]];
   navigation=calculationReportLinks[links];If[FailureQ[navigation],Return[navigation,Module]];
   presentation=data["Presentation"];source=presentation["Source"];model=presentation["Model"];
+  If[KeyExistsQ[data,"NumericalCheck"],With[{summary=data["NumericalCheck"]},
+    formula="<section id='result'><h2>Numerical verification</h2><p>"<>
+      ToString[summary["Sources"]]<>" sources; "<>ToString[summary["CompletedGroups"]]<>" of "<>
+      ToString[summary["Groups"]]<>" groups completed. "<>ToString[summary["Passed"]]<>" of "<>
+      ToString[summary["Compared"]]<>" coefficient comparisons passed; "<>ToString[summary["RequestedAccuracyMet"]]<>
+      " meet the integration error target. Agreement and numerical accuracy are reported separately.</p></section>"]];
   If[KeyExistsQ[data,"Outer"],
     kinds=ObjectPart[#, 2, "Kind"]&/@data["Outer"]["Outcomes"];
     formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>

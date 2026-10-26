@@ -8,6 +8,7 @@
   "BuildIBPFamilyInventory",
   "RunKiraReduction",
   "EvaluateAMFlowIntegral",
+  "EvaluatePySecDecIntegral",
   "DefineIntegralReduction",
   "IntegralReductionValue",
   "IntegralReductionRemainder",

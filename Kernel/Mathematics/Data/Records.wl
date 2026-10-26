@@ -191,12 +191,18 @@ $recordFields=<|
      for the scalar integral of each term class of their outermost
      integrals; the exact value is the sum of the Outcomes, Functions the
      master functions they still refer to. OrderedExpansion is the tree of
-     Request.OrderedLimits, a Failure, or None while integrals remain. *)
+     Request.OrderedLimits, a Failure, or None while integrals remain.
+   NumericalCheckStage: explicit stage 07. NumericalCheck declares its point,
+     backend and comparison tolerances; Groups retain original source tasks
+     and analytic expressions. Items hold completed numerical, reference and
+     comparison operations. Failed operations keep their inputs in Groups;
+     Failures records their causes, and Summary reports completion/agreement. *)
 $recordForms=Association@KeyValueMap[Sort[#2]->#1&,$recordFields];
 (* A stage result is the record of its calculation stage, recognized by the
    fields that only this stage holds. *)
-$stageForms={"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage","ExpansionStage"};
+$stageForms={"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage","ExpansionStage","NumericalCheckStage"};
 stageForm[a_Association] := Which[
+  KeyExistsQ[a,"NumericalCheck"],"NumericalCheckStage",
   KeyExistsQ[a,"ForwardGraphs"] && KeyExistsQ[a,"CutGraphs"] && KeyExistsQ[a,"CalculationSpecification"],"GraphStage",
   KeyExistsQ[a,"IntegralTasks"],"AssemblyStage",
   !KeyExistsQ[a,"Outcomes"],Association,

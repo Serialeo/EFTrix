@@ -55,13 +55,14 @@ bareStageAssemblyRecorder[directory_String,failures_String] := <|
    a round are superseded by the stage file written from that round. Rank by
    stage, completion position and round; 05-masters follows all master rounds. *)
 bareStageRank[name_String] := Replace[name,{
-  "01-graphs"->{1,0,0},"02-assembly"->{2,0,0},"03-families"->{3,0,0},"05-masters"->{5,1,0},"06-outer"->{6,0,0},
+  "01-graphs"->{1,0,0},"02-assembly"->{2,0,0},"03-families"->{3,0,0},"05-masters"->{5,1,0},"06-outer"->{6,0,0},"07-numerical"->{7,0,0},
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..]:>{4,0,FromDigits[StringDelete[s,"04-reduction-"]]},
   _->None}];
 bareStageItemsRank[name_String] := Replace[name,{
   "02-assembly-items"->{2,0,0},
   "03-families-items"->{3,0,0},
   "06-outer-items"->{6,-1,0},
+  "07-numerical-items"->{7,1,0},
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..~~"-items"]:>{4,0,FromDigits[StringDelete[s,{"04-reduction-","-items"}]]},
   s_/;StringMatchQ[s,"05-masters-"~~DigitCharacter..~~"-items"]:>{5,0,FromDigits[StringDelete[s,{"05-masters-","-items"}]]},
   _->None}];
@@ -70,7 +71,7 @@ bareStageRead[path_String] := Switch[FirstArgument[bareStageRank[FileBaseName[pa
   1,ReadGraphGenerationResult[path],2,ReadBareIntegralAssemblyResult[path],
   3,ReadBareIntegralFamilyInventoryResult[path],
   4,ReadBareIntegralReductionResult[path],5,ReadBareOuterIntegralResult[path],
-  6,ReadBareOrderedExpansionResult[path]];
+  6,ReadBareOrderedExpansionResult[path],7,ReadBareNumericalCheckResult[path]];
 
 
 bareStageReadItems[directory_String] := Module[{items,results,cuts},
@@ -159,6 +160,8 @@ bareStageFold[data_?(RecordQ["FamilyStage"]),read_Association] := Module[
 (* An unfinished stage 06 offers the results of its scalar integral items by
    identity; its groups are assembled again. *)
 bareStageFold[data_?(RecordQ["OuterStage"]),read_Association] := bareStageOfferResults[data,read];
+bareStageFold[data_?(RecordQ["NumericalCheckStage"]),read_Association] :=
+  Append[data,"Items"->Join[data["Items"],read["ItemResults"]]];
 bareStageFold[result_,_Association] := result;
 
 ReadBareCalculationStages[directory_String] := Module[{stages,latest,result,rank,rounds,read},

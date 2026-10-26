@@ -6,6 +6,7 @@
      Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --graphs [order] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --assembly graphs.wxf [workers] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume stageDirectory [workers] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --numerical stageDirectory [workers]
 
    Get loads the declarations without starting a calculation. Stages are
    written to Stages/Order<order>/ unless supplied. Each invocation replaces
@@ -13,7 +14,9 @@
    continues from the latest stage of a stage directory and the completed
    items of its unfinished round. The calculation ends with 06-outer.wxf:
    the outer integrals of 05-masters integrated exactly and the value
-   expanded in the declared ordered limits. *)
+   expanded in the declared ordered limits. --numerical explicitly computes
+   07-numerical from 02 and 06 at the numerical point declared below, keeping
+   the analytic stages. --resume also continues an unfinished 07. *)
 
 Needs["EFTrix`"];
 Needs["EFTrix`Physics`"];
@@ -229,7 +232,8 @@ OPMCQuarkDGLAPProblem[request_] := Failure[
 (* Stage commands use the same declared problem and the production writers.
    A saved graph result is consumed directly; reporting never regenerates it. *)
 ClearAll[OPMCQuarkDGLAPParseCount,OPMCQuarkDGLAPStageDirectory,
-  OPMCQuarkDGLAPGenerateGraphs,OPMCQuarkDGLAPWriteStage,OPMCQuarkDGLAPWriteOverview];
+  OPMCQuarkDGLAPGenerateGraphs,OPMCQuarkDGLAPWriteStage,OPMCQuarkDGLAPWriteOverview,
+  OPMCQuarkDGLAPNumericalPoint,OPMCQuarkDGLAPCheckNumerically];
 OPMCQuarkDGLAPExampleDirectory = DirectoryName[$InputFileName];
 
 OPMCQuarkDGLAPParseCount[text_String] :=
@@ -268,6 +272,28 @@ OPMCQuarkDGLAPWriteStage[name_String,value_,writer_,reporter_,directory_String,l
 OPMCQuarkDGLAPWriteOverview[value_,directory_String,links_List] :=
   WriteCalculationReport[FileNameJoin[{directory,"index.html"}],value,"StageReports"->links];
 
+(* The numerical point is an explicit problem input. Its transverse square
+   uses the parent metric declared by the compiled geometry. *)
+OPMCQuarkDGLAPNumericalPoint[assembly_Association] := Module[{b,geometry,metric},
+  b=assembly["Presentation"]["Positions"]["AntiT"]-assembly["Presentation"]["Positions"]["T"];
+  geometry=assembly["Declarations"]["Geometry"];
+  metric=geometry["Vectors"][b]["Metric"];
+  metric=Lookup[geometry["Metrics"][metric],"ParentSpace",metric];
+  {ScalarParameterExpression[OPMCHardScale]->1,StrongCoupling->1,ColorCount->3,
+    FundamentalCasimir->4/3,RapidityScale->1,Dot[b,metric,b]->-1}
+];
+
+OPMCQuarkDGLAPCheckNumerically[directory_String,workers_Integer:4] := Module[{assembly,analytic},
+  assembly=ReadBareIntegralAssemblyResult[FileNameJoin[{directory,"02-assembly.wxf"}]];
+  If[FailureQ[assembly],Return[assembly]];
+  analytic=ReadBareOrderedExpansionResult[FileNameJoin[{directory,"06-outer.wxf"}]];
+  If[FailureQ[analytic],Return[analytic]];
+  CheckBareNumericalResult[assembly,analytic,OPMCQuarkDGLAPNumericalPoint[assembly],
+    <|"PythonExecutable"->Environment["EFTRIX_PYSECDEC_PYTHON"],"Workers"->workers,
+      "RelativeError"->10^-6,"AbsoluteError"->10^-11,"IntegrationTime"->900,"TimeConstraint"->10800|>,
+    "StageDirectory"->directory,"ParallelWorkers"->Min[2,workers]]
+];
+
 (* Execute only when this file is the command-line script. *)
 With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
   If[! MissingQ[scriptPosition] &&
@@ -279,6 +305,17 @@ Module[
   arguments = Drop[$CommandLine, FirstArgument[scriptPosition] + 1];
   executables = EFTrixRuntime`$Configuration["Executables"];
   graphLinks={<|"Title"->"Generated diagrams","URL"->"01-graphs.html"|>};
+
+  If[arguments=!={} && FirstArgument[arguments]==="--numerical",
+    If[Length[arguments]<2 || Length[arguments]>3,
+      Print["Usage: QuarkDGLAP.wl --numerical stageDirectory [workers>=1]"];Exit[64]];
+    workers=If[Length[arguments]>=3,OPMCQuarkDGLAPParseCount[arguments[[3]]],4];
+    If[FailureQ[workers] || workers<1,Print["A positive integer worker count is required"];Exit[64]];
+    stageDirectory=ExpandFileName[arguments[[2]]];
+    result=OPMCQuarkDGLAPCheckNumerically[stageDirectory,workers];
+    If[FailureQ[result],Print[result];Exit[1]];
+    Print["Numerical verification: ",result["Summary"]];
+    Exit[If[TrueQ[result["Summary"]["Agreement"]],0,1]]];
 
   If[arguments=!={} && FirstArgument[arguments]==="--graphs",
     If[Length[arguments]>3,Print["Usage: QuarkDGLAP.wl --graphs [order>=0] [stageDirectory]"];Exit[64]];
@@ -330,6 +367,19 @@ Module[
     If[Length[arguments]<2,Print["--resume requires a stage directory"];Exit[64]];
     input=ReadBareCalculationStages[ExpandFileName[ObjectPart[arguments, 2]]];
     If[FailureQ[input],Print[input];Exit[1]];
+    If[ExpressionForm[input]==="NumericalCheckStage",
+      If[Length[arguments]>4,Print["Usage: QuarkDGLAP.wl --resume stageDirectory [workers>=1] [stageDirectory]"];Exit[64]];
+      workers=If[Length[arguments]>=3,OPMCQuarkDGLAPParseCount[arguments[[3]]],4];
+      If[FailureQ[workers] || workers<1,Print["A positive integer worker count is required"];Exit[64]];
+      stageDirectory=ExpandFileName[If[Length[arguments]>=4,arguments[[4]],arguments[[2]]]];
+      If[!DirectoryQ[stageDirectory] && !StringQ[Quiet@Check[CreateDirectory[stageDirectory,CreateIntermediateDirectories->True],$Failed]],
+        Print["Cannot create stage directory: ",stageDirectory];Exit[73]];
+      input["NumericalCheck"]=Append[input["NumericalCheck"],
+        "Backend"->Append[input["NumericalCheck"]["Backend"],"Workers"->workers]];
+      result=CheckBareNumericalResult[input,"StageDirectory"->stageDirectory,"ParallelWorkers"->Min[2,workers]];
+      If[FailureQ[result],Print[result];Exit[1]];
+      Print["Numerical verification: ",result["Summary"]];
+      Exit[If[TrueQ[result["Summary"]["Agreement"]],0,1]]];
     If[ExpressionForm[input]==="ExpansionStage",Print["The stage directory holds the completed ordered expansion"];Exit[0]];
     order=If[ExpressionForm[input]==="GraphStage",
       ObjectPart[input, "CalculationSpecification", 2, "LoopOrder"],input["Request"]["LoopOrder"]];

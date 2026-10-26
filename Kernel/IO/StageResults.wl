@@ -187,3 +187,11 @@ WriteBareOrderedExpansionResult[___] := Failure["ExplicitPathAndExpansionStageRe
 ReadBareOrderedExpansionResult[path_String] :=
   stageReadResult[path,"BareOrderedExpansion"];
 ReadBareOrderedExpansionResult[___] := Failure["ExplicitBareOrderedExpansionPathRequired",<||>];
+
+(* Independent numerical verification handoff. Completed item values are
+   consumed directly, including when only some groups have finished. *)
+ClearAll[WriteBareNumericalCheckResult,ReadBareNumericalCheckResult];
+WriteBareNumericalCheckResult[path_String,result_?(RecordQ["NumericalCheckStage"])] := stageWriteResult[path,result];
+WriteBareNumericalCheckResult[___] := Failure["ExplicitPathAndNumericalCheckStageRequired",<||>];
+ReadBareNumericalCheckResult[path_String] := stageReadResult[path,"BareNumericalCheck"];
+ReadBareNumericalCheckResult[___] := Failure["ExplicitBareNumericalCheckPathRequired",<||>];

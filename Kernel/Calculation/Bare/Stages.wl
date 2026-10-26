@@ -28,7 +28,7 @@ bareStageTitle[file_String] := Which[
   StringStartsQ[file,"04-reduction-"],"Integral reduction, round "<>StringDelete[FileBaseName[file],"04-reduction-"],
   True,Lookup[<|"01-graphs.html"->"Generated diagrams","02-assembly.html"->"Integral assembly",
     "03-families.html"->"Integral families","05-masters.html"->"Master integrals and outer integral groups",
-    "06-outer.html"->"Outer integrals and ordered expansion"|>,file]];
+    "06-outer.html"->"Outer integrals and ordered expansion","07-numerical.html"->"Independent numerical verification"|>,file]];
 
 (* Source integral ID -> I_k, the numbering of the stage reports; an
    assembly stage numbers its integral tasks in the same order. *)

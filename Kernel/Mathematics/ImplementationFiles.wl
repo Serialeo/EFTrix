@@ -38,6 +38,7 @@
   {"Mathematics", "OuterIntegrals", "IteratedIntegration.wl"},
   {"Mathematics", "Expansions", "Polylogarithms.wl"},
   {"Mathematics", "Expansions", "OrderedLimits.wl"},
+  {"Mathematics", "Expansions", "NumericalComparison.wl"},
 
   (* IBP collections and external solver protocols. *)
   {"Integration", "IBP", "FamilyInventory.wl"},
@@ -50,6 +51,7 @@
   {"Backends", "IBP", "Input.wl"},
   {"Backends", "IBP", "Kira.wl"},
   {"Backends", "AMFlow.wl"},
+  {"Backends", "PySecDec.wl"},
   {"Backends", "Fermat.wl"},
 
   (* Admission, module registration, execution and collection scheduling. *)

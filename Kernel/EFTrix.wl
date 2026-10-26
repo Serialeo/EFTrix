@@ -21,6 +21,10 @@ Scan[Symbol["EFTrix`" <> #] &, Join[
     "WriteBareOrderedExpansionResult",
     "ReadBareOrderedExpansionResult",
     "WriteBareOrderedExpansionReport",
+    "CheckBareNumericalResult",
+    "WriteBareNumericalCheckResult",
+    "ReadBareNumericalCheckResult",
+    "WriteBareNumericalCheckReport",
     "WriteCalculationReport",
     "BareCalculationFailureSummary",
     "DeclareAlgebraSpace",
@@ -121,8 +125,10 @@ $EFTrixImplementationFiles = Join[$EFTrixMathematicsFiles,{
   {"Presentation", "IntegralFamilyReports.wl"},
   {"Presentation", "IntegralReductionReports.wl"},
   {"Presentation", "OuterIntegralReports.wl"},
+  {"Presentation", "NumericalCheckReports.wl"},
   {"Presentation", "CalculationReports.wl"},
   {"Calculation", "Bare", "Stages.wl"},
+  {"Calculation", "Bare", "NumericalChecks.wl"},
   {"IO", "StageItems.wl"},
 
   (* Exact algebra backend. *)
@@ -173,7 +179,7 @@ ReadBareIntegralFamilyInventoryResult::usage = "ReadBareIntegralFamilyInventoryR
 WriteBareIntegralFamilyInventoryReport::usage = "WriteBareIntegralFamilyInventoryReport[path,result] writes an English HTML report of the family stage: common integral families with their propagators, cuts and merged targets, the input integrals each family serves, and the outcomes of sources that need no shared family. InputReport links the assembly report; OverviewReport links the calculation overview. It performs no calculation.";
 IntegralReductionMasterCombination::usage = "IntegralReductionMasterCombination[combination,analyticContextAdditions] constructs an association containing a completed master combination and optional analytic context additions. The framework emits a MasterCombination outcome for reduction and passes the same mathematics to master evaluation only for an analytic target.";
 WriteBareIntegralReductionResult::usage = "WriteBareIntegralReductionResult[path,result] explicitly writes a reduction stage without overwriting files or performing computation.";
-ReadBareCalculationStages::usage = "ReadBareCalculationStages[directory] reads the latest stage file of a stage directory together with the completed items of its later, unfinished rounds, and returns the current stage result for continuation: completed source outcomes join it, and collection item results are offered by item identity, so a continuing calculation uses them instead of running the same item again. The items are consumed as recorded, without re-validation.";
+ReadBareCalculationStages::usage = "ReadBareCalculationStages[directory] reads the latest stage file of a stage directory together with the completed items of its later, unfinished rounds, and returns the current stage result for continuation: completed source outcomes join it, and collection item results are offered by item identity, so a continuing calculation uses them instead of running the same item again. The items are consumed as recorded, without re-validation. A NumericalCheckStage is continued with CheckBareNumericalResult.";
 ReadBareIntegralReductionResult::usage = "ReadBareIntegralReductionResult[path] explicitly reads a reduction stage file as supplied, without re-validation. CalculateBareMatrixElement continues its remaining mathematics.";
 WriteBareIntegralReductionReport::usage = "WriteBareIntegralReductionReport[path,result] writes an English HTML report of input integrals, shared master families and collected master combinations. Scalar coefficients are named by integral, component and term; master argument scopes identify the source component without defining new masters. A component functional carries its external factor and unperformed parameter and outer integrations. Exact coefficient definitions, argument bindings, factors, measures and domains are written beside the report to <report-base>-coefficients.wxf and linked for download. InputReport optionally supplies an explicit upstream-report link, including integral anchors; OverviewReport supplies the calculation-overview link. Physical notation is read from declarations; graph/cut interpretation and shared physical definitions remain in the upstream reports. It never executes an evaluator.";
 WriteBareOuterIntegralResult::usage = "WriteBareOuterIntegralResult[path,result] explicitly saves stage 05-masters; existing files are not overwritten.";
@@ -183,6 +189,10 @@ WriteBareOuterIntegralReport::usage = "WriteBareOuterIntegralReport[path,result]
 WriteBareOrderedExpansionResult::usage = "WriteBareOrderedExpansionResult[path,result] explicitly saves stage 06-outer; existing files are not overwritten.";
 ReadBareOrderedExpansionResult::usage = "ReadBareOrderedExpansionResult[path] explicitly reads a stage 06-outer file as supplied, without re-validation or evaluation.";
 WriteBareOrderedExpansionReport::usage = "WriteBareOrderedExpansionReport[path,result] writes stage 06-outer: the declared Bare symbol as the sum of its integrated outer integral groups, the declared ordered limits and the expansion tree. InputReport links the 05-masters report; OverviewReport links the calculation overview.";
+CheckBareNumericalResult::usage = "CheckBareNumericalResult[assembly,expansion,point,backend] independently integrates the stage-02 sources of each stage-06 outcome with pySecDec and compares its ordered coefficients. point is an explicit exact numerical point; backend configures pySecDec. RelativeTolerance, AbsoluteTolerance and ErrorMultiplier define the agreement threshold, separately from integration accuracy. StageDirectory optionally writes 07-numerical.wxf and its report; numerical integration, reference evaluation and comparison each persist as one item. ParallelWorkers bounds simultaneous items; ItemTimeSeconds bounds each item. CheckBareNumericalResult[stage] continues a NumericalCheckStage using its completed items without reevaluation.";
+WriteBareNumericalCheckResult::usage = "WriteBareNumericalCheckResult[path,result] explicitly saves stage 07-numerical without overwriting files or evaluating its items.";
+ReadBareNumericalCheckResult::usage = "ReadBareNumericalCheckResult[path] explicitly reads a stage 07-numerical file without re-validation. ReadBareCalculationStages[directory] also incorporates completed items of an unfinished 07.";
+WriteBareNumericalCheckReport::usage = "WriteBareNumericalCheckReport[path,result] displays stage 07 numerical comparisons, errors, tolerances, accuracy targets and unfinished items. AssemblyReport, InputReport and OverviewReport supply links to 02, 06 and the overview. It never runs an evaluator.";
 WriteCalculationReport::usage = "WriteCalculationReport[path,stage,StageReports->links] writes a single-request overview from an existing graph, assembly, reduction, outer-integral or ordered-expansion stage. Each link is an Association with Title and URL. The composition of the result is displayed when the final stage is supplied. It does not read linked files or combine results from other requests.";
 CalculationParameter::usage = "CalculationParameter[request, id] returns the uniquely declared scalar parameter after validating the parameter list.";
 ScalarParameterExpression::usage = "ScalarParameterExpression[parameter] returns the ordinary scalar expression in a parameter declaration, or Failure for an invalid declaration.";
