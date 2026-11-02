@@ -210,7 +210,7 @@ phaseSpacePropagatorPowerQ[Inactive[Power][base_, _], cuts_List] := Module[{fact
 phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
   expression,
   factor : ((_?(RecordQ["Exp"])) | (_?(RecordQ["Theta"])) | (_?(RecordQ["CutStateConstraintDelta"])) | (_?(RecordQ["Delta"])) | (_?(RecordQ["Abs"])) |
-      (_?(RecordQ["Log"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) |
+      (_?(RecordQ["Log"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) | (_?(RecordQ["CelestialKernel"])) |
       (power : Inactive[Power][_, exponent_ /; ! IntegerQ[exponent] &&
         ! IntegerQ[coefficientDomainToOrdinary[exponent]]] /;
           ! phaseSpacePropagatorPowerQ[power, cuts])) /;
@@ -218,18 +218,19 @@ phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
   {0, Infinity}
 ];
 
-(* The cut momenta of one momentum-valued argument; a combination with unequal
-   coefficients is not a total momentum and is reported. *)
+(* Equal coefficients allow one total momentum. For unequal coefficients,
+   retain the participating cut momenta as independent outer variables; the
+   original argument, including every coefficient, stays in the integrand. *)
 phaseSpaceOuterCombination[argument_, cuts_List] := Module[{terms, cutTerms},
   terms = physicalVectorTerms[argument, cuts];
   If[FailureQ[terms], Return[terms]];
   cutTerms = Select[terms, MemberQ[cuts, ObjectPart[#, 1]] &];
   Which[
-    cutTerms === {}, Nothing,
+    cutTerms === {}, {},
     With[{first = ObjectPart[cutTerms, 1, 2]},
       ! AllTrue[ObjectPart[cutTerms, All, 2], SameQ[#, first] || Expand[# - first] === 0 &]],
-      Failure["UnequalOuterMomentumCombination", <|"Argument" -> HoldForm[argument]|>],
-    True, Sort[ObjectPart[cutTerms, All, 1]]
+      List /@ Sort[ObjectPart[cutTerms, All, 1]],
+    True, {Sort[ObjectPart[cutTerms, All, 1]]}
   ]
 ];
 
@@ -283,11 +284,11 @@ phaseSpaceOuterCombinations[expression_, cuts_List] := Module[
      transverse vector v gives v.(sum C) = 0: a combination read from such a
      v-functional that contains all of C (with its common coefficient) depends
      only on the rest.  The integrand itself is unchanged. *)
-  combinations = MapThread[
-    If[ListQ[#2], phaseSpaceSupportCombination[ObjectPart[#1, 1], #2, expression], #2] &,
+  combinations = MapThread[Function[{argument, sets},
+    If[ListQ[sets], phaseSpaceSupportCombination[ObjectPart[argument, 1], #, expression] & /@ sets, sets]],
     {arguments, combinations}];
   If[AnyTrue[combinations, FailureQ], SelectFirst[combinations, FailureQ],
-    Sort@DeleteDuplicates[DeleteCases[combinations, Nothing]]]
+    Sort@DeleteDuplicates[Flatten[combinations, 1]]]
 ];
 
 phaseSpaceSupportCombination[vector_, combination_List, expression_] := Module[
@@ -324,12 +325,14 @@ phaseSpaceOuterTerms[expression_, cuts_List] := Module[{factors, position},
 (* Insert the transfer momenta of one outer structure. *)
 phaseSpaceInsertOuterMomenta[data_Association, expression_, combinations_List] := Module[
   {cuts, singles, totals, rules, measureRules, constraintRules, integrationMomenta, basis,
-   transfers, eliminated, transfer, others, substituted, keys},
+   transfers, eliminated, transfer, others, substituted, keys, overlapping},
   cuts = phaseSpaceCutBasisMomenta[data];
   singles = Union[Cases[combinations, {momentum_} :> momentum]];
   totals = Select[combinations, Length[#] > 1 &];
-  If[! DuplicateFreeQ[Flatten[totals]],
-    Return[Failure["OverlappingTransferMomenta", <|"Combinations" -> combinations|>]]];
+  overlapping = Select[totals, Function[total,
+    AnyTrue[DeleteCases[totals, total], IntersectingQ[total, #] &]]];
+  singles = Union[singles, Flatten[overlapping, 1]];
+  totals = Complement[totals, overlapping];
   transfers = {}; measureRules = {}; constraintRules = {}; rules = {};
   Do[
     With[{candidates = Select[cuts, MemberQ[total, #] && ! MemberQ[singles, #] &]},

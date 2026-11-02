@@ -9,7 +9,7 @@ ClearAll[
 
 quarkPropagatorRule[
   ruleID_,
-  sector_String,
+  projection_,
   antiField_,
   quarkField_
 ] := Module[{antiSlot, quarkSlot, momentum, antiIndices, quarkIndices},
@@ -34,13 +34,13 @@ quarkPropagatorRule[
       "SlotSymmetry" -> {{1, 2}},
       "Kernel" -> Inactive[Apply][Times, {
         (I),
-        quarkScalarNumerator[sector][momentum],
+        quarkScalarNumerator[projection][momentum],
         fundamentalDelta[
           FirstArgument[antiIndices],
           FirstArgument[quarkIndices]
         ],
         diracSlash[
-          quarkSlashMomentum[sector][momentum],
+          quarkSlashMomentum[projection][momentum],
           ObjectPart[quarkIndices, 2],
           ObjectPart[antiIndices, 2]
         ],
@@ -388,13 +388,6 @@ collinearContactFamily[id_, antiField_, quarkField_, gluonField_, v_, w_] := Mod
   |>|>
 ];
 
-$bulkVertexFamilies = {
-  collinearContactFamily["NCollinearQuarkMultiGluon",
-    "NCollinearAntiQuark", "NCollinearQuark", "NCollinearGluon", NVector, NBarVector],
-  collinearContactFamily["NBarCollinearQuarkMultiGluon",
-    "NBarCollinearAntiQuark", "NBarCollinearQuark", "NBarCollinearGluon", NBarVector, NVector]
-};
-
 (* Linear covariant-gauge FP rules for iD = i partial - g0 A.
    L_gh = (partial_mu bar c^a)(partial^mu c^a - g0 f^{abc} A_b^mu c^c).
    All vertex momenta are incoming: V = -g0 f^{a b c} p_bar^mu.
@@ -426,102 +419,41 @@ ghostGluonRule[mode_String] := Module[{id, anti, ghost, gluon},
     "EFTPower" -> 0, "TopologyRole" -> "BulkInteraction"|>|>
 ];
 
-$bulkPropagatorRules = Join[{
-  quarkPropagatorRule[
-    "SoftQuarkPropagator",
-    "Soft",
-    "SoftAntiQuark",
-    "SoftQuark"
-  ],
-  quarkPropagatorRule[
-    "NCollinearQuarkPropagator",
-    "NCollinear",
-    "NCollinearAntiQuark",
-    "NCollinearQuark"
-  ],
-  quarkPropagatorRule[
-    "NBarCollinearQuarkPropagator",
-    "NBarCollinear",
-    "NBarCollinearAntiQuark",
-    "NBarCollinearQuark"
-  ],
-  gluonPropagatorRule["SoftGluonPropagator", "SoftGluon"],
-  gluonPropagatorRule[
-    "NCollinearGluonPropagator",
-    "NCollinearGluon"
-  ],
-  gluonPropagatorRule[
-    "NBarCollinearGluonPropagator",
-    "NBarCollinearGluon"
-  ]
-}, ghostPropagatorRule /@ {"Soft", "NCollinear", "NBarCollinear"}];
+(* Sector-local rules consume declared spin projections, so the same
+   unprojected gauge theory describes either soft or ultrasoft fields. *)
+ClearAll[gaugeModePropagatorRules, gaugeModeVertexRules, gaugeModeVertexFamilies];
 
-$bulkVertexRules = Join[{
-  quarkGluonVertexRule[
-    "SoftQuarkGluonVertex",
-    "SoftAntiQuark",
-    "SoftQuark",
-    "SoftGluon",
-    -I,
-    Function[
-      {antiMomentum, quarkMomentum, lorentz, antiDirac, quarkDirac},
-      diracGamma[lorentz, antiDirac, quarkDirac]
-    ]
-  ],
-  quarkGluonVertexRule[
-    "NCollinearQuarkGluonVertex",
-    "NCollinearAntiQuark",
-    "NCollinearQuark",
-    "NCollinearGluon",
-    -I,
-    Function[
-      {antiMomentum, quarkMomentum, lorentz, antiDirac, quarkDirac},
-      collinearQuarkGluonKinematic[
-        NVector,
-        NBarVector,
-        antiMomentum,
-        quarkMomentum,
-        lorentz,
-        antiDirac,
-        quarkDirac
-      ]
-    ]
-  ],
-  quarkGluonVertexRule[
-    "NBarCollinearQuarkGluonVertex",
-    "NBarCollinearAntiQuark",
-    "NBarCollinearQuark",
-    "NBarCollinearGluon",
-    -I,
-    Function[
-      {antiMomentum, quarkMomentum, lorentz, antiDirac, quarkDirac},
-      collinearQuarkGluonKinematic[
-        NBarVector,
-        NVector,
-        antiMomentum,
-        quarkMomentum,
-        lorentz,
-        antiDirac,
-        quarkDirac
-      ]
-    ]
-  ],
-  threeGluonVertexRule["SoftThreeGluonVertex", "SoftGluon"],
-  threeGluonVertexRule[
-    "NCollinearThreeGluonVertex",
-    "NCollinearGluon"
-  ],
-  threeGluonVertexRule[
-    "NBarCollinearThreeGluonVertex",
-    "NBarCollinearGluon"
-  ],
-  fourGluonVertexRule["SoftFourGluonVertex", "SoftGluon"],
-  fourGluonVertexRule[
-    "NCollinearFourGluonVertex",
-    "NCollinearGluon"
-  ],
-  fourGluonVertexRule[
-    "NBarCollinearFourGluonVertex",
-    "NBarCollinearGluon"
-  ]
-}, ghostGluonRule /@ {"Soft", "NCollinear", "NBarCollinear"}];
+gaugeModePropagatorRules[mode_Association] := With[{id = mode["Mode"]},
+  {
+    quarkPropagatorRule[id <> "QuarkPropagator", mode["QuarkProjection"],
+      id <> "AntiQuark", id <> "Quark"],
+    gluonPropagatorRule[id <> "GluonPropagator", id <> "Gluon"],
+    ghostPropagatorRule[id]
+  }
+];
+
+gaugeModeVertexRules[mode_Association] := Module[
+  {id = mode["Mode"], projection = mode["QuarkProjection"], kinematic},
+  kinematic = If[projection === None,
+    Function[{antiMomentum, quarkMomentum, lorentz, antiDirac, quarkDirac},
+      diracGamma[lorentz, antiDirac, quarkDirac]],
+    With[{v = First[projection], w = Last[projection]},
+      Function[{antiMomentum, quarkMomentum, lorentz, antiDirac, quarkDirac},
+        collinearQuarkGluonKinematic[v, w, antiMomentum, quarkMomentum,
+          lorentz, antiDirac, quarkDirac]]]];
+  {
+    quarkGluonVertexRule[id <> "QuarkGluonVertex",
+      id <> "AntiQuark", id <> "Quark", id <> "Gluon", -I, kinematic],
+    threeGluonVertexRule[id <> "ThreeGluonVertex", id <> "Gluon"],
+    fourGluonVertexRule[id <> "FourGluonVertex", id <> "Gluon"],
+    ghostGluonRule[id]
+  }
+];
+
+gaugeModeVertexFamilies[mode_Association] := With[
+  {id = mode["Mode"], projection = mode["QuarkProjection"]},
+  If[projection === None, {},
+    {collinearContactFamily[id <> "QuarkMultiGluon",
+      id <> "AntiQuark", id <> "Quark", id <> "Gluon",
+      First[projection], Last[projection]]}]
+];

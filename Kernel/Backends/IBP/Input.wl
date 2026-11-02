@@ -147,12 +147,10 @@ ibpQuadraticPropagatorData[
   <|"Momentum" -> momentum, "MassSquared" -> massSquared, "Factor" -> factor|>
 ];
 
-(* Kira's general-propagator syntax also represents quadratic scalar cut
-   constraints, including products of different loop momenta. Keep the
-   polynomial exactly as declared:
-   no sign or normalization is inferred from the eikonal prescription.
-   A linear cut is a scalar delta constraint. Its polynomial and normalization
-   are kept literally, just as for a quadratic reverse-unitarity cut. *)
+(* Kira's general-propagator syntax represents quadratic scalar polynomials,
+   including parameter-dependent quadratic forms and scalar cuts. Positive
+   rational normalization factors are carried back into the reduction rules;
+   no sign is inferred from a cut or an eikonal prescription. *)
 ibpKiraLoopDegree[polynomial_, loops_List] := Module[{rules},
   rules = Quiet@Check[CoefficientRules[Expand[polynomial], loops], $Failed];
   If[rules === $Failed || rules === {}, Return[Infinity]];
@@ -160,9 +158,8 @@ ibpKiraLoopDegree[polynomial_, loops_List] := Module[{rules},
 ];
 
 ibpKiraPropagatorData[
-  denominator_, loops_List, external_List, scalarRules_List, parameters_List,
-  topSector_, cut_, prescription_
-] := Module[{quadratic, degree},
+  denominator_, loops_List, external_List, scalarRules_List, parameters_List
+] := Module[{quadratic, degree, diagonal, factor},
   quadratic = ibpQuadraticPropagatorData[
     denominator, Join[loops, external], scalarRules, parameters
   ];
@@ -170,8 +167,7 @@ ibpKiraPropagatorData[
     Return[Join[quadratic, <|"Kind" -> "Quadratic"|>]]
   ];
   degree = ibpKiraLoopDegree[denominator, loops];
-  If[!(degree === 1 || (prescription === 0 && degree === 2 &&
-      (cut === 1 || topSector === 0))) ||
+  If[!MemberQ[{1,2},degree] ||
       !ibpInputPolynomialQ[denominator, Join[loops, external, parameters]],
     Return[None]];
   (* General entries are scalar polynomials, not unsquared momentum flows.
@@ -179,7 +175,15 @@ ibpKiraPropagatorData[
      depend on the declared parameters. Kira parses a bare flow as its square. *)
   If[!AllTrue[CoefficientRules[Expand[denominator],Join[loops,external]],
       MemberQ[{0,2},Total[First[#]]]&],Return[None]];
-  <|"Kind" -> "General", "Expression" -> denominator, "Factor" -> 1|>
+  (* Kira also tries to reconstruct an unsquared momentum for general entries.
+     An inconsistent square ansatz can divide by zero before Kira falls back
+     to its general-polynomial path. Give the first loop-square coefficient
+     nonsquare rational content to select that path directly. A positive
+     constant leaves cut support and the i0 side unchanged. *)
+  diagonal = Coefficient[Expand[denominator], First[loops], 2];
+  factor = If[diagonal === 0, 1, Abs[First[FactorTermsList[diagonal]]]/2];
+  <|"Kind" -> "General", "Expression" -> Expand[denominator/factor],
+    "Factor" -> factor|>
 ];
 
 kiraIBPInputQ[problem:(KeyValuePattern[{"Specification"->data_Association}]?(RecordQ["IBPProblem"]))] := Module[

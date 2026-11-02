@@ -2,6 +2,7 @@
    invariants. No tensor ID, model name or graph identity participates. *)
 
 ClearAll[
+  colorChargeMatrix, colorCompletenessTerms,
   colorTensorQ, colorGeneratorData, colorGeneratorTensor,
   colorExpandGeneratorChain, colorValidateTensor, colorReducePrepared,
   colorPrepareExpression, colorIdentityStep,
@@ -43,6 +44,33 @@ colorGeneratorData[t_?(RecordQ["Tensor"])] := Module[{data, indices, slots, adjo
 
 colorGeneratorTensor[space_, adjointSpace_, adjoint_, left_, right_] := <|"Tensor" -> "LieGenerator", "Indices" -> {adjoint, left, right}, "Arguments" -> {}, "Properties" -> <|"AlgebraRole" -> "LieGenerator", "AlgebraSpace" -> space,
     "AdjointSpace" -> adjointSpace, "GeneratorSlot" -> 1, "MatrixSlots" -> {2, 3}|>|>;
+
+(* The matrix element between the conjugate index c and the state index s of
+   an ordered product of color charges on one cut line, the leftmost charge
+   acting last: <c|T^a1 ... T^an|s>. A state in the adjoint has
+   <b|T^a|s> = I f^(s b a). The state index of a fundamental particle has the
+   variance of an antiparticle operator; for it <c|T^a|s> = t^a_cs, and for an
+   antiparticle <c|T^a|s> = -t^a_sc. The matrix order follows the conjugate
+   amplitude into the amplitude; an antiparticle reverses it. *)
+colorChargeMatrix[s_?(RecordQ["Index"]), c_?(RecordQ["Index"]), charges_List] := Module[
+  {space = ObjectPart[s, 2], adjointSpace = ObjectPart[First[charges], 2], count = Length[charges], owner, up, down, step},
+  owner = <|"LocalScope" -> executionSymbol["ColorCharge", {}]|>;
+  up = Table[<|"IndexLabel" -> k, "IndexSpace" -> space, "Variance" -> "Up", "Scope" -> owner|>, {k, count - 1}];
+  down = up /. "Up" -> "Down";
+  Which[
+    space === adjointSpace,
+      step[k_] := With[{left = If[k === 1, c, down[[k - 1]]], right = If[k === count, s, up[[k]]]},
+        Inactive[Apply][Times, {I, <|"Tensor" -> "ColorStructureConstant",
+          "Indices" -> {right, left, charges[[k]]}, "Arguments" -> {}, "Properties" -> <|
+            "AlgebraRole" -> "StructureConstant", "AlgebraSpace" -> space, "AlternatingSlots" -> {1, 2, 3}|>|>}]],
+    ObjectPart[s, 3] === "Down",
+      step[k_] := colorGeneratorTensor[space, adjointSpace, charges[[k]],
+        If[k === 1, c, up[[k - 1]]], If[k === count, s, down[[k]]]],
+    True,
+      step[k_] := Inactive[Apply][Times, {-1, colorGeneratorTensor[space, adjointSpace, charges[[k]],
+        If[k === count, s, up[[k]]], If[k === 1, c, down[[k - 1]]]]}]];
+  Inactive[Apply][Times, Table[step[k], {k, count}]]
+];
 
 colorExpandGeneratorChain[t_?(RecordQ["Tensor"])] := Module[
   {data, space, adjointSpace, slots, argument, generators, ends, innerUp, innerDown, owner, count},
@@ -361,6 +389,52 @@ colorGeneratorTraceStep[factors_List] := Catch[Module[
   factors
 ], colorStepTag];
 
+(* A closed color graph the local rules leave is a sum of Kronecker deltas.
+   Where the generators of a representation span its traceless matrices,
+     T^a_ij T^a_kl = T_R delta_il delta_jk - (T_R/d_R) delta_ij delta_kl,
+   with T_R/d_R = T_R d_R - C_R, so no inverse dimension enters; and with
+   [T^a, T^b] = kappa f^(a b c) T^c,
+     f^(a b c) = (Tr[T^a T^b T^c] - Tr[T^b T^a T^c])/(kappa T_R).
+   Each step removes one adjoint wire; the terms are returned, or None when
+   neither identity is declared for what remains. *)
+colorCompletenessTerms[factors_List] := Module[
+  {roles = If[RecordQ["Tensor"][#], algebraTensorRole[#], None] & /@ factors, structure, tensor, adjoint, data, space,
+   kappa, normalization, owner, i, j, k, trace, rest, positions, generators, pair, left, right},
+  structure = SelectFirst[Flatten[Position[roles, "StructureConstant"]],
+    KeyExistsQ[algebraSpaceData[algebraTensorSpace[factors[[#]]]], "TraceRepresentation"] &, None];
+  If[structure =!= None,
+    tensor = factors[[structure]];
+    adjoint = algebraTensorSpace[tensor];
+    space = algebraSpaceData[adjoint]["TraceRepresentation"];
+    data = algebraSpaceData[space];
+    kappa = data["GeneratorCommutatorCoefficient"];
+    normalization = data["GeneratorTraceNormalization"];
+    owner = <|"LocalScope" -> executionSymbol["ColorTrace", {}]|>;
+    {i, j, k} = Table[<|"IndexLabel" -> n, "IndexSpace" -> space, "Variance" -> "Up", "Scope" -> owner|>, {n, 3}];
+    trace[{a_, b_, c_}] := {colorGeneratorTensor[space, adjoint, a, i, j],
+      colorGeneratorTensor[space, adjoint, b, j, k], colorGeneratorTensor[space, adjoint, c, k, i]};
+    rest = Delete[factors, structure];
+    With[{indices = ObjectPart[tensor, 2]},
+      Return[{Join[rest, {1/(kappa normalization)}, trace[indices]],
+        Join[rest, {-1/(kappa normalization)}, trace[indices[[{2, 1, 3}]]]]}, Module]]];
+  positions = Flatten[Position[roles, "LieGenerator"]];
+  generators = colorGeneratorData[factors[[#]]] & /@ positions;
+  pair = SelectFirst[Subsets[Range[Length[positions]], {2}], Function[p,
+    algebraSameIndexQ[generators[[p[[1]], "Adjoint"]], generators[[p[[2]], "Adjoint"]]] &&
+    generators[[p[[1]], "Space"]] === generators[[p[[2]], "Space"]] &&
+    TrueQ[Lookup[algebraSpaceData[generators[[p[[1]], "Space"]]], "GeneratorsComplete", False]]], None];
+  If[pair === None, Return[None]];
+  {left, right} = generators[[pair]];
+  space = left["Space"];
+  data = algebraSpaceData[space];
+  normalization = data["GeneratorTraceNormalization"];
+  rest = Delete[factors, List /@ positions[[pair]]];
+  {Join[rest, {normalization, algebraIdentityTensor[space, left["Left"], right["Right"]],
+      algebraIdentityTensor[space, left["Right"], right["Left"]]}],
+   Join[rest, {data["QuadraticCasimir"] - normalization data["Dimension"], algebraIdentityTensor[space, left["Left"], left["Right"]],
+      algebraIdentityTensor[space, right["Left"], right["Right"]]}]}
+];
+
 colorAlgebraRelevantQ[expression_] :=
   AnyTrue[
     algebraIndices[expression],
@@ -393,7 +467,10 @@ colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator}
     If[SameQ[next, current], next = colorGeneratorPairStep[current]];
     If[SameQ[next, current], next = colorGeneratorSandwichStep[current]];
     If[SameQ[next, current], next = colorGeneratorTraceStep[current]];
-    If[SameQ[next, current], Break[]];
+    If[SameQ[next, current],
+      next = colorCompletenessTerms[current];
+      If[next === None, Break[]];
+      Return[canonicalizeIRSum[colorReduceMonomial /@ next], Module]];
     current = next
   ];
   canonicalizeIRProduct[current]

@@ -189,11 +189,12 @@ bareReductionSourceData[data_Association] := KeyTake[data,{"SourceBindings"}];
    outcomes of a reduction in which every source integral is a value or an
    outer integral of evaluated masters. The outer integrals are grouped by
    their binders and domains and each group is combined by linearity into one
-   outcome of all its sources. The OuterIntegrals goal delivers these groups;
+   outcome of all its sources, its integrand in normal form. The OuterIntegrals goal delivers these groups;
    the OrderedExpansion goal integrates them in stage 06. *)
 ClearAll[bareOuterGroup,bareOuterIntegralResult];
-bareOuterGroup[outcomes_List] := Module[{integral},
-  integral=integralLinearJoin[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outcomes];
+bareOuterGroup[outcomes_List,backend_Association] := Module[{integral},
+  integral=outerGroupNormal[integralLinearJoin[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outcomes],backend];
+  If[FailureQ[integral],Return[integral]];
   <|"Method"->"LinearGrouping","Outcome"-><|
     "Sources"->Join@@(#[[2,"Sources"]]&/@outcomes),"AnalyticContext"->integral["AnalyticContext"],
     "Kind"->"Remainder","Integral"->KeyDrop[integral,"AnalyticContext"]|>|>
@@ -203,19 +204,21 @@ bareOuterGroup[outcomes_List] := Module[{integral},
    Bare contribution is the sum of the outcomes. The master functions of all
    outcomes are declared once, in Functions, and the identities they satisfy
    in FunctionIdentities. *)
-bareOuterIntegralResult[data_?(RecordQ["ReductionStage"])] := Module[
+bareOuterIntegralResult[data_?(RecordQ["ReductionStage"]),backend_Association] := Module[
   {outer,groups,outcomes,inputs,mathematics,functions,identities},
   outer=Select[data["Outcomes"],bareOutcomeStage[#]==="Outer"&];
-  groups=bareOuterGroup[outer[[#]]]&/@
+  groups=bareOuterGroup[outer[[#]],backend]&/@
     integralLinearGroups[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outer];
+  If[AnyTrue[groups,FailureQ],Return[SelectFirst[groups,FailureQ]]];
   outcomes=Join[Select[data["Outcomes"],bareOutcomeStage[#]=!="Outer"&],groups];
   inputs=Map[Function[outcome,If[outcome[[2,"Kind"]]==="Value",
     Join[data["Declarations"],KeyTake[outcome[[2]],{"Expression","AnalyticContext"}],
       <|"Integration"-><|"Variables"->{}|>,"Constraints"->{},"Assumptions"->True|>],
     Append[outcome[[2,"Integral"]],"AnalyticContext"->outcome[[2,"AnalyticContext"]]]]],outcomes];
   mathematics=integralRepresentationData[inputs,data["Declarations"]];
-  functions=Join@@Lookup[mathematics["Inputs"],"Functions",<||>];
-  identities=Join@@Lookup[mathematics["Inputs"],"FunctionIdentities",<||>];
+  (* Seed association-valued merges with their identity, including no inputs. *)
+  functions=Join[<||>,Sequence@@Lookup[mathematics["Inputs"],"Functions",<||>]];
+  identities=Join[<||>,Sequence@@Lookup[mathematics["Inputs"],"FunctionIdentities",<||>]];
   outcomes=MapThread[Function[{outcome,input},<|"Method"->outcome[[1]],"Outcome"->
     Join[outcome[[2]],<|"AnalyticContext"->input["AnalyticContext"]|>,
       If[outcome[[2,"Kind"]]==="Value",KeyTake[input,{"Expression"}],

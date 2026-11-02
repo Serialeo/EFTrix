@@ -17,15 +17,17 @@ executionSymbol[base_String,attributes_List] := Unique[executionSymbolContext[]<
 (* Mathematics is named and compared up to renaming of its generated symbols:
    they are numbered by first occurrence, independently of the process that
    created them. Association heads are made inert so that keys are renamed.
-   Renaming locates every occurrence once and replaces them by position, so
-   its cost does not grow with the number of symbols times the size. *)
+   Collect only distinct names, and rename with one dispatched traversal.
+   Lists of every occurrence and its full position can be much larger than
+   a scalar expression with millions of repeated symbol occurrences. *)
 ClearAll[executionGeneratedSymbols,executionCanonicalRename,executionCanonicalForm];
-executionGeneratedSymbols[held_HoldComplete] := DeleteDuplicates@Cases[held,
-  s_Symbol/;StringMatchQ[SymbolName[Unevaluated[s]],__~~"$"~~DigitCharacter..]:>HoldComplete[s],
-  {0,Infinity},Heads->True];
-executionCanonicalRename[held_HoldComplete,symbols_List] := Module[{index,positions},
-  index=AssociationThread[symbols,Table[Indexed["GeneratedSymbol",{i}],{i,Length[symbols]}]];
-  positions=Position[held,s_Symbol/;KeyExistsQ[index,HoldComplete[s]],{0,Infinity},Heads->True];
-  ReplacePart[held,Thread[positions->Lookup[index,Extract[held,positions,HoldComplete]]]]];
+executionGeneratedSymbols[held_HoldComplete] := Module[{seen=<||>},
+  Cases[held,s_Symbol/;!KeyExistsQ[seen,HoldComplete[s]]:>
+    (seen[HoldComplete[s]]=StringMatchQ[SymbolName[Unevaluated[s]],__~~"$"~~DigitCharacter..];Nothing),
+    {0,Infinity},Heads->True];
+  Keys[Select[seen,TrueQ]]];
+executionCanonicalRename[held_HoldComplete,symbols_List] := With[{rules=MapIndexed[
+    Function[{symbol,i},symbol/.HoldComplete[s_]:>(HoldPattern[s]:>Indexed["GeneratedSymbol",i])],symbols]},
+  held/.Dispatch[rules]];
 executionCanonicalForm[held_HoldComplete] := With[{form=held/.Association->Inactive[Association]},
   executionCanonicalRename[form,executionGeneratedSymbols[form]]];

@@ -19,30 +19,19 @@ ClearAll[
   quarkSlashMomentum
 ];
 
-quarkScalarNumerator["Soft"] := Function[momentum, (1)];
+quarkScalarNumerator[None] := Function[momentum, (1)];
 
-quarkScalarNumerator["NCollinear"] := Function[
+quarkScalarNumerator[{direction_, conjugateDirection_}] := Function[
   momentum,
   Inactive[Apply][Times, {
     (1/$lightConeNormalization),
-    <|"Metric" -> LorentzSpace, "LeftVector" -> NBarVector, "RightVector" -> momentum|>
+    <|"Metric" -> LorentzSpace, "LeftVector" -> conjugateDirection, "RightVector" -> momentum|>
   }]
 ];
 
-quarkScalarNumerator["NBarCollinear"] := Function[
-  momentum,
-  Inactive[Apply][Times, {
-    (1/$lightConeNormalization),
-    <|"Metric" -> LorentzSpace, "LeftVector" -> NVector, "RightVector" -> momentum|>
-  }]
-];
+quarkSlashMomentum[None] := Function[momentum, momentum];
 
-quarkSlashMomentum["Soft"] := Function[momentum, momentum];
-
-quarkSlashMomentum["NCollinear"] := Function[momentum, NVector];
-
-quarkSlashMomentum["NBarCollinear"] :=
-  Function[momentum, NBarVector];
+quarkSlashMomentum[{direction_, conjugateDirection_}] := Function[momentum, direction];
 
 fieldSlot[slotID_, fieldID_, orientation_, signature_List] := <|
   "SlotID" -> slotID,

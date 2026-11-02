@@ -1,0 +1,85 @@
+(* OPMC bilinear BFKL detector in the quark current-soft matrix element.
+   Get loads declarations without starting a calculation.
+
+     Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl [order] [workers] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl --graphs [order] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl --assembly graphs.wxf [workers] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl --resume stageDirectory [workers] [stageDirectory]
+
+   Default output: BFKL2/Stages/Order<order>/. *)
+
+Get[FileNameJoin[{DirectoryName[$InputFileName], "DGLAP.wl"}]];
+
+ClearAll[
+  OPMCDetectorDirections,
+  OPMCCelestialKernel,
+  OPMCBFKLColorProduct,
+  OPMCBFKL2Detector,
+  OPMCBFKL2Request,
+  OPMCBFKL2Presentation,
+  OPMCBFKL2Problem
+];
+
+(* The measured directions are y = lambda x, the scale of the current-collinear
+   directions; the power of every other direction comes from its mode. *)
+OPMCDetectorDirections = <|"CelestialDirections" -> {NVector, NBarVector}, "CelestialScaling" -> 1|>;
+
+(* Normalized pair kernel of the detector direction z,
+     N_B Integrate[Exp[-I Q b.y] ((y1-y2)^2/((y-y1)^2 (y-y2)^2))^(-JL/2), y],
+   with N_B = Gamma[dT+JL]/Gamma[(dT+JL)/2]^2. *)
+OPMCCelestialKernel[first_, second_] := With[{
+    exponent = -ScalarParameterExpression[OPMCLorentzSpinParameter]/2,
+    delta = SpacetimeDimension - 2 + ScalarParameterExpression[OPMCLorentzSpinParameter]},
+  Inactive[Apply][Times, {
+    Inactive[Gamma][delta], Inactive[Power][Inactive[Gamma][delta/2], (-2)],
+    Join[<|"CelestialPoints" -> {"z"}, "CelestialEdges" -> {
+        <|"EdgePoints" -> {"z", first}, "EdgeExponent" -> exponent|>,
+        <|"EdgePoints" -> {"z", second}, "EdgeExponent" -> exponent|>,
+        <|"EdgePoints" -> {first, second}, "EdgeExponent" -> -exponent|>},
+      "CelestialFourierPoint" -> "z",
+      "CelestialFourierScale" -> ScalarParameterExpression[OPMCHardScale],
+      "CelestialFourierVector" -> OPMCImpactParameter|>, OPMCDetectorDirections]}]];
+
+(* T_r.T_s on the cut, an ordered product with a repeated label when r = s. *)
+OPMCBFKLColorProduct[first_, second_] := With[{
+    index = <|"IndexLabel" -> "OPMC.BFKL", "IndexSpace" -> ColorAdjointSpace, "Variance" -> "Up",
+      "Scope" -> <|"LocalScope" -> "OPMC.BFKL"|>|>},
+  <|"ColorCharges" -> {<|"ChargedParticle" -> first, "ChargeIndex" -> index|>,
+    <|"ChargedParticle" -> second, "ChargeIndex" -> index|>}|>];
+
+(* D_B on a final state with the beam legs at y -> infinity: normal ordered
+   pairs of cut particles, and the beam color Q_n = -Q_c of a colorless state
+   acting on every pair of cut particles, for both orders of the beam leg. *)
+OPMCBFKL2Detector[lorentzSpinParameter_] := With[{
+    first = <|"ParticleCollection" -> CandidateParticle, "ParticlePosition" -> 1|>,
+    second = <|"ParticleCollection" -> CandidateParticle, "ParticlePosition" -> 2|>},
+  <|"MeasurementID" -> "OPMC.BFKL2", "Measurement" -> <|
+    "Expression" -> Inactive[Total][{
+      <|"Collection" -> Inactive[Permutations][AllParticles, {2}], "BoundParticle" -> CandidateParticle,
+        "Reduction" -> Total, "Integrand" -> Inactive[Apply][Times, {
+          OPMCCelestialKernel[<|"ParticleMomentum" -> first|>, <|"ParticleMomentum" -> second|>],
+          OPMCBFKLColorProduct[first, second]}]|>,
+      <|"Collection" -> Inactive[Tuples][AllParticles, 2], "BoundParticle" -> CandidateParticle,
+        "Reduction" -> Total, "Integrand" -> Inactive[Apply][Times, {(-2),
+          OPMCCelestialKernel[<|"ParticleMomentum" -> first|>, NVector],
+          OPMCBFKLColorProduct[first, second]}]|>}],
+    "Parameters" -> <|"HardScale" -> OPMCHardScale,
+      "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>
+  |>|>];
+
+OPMCBFKL2Request[order_] := OPMCDGLAPRequest["OPMC.BFKL2.Bare", order];
+
+OPMCBFKL2Presentation = <|
+  "Name" -> "OPMC bilinear BFKL current-soft joint matrix element",
+  "TeX" -> "G_B",
+  "Description" -> "Colour-averaged vacuum matrix element of the beam-factorized current-soft operator and its conjugate, weighted by the impact-parameter BFKL detector.",
+  "Definitions" -> {
+    "O=\\bar\\xi_{\\bar n} W_{\\bar n} Y_{\\bar n}^{\\dagger} Y_n",
+    "G_B=\\frac{1}{N_c}\\operatorname{Tr}_c\\langle 0|\\bar T\\, O^{\\dagger}\\,\\widetilde D_B\\,T\\,O|0\\rangle"
+  }
+|>;
+
+OPMCBFKL2Problem[request_] := OPMCDGLAPProblem[request, OPMCBFKL2Detector, OPMCBFKL2Presentation];
+
+OPMCRunDGLAPExample[OPMCBFKL2Problem, OPMCBFKL2Request,
+  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "BFKL2"}]];

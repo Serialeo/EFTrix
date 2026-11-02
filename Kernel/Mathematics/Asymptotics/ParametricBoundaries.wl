@@ -71,9 +71,9 @@
        = A^(c+a/k) B^(-a/k) Gamma[a/k] Gamma[-c-a/k]/(k Gamma[-c]),
    continued meromorphically in the exponents. Other integrands are not of
    this form (None). *)
-ClearAll[pbS,pbLinear,pbSign,pbBaikov,pbFactors,pbPointChart,pbSphereData,pbSphereCharts,
+ClearAll[pbS,pbLinear,pbRealInstance,pbSign,pbBaikov,pbFactors,pbPointChart,pbSphereData,pbSphereCharts,
   pbSupportSign,pbSplit,pbTrivialCut,pbSupport,pbVirtualLine,pbConeSplit,pbVirtualCharts,parametricSupportFactors,pbExponents,pbVertices,pbMinkowski,pbFacetNormals,pbInitial,pbCornerStep,pbMonomialSplit,
-  pbFacetValue,pbFacetValueOf,pbFacetValueRecursive,parametricBoundaryCharts,parametricCornerConstant,pbParabolaRep,pbAuxiliaryLimit,
+  pbFacetValue,pbFacetValueOf,pbFacetValueRecursive,pbChartValue,parametricBoundaryCharts,parametricCornerConstant,pbParabolaRep,pbAuxiliaryLimit,
   $pbFacetValues];
 $pbFacetValues=None;
 
@@ -92,9 +92,44 @@ pbLinear[expression_,vectors_List,loops_List,scalarRules_List] := Catch[Total[Ma
       _,Throw[None,pbLinear]]]],
   CoefficientRules[Expand[expression],vectors]]],pbLinear];
 
-(* 1 or -1 when the sign holds on the whole chamber, else 0. *)
-pbSign[e_,conditions_] := Which[
-  TrueQ[Simplify[e>0,conditions]],1,TrueQ[Simplify[e<0,conditions]],-1,True,0];
+(* Order coordinates in real decisions by polynomial degree so that affine
+   coordinates are eliminated before high-degree ones; generated symbol
+   names must not dictate this expensive real-algebraic decision. *)
+pbRealInstance[conditions_,variables_List] := Module[{differences,polynomials,order},
+  differences=Flatten@Cases[conditions,
+    c:(_Greater|_Less|_GreaterEqual|_LessEqual|_Unequal|_Equal) :>
+      (Together[Subtract@@#]&/@Partition[List@@c,2,1]),{0,Infinity}];
+  polynomials=Select[Flatten[({Numerator[#],Denominator[#]}&)/@differences],PolynomialQ[#,variables]&];
+  order=SortBy[variables,Function[v,Max[0,Sequence@@(Exponent[#,v]&/@polynomials)]]];
+  FindInstance[conditions,order,Reals]
+];
+
+(* 1 or -1 when the sign holds on the whole chamber, else 0.
+   For real rational functions, decide the two counterexample sets
+   directly. Numerator times denominator has the same sign away from a
+   pole and vanishes at a pole, preventing a strict sign there. *)
+pbSign[e_,conditions_] := Module[
+  {variables,clauses,comparisons,rational,realPolynomial,parts,product,nonpositive,nonnegative},
+  variables=analyticExpressionScalarSymbols[{e,conditions}];
+  clauses=If[Head[conditions]===And,List@@conditions,{conditions}];
+  comparisons={Greater,Less,GreaterEqual,LessEqual,Unequal,Equal};
+  realPolynomial[p_] := PolynomialQ[p,variables] &&
+    AllTrue[Last/@CoefficientRules[p,variables],TrueQ[Element[#,Reals]]&];
+  rational[p_] := With[{r=Together[p]},AllTrue[{Numerator[r],Denominator[r]},realPolynomial]];
+  If[variables=!={} && rational[e] && AllTrue[clauses,
+      #===True || MatchQ[#,Element[_,Reals]] ||
+        (MemberQ[comparisons,Head[#]] && Length[#]===2 &&
+          rational[Subtract@@(List@@#)])&] &&
+      TrueQ[Refine[Element[variables,Reals],conditions]],
+    parts=Together[e];product=Numerator[parts] Denominator[parts];
+    nonpositive=pbRealInstance[conditions && product<=0,variables];
+    If[nonpositive==={},Return[1]];
+    If[ListQ[nonpositive],
+      nonnegative=pbRealInstance[conditions && product>=0,variables];
+      If[nonnegative==={},Return[-1]];
+      If[ListQ[nonnegative],Return[0]]]];
+  Which[TrueQ[Simplify[e>0,conditions]],1,TrueQ[Simplify[e<0,conditions]],-1,True,0]
+];
 
 (* Baikov data of the cut loop momenta (data of an IBP family restricted to
    them, with the effective powers of its lines) whose cut energies sum to
@@ -182,8 +217,9 @@ pbSphereData[rep_Association] := Module[{z=rep["Variables"],g=rep["Gram"],hessia
    with e the i-th unit vector and n = H_ii e_j - H_ij e_i (H.n = 0),
    g(X n + Y e) = A + beta X - kappa (Y - b/(2 kappa))^2 + ..., kappa =
    -H_ii/2, beta the slope along n. The disk coordinates of the parabolic
-   support give a representation with an elliptic Gram, or None when the
-   signs of kappa and beta are not decided. *)
+   support give a representation with an elliptic Gram, or None when
+   kappa is not positive. The map requires beta != 0; its square joins
+   the support conditions so chamber construction can decide its sign. *)
 pbParabolaRep[rep_Association,conditions_] := Catch[Module[
   {z=rep["Variables"],g=rep["Gram"],gp=rep["GramExponent"],hessian,i,j,n,e,kappa,g0,grad,beta,b,a,
    xi=executionSymbol["disk"],eta=executionSymbol["disk"],x,y,rules,lines},
@@ -194,7 +230,7 @@ pbParabolaRep[rep_Association,conditions_] := Catch[Module[
   kappa=-hessian[[i,i]]/2;
   g0=Together[g/.Thread[z->0]];grad=D[g,#]&/@z/.Thread[z->0];
   beta=Together[grad.n];b=Together[grad.e];
-  If[pbSign[beta,conditions]===0,Throw[None,pbParabolaRep]];
+  If[beta===0,Throw[None,pbParabolaRep]];
   a=Together[g0+b^2/(4 kappa)];
   (* X = (A + beta X_n)/kappa, Y = Y_e - b/(2 kappa) *)
   x=(1+xi)/(1-xi);y=eta/(1-xi);
@@ -202,7 +238,9 @@ pbParabolaRep[rep_Association,conditions_] := Catch[Module[
   lines=Map[{Together[Cancel[Together[#[[1]]/.rules] (1-xi)]],#[[2]]}&,rep["Lines"]];
   If[!AllTrue[lines[[All,1]],PolynomialQ[#,{xi,eta}]&],Throw[None,pbParabolaRep]];
   Join[rep,<|"Variables"->{xi,eta},"Gram"->1-xi^2-eta^2,
-    "Prefactor"->Join[rep["Prefactor"],{{kappa,gp},{4 kappa^2,1},{pbSign[beta,conditions] beta,-1}}],
+    "Prefactor"->Join[rep["Prefactor"],{{kappa,gp},{4 kappa^2,1},
+      {With[{sign=pbSign[beta,conditions]},If[sign===0,Abs[beta],sign beta]],-1}}],
+    "ChartSupport"->{beta^2},
     "Lines"->DeleteCases[Append[lines,{1-xi,Together[-2gp-3-Total[rep["Lines"][[All,2]]]]}],{_,0}],
     "Minors"->(Together[#/.rules]&/@rep["Minors"]),"Thetas"->(Together[#/.rules]&/@rep["Thetas"]),
     "Product"->Function[{p,q},Together[rep["Product"][p,q]/.rules]]|>]],pbParabolaRep];
@@ -263,11 +301,12 @@ pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditio
 
 (* Whether conditions f_i > 0 hold on the whole chamber (1), nowhere on it
    (-1, no real solution of the chamber and all of them), or neither (0).
-   The real decision comes first, since most chambers are empty; an
-   exhausted real decision is undecided, never a conclusion. *)
+   The real decision comes first, since most chambers are empty. It is
+   carried to completion: a time or memory budget would make the chamber
+   decision depend on the machine. *)
 pbSupportSign[functions_List,invariants_List,conditions_] := Module[{signs,system,instance},
   system=conditions && And@@(Numerator[Together[#]] Denominator[Together[#]]>0&/@functions);
-  instance=MemoryConstrained[TimeConstrained[FindInstance[system,invariants,Reals],600,$Aborted],2*1024^3,$Aborted];
+  instance=pbRealInstance[system,invariants];
   If[instance==={},Return[-1]];
   signs=pbSign[#,conditions]&/@functions;
   Which[AllTrue[signs,#===1&],1,MemberQ[signs,-1],-1,True,0]];
@@ -317,7 +356,7 @@ pbSupport[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(Recor
       If[sphere===None || (!rep["Bounded"] &&
           (pbSign[sphere[[3,1,1]],conditions]=!=1 || pbSign[Det[sphere[[3]]],conditions]=!=1)),None,
         <|"Representation"->rep,"Sphere"->sphere,"Virtual"->None,"Data"->data,"Powers"->powers,
-        "Functions"->Join[{rep["Total"],sphere[[3,1,1]],Det[sphere[[3]]],sphere[[2]]},
+        "Functions"->Join[{rep["Total"],sphere[[3,1,1]],Det[sphere[[3]]],sphere[[2]]},Lookup[rep,"ChartSupport",{}],
           (#/.sphere[[1]])&/@Join[rep["Minors"],rep["Thetas"]]]|>],
     _,None]];
 
@@ -359,14 +398,17 @@ pbConeSplit[generators_List,signs_List,form_,alpha_List] := Module[{plus,minus,z
    and their parameters integrate exactly (Euler):
      Integral[prod z^(nu_j-1) (F0 + sum z_j H_j - i tau 0)^-lambda]
        = Gamma[lambda-N_z] prod Gamma[nu_j]/Gamma[lambda] (F0 - i tau 0)^(N_z-lambda) prod (H_j - i tau 0)^-nu_j,
-   all bases in one half plane. A base X < 0 gives (X - i tau 0)^p =
+   all bases in one half plane. When the linear vectors couple, retain
+   their Schwinger parameters in F. A parameter z with F = A + z B and
+   A, B of fixed sign integrates by the same Euler formula, leaving a
+   positive chart in the other parameters. A base X < 0 gives (X - i tau 0)^p =
    |X|^p E^(-I tau Pi p). Linear forms H_j of both signs on the simplex
    split it into cones on which they keep one sign; the coefficients of a
    form on a cone are cancelled exactly before their signs are read. *)
 pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module[
   {rep=support["Representation"],data=support["Data"],powers=support["Powers"],virtual=support["Virtual"],
    dimension,k,others,product,gram,dot,lines,decompositions,prescriptions,nu,quadratic,linear,tau,phase=1,scale=1,
-   b,c,bz,cz,n,alpha,bsum,u,f0,h,split,auxiliary,big,nz,lambda,coefficientSigns,cones,charts},
+   b,c,bz,cz,linearGram,orthogonal,n,alpha,bsum,u,f0,h,split,auxiliary,big,nz,lambda,coefficientSigns,cones,charts},
   dimension=data["Dimension"];k=virtual["Loop"];
   others=DeleteCases[Join[data["LoopMomenta"],data["ExternalMomenta"]],k];
   product=rep["Product"];
@@ -389,7 +431,8 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
   b=decompositions[[quadratic,2]]/decompositions[[quadratic,1]];c=decompositions[[quadratic,3]]/decompositions[[quadratic,1]];
   bz=(tau prescriptions[[#]] decompositions[[#,2]])&/@linear;cz=(tau prescriptions[[#]] decompositions[[#,3]])&/@linear;
   gram=Outer[product,others,others];
-  If[!AllTrue[Flatten[Outer[dot,bz,bz]],#===0&],Throw[None,pbVirtualCharts]];
+  linearGram=Outer[dot,bz,bz];
+  orthogonal=AllTrue[Flatten[linearGram],#===0&];
   n=Length[quadratic];alpha=Table[executionSymbol["schwinger"],{n}];
   bsum=alpha.b;u=Total[alpha];
   f0=Expand[Together[dot[bsum,bsum]-u alpha.c]];
@@ -398,7 +441,7 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
      coefficients that are not literally zero *)
   coefficientSigns[form_,variables_] := DeleteDuplicates[pbSign[#,conditions]&/@
     DeleteCases[Together/@(Last/@CoefficientRules[form,variables]),0]];
-  If[f0===0 || AnyTrue[h,#===0&],Throw[None,pbVirtualCharts]];
+  If[orthogonal && (f0===0 || AnyTrue[h,#===0&]),Throw[None,pbVirtualCharts]];
   (* The simplex is split along every linear form of both signs. Each cone
      alone may diverge on the face H = 0 where the sum of the cones does
      not; the lines of these forms take the auxiliary power nu + delta on
@@ -415,11 +458,36 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
             If[v===0,0,With[{sign=pbSign[v,conditions]},If[sign===0,Throw[None,pbVirtualCharts],sign]]]]&,cone]},
         With[{pieces=pbConeSplit[cone,values,form,alpha]},If[pieces===None,Throw[None,pbVirtualCharts],pieces]]]],cones],1]],
     {j,split}];
-  charts=Map[Function[cone,Module[{t=Append[Table[executionSymbol["cone"],{n-1}],1],a,signF,signsH,bases,f,jacobian},
+  charts=Map[Function[cone,Module[{t=Append[Table[executionSymbol["cone"],{n-1}],1],a,signF,signsH,bases,f,jacobian,
+      z,full,variables,rest,constantPart,slope,signA,signB,chosen=None},
     a=Expand[t.cone];
+    jacobian=Together[Det[cone]];
+    If[!orthogonal,
+      z=Table[executionSymbol["schwingerLinear"],Length[linear]];
+      full=Expand[(f0+z.h+z.linearGram.z)/.Thread[alpha->a]];
+      variables=Join[Most[t],z];
+      Do[If[Exponent[full,z[[q]]]=!=1,Continue[]];
+        rest=DeleteCases[variables,z[[q]]];
+        constantPart=full/.z[[q]]->0;slope=Coefficient[full,z[[q]]];
+        signA=coefficientSigns[constantPart,rest];signB=coefficientSigns[slope,rest];
+        If[Length[signA]=!=1 || First[signA]===0 || Length[signB]=!=1 || First[signB]===0,Continue[]];
+        chosen=q;Break[],{q,Length[z]}];
+      If[chosen===None,Throw[None,pbVirtualCharts]];
+      With[{power=nu[[linear[[chosen]]]]},
+        bases=Join[rep["Prefactor"],{{rep["Gram"],rep["GramExponent"]}},rep["Lines"],
+          {{I tau (-1)^big Pi^(dimension/2) Gamma[lambda-power]/
+              Times@@(Gamma/@Delete[nu,linear[[chosen]]]) phase scale,1},
+           {pbSign[jacobian,conditions] jacobian,1},{Expand[u/.Thread[alpha->a]],big-dimension},
+           {First[signA] constantPart,power-lambda},{First[signB] slope,-power}},
+          If[First[signA]===-1,{{Exp[-I tau Pi (power-lambda)],1}},{}],
+          If[First[signB]===-1,{{Exp[I tau Pi power],1}},{}],
+          Table[{a[[q]],nu[[quadratic[[q]]]]-1},{q,n}],
+          Table[If[q===chosen,Nothing,{z[[q]],nu[[linear[[q]]]]-1}],{q,Length[z]}]]];
+      f=pbFactors[bases,rest,invariants,conditions];
+      If[f===None,Throw[None,pbVirtualCharts]];
+      Return[<|"Variables"->rest,"Constant"->f[[1]],"Factors"->f[[2]],"Auxiliary"->auxiliary|>,Module]];
     signF=coefficientSigns[Expand[f0/.Thread[alpha->a]],Most[t]];signsH=coefficientSigns[Expand[#/.Thread[alpha->a]],Most[t]]&/@h;
     If[Length[signF]=!=1 || First[signF]===0 || AnyTrue[signsH,Length[#]=!=1 || First[#]===0&],Throw[None,pbVirtualCharts]];
-    jacobian=Together[Det[cone]];
     bases=Join[rep["Prefactor"],{{rep["Gram"],rep["GramExponent"]}},rep["Lines"],
       {{I tau (-1)^big Pi^(dimension/2) Gamma[lambda-nz]/Times@@(Gamma/@nu[[quadratic]]) phase scale,1},
        {pbSign[jacobian,conditions] jacobian,1},{Expand[u/.Thread[alpha->a]],big-dimension},
@@ -455,6 +523,32 @@ parametricBoundaryCharts[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Inte
       support["Virtual"]=!=None,pbVirtualCharts[support,invariants,conditions],
       support["Sphere"]===None,pbPointChart[support["Representation"],invariants,conditions],
       True,pbSphereCharts[support["Representation"],support["Sphere"],invariants,conditions]]]];
+
+(* Exact Euler value of a point chart or a positive half-line chart with
+   at most two affine factors. For t > 0, t^(a-1) (A+B t)^p (C+D t)^q
+   integrates to A^p C^q (A/B)^a B(a,-p-q-a)
+     2F1(-q,a;-p-q;1-A D/(B C)), continued meromorphically from
+   Re[a] > 0, Re[-p-q-a] > 0. Keep the oriented positive bases intact. *)
+pbChartValue[chart_Association,conditions_] := Catch[Module[
+  {variables=chart["Variables"],constant=chart["Constant"],v,a=1,affine={},b,c,p,f},
+  If[variables==={},Return[constant Times@@(Power@@#&/@chart["Factors"]),Module]];
+  If[Length[variables]=!=1,Throw[None,pbChartValue]];
+  v=First[variables];
+  Do[{f,p}=factor;
+    If[FreeQ[f,v],constant*=f^p;Continue[]];
+    If[!PolynomialQ[f,v] || Exponent[f,v]=!=1,Throw[None,pbChartValue]];
+    b=Together[f/.v->0];c=Together[Coefficient[f,v]];
+    If[pbSign[c,conditions]=!=1,Throw[None,pbChartValue]];
+    If[b===0,a+=p;constant*=c^p,
+      If[pbSign[b,conditions]=!=1,Throw[None,pbChartValue]];
+      AppendTo[affine,{b,c,p}]],{factor,chart["Factors"]}];
+  Switch[Length[affine],
+    1,With[{u=First[affine]},constant u[[1]]^u[[3]] (u[[1]]/u[[2]])^a Beta[a,-u[[3]]-a]],
+    2,With[{u=affine[[1]],w=affine[[2]]},
+      constant u[[1]]^u[[3]] w[[1]]^w[[3]] (u[[1]]/u[[2]])^a Beta[a,-u[[3]]-w[[3]]-a] *
+        Hypergeometric2F1[-w[[3]],a,-u[[3]]-w[[3]],1-u[[1]] w[[2]]/(u[[2]] w[[1]])]],
+    _,None]
+],pbChartValue];
 
 pbExponents[f_,vars_List] := First/@CoefficientRules[f,vars];
 
@@ -560,7 +654,8 @@ pbFacetValueRecursive[constant_,exponents_List,rest_List,vars_List] := Catch[
        has no value of this form. *)
     With[{gamma=Gamma[alpha/k] Gamma[-c-alpha/k]/(k Gamma[-c])},
       If[!FreeQ[gamma,ComplexInfinity|Indeterminate|DirectedInfinity],Continue[]];
-      inner=pbFacetValue[Join[others,{{a,c+alpha/k},{b,-alpha/k}}],Delete[vars,i]];
+      inner=pbFacetValue[Join[others,{{a,c+alpha/k},{b,-alpha/k}},
+        Transpose[{Delete[vars,i],Delete[exponents,i]}]],Delete[vars,i]];
       If[inner=!=None,Throw[constant gamma inner,pbFacetValueRecursive]]]],
     {i,Length[vars]}];
   None,pbFacetValueRecursive];

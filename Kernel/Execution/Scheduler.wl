@@ -105,7 +105,7 @@ executionCleanupWorkers[owned_List, active_List, seconds_] := Module[
         AppendTo[issues, <|"Stage" -> "WorkerUnavailable",
           "UnconfirmedWork" -> KeyDrop[entry, "Kernel"],
           "ExternalResourceCleanup" -> "Unconfirmed"|>]; False,
-        value = Check[Parallel`Developer`ReceiveIfReady[entry["Kernel"]], $Failed];
+        value = Parallel`Developer`ReceiveIfReady[entry["Kernel"]];
         If[value === Parallel`Developer`$NotReady || value === $Failed, True,
           value=executionWorkerPacketValue[value];
           AppendTo[cancellations, <|"Work" -> KeyDrop[entry, "Kernel"], "Result" -> value|>];
@@ -196,8 +196,10 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
       "SubmittedIndices"->Sort[Join[done,Keys[Select[unconfirmed,TrueQ]]]],
       "CompletedIndices"->done,"UnsubmittedIndices"->Keys[queue],
       "UnconfirmedIndices"->Keys[unconfirmed],"PeakInFlight"->peak|>];
-  poll[k_] := Check[Parallel`Developer`ReceiveIfReady[k,Function[v,{"Returned",v}]],
-    Failure["ParallelWorkerReceiveFailed",<||>]];
+  (* Receive also forwards worker messages. They do not invalidate its
+     return packet; transport failures are handled by the packet dispatch
+     below, including a failed or unevaluated receive. *)
+  poll[k_] := Parallel`Developer`ReceiveIfReady[k,Function[v,{"Returned",v}]];
   finish[i_,returned_] := Module[{accepted=acceptWork[i,returned]},
     If[FailureQ[accepted],stop[accepted]];
     KeyDropFrom[unconfirmed,i];

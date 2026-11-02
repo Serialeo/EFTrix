@@ -4,7 +4,9 @@
    is homogeneous under a scaling x -> lambda^omega x of the integration
    variables when each of its arguments is weighted homogeneous with weights
    in the span of its scalings. Each term carries one measurement kernel
-   Hypergeometric0F1[c, z] with z of degree one. For a variable v of weight
+   Hypergeometric0F1[c, z] with z of degree one, or a CelestialFourierKernel
+   whose invariants have degree one, whose moment brings the variables of its
+   Euler form (CelestialKernels.wl). For a variable v of weight
    one, the coordinates x_v = sigma rho and x_i = rho^omega_i y_i (rho > 0,
    sigma the side of x_v) write a homogeneous factor of degree m as rho^m
    times its value at x_v = sigma, and the rho integral is the generating
@@ -18,14 +20,53 @@
    other factor must be a finite sum of homogeneous parts, the domains and
    validity conditions must be invariant, and the generating integral must
    apply on the support of each term; otherwise None. *)
-ClearAll[outerScalingWeights,outerHomogeneousDegree,outerScaleSolution,outerGrade,outerGradeProduct,outerGradeSum,outerGradeDegrees,
+ClearAll[outerKernelArguments,outerTermKernels,outerKernelMoment,outerScalingWeights,outerDifferentialScalingWeights,outerHomogeneousDegree,outerScaleHomogeneousBases,outerScaleSolution,outerGrade,outerGradeProduct,outerGradeSum,outerGradeDegrees,
   outerScaleCondition,outerHomogeneousQ,outerScalePieces,outerScaleEmptyQ,outerScaleSide,outerScaleIntegral];
+
+outerKernelArguments[Hypergeometric0F1[_,z_]] := {z};
+outerKernelArguments[kernel_CelestialFourierKernel] := celestialKernelArguments[kernel];
+
+outerTermKernels[term_,variables_List] := DeleteDuplicates@Cases[term,
+  (kernel:Hypergeometric0F1[_,z_]/;!FreeQ[z,Alternatives@@variables])|
+    (kernel_CelestialFourierKernel/;!FreeQ[kernel,Alternatives@@variables]):>kernel,{0,Infinity}];
+
+(* The moment of a kernel with exponent a, on the section v -> sigma. *)
+outerKernelMoment[Hypergeometric0F1[c_,z_],section_Rule,a_,rho_,local_,_] :=
+  outerGeneratingIntegral[rho^(a-1) Hypergeometric0F1[c,rho Together[z/.section]],rho,{0,Infinity},local];
+outerKernelMoment[kernel_CelestialFourierKernel,section_Rule,a_,_,_,variables_List] :=
+  celestialKernelMoment[MapAt[Together[#/.section]&,kernel,{{5,All},{6,All}}],a,variables];
 
 (* {weights, degree} of each scaling among the identities of a function, at
    the arguments of a reference. *)
 outerScalingWeights[identities_List,arguments_List] := Cases[identities,
   HoldPattern[ForAll[{lambda_,bound___},_,Equal[_Symbol[lhs___],rhs_]]]/;Length[{bound}]===Length[arguments]:>
     {Exponent[#,lambda]&/@{lhs},Exponent[rhs,lambda]/.Thread[{bound}->arguments]}];
+
+(* Differential identities also determine Euler scalings. Their components
+   are independent symbols in the linear weight problem; the function's
+   chambers restrict the weights so that the scaling orbit stays inside.
+   This consumes the supplied differential equations without evaluating the
+   master function or reconstructing its IBP problem. *)
+outerDifferentialScalingWeights[g_Symbol,functions_Association,identities_Association] := Module[
+  {bound=functions[g][[1]],body=functions[g][[2]],equations,directions,references,components,derivatives,chambers,scalings},
+  equations=With[{h=g},Cases[Lookup[identities,g,{}],
+    HoldPattern[ForAll[b_List,condition_,Equal[Derivative[n__][h][___],rhs_]]]/;
+        Total[{n}]===1 && Count[{n},0]===Length[{n}]-1:>
+      {First@FirstPosition[{n},1],rhs/.Thread[b->bound],condition/.Thread[b->bound]}]];
+  If[equations==={},Return[{}]];
+  directions=equations[[All,1]];
+  references=DeleteDuplicates@Prepend[Cases[equations[[All,2]],
+    r:(h_Symbol[___]/;KeyExistsQ[functions,h]),{0,Infinity}],g@@bound];
+  components=Table[Unique["component$"],Length[references]];
+  derivatives=equations[[All,2]]/.Thread[references->components];
+  If[!AllTrue[derivatives,PolynomialQ[#,components] &&
+      AllTrue[Keys[CoefficientRules[#,components]],Total[#]<=1&]&],Return[{}]];
+  chambers=Join[equations[[All,3]],Which[Head[body]===Piecewise,Last/@body[[1]],
+    Head[body]===ConditionalExpression,{body[[2]]},True,{True}]];
+  scalings=differentialEulerScalings[bound[[directions]],derivatives,First[components],chambers];
+  If[scalings===None,{},Map[Function[scaling,
+    {ReplacePart[ConstantArray[0,Length[bound]],Thread[directions->First[scaling]]],Last[scaling]}],scalings]]
+];
 
 (* Conditions under which a rational expression is weighted homogeneous for
    the weights omega, and its degree; None for another expression. *)
@@ -35,14 +76,30 @@ outerHomogeneousDegree[e_,variables_List,omega_List] := Module[{p=Together[e],de
   {Flatten[(Rest[#]-First[#])&/@degrees],First[degrees[[1]]]-First[degrees[[2]]]}
 ];
 
+(* Denominators and noninteger powers need homogeneous bases; a polynomial
+   numerator may instead split into finitely many degrees. Support chambers
+   and validity must be invariant as well. These conditions constrain the
+   weight space before its free weights are chosen. *)
+outerScaleHomogeneousBases[f_,validity_,variables_List] := DeleteCases[DeleteDuplicates@Join[
+  Cases[f,Power[b_,p_]/;!(IntegerQ[p] && p>0) && !FreeQ[b,Alternatives@@variables]:>b,{0,Infinity}],
+  Flatten@Cases[f,BoundaryValuePower[b_,_,_,w_]:>{b,w},{0,Infinity}],
+  Cases[f,HeavisideTheta[b_]:>b,{0,Infinity}],
+  scalingConditionPolynomials[{validity,Cases[f,_Boole,{0,Infinity}]}/._Unequal->True]],0];
+
 (* Weights of the variables and degrees of the references, or None. *)
-outerScaleSolution[kernels_List,references_List,variables_List,identities_Association] := Module[
-  {weight,coefficient,omega,equations={},degrees=<||>,unknowns,solution},
+outerScaleSolution[kernels_List,references_List,variables_List,identities_Association,functions_Association,homogeneous_List] := Module[
+  {weight,coefficient,omega,equations={},degrees=<||>,unknowns,solution,derived=<||>},
   omega=Array[weight,Length[variables]];
   Do[With[{h=outerHomogeneousDegree[z,variables,omega]},
     If[h===None,Return[None,Module]];
     equations=Join[equations,Thread[h[[1]]==0],{h[[2]]==1}]],{z,kernels}];
+  Do[With[{h=outerHomogeneousDegree[b,variables,omega]},
+    If[h===None,Return[None,Module]];
+    equations=Join[equations,Thread[h[[1]]==0]]],{b,homogeneous}];
   Do[Module[{rules=outerScalingWeights[Lookup[identities,Head[r],{}],List@@r],h,c},
+    If[rules==={},
+      If[!KeyExistsQ[derived,Head[r]],derived[Head[r]]=outerDifferentialScalingWeights[Head[r],functions,identities]];
+      rules=({#[[1]],#[[2]]/.Thread[functions[Head[r]][[1]]->List@@r]}&/@derived[Head[r]])];
     h=outerHomogeneousDegree[#,variables,omega]&/@List@@r;
     If[MemberQ[h,None],Return[None,Module]];
     c=Array[coefficient[r],Length[rules]];
@@ -53,8 +110,8 @@ outerScaleSolution[kernels_List,references_List,variables_List,identities_Associ
   solution=Quiet@Solve[DeleteCases[equations,True],unknowns];
   If[!MatchQ[solution,{{___Rule},___}],Return[None]];
   solution=First[solution];
-  <|"Weights"->AssociationThread[variables,omega/.solution/.weight[_]->0],
-    "Degrees"->Map[Expand,degrees/.solution/.coefficient[_][_]->0]|>
+  <|"Weights"->AssociationThread[variables,omega/.solution/.Thread[unknowns->0]],
+    "Degrees"->Map[Expand,degrees/.solution/.Thread[unknowns->0]]|>
 ];
 
 (* The homogeneous parts of an expression, degree -> part, under the scaling
@@ -73,6 +130,10 @@ outerGrade[e_,data_Association] := Module[{g},Which[
       True,Throw[None,outerGrade]],
   MatchQ[e,Power[_,_]] && FreeQ[e[[2]],Alternatives@@data["Scaled"]],g=outerGrade[e[[1]],data];
     If[Length[g]===1,<|Expand[e[[2]] First[Keys[g]]]->e|>,Throw[None,outerGrade]],
+  MatchQ[e,_BoundaryValuePower] && FreeQ[{e[[2]],e[[3]]},Alternatives@@data["Scaled"]],
+    g=outerGrade[e[[1]],data];
+    If[Length[g]===1 && outerHomogeneousQ[e[[4]],data],
+      <|Expand[e[[2]] First[Keys[g]]]->e|>,Throw[None,outerGrade]],
   MatchQ[e,HeavisideTheta[_]],If[Length[outerGrade[e[[1]],data]]===1,<|0->e|>,Throw[None,outerGrade]],
   MatchQ[e,Boole[_]],With[{c=outerScaleCondition[e[[1]],data]},If[c===None,Throw[None,outerGrade],<|0->Boole[c]|>]],
   True,Throw[None,outerGrade]]];
@@ -104,6 +165,13 @@ outerGradeDegrees[e_,data_Association] := Module[{g},Which[
       True,Throw[None,outerGrade]],
   MatchQ[e,Power[_,_]] && FreeQ[e[[2]],Alternatives@@data["Scaled"]],g=outerGradeDegrees[e[[1]],data];
     If[Length[g]===1,{Expand[e[[2]] First[g]]},Throw[None,outerGrade]],
+  (* A positive scaling rescales the positive infinitesimal in a boundary
+     power. Its homogeneous base supplies the degree; the sign and width
+     remain in the value on the section, preserving the boundary side. *)
+  MatchQ[e,_BoundaryValuePower] && FreeQ[{e[[2]],e[[3]]},Alternatives@@data["Scaled"]],
+    g=outerGradeDegrees[e[[1]],data];
+    If[Length[g]===1 && outerHomogeneousQ[e[[4]],data],
+      {Expand[e[[2]] First[g]]},Throw[None,outerGrade]],
   MatchQ[e,HeavisideTheta[_]],If[Length[outerGradeDegrees[e[[1]],data]]===1,{0},Throw[None,outerGrade]],
   MatchQ[e,Boole[_]],If[outerScaleCondition[e[[1]],data]===None,Throw[None,outerGrade],{0}],
   True,Throw[None,outerGrade]]];
@@ -116,17 +184,16 @@ outerScalePieces[r_,functions_Association] := With[{value=functions[Head[r]]@@r}
 
 outerScaleEmptyQ[condition_,facts_] := With[{relevant=And@@Select[Flatten[{facts}/.And->List],
     IntersectingQ[analyticExpressionScalarSymbols[#],analyticExpressionScalarSymbols[condition]]&]},
-  TimeConstrained[Quiet@FindInstance[condition && relevant,analyticExpressionScalarSymbols[condition && relevant],Reals],
-    $outerSupportLimits["Seconds"],$Aborted]==={}];
+  Quiet[FindInstance[condition && relevant,analyticExpressionScalarSymbols[condition && relevant],Reals]]==={}];
 
 (* The rho integral of the terms with one kernel on side sigma, {value,
-   conditions}, or None: the conditions common to the pieces of each
-   reference of a term (its support) hold where the term is not zero, and
+   conditions}, or None: the union of the piece conditions of each
+   reference of a term is its support, and
    the convergence conditions are stated on the union of these supports.
    A homogeneous sum is one generating integral; otherwise each homogeneous
    part is. *)
 outerScaleSide[terms_List,kernel_,v_,sigma_,data_Association,assumptions_,support_Association] := Module[
-  {rho=executionSymbol["rho"],local,marker,rest,degrees,parts,z,results},
+  {rho=executionSymbol["rho"],local,marker,rest,degrees,parts,results},
   local=assumptions && rho>0 && (Or@@DeleteDuplicates[Map[Function[term,
     And@@Lookup[support,Select[Keys[support],!FreeQ[term,#]&]]],terms]]/.v->sigma);
   rest=Total[terms]/.kernel->marker;
@@ -140,44 +207,47 @@ outerScaleSide[terms_List,kernel_,v_,sigma_,data_Association,assumptions_,suppor
   parts=Which[degrees===None,None,Length[degrees]===1,<|First[degrees]->rest|>,
     True,Catch[outerGrade[rest,data],outerGrade]];
   If[parts===None,Return[None]];
-  z=Together[kernel[[2]]/.v->sigma];
   results=KeyValueMap[Function[{m,part},With[{a=Expand[m+Total[Values[KeyDrop[data["Weights"],v]]]+1]},
-    With[{r=outerGeneratingIntegral[rho^(a-1) Hypergeometric0F1[kernel[[1]],rho z],rho,{0,Infinity},local]},
+    With[{r=outerKernelMoment[kernel,v->sigma,a,rho,local,data["KernelVariables"]]},
       If[r===None,Throw[None,outerScaleSide],
         {(part/.v->sigma) r["Value"],DeleteCases[Simplify[#,local]&/@r["Conditions"],True]}]]]],parts];
   {Total[results[[All,1]]],Join@@results[[All,2]]}
 ];
 
 outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functions_Association,identities_Association] := Module[
-  {terms,kernels,references,solution,data,scaled,candidates,support,invariantValidity,found=None,
+  {terms,kernels,momentVariables,references,solution,data,scaled,candidates,support,invariantValidity,found=None,
    invariant={{-Infinity,Infinity},{0,Infinity},{-Infinity,0}}},
   terms=If[Head[f]===Plus,List@@f,{f}];
-  kernels=DeleteDuplicates@Cases[#,Hypergeometric0F1[_,z_]/;!FreeQ[z,Alternatives@@variables],{0,Infinity}]&/@terms;
+  kernels=outerTermKernels[#,variables]&/@terms;
   If[!AllTrue[kernels,Length[#]===1&],Return[None]];
   kernels=First/@kernels;
+  momentVariables=If[Head[First[kernels]]===CelestialFourierKernel,
+    Table[executionSymbol["celestial"],celestialMomentVariableCount[First[kernels]]],{}];
   references=DeleteDuplicates@Cases[f,r:(g_Symbol[___]/;KeyExistsQ[functions,g]),{0,Infinity}];
   If[!AllTrue[references,KeyExistsQ[identities,Head[#]] || FreeQ[#,Alternatives@@variables]&],Return[None]];
-  solution=outerScaleSolution[DeleteDuplicates[kernels[[All,2]]],references,variables,identities];
+  solution=outerScaleSolution[DeleteDuplicates[Join@@(outerKernelArguments/@kernels)],references,variables,identities,functions,
+    outerScaleHomogeneousBases[f,validity,variables]];
   If[solution===None,Return[None]];
   scaled=Select[variables,solution["Weights"][#]=!=0&];
   If[!AllTrue[scaled,MemberQ[invariant,domains[#]]&],Return[None]];
-  data=Append[solution,"Scaled"->scaled];
+  data=Join[solution,<|"Scaled"->scaled,"KernelVariables"->momentVariables|>];
   invariantValidity=outerScaleCondition[validity,data];
   If[invariantValidity===None,Return[None]];
-  support=AssociationMap[Function[r,And@@Fold[Intersection,
-    If[Head[#]===And,List@@#,{#}]&/@outerScalePieces[r,functions]]],references];
-  candidates=SortBy[Select[scaled,solution["Weights"][#]===1&],!FreeQ[kernels[[All,2]],#]&];
+  support=AssociationMap[Or@@outerScalePieces[#,functions]&,references];
+  candidates=SortBy[Select[scaled,solution["Weights"][#]===1&],!FreeQ[outerKernelArguments/@kernels,#]&];
   Do[Module[{sides,results},
     sides=Select[{1,-1},If[#===1,domains[v][[2]]===Infinity,domains[v][[1]]===-Infinity]&];
-    results=Catch[Map[Function[sigma,Module[{vanishing,live},
-      vanishing=Select[references,Function[r,AllTrue[outerScalePieces[r,functions],outerScaleEmptyQ[#/.v->sigma,facts]&]]];
+    results=Catch[Map[Function[sigma,Module[{vanishing,live,
+        section=(facts && invariantValidity && And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables))/.v->sigma},
+      vanishing=Select[references,Function[r,AllTrue[outerScalePieces[r,functions],outerScaleEmptyQ[#/.v->sigma,section]&]]];
       live=Select[Range[Length[terms]],FreeQ[terms[[#]],Alternatives@@vanishing]&];
       If[live==={},Nothing,
-        {invariantValidity/.v->sigma,KeyValueMap[outerScaleSide[#2,#1,v,sigma,data,facts && (invariantValidity/.v->sigma),support]&,
+        {invariantValidity/.v->sigma,KeyValueMap[outerScaleSide[#2,#1,v,sigma,data,section,support]&,
           GroupBy[live,kernels[[#]]&,terms[[#]]&]]}]]],sides],outerScaleSide];
     If[results===None || MemberQ[results[[All,2]],None,{2}],Continue[]];
-    found=<|"Variables"->DeleteCases[variables,v],"Integrand"->Total[Flatten[results[[All,2]],1][[All,1]]],
-      "Validity"->And@@results[[All,1]],"Conditions"->DeleteDuplicates[Join@@Flatten[results[[All,2]],1][[All,2]]]|>;
+    found=<|"Variables"->Join[DeleteCases[variables,v],momentVariables],"Integrand"->Total[Flatten[results[[All,2]],1][[All,1]]],
+      "Validity"->And@@results[[All,1]],"Conditions"->DeleteDuplicates[Join@@Flatten[results[[All,2]],1][[All,2]]],
+      "Domains"->AssociationThread[momentVariables,ConstantArray[{0,Infinity},Length[momentVariables]]]|>;
     Break[]],
     {v,candidates}];
   found

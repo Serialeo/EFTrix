@@ -223,6 +223,26 @@ physicalScalarLower[(KeyValuePattern[{"OnShellMomentum" -> p_, "Mass" -> m_}]?(R
   {g=FirstArgument@DeleteDuplicates@Cases[p,(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> g_}]?(RecordQ["Momentum"]))|(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> g_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"])):>g,{0,Infinity}]},
   DiracDelta[physicalScalarLower[<|"Metric" -> g, "LeftVector" -> p, "RightVector" -> p|>]-physicalScalarLower[m]^2]];
 physicalScalarLower[c_?(RecordQ["CutStateConstraintDelta"])] := physicalConstraintLower[c]["Distribution"];
+(* A kernel of the current cut: its external points are numbered after the
+   internal ones and enter through the invariants of their directions. *)
+physicalScalarLower[(KeyValuePattern[{"CelestialPoints" -> internal_List, "CelestialEdges" -> edges_List,
+    "CelestialFourierPoint" -> fourier_, "CelestialFourierScale" -> scale_, "CelestialFourierVector" -> b_,
+    "CelestialDirections" -> {n_, nbar_}, "CelestialScaling" -> _}]?(RecordQ["CelestialKernel"]))] := Module[
+  {points, external, number, g = physicalMetricLower[ObjectPart[n, 2]], direction, normal, lowered},
+  points = Lookup[edges, "EdgePoints"];
+  external = SortBy[DeleteDuplicates@Select[Flatten[points, 1], !MemberQ[internal, #] &], physicalVectorLower];
+  number = AssociationThread[Join[internal, external], Range[Length[internal] + Length[external]]];
+  direction = physicalVectorLower[n];
+  normal = physicalVectorLower[nbar];
+  lowered = physicalVectorLower /@ external;
+  CelestialFourierKernel[
+    physicalScalarLower[algebraSpaceData[ObjectPart[b, 2]]["Dimension"]],
+    -physicalScalarLower[scale]^2 Dot[physicalVectorLower[b], g, physicalVectorLower[b]],
+    {Length[internal], number[fourier]},
+    MapThread[Sort[Lookup[number, #1]] ~Join~ {physicalScalarLower[#2]} &, {points, Lookup[edges, "EdgeExponent"]}],
+    Dot[normal, g, #]/Dot[direction, g, #] & /@ lowered,
+    2 Dot[#[[1]], g, #[[2]]]/(Dot[direction, g, #[[1]]] Dot[direction, g, #[[2]]]) & /@ Subsets[lowered, {2}]]
+];
 physicalScalarLower[x_?AtomQ] /; !AssociationQ[x] := x;
 physicalScalarLower[x_Association] := Association@KeyValueMap[physicalScalarLower[#1]->physicalScalarLower[#2]&,x];
 physicalScalarLower[x_] := Map[physicalScalarLower,x];
@@ -230,7 +250,7 @@ physicalScalarLower[x_] := Map[physicalScalarLower,x];
 physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"ProjectionDirection" -> n_}]?(RecordQ["CutStateLightConeProjection"])), "Target" -> t_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))] :=
  Module[{v=physicalVectorLower/@momenta,g=physicalMetricLower[ObjectPart[n, 2]],direction=physicalVectorLower[n],a},
   a=Dot[direction,g,Total[v]];If[t=!=0,a=physicalScalarLower[t]-a];
-  <|"Distribution"->DiracDelta[a],"Variables"->v,"Target"->physicalScalarLower[t],
+  <|"Distribution"->DiracDelta[a],"MomentumArgument"->Total[v],"Target"->physicalScalarLower[t],
     "Projection"-><|"Kind"->"LinearFunctional","Vector"->direction,"Metric"->g,"Dimension"->1|>|>];
 physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> space_}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> t_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))] :=
  Module[{d=algebraSpaceData[space],g,basis,gram,inverse,projector,v,a},
@@ -242,7 +262,8 @@ physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValue
     Sum[ObjectPart[inverse, i, j] Dot[Inactive[TensorProduct][ObjectPart[basis, i],ObjectPart[basis, j]],g],
       {i,Length[basis]},{j,Length[basis]}];
   v=physicalVectorLower/@momenta;a=Dot[projector,Total[v]];If[t=!=0,a=physicalScalarLower[t]-a];
-  <|"Distribution"->Inactive[DiracDelta][<|"Vector"->a,"Dimension"->physicalScalarLower[d["Dimension"]]|>],"Variables"->v,"Target"->physicalScalarLower[t],
+  <|"Distribution"->Inactive[DiracDelta][<|"Vector"->a,"Dimension"->physicalScalarLower[d["Dimension"]]|>],
+    "MomentumArgument"->Total[v],"Target"->physicalScalarLower[t],
     "Projection"-><|"Kind"->"OrthogonalProjection","Matrix"->projector,"Metric"->g,
       "KernelBasis"->basis,"KernelGram"->gram,
       "Dimension"->physicalScalarLower[d["Dimension"]]|>|>];
@@ -252,7 +273,7 @@ physicalMomentumConstraintLower[
   {dimension=physicalScalarLower[algebraSpaceData[d["MomentumSpace"]]["Dimension"]],
    metric=physicalMetricLower[d["MomentumSpace"]],vector=physicalVectorLower[difference]},
   <|"Distribution"->Inactive[DiracDelta][<|"Vector"->vector,"Dimension"->dimension|>],
-    "Variables"->Select[variables,!FreeQ[vector,#]&],"Target"->0,
+    "Variables"->Select[variables,!FreeQ[vector,#]&],"MomentumArgument"->vector,"Target"->0,
     "Projection"-><|"Kind"->"Identity","Matrix"->Inactive[IdentityMatrix][dimension],
       "Metric"->metric,"Dimension"->dimension|>|>
 ];
@@ -289,14 +310,17 @@ physicalCompileIntegral[data_Association,request_Association] := Module[
     "Dimension"->physicalScalarLower[ObjectPart[r, 2]],"Metric"->physicalMetricLower[ObjectPart[r, 1, 2]],
     "Domain"->Reals,"Measure"->"Lebesgue"|>],data["IntegrationVariables"]];
   residual=data["ConstraintReduction"]["ResidualConstraints"];
-  c=physicalConstraintLower/@residual;
+  c=Map[Function[constraint,With[{lowered=physicalConstraintLower[constraint]},
+    Append[lowered,"Variables"->Select[Lookup[v,"Variable",{}],!FreeQ[lowered["Distribution"],#]&]]]],residual];
   momentumConstraints=DeleteDuplicates@Cases[data["Expression"],
     delta:Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {_}, "Properties" -> _Association}]?(RecordQ["Tensor"]))]:>delta,{0,Infinity}];
   momentumData=physicalMomentumConstraintLower[#,Lookup[v,"Variable",{}]]&/@momentumConstraints;
   (* Each constraint distribution of the expression is lowered once, by the
      same rules as its constraint record. *)
   e=physicalScalarLower[data["Expression"]];
-  c=Join[c,momentumData];
+  (* Deltas depending only on external parameters stay in the density; they
+     do not constrain an integration variable. *)
+  c=Select[Join[c,momentumData],#["Variables"]=!={}&];
   regulators=<|"Binding"->data["Provenance"]["RapidityRegulatorBinding"]|>;
   a=physicalScalarLower[physicalParameterAssumptions[<|"Parameters"->parameters,"Regulators"->regulators|>]];
   identity=Hash[data["Provenance"]["CutGraphID"],"SHA256"];

@@ -10,7 +10,9 @@
    expressions are sent in batches within that bound, and an expression
    that alone exceeds it is not of this form (None). The program reaches
    Fermat through a pipe: after an error Fermat rereads an input file from
-   its start, endlessly, while from a pipe it continues to the final &q. *)
+   its start, endlessly, while from a pipe it continues to the final &q.
+   Disable the fast probabilistic exact-division test: Fermat 7.9b can
+   raise an internal poly_mult error in that test for rational inputs. *)
 ClearAll[fermatProgram,fermatAtoms,fermatBatchForms,fermatNormalForms,$fermatVariableLimit];
 $fermatVariableLimit=150;
 
@@ -22,23 +24,34 @@ fermatAtoms[q_] := Which[
   True,{q}];
 
 (* {program, subexpressions of the adjoined variables fm1, fm2, ..} *)
-fermatProgram[expressions_List] := Module[{variables=<||>,nodes=<||>,variable,go,lines,results},
+fermatProgram[expressions_List] := Module[
+  {variables=<||>,nodes=<||>,variable,go,lines,results,uses,release,program},
   variable[q_] := Lookup[variables,Key[q],variables[q]="fm"<>ToString[Length[variables]+1]];
   go[q_Integer] := If[q<0,"("<>ToString[q]<>")",ToString[q]];
   go[q_Rational] := "("<>ToString[Numerator[q]]<>"/"<>ToString[Denominator[q]]<>")";
   go[q_] := If[Head[q]===Plus || Head[q]===Times || (Head[q]===Power && IntegerQ[q[[2]]]),
-    Lookup[nodes,Key[q],Module[{rhs},
+    Lookup[nodes,Key[q],Module[{rhs,args},
+      args=If[Head[q]===Power,{go[q[[1]]]},go/@List@@q];
       rhs=Switch[Head[q],
-        Plus,"("<>StringRiffle[go/@List@@q,"+"]<>")",
-        Times,"("<>StringRiffle[go/@List@@q,"*"]<>")",
-        Power,With[{base=go[q[[1]]],k=q[[2]]},If[k<0,"(1/("<>base<>"^"<>ToString[-k]<>"))","("<>base<>"^"<>ToString[k]<>")"]]];
+        Plus,"("<>StringRiffle[args,"+"]<>")",
+        Times,"("<>StringRiffle[args,"*"]<>")",
+        Power,With[{base=First[args],k=q[[2]]},If[k<0,"(1/("<>base<>"^"<>ToString[-k]<>"))","("<>base<>"^"<>ToString[k]<>")"]]];
       nodes[q]="v"<>ToString[Length[nodes]+1];
-      Sow[nodes[q]<>":="<>rhs];nodes[q]]],
+      Sow[{nodes[q],rhs,Select[args,StringStartsQ[#,"v"]&]}];nodes[q]]],
     variable[q]];
   {results,lines}=Reap[go/@expressions];
-  {StringRiffle[Join[{"&(d=0)","&(t=0)","&U","&(_s=0)"},("&(J="<>#<>")"&/@Values[variables]),{"&N"},
-      If[lines==={},{},First[lines]],
-      MapIndexed["!('FM"<>ToString[First[#2]]<>"BEGIN',"<>#1<>",'FM"<>ToString[First[#2]]<>"END')"&,results],{"&q",""}],"\n"],
+  lines=If[lines==={},{},First[lines]];
+  (* Retain a shared intermediate only through its last use. The final
+     expressions count as uses too, so they survive until printed. Keeping
+     the entire polynomial graph alive can dwarf the final normal forms. *)
+  uses=Counts[Join[Flatten[If[lines==={},{},lines[[All,3]]]],Select[results,StringStartsQ[#,"v"]&]]];
+  release[name_] := If[KeyExistsQ[uses,name],
+    uses[name]=uses[name]-1;If[uses[name]===0,{name<>":=0"},{}],{}];
+  program=Join@@Map[Join[{#[[1]]<>":="<>#[[2]]},Join@@(release/@#[[3]])]&,lines];
+  {StringRiffle[Join[{"&_t","&(d=0)","&(t=0)","&U","&(_s=0)"},("&(J="<>#<>")"&/@Values[variables]),{"&N"},
+      program,
+      Join@@MapIndexed[Join[{"!('FM"<>ToString[First[#2]]<>"BEGIN',"<>#1<>",'FM"<>ToString[First[#2]]<>"END')"},release[#1]]&,results],
+      {"&q",""}],"\n"],
     Keys[variables]}
 ];
 
@@ -68,7 +81,7 @@ fermatBatchForms[expressions_List,backend_Association] := Module[{program,subexp
   If[FailureQ[response],Return[response]];
   If[response["ExitCode"]=!=0 || StringContainsQ[response["StandardOutput"],"***"],
     Return[Failure["FermatProcessFailed",<|"ExitCode"->response["ExitCode"],
-      "StandardOutput"->StringTake[response["StandardOutput"],UpTo[2000]],"StandardError"->response["StandardError"]|>]]];
+      "StandardOutput"->response["StandardOutput"],"StandardError"->response["StandardError"]|>]]];
   output=response["StandardOutput"];
   names=Table[Symbol["EFTrix`Private`Fermat`fm"<>ToString[i]],{i,Length[subexpressions]}];
   With[{rules=Dispatch[Thread[names->subexpressions]]},

@@ -1,7 +1,7 @@
 (* Master integrals from triangular differential equations, with constants
    from the corner asymptotics of the integrals themselves.
 
-   Solution. On a chamber of the letters every master of a triangular
+   On a chamber of the letters every master of a triangular
    system is M_k = Phi_k (C_k + I_k): Phi_k = exp(phi_k), phi_k the
    potential of the diagonal one-form, each logarithm with a base positive
    on the chamber; I_k the tangential primitive of the closed one-form
@@ -12,36 +12,43 @@
    these exponents differ from those of every master M_k depends on by a
    non-integer vector. It is computed from positive parametric charts of
    M_k (ParametricBoundaries.wl). Where the cut support is empty every
-   master is zero. Other systems and charts are not of this form (None).
+   master is zero. Without a corner solution, positive point and
+   one-dimensional Euler charts are integrated directly. Other systems and
+   charts are not of this form (None).
 
    Each master is a function of the invariants and the other symbols of its
    family (dimension, symbolic powers), M_k -> Function[...], piecewise on
    disjoint chambers; its value is M_k[...] and a lower master in I_k is M_j
    at the points of the path, so every master formula is written once. Its
    differential equations and Euler scalings are stated beside it. *)
-ClearAll[ibpSignOn,ibpAbelianPotential,ibpConditionVariables,ibpCornerLeading,ibpCorner,ibpCornerPotential,
-  ibpCornerPoints,ibpSeparatedExponentsQ,ibpPotentialFactor,ibpTangentialIntegral,ibpTriangularValues,
+ClearAll[ibpAbelianPotential,ibpConditionVariables,ibpCornerLeading,ibpCorner,ibpCornerPotential,
+  ibpCornerPoints,ibpCornerSequences,ibpAffineCornerChart,ibpCornerValues,ibpSeparatedExponentsQ,ibpPotentialFactor,ibpTangentialIntegral,ibpTriangularValues,
   ibpEulerScalings,ibpDifferentialMasterValue,ibpDifferentialMasterEvaluations];
-
-ibpSignOn[x_,conditions_] := Which[TrueQ[Simplify[x>0,conditions]],1,TrueQ[Simplify[x<0,conditions]],-1,True,0];
 
 (* Phi with d Phi/dv_r = a_r for the closed diagonal one-form of a triangular
    integral connection. Rational terms have polynomial or linear-pole
    primitives; logarithms have bases positive on the chamber. None when a
-   term is outside these forms or its sign is not fixed on the chamber. *)
+   term is outside these forms or its sign is not fixed on the chamber.
+   A higher-degree polynomial P also gives Log[sign P] when its numerator
+   is a variable-independent multiple of P'; no root factorization is needed. *)
 ibpAbelianPotential[forms_Association,conditions_] := Catch[Module[{phi=0,integrate},
   integrate[f_,v_] := Module[{parts=Apart[Together[f],v],terms},
     terms=If[Head[parts]===Plus,List@@parts,{parts}];
-    Total[Map[Function[term,Module[{den=Factor[Denominator[Together[term]]],linear,sign},
+    Total[Map[Function[term,Module[{den=Factor[Denominator[Together[term]]],linear,sign,coefficient},
       linear=Select[If[Head[den]===Times,List@@den,{den}],!FreeQ[#,v]&];
       Which[
         linear==={},Integrate[term,v],
         Length[linear]===1 && PolynomialQ[linear[[1]],v] && Exponent[linear[[1]],v]===1,
-          sign=ibpSignOn[linear[[1]],conditions];
+          sign=pbSign[linear[[1]],conditions];
           If[sign===0,Throw[None,ibpAbelianPotential]];
           Together[term linear[[1]]/Coefficient[linear[[1]],v]] Log[sign linear[[1]]],
         Length[linear]===1 && MatchQ[linear[[1]],Power[b_,k_Integer]/;k>1 && PolynomialQ[b,v] && Exponent[b,v]===1],
           Integrate[term,v],
+        Length[linear]===1 && PolynomialQ[linear[[1]],v] &&
+          FreeQ[coefficient=Together[term linear[[1]]/D[linear[[1]],v]],v],
+          sign=pbSign[linear[[1]],conditions];
+          If[sign===0,Throw[None,ibpAbelianPotential]];
+          coefficient Log[sign linear[[1]]],
         True,Throw[None,ibpAbelianPotential]]]],terms]]];
   KeyValueMap[Function[{v,a},phi+=integrate[Together[a-D[phi,v]],v]],forms];
   phi],ibpAbelianPotential];
@@ -67,11 +74,11 @@ ibpCornerLeading[expression_,variables_List] := Module[{e=Together[expression],o
   {orders,e}];
 
 ibpCorner[limits_List,letters_List,conditions_] := Module[{rules={},variables={},w,side,signs,oriented,steps},
-  Do[side=ibpSignOn[l[[1]]-l[[2]],conditions];
+  Do[side=pbSign[l[[1]]-l[[2]],conditions];
     If[side===0,Return[None,Module]];
     If[l[[2]]===0 && side===1,AppendTo[variables,l[[1]]],
       w=executionSymbol["corner"];AppendTo[rules,l[[1]]->l[[2]]+side w];AppendTo[variables,w]],{l,limits}];
-  signs=ibpSignOn[#,conditions]&/@letters;
+  signs=pbSign[#,conditions]&/@letters;
   If[MemberQ[signs,0],Return[None]];
   oriented=Together[(signs letters)/.rules];
   steps=Table[Module[{done=variables[[;;i-1]],leading},
@@ -79,7 +86,7 @@ ibpCorner[limits_List,letters_List,conditions_] := Module[{rules={},variables={}
       If[MemberQ[leading,None],Return[None,Module]];
       And@@Thread[variables[[i;;]]>0] && And@@Thread[(leading[[All,2]]/.Thread[done->1])>0]],
     {i,Length[variables]+1}];
-  If[AnyTrue[steps,FindInstance[#,Union[variables,ibpConditionVariables[#]],Reals]==={}&],Return[None]];
+  If[AnyTrue[steps,pbRealInstance[#,Union[variables,ibpConditionVariables[#]]]==={}&],Return[None]];
   <|"Rules"->rules,"Variables"->variables,"Conditions"->steps,"Limits"->limits|>];
 
 (* Exponents and leading coefficient of exp(phi), phi = sum c log(b), at a
@@ -87,6 +94,7 @@ ibpCorner[limits_List,letters_List,conditions_] := Module[{rules={},variables={}
 ibpCornerPotential[phi_,corner_Association] := Module[{terms,exponents,lead=1,logs,c,l},
   terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[phi]];
   exponents=ConstantArray[0,Length[corner["Variables"]]];
+  If[phi===0,Return[{exponents,1}]];
   Do[logs=Cases[term,_Log,{0,Infinity}];
     If[Length[logs]=!=1,Return[None,Module]];
     c=Together[term/logs[[1]]];
@@ -100,6 +108,17 @@ ibpCornerPotential[phi_,corner_Association] := Module[{terms,exponents,lead=1,lo
    letters linear in it. *)
 ibpCornerPoints[v_,letters_List] := Union[{0},Cases[letters,l_/;PolynomialQ[l,v] && Exponent[l,v]===1 &&
   FreeQ[l/.v->0,_Symbol] && FreeQ[Coefficient[l,v],_Symbol]:>-(l/.v->0)/Coefficient[l,v]]];
+
+(* Boundary flags: after each chosen limit, specialize the letters before
+   finding the next finite endpoint. For example x - 1 and y - x meet at
+   x = 1, y = 1 even though y - x has no constant root in y initially. *)
+ibpCornerSequences[invariants_List,letters_List] := Module[{extend},
+  extend[{},_,limits_] := {limits};
+  extend[remaining_List,polynomials_,limits_] := Flatten[Map[Function[point,
+    extend[Rest[remaining],Expand[polynomials/.First[remaining]->point],
+      Append[limits,{First[remaining],point}]]],ibpCornerPoints[First[remaining],polynomials]],1];
+  Flatten[extend[#,letters,{}]&/@Permutations[invariants],1]
+];
 
 (* Two exponent vectors whose difference is not an integer vector: their
    terms in the corner expansion never coincide. *)
@@ -118,14 +137,14 @@ ibpPotentialFactor[phi_] := Times@@(Exp/@If[Head[#]===Plus,List@@#,{#}]&[Expand[
    chart. *)
 ibpTangentialIntegral[k_Integer,system_Association,phis_List,references_List,corner_Association,
     letters_List,dependencies_List,depth_Integer,conditions_] := Module[
-  {invariants=system["Invariants"],matrices=system["Matrices"],w=corner["Variables"],toW,signs,
+  {invariants=First/@corner["Limits"],matrices=system["Matrices"],w=corner["Variables"],toW,signs,
    polynomials,chart,u,wOfU,uOfW,direct,forms,exponent,orders,bounds,scale,primitive},
   (* each invariant as the corner variable it is sent to the corner with *)
   toW=Association@Map[Function[l,Module[{rule=SelectFirst[corner["Rules"],First[#]===l[[1]]&,None]},
     l[[1]]->If[rule===None,{l[[1]],l[[1]],1},
       With[{v=First@Cases[rule[[2]],s_Symbol/;MemberQ[w,s],{0,Infinity}]},{v,rule[[2]],Coefficient[rule[[2]],v]}]]]],
     corner["Limits"]];
-  signs=ibpSignOn[#,conditions]&/@letters;
+  signs=pbSign[#,conditions]&/@letters;
   polynomials=Expand[Numerator[Together[#]]]&/@((signs letters)/.corner["Rules"]);
   chart=tangentialMonomialChart[polynomials,w];
   If[chart===None,Return[None]];
@@ -155,28 +174,38 @@ ibpTangentialIntegral[k_Integer,system_Association,phis_List,references_List,cor
     Select[KeyValueMap[Append[#2,#1]&,toW],#[[1]]=!=#[[4]]&]]
 ];
 
-(* Values of the masters of a triangular system on one chamber, a list of
-   zeros where the cut support is empty, or None; references are the
-   masters as functions of the invariants. *)
-ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_List,conditions_,references_List] := Catch[Module[
-  {masters=system["Masters"],invariants=system["Invariants"],matrices=Values[system["Matrices"]],n,coupling,
-   graph,dependencies,depths,order={},charts,phis,sequences,values},
-  n=Length[masters];
-  coupling=Table[If[i=!=j && AnyTrue[matrices,Together[#[[i,j]]]=!=0&],1,0],{i,n},{j,n}];
-  graph=Graph[Range[n],Flatten@Table[If[coupling[[i,j]]===1,DirectedEdge[i,j],Nothing],{i,n},{j,n}]];
-  dependencies=Table[Complement[VertexOutComponent[graph,k],{k}],{k,n}];
-  If[!AcyclicGraphQ[graph],Throw[None,ibpTriangularValues]];
-  (* the longest dependency chain of each master, from its direct dependencies *)
-  depths=ConstantArray[0,n];
-  Do[With[{next=Select[Range[n],coupling[[k,#]]===1&]},depths[[k]]=If[next==={},0,1+Max[depths[[next]]]]],
-    {k,Reverse[TopologicalSort[graph]]}];
-  While[Length[order]<n,order=Join[order,Select[Complement[Range[n],order],SubsetQ[order,dependencies[[#]]]&]]];
-  charts=parametricBoundaryCharts[problem,#,conditions,invariants]&/@masters;
-  If[AllTrue[charts,#==="Empty"&],Throw[ConstantArray[0,n],ibpTriangularValues]];
-  If[!AllTrue[charts,ListQ],Throw[None,ibpTriangularValues]];
-  phis=Table[ibpAbelianPotential[AssociationThread[invariants,Together[#[[k,k]]]&/@matrices],conditions],{k,n}];
-  If[MemberQ[phis,None],Throw[None,ibpTriangularValues]];
-  sequences=Flatten[Tuples[Function[v,{v,#}&/@ibpCornerPoints[v,letters]]/@#]&/@Permutations[invariants],1];
+(* Straighten a finite interval bounded by affine letters of the chamber.
+   Bounds are used only when their ordering and the positive width are
+   decided on the whole chamber. Other support conditions are retained. *)
+ibpAffineCornerChart[v_,invariants_List,letters_List,conditions_] := Module[
+  {bounds={},lower,upper,lo,hi,u,rules,polynomials},
+  Do[If[PolynomialQ[p,v] && Exponent[p,v]===1,
+    With[{f=pbSign[p,conditions] p},With[{c=Coefficient[f,v]},
+      With[{sign=pbSign[c,conditions]},If[MemberQ[{-1,1},sign],
+        AppendTo[bounds,{sign,Together[-(f/.v->0)/c]}]]]]]],{p,letters}];
+  lower=DeleteDuplicates[Cases[bounds,{1,b_}:>b]];
+  upper=DeleteDuplicates[Cases[bounds,{-1,b_}:>b]];
+  lo=SelectFirst[lower,Function[b,AllTrue[lower,Together[b-#]===0 || pbSign[b-#,conditions]===1&]],None];
+  hi=SelectFirst[upper,Function[b,AllTrue[upper,Together[b-#]===0 || pbSign[b-#,conditions]===-1&]],None];
+  If[lo===None || hi===None || pbSign[hi-lo,conditions]=!=1,Return[None]];
+  u=executionSymbol["interval"];rules={v->lo+(hi-lo)u};
+  polynomials=Flatten[({Numerator[#],Denominator[#]}&)/@(Together[letters/.rules])];
+  <|"Rules"->rules,"Inverse"->{u->Together[(v-lo)/(hi-lo)]},"Invariants"->(invariants/.v->u),
+    "Letters"->DeleteDuplicates[Select[Flatten[(First/@FactorList[#])&/@polynomials],
+      !FreeQ[#,Alternatives@@(invariants/.v->u)]&]],
+    "Conditions"->((conditions/.rules) && Element[u,Reals])|>
+];
+
+(* Search the finite coordinate corners of the supplied connection and charts. *)
+ibpCornerValues[system_Association,charts_List,phis_List,references_List,letters_List,conditions_,
+    order_List,dependencies_List,depths_List] := Catch[Module[
+  {invariants=system["Invariants"],n=Length[phis],cornerInvariants,sequences,values},
+  (* A parameter absent from the boundary charts and potentials, with zero
+     derivative matrix, is constant along the solution. It needs no corner
+     limit or choice of side; its sign may be free on the chamber. *)
+  cornerInvariants=Select[invariants,Function[v,!FreeQ[{charts,phis},v] ||
+    AnyTrue[Flatten[system["Matrices"][v]],Together[#]=!=0&]]];
+  sequences=ibpCornerSequences[cornerInvariants,letters];
   values=ConstantArray[None,n];
   Do[Module[{found=None},
     Do[Module[{corner=ibpCorner[limits,letters,conditions],own,constant,primitive},
@@ -191,40 +220,67 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
         If[primitive===None,Continue[]];
         found=ibpPotentialFactor[phis[[k]]] (constant+primitive);Break[]],
       {limits,sequences}];
-    If[found===None,Throw[None,ibpTriangularValues]];
+    If[found===None,Throw[None,ibpCornerValues]];
     values[[k]]=found],{k,order}];
-  values],ibpTriangularValues];
+  values],ibpCornerValues];
 
-(* Euler scalings of the masters of a system: rational weights w on the
-   invariants for which Omega = sum_i w_i s_i A_(s_i) is a constant diagonal
-   matrix, so that sum_i w_i s_i dM_k/ds_i = Omega_kk M_k. For master k each
-   chamber where it is not zero must also be a cone: its inequalities that
-   are not weighted homogeneous follow from those that are (inequations
-   exclude sets of measure zero). The orbit lambda^w s (lambda > 0) then
+(* Values of the masters of a triangular system on one chamber, a list of
+   zeros where the cut support is empty, or None; references are the
+   masters as functions of the invariants. *)
+ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_List,conditions_,references_List] := Catch[Module[
+  {masters=system["Masters"],invariants=system["Invariants"],matrices=Values[system["Matrices"]],n,coupling,
+   graph,dependencies,depths,order={},charts,phis,values,direct,chart,rules,pulled},
+  n=Length[masters];
+  coupling=Table[If[i=!=j && AnyTrue[matrices,Together[#[[i,j]]]=!=0&],1,0],{i,n},{j,n}];
+  graph=Graph[Range[n],Flatten@Table[If[coupling[[i,j]]===1,DirectedEdge[i,j],Nothing],{i,n},{j,n}]];
+  dependencies=Table[Complement[VertexOutComponent[graph,k],{k}],{k,n}];
+  If[!AcyclicGraphQ[graph],Throw[None,ibpTriangularValues]];
+  (* the longest dependency chain of each master, from its direct dependencies *)
+  depths=ConstantArray[0,n];
+  Do[With[{next=Select[Range[n],coupling[[k,#]]===1&]},depths[[k]]=If[next==={},0,1+Max[depths[[next]]]]],
+    {k,Reverse[TopologicalSort[graph]]}];
+  While[Length[order]<n,order=Join[order,Select[Complement[Range[n],order],SubsetQ[order,dependencies[[#]]]&]]];
+  charts=parametricBoundaryCharts[problem,#,conditions,invariants]&/@masters;
+  If[AllTrue[charts,#==="Empty"&],Throw[ConstantArray[0,n],ibpTriangularValues]];
+  If[!AllTrue[charts,ListQ],Throw[None,ibpTriangularValues]];
+  (* Direct chart values, only where the corner solution does not exist: its
+     powers and tangent integrals are what the outer integration takes, a
+     Gauss function of the outer variables is not. *)
+  direct[] := With[{results=Map[Function[group,With[{terms=pbChartValue[#,conditions]&/@group},
+      If[MemberQ[terms,None],None,
+        pbAuxiliaryLimit[Total[terms],Union@@(Lookup[#,"Auxiliary",{}]&/@group)]]]],charts]},
+    If[FreeQ[results,None],results,None]];
+  phis=Table[ibpAbelianPotential[AssociationThread[invariants,Together[#[[k,k]]]&/@matrices],conditions],{k,n}];
+  If[MemberQ[phis,None],Throw[direct[],ibpTriangularValues]];
+  values=ibpCornerValues[system,charts,phis,references,letters,conditions,order,dependencies,depths];
+  If[values=!=None,Return[values]];
+  (* A moving affine boundary need not meet a finite coordinate flag.
+     Pull back the complete connection, including all cross derivatives. *)
+  Do[chart=ibpAffineCornerChart[v,invariants,letters,conditions];If[chart===None,Continue[]];
+    rules=chart["Rules"];
+    pulled=Join[system,<|"Invariants"->chart["Invariants"],"Matrices"->Association@Table[
+      q->Together[Total[Map[Function[s,(system["Matrices"][s]/.rules) D[s/.rules,q]],invariants]]],
+      {q,chart["Invariants"]}]|>];
+    values=ibpCornerValues[pulled,charts/.rules,phis/.rules,references/.rules,chart["Letters"],
+      chart["Conditions"],order,dependencies,depths];
+    If[values=!=None,Return[values/.chart["Inverse"],Module]],{v,invariants}];
+  direct[]],ibpTriangularValues];
+
+(* Euler scalings of each master: rational weights w for which row k of
+   Omega = sum_i w_i s_i A_(s_i) has only a constant diagonal entry, so
+   sum_i w_i s_i dM_k/ds_i = Omega_kk M_k. The polynomials defining every
+   chamber where master k is nonzero are weighted homogeneous. The orbit
+   lambda^w s (lambda > 0) then
    stays in its chamber, and M_k(lambda^w s) = lambda^Omega_kk M_k(s). For
-   each master, the weights with its degree; {} when there is none, the
-   system has no invariant, or the weights are not unique up to scale. *)
+   each master, a basis of the weights with their degrees; {} when there
+   is none or the system has no invariant. *)
 ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
-  {invariants=system["Invariants"],n=Length[system["Masters"]],w,omega,coefficients,equations,basis,vector,
-   homogeneousQ,coneQ},
+  {invariants=system["Invariants"],n=Length[system["Masters"]],components},
   If[invariants==={},Return[ConstantArray[{},n]]];
-  w=Table[executionSymbol["eulerWeight"],Length[invariants]];
-  omega=Total[MapThread[#1 #2 system["Matrices"][#2]&,{w,invariants}]];
-  coefficients[p_] := Values[CoefficientRules[p,Select[Variables[p],FreeQ[#,Alternatives@@w]&]]];
-  equations=DeleteCases[Flatten[Table[If[k===l,
-      Table[coefficients[Numerator[Together[D[omega[[k,k]],s]]]],{s,invariants}],
-      coefficients[Numerator[Together[omega[[k,l]]]]]],{k,n},{l,n}]],0];
-  basis=If[equations==={},IdentityMatrix[Length[w]],NullSpace[D[equations,{w}]]];
-  If[Length[basis]=!=1,Return[ConstantArray[{},n]]];
-  vector=First[basis]/SelectFirst[First[basis],#=!=0&];
-  homogeneousQ[c_] := With[{p=Together[c[[1]]-c[[2]]]},AllTrue[{Numerator[p],Denominator[p]},
-    Length[DeleteDuplicates[Keys[CoefficientRules[#,invariants]].vector]]<=1&]];
-  coneQ[chamber_] := Module[{inequalities=Cases[If[Head[chamber]===And,List@@chamber,{chamber}],
-      (Greater|Less|GreaterEqual|LessEqual|Equal)[_,_]],homogeneous},
-    homogeneous=Select[inequalities,homogeneousQ];
-    AllTrue[Complement[inequalities,homogeneous],TrueQ[Simplify[#,And@@homogeneous]]&]];
-  Table[If[AllTrue[Pick[chambers,#=!=0&/@values[[All,k]]],coneQ],
-    {vector->Together[omega[[k,k]]/.Thread[w->vector]]},{}],{k,n}]
+  components=Table[Unique["component$"],n];
+  Table[Replace[differentialEulerScalings[invariants,
+      (system["Matrices"][#][[k]].components)&/@invariants,components[[k]],
+      Pick[chambers,#=!=0&/@values[[All,k]]]],None->{}],{k,n}]
 ];
 
 (* Every master of a triangular system as a piecewise function on the
@@ -238,22 +294,26 @@ ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
    and its scalings M_k[lambda^w1 a1, ..] == lambda^d M_k[a1, ..] for every
    lambda > 0. *)
 ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,conditions_] := Module[
-  {masters=system["Masters"],invariants=system["Invariants"],data=problem[[2]],letters,nonempty,chambers,
+  {masters=system["Masters"],invariants=system["Invariants"],data=problem[[2]],letters,nonempty,chambers,boundaryLetters,
    parameters,functions,references,values,bound,scalings,lambda},
   letters=Select[DeleteDuplicates@Flatten[(First/@FactorList[Denominator[Together[#]]])&/@
       Flatten[Values[system["Matrices"]]]],!FreeQ[#,Alternatives@@invariants]&];
   letters=DeleteDuplicatesBy[letters,Abs[#]&];
-  nonempty=FindInstance[#,Select[analyticExpressionScalarSymbols[#],FreeQ[problem[[2,"Dimension"]],#]&],Reals]=!={}&;
+  nonempty=pbRealInstance[#,Select[analyticExpressionScalarSymbols[#],FreeQ[problem[[2,"Dimension"]],#]&]]=!={}&;
   chambers=Select[(conditions&&And@@MapThread[#1 #2>0&,{#,letters}])&/@Tuples[{1,-1},Length[letters]],nonempty];
-  (* a chamber of the letters is split where the cut support changes *)
-  chambers=Flatten@Map[Function[chamber,With[{factors=parametricSupportFactors[problem,First[masters],chamber,invariants]},
-    If[factors===None || factors==={},{chamber},
-      Select[(chamber&&And@@MapThread[#1 #2>0&,{#,factors}])&/@Tuples[{1,-1},Length[factors]],nonempty]]]],chambers];
+  (* A chamber is split where the cut support changes. Its boundary flags
+     and tangent paths also retain these factors, even when the
+     differential connection has no pole there. *)
+  chambers=Flatten[Map[Function[chamber,With[{factors=parametricSupportFactors[problem,First[masters],chamber,invariants]},
+    If[factors===None || factors==={},{{chamber,letters}},
+      {#,Join[letters,factors]}&/@Select[
+        (chamber&&And@@Thread[# factors>0])&/@Tuples[{1,-1},Length[factors]],nonempty]]]],chambers],1];
+  boundaryLetters=chambers[[All,2]];chambers=chambers[[All,1]];
   parameters=Join[invariants,Complement[analyticExpressionScalarSymbols[
     {data["Dimension"],ibpIntegralEffectivePowers[#,data]&/@masters}],invariants]];
   functions=Table[executionSymbol["master"],Length[masters]];
   references=(#@@parameters)&/@functions;
-  values=ibpTriangularValues[problem,system,letters,#,references]&/@chambers;
+  values=MapThread[ibpTriangularValues[problem,system,#2,#1,references]&,{chambers,boundaryLetters}];
   If[MemberQ[values,None],Return[None]];
   bound=Table[executionSymbol["argument"],Length[parameters]];
   scalings=ibpEulerScalings[system,chambers,values];
@@ -301,5 +361,5 @@ ibpDifferentialMasterEvaluations[problem_?(RecordQ["IBPProblem"]),masters_List,r
       "Expression"->#2,"Definitions"->Select[solved["Definitions"],KeyExistsQ[used,First[#]]&],
       "Identities"->Select[solved["Identities"],KeyExistsQ[used,First[#]]&],
       "KinematicConditions"->requirements["KinematicConditions"],"ConvergenceDomain"->True,
-      "AnalyticContinuation"->"DifferentialEquationWithParametricCornerBoundary"|>|>]&,values]
+      "AnalyticContinuation"->"MeromorphicContinuationFromPositiveParametricCharts"|>|>]&,values]
 ];

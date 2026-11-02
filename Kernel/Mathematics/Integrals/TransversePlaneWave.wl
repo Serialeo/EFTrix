@@ -7,7 +7,8 @@
    phase may be replaced by its average over them:
      <Exp[I w.W]> = Hypergeometric0F1[dT/2, -(w.w)(W⊥.W⊥)/4],
    dT the dimension of the complement, W⊥ the part of W orthogonal to B, all
-   products in the parent metric. The scalar w.w becomes a new parameter, so w
+   products in the parent metric. The scalar w.w, in which a function of
+   rotational invariants may also depend on w, becomes a new parameter, so w
    no longer enters the integrand; its definition is returned as an invariant.
    An integrand outside this form is returned as None. *)
 ClearAll[transversePlaneWaveVectors,transversePlaneWave];
@@ -18,20 +19,19 @@ transversePlaneWaveVectors[expression_,definitions_List] := With[{vectors=Keys[$
 
 transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,Module[
   {expression=input["Expression"],definitions=Lookup[input["Geometry"],"VectorDefinitions",{}],
-   phases,candidates,w,metric,parent,basis,dimension,others,tau,coefficients,
+   phases,isolated,candidates,w,metric,parent,basis,dimension,others,tau,coefficients,
    vectorsW,square,gram,inverse,projected,invariant,conditions,rules,averaged},
   phases=DeleteDuplicates@Cases[expression,Power[E,x_]/;vectorIntegralContainsQ[x,loops]:>x,{0,Infinity}];
-  If[phases==={},Return[None]];
+  isolated[v_] := expression/.{Power[E,x_]/;!FreeQ[x,v]:>1,Dot[v,_,v]:>1};
   candidates=Select[Keys[$vectorGeometry["Vectors"]],Function[v,
     !MemberQ[loops,v] && KeyExistsQ[$vectorGeometry["Metrics"][$vectorGeometry["Vectors"][v]["Metric"]],"ParentSpace"] &&
-    !FreeQ[phases,v] && FreeQ[expression/.(Power[E,x_]/;!FreeQ[x,v]:>1),v] &&
+    (!FreeQ[phases,v] || !FreeQ[expression,Dot[v,_,v]]) && FreeQ[isolated[v],v] &&
     FreeQ[input["Constraints"],v] && FreeQ[definitions,v]]];
   If[Length[candidates]=!=1,Return[None]];
   w=First[candidates];
   metric=$vectorGeometry["Metrics"][$vectorGeometry["Vectors"][w]["Metric"]];
   parent=metric["ParentSpace"];basis=metric["OrthogonalTo"];dimension=metric["Dimension"];
-  others=Complement[transversePlaneWaveVectors[{expression/.(Power[E,x_]/;!FreeQ[x,w]:>1),
-    input["Constraints"]},definitions],Join[loops,{w}]];
+  others=Complement[transversePlaneWaveVectors[{isolated[w],input["Constraints"]},definitions],Join[loops,{w}]];
   If[!SubsetQ[basis,others] || !SubsetQ[basis,Lookup[$vectorGeometry,"FutureDirections",{}]],Return[None]];
   (* Products of the parts orthogonal to B, through the inverse Gram matrix
      of B formed once. *)
@@ -54,8 +54,8 @@ transversePlaneWave[input_Association,loops_List] := vectorIntegralScope[input,M
   If[MemberQ[rules,None],Return[None]];
   invariant=executionSymbol["invariant"];
   conditions=analyticConditionList[vectorIntegralInvariantConditions[Dot[w,parent,w]]/.Dot[w,parent,w]->invariant];
-  averaged=expression/.Map[Function[rule,Power[E,rule[[1]]]->
-    Exp[rule[[2]]] Hypergeometric0F1[dimension/2,-invariant rule[[3]]/4]],rules];
+  averaged=(expression/.Map[Function[rule,Power[E,rule[[1]]]->
+    Exp[rule[[2]]] Hypergeometric0F1[dimension/2,-invariant rule[[3]]/4]],rules])/.Dot[w,_,w]->invariant;
   <|"Input"->Join[input,<|"Expression"->averaged,
       "Parameters"->Append[input["Parameters"],invariant-><|"Domain"->Reals,"Assumptions"->conditions,
         "MassDimension"->2 $vectorGeometry["Vectors"][w]["MassDimension"]|>],

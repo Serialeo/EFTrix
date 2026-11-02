@@ -116,7 +116,7 @@ BareCalculationFailureSummary[___] := Failure["BareCalculationFailureRequired",<
 ClearAll[calculationReportData,calculationReportLinks,calculationReportHTML,WriteCalculationReport];
 calculationReportData[result_?(RecordQ["GraphStage"])] := Module[{problem,spec,presentation},
   problem=graphGenerationCompiledInput[result];spec=ObjectPart[problem, 2, "CalculationSpecification", 2];
-  presentation=reportDeclarations[problem];
+  presentation=reportDeclarations[problem,result["Measurement"]];
   <|"LoopOrder"->spec["LoopOrder"],"Presentation"->presentation|>
 ];
 calculationReportData[result:(_?(RecordQ["AssemblyStage"])|_?(RecordQ["FamilyStage"]))] :=

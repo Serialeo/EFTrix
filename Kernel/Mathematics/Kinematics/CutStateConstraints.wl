@@ -18,12 +18,12 @@ cutStateRoutedMomentum[
 
 cutStateProjectionExpression[
   (KeyValuePattern[{"ProjectionDirection" -> direction_?(RecordQ["Momentum"])}]?(RecordQ["CutStateLightConeProjection"])),
-  momentum_?(RecordQ["Momentum"])
+  momentum_
 ] := <|"Metric" -> ObjectPart[direction, 2], "LeftVector" -> direction, "RightVector" -> momentum|>;
 
 cutStateProjectionExpression[
   (KeyValuePattern[{"TransverseSpace" -> space_?(RecordQ["AlgebraSpace"])}]?(RecordQ["CutStateTransverseProjection"])),
-  momentum_?(RecordQ["Momentum"])
+  momentum_
 ] := <|"Tensor" -> "TransverseMomentumProjection", "Indices" -> {}, "Arguments" -> {momentum}, "Properties" -> <|
     "Space" -> space
   |>|>;
@@ -82,6 +82,6 @@ CompileCutStateKinematics[
   expressions = Map[Function[constraint, With[
     {mode=ObjectPart[constraint, 1], declaration=ObjectPart[constraint, 2]},
     <|"Mode" -> mode, "Projection" -> declaration["Projection"], "Target" -> declaration["Target"], "Momenta" -> (cutStateRoutedMomentum[#, routing] & /@
-        Select[cutData["CutParticles"], ObjectPart[#, 2, "Mode"] === mode &])|>]], constraintDeclarations];
+        Select[cutData["CutParticles"], mode === All || ObjectPart[#, 2, "Mode"] === mode &])|>]], constraintDeclarations];
   <|"CompiledKinematics" -> <|"Factor" -> Inactive[Apply][Times, expressions]|>|>
 ];

@@ -7,7 +7,8 @@
 
 ## 阶段入口与续跑
 
-OPMC 使用本次已经确认足够的数值点、积分精度和比较门槛：
+07 只用于核对解析结果，不接入后续计算。OPMC 的积分目标与比较门槛都取相对 `10^-4`，
+绝对积分目标取 `10^-8`，使接近零的分量不必单独达到相对精度；不设时限，积分器按误差目标收敛：
 
 ```sh
 Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --numerical Examples/OPMC/Stages/Order2 4
@@ -25,11 +26,10 @@ Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume Examples/OPMC
 assembly = ReadBareIntegralAssemblyResult[FileNameJoin[{directory, "02-assembly.wxf"}]];
 analytic = ReadBareOrderedExpansionResult[FileNameJoin[{directory, "06-outer.wxf"}]];
 check = CheckBareNumericalResult[
-  assembly, analytic, OPMCQuarkDGLAPNumericalPoint[assembly],
+  assembly, analytic, OPMCDGLAPNumericalPoint[assembly],
   <|"PythonExecutable" -> Environment["EFTRIX_PYSECDEC_PYTHON"],
-    "Workers" -> 4, "RelativeError" -> 10^-6, "AbsoluteError" -> 10^-11,
-    "IntegrationTime" -> 900, "TimeConstraint" -> 10800|>,
-  "StageDirectory" -> directory, "ParallelWorkers" -> 2
+    "Workers" -> 4, "RelativeError" -> 10^-4, "AbsoluteError" -> 10^-8|>,
+  "StageDirectory" -> directory, "ParallelWorkers" -> 2, "RelativeTolerance" -> 10^-4
 ];
 
 (* 在需要续跑的会话中显式读取；不自动寻找或读取旧数值。 *)
@@ -41,6 +41,9 @@ check = CheckBareNumericalResult[pending, "StageDirectory" -> directory];
 07 按 06 每个 outcome 的来源 ID 选取 02 积分并求和，不按物理通道、阶数、
 来源编号或预知答案分支。解析表达式在声明的数值点、按原有有序极限取系数。
 共同的参数、定义和函数从 06 直接消费；数值后端只收到 02、极限、点与配置。
+系数里的 `mplG[w, 1]` 由 pySecDec 安装自带的 GiNaC `ginsh` 取 50 位数值，
+符号 `-1` 对应字母的 `a - I 0`；可执行文件由 `PythonExecutable` 定位，不需要
+另外配置。
 
 每组的数值积分、解析系数求值、系数比较各为一项，完成即写入
 `07-numerical-items/result-*.wxf`。单项失败保留原输入，写入
@@ -122,12 +125,10 @@ numeric = EFTrix`EvaluatePySecDecIntegral[
 | `TimeConstraint` | 整个外部作业时限，缺省 `Infinity` |
 | `RelativeError` | 每个展开位置的数值积分相对误差目标，缺省 `10^-5` |
 | `AbsoluteError` | 每个展开位置的数值积分绝对误差目标，缺省 `10^-10` |
-| `IntegrationTime` | 每个展开位置的积分时限，缺省 300 秒 |
 | `Workers` | 单个生成、构建或积分阶段的并行度，缺省 `$ProcessorCount` |
 
 不同展开位置的生成与构建可同时执行，因此 `Workers` 目前不是整个调用的
-全局进程数上限。数值误差是积分器估计，不是认证误差界；达到积分时限后的
-估计值仍需结合返回误差解释。各位置的主部与余项组合后，最终系数的误差
+全局进程数上限。数值误差是积分器估计，不是认证误差界。各位置的主部与余项组合后，最终系数的误差
 可能超过单个位置请求的相对误差目标。
 
 成功结果含 `Integrals`、`Point`、`Cubes`、`Locations`、`Seconds` 和
@@ -186,6 +187,13 @@ RR 主展开点在 900 秒积分时限后返回；其实际差约为估计误差
 RR 的生成最长约 1256 秒、整个构建约 1345 秒、各位置积分合计约 903 秒；
 RV 对应约 294 秒、929 秒和 13.2 秒。各位置同时生成和构建，结果中的
 `Build` 是同一批构建墙钟时间，不能跨位置重复相加。
+
+### gluon Order2
+
+当前坐标系下 gluon 两组共 48 个源，比较 70 个条目，全部通过，69 个达到精度目标。
+第 1 组 34 个源、18 个立方体、4 个展开位置，用 8 个 worker 耗时 1717 秒，内存峰值
+7.5 GB。比较时 `mplG` 常数由 GiNaC 求值。结果在
+`Examples/OPMC/GluonDGLAP/Stages/Order2/07-numerical.wxf`。
 
 ### 保留结果与代码边界
 

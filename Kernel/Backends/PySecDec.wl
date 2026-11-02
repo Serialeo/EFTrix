@@ -27,16 +27,15 @@
 ClearAll[psdBackend, psdPoint, psdLinear, psdFrame, psdTermGroups, psdKinematics, psdRest,
   psdMonomials, psdFeynman, psdPositive, psdProduct, psdHomogeneous, psdScale, psdSimplex,
   psdHalfLine, psdSign, psdLinearParameter, psdCubes, psdMerge, psdSplit, psdSample, psdParts, psdLoopParts, psdIntegrals, psdSteps, psdSympy, psdAnalyzeScript, psdRunScript,
-  psdExecute, psdLocations, psdTree, EvaluatePySecDecIntegral];
+  psdExecute, psdGScript, psdGValues, psdLocations, psdTree, EvaluatePySecDecIntegral];
 
 psdBackend[settings_Association] := Module[{data},
   data = Join[<|"JobDirectory" -> $TemporaryDirectory, "TimeConstraint" -> Infinity,
-    "RelativeError" -> 10^-5, "AbsoluteError" -> 10^-10, "IntegrationTime" -> 300,
+    "RelativeError" -> 10^-5, "AbsoluteError" -> 10^-10,
     "Workers" -> $ProcessorCount|>, settings];
   If[!KeyExistsQ[data, "PythonExecutable"] ||
       Complement[Keys[data], {"PythonExecutable", "JobDirectory", "TimeConstraint",
-        "RelativeError", "AbsoluteError", "IntegrationTime", "Workers"}] =!= {} ||
-      !(NumericQ[data["IntegrationTime"]] && TrueQ[data["IntegrationTime"] > 0]) ||
+        "RelativeError", "AbsoluteError", "Workers"}] =!= {} ||
       !AllTrue[Lookup[data, {"PythonExecutable", "JobDirectory"}], StringQ[#] && StringLength[#] > 0 &] ||
       !(IntegerQ[data["Workers"]] && data["Workers"] > 0) ||
       !AllTrue[Lookup[data, {"RelativeError", "AbsoluteError"}], NumericQ[#] && TrueQ[# > 0] &] ||
@@ -367,11 +366,13 @@ psdScale[record_Association, kin_Association] := Catch[Module[{lam = psdLam, d =
 (* Primary sectors of a simplex sum x = 1 with generic weights w: in
    sector l, where x_j/w_j <= x_l/w_l, x_l = 1/(1+S) and x_j = c_j t_j/(1+S),
    c_j = w_j/w_l, S = sum c t, with Jacobian Prod c (1+S)^-n. A polynomial of
-   degree k in x becomes its homogenization at x_l = 1 times (1+S)^-k. The
-   unequal weights keep the sector boundaries off the coincidences of
-   equal coefficients, at which a threshold would meet them. *)
+   degree k in x becomes its homogenization at x_l = 1 times (1+S)^-k. With
+   a contour the unequal weights keep the sector boundaries off the
+   coincidences of equal coefficients, at which a threshold would meet them.
+   Without one there is no threshold, and unit weights keep the coefficients
+   small. *)
 psdSimplex[record_Association, xs_List] := Table[Module[{ts, s, sector, rec, num, power = -Length[xs],
-    w = Table[1 + (i - 1)/(i + 5), {i, Length[xs]}], c},
+    w = If[record["Contour"] === None, ConstantArray[1, Length[xs]], Table[1 + (i - 1)/(i + 5), {i, Length[xs]}]], c},
     ts = Table[psdT[Unique[]], Length[xs] - 1]; c = Delete[w, l]/w[[l]]; s = 1 + c . ts;
     sector[p_] := Module[{rules = CoefficientRules[p, xs], deg},
       If[rules === {}, Return[{0, 0}, Module]];
@@ -764,7 +765,7 @@ psdRunScript[] := StringRiffle[{
   "with ExitStack() as stack:",
   "    logs = [Path('build-%d.log' % r) for r in runs]",
   "    streams = [stack.enter_context(path.open('wb')) for path in logs]",
-  "    builds = [subprocess.Popen(['make', '-C', 'psd%d' % r, '-j%d' % workers, '-l%d' % workers, 'disteval'],",
+  "    builds = [subprocess.Popen(['make', '-C', 'psd%d' % r, '-j%d' % workers, 'disteval'],",
   "        stdout=stream, stderr=subprocess.STDOUT) for r, stream in zip(runs, streams)]",
   "    codes = [process.wait() for process in builds]",
   "build = time.time() - start",
@@ -793,7 +794,7 @@ psdRunScript[] := StringRiffle[{
   "    library = DistevalLibrary('psd%d/disteval/psd%d.json' % (r, r),",
   "        workers=default_worker_commands('psd%d/disteval' % r)[:workers])",
   "    try:",
-  "        values = library(parameters={}, epsrel=data['epsrel'], epsabs=data['epsabs'], timeout=data['seconds'], format='json')",
+  "        values = library(parameters={}, epsrel=data['epsrel'], epsabs=data['epsabs'], format='json')",
   "    finally:",
   "        asyncio.run(stop_workers(library))",
   "    out.append({'values': [[list(k), [complex(v).real, complex(v).imag], [complex(e).real, complex(e).imag]]",
@@ -815,6 +816,22 @@ psdExecute[script_String, input_Association, inputName_String, outputName_String
         Return[Failure["PySecDecProcessFailed", <|"ProcessResult" -> process|>], Module]];
       result = Quiet@Check[Import[FileNameJoin[{directory, outputName}], "RawJSON"], $Failed];
       If[result === $Failed, Failure["PySecDecOutputReadFailed", <|"ProcessResult" -> process|>], result]]]];
+
+(* Numerical values of G(a_1..a_n; 1) with rational letters, by the ginsh of
+   GiNaC installed with pySecDec. Sign -1 is the letter at a - I 0 of mplG. *)
+psdGScript[] := StringRiffle[{
+  "import json, os, subprocess, pySecDecContrib",
+  "words = json.load(open('input.json'))['words']",
+  "text = 'Digits=50:\\n' + ''.join('evalf(G({' + ','.join(w) + '},{' + ','.join(['-1'] * len(w)) + '},1));\\n' for w in words)",
+  "ginsh = os.path.join(pySecDecContrib.dirname, 'bin', 'ginsh')",
+  "out = subprocess.run([ginsh], input=text, capture_output=True, text=True, check=True).stdout",
+  "json.dump(out.split(), open('result.json', 'w'))"
+}, "\n"];
+
+psdGValues[words_List, backend_Association] := With[{
+    result = psdExecute[psdGScript[], <|"words" -> Map[ToString[#, InputForm] &, words, {2}]|>,
+      "input.json", "result.json", backend]},
+  If[FailureQ[result], result, ToExpression[StringReplace[#, "E" -> "*^"]] & /@ result]];
 
 (* Pole locations of the principal-parts parameter p. A decomposed sector
    variable of exponent c0 + c.r + c_p p + c'.r' (r expanded before, r'
@@ -945,7 +962,6 @@ EvaluatePySecDecIntegral[tasks : {__?(RecordQ["MathematicalIntegral"])}, limits_
   run[specs_] := Module[{result},
     result = psdExecute[psdRunScript[], <|"regulators" -> Values[regulatorNames], "workers" -> backend["Workers"],
         "epsrel" -> N[backend["RelativeError"]], "epsabs" -> N[backend["AbsoluteError"]],
-        "seconds" -> N[backend["IntegrationTime"]],
         "runs" -> Function[spec, With[{substitution = If[spec[[1]] === None, rules,
             Append[rules, steps["Principal"]["Parameter"] -> spec[[1]] + psdU]]},
           <|"orders" -> spec[[2]], "integrals" -> (input[#, substitution, True] & /@ integrals[[spec[[3]]]])|>]] /@ specs|>,

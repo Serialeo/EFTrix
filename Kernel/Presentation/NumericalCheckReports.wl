@@ -34,8 +34,7 @@ numericalReportHTML[data_Association,links_Association,dataFile_String] := Catch
     " &times; estimated error, "<>numericalReportNumber[tolerance["RelativeTolerance"]]<>" &times; |reference|, "<>
     numericalReportNumber[tolerance["AbsoluteTolerance"]]<>" ).</p>"<>
     "<p>Integration targets per expansion location: relative "<>numericalReportNumber[config["Backend"]["RelativeError"]]<>
-    ", absolute "<>numericalReportNumber[config["Backend"]["AbsoluteError"]]<>"; "<>
-    ToString[config["Backend"]["IntegrationTime"]]<>" seconds per location. "<>
+    ", absolute "<>numericalReportNumber[config["Backend"]["AbsoluteError"]]<>". "<>
     ToString[summary["RequestedAccuracyMet"]]<>" / "<>ToString[summary["Compared"]]<>
     " final coefficient error estimates meet these targets. An estimated error is not a certified bound; "<>
     "an accuracy shortfall does not by itself mean disagreement. Values, including roundoff-sized residuals, are shown without chopping.</p>";

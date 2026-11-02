@@ -11,7 +11,9 @@ ClearAll[
   measurementDistinctTuples,
   measurementBind,
   measurementCompileExpression,
-  measurementReduce,measurementValidateDeclaration,measurementCompileForCut
+  measurementReduce,measurementValidateDeclaration,measurementCompileForCut,
+  measurementColorInsertion,measurementDirectionWeight,measurementCelestialFarQ,measurementDot,
+  measurementCelestialSquare,measurementCelestialKernel,$measurementDirectionWeights
 ];
 
 (* Measurements use ordinary operator records; Expression -> 1 is the
@@ -168,11 +170,20 @@ measurementResolveProperties[
     ],
   (KeyValuePattern[{"ParticleIndices" -> particle_?(RecordQ["MeasurementParticle"])}]?(RecordQ["ParticleIndices"])) :>
     measurementPropertyValue[particle, "Indices", routing],
+  (KeyValuePattern[{"ColorCharges" -> charges_List}]?(RecordQ["ParticleColorCharges"])) :>
+    measurementColorInsertion[charges, routing],
   (KeyValuePattern[{"ParticleOrdinal" -> particle_?(RecordQ["MeasurementParticle"])}]?(RecordQ["ParticleOrdinal"])) :>
     measurementPropertyValue[particle, "Ordinal", routing],
   (KeyValuePattern[{"Particle" -> particle_?(RecordQ["MeasurementParticle"]), "Property" -> property_}]?(RecordQ["ParticleProperty"])) :>
     measurementPropertyValue[particle, property, routing]
 };
+
+(* Charges on one line keep their declared order; lines commute. *)
+measurementColorInsertion[charges_List, routing_] := <|"ColorInsertionLines" -> Map[Function[line,
+  With[{indices = measurementPropertyValue[First[line]["ChargedParticle"], "Indices", routing]},
+    <|"LineIndices" -> Map[First[Select[indices[#], algebraSpaceKind[#["IndexSpace"]] === "LieColor" &]] &, {"T", "AntiT"}],
+      "LineCharges" -> Lookup[line, "ChargeIndex"]|>]],
+  GatherBy[charges, measurementElementKey[#["ChargedParticle"]] &]]|>;
 
 measurementPredicateValue[
   predicate_,
@@ -347,6 +358,63 @@ measurementCompileExpression[
   measurementReduce[operation, terms]
 ];
 
+(* The direction y = p_T/(n.p) of a particle scales with the power of its
+   mode; a point with y beyond the scale of the measured directions is far
+   (Kernel/Mathematics/Integrals/CelestialKernels.wl), and so is a light-cone
+   direction, at infinite y, where a graph of zero projective weight leaves no
+   constant. *)
+measurementDirectionWeight[(KeyValuePattern[{"ParticleOrdinal" -> _, "CutParticle" -> particle_?(RecordQ["CutParticle"])}]?(RecordQ["MeasurementParticle"]))] :=
+  $measurementDirectionWeights[ObjectPart[particle, 2]["Mode"]];
+
+measurementCelestialFarQ[point_, _] /; RecordQ["Momentum"][point] := True;
+measurementCelestialFarQ[(KeyValuePattern[{"ParticleMomentum" -> particle_}]?(RecordQ["ParticleMomentum"])), scaling_] :=
+  measurementDirectionWeight[particle] < scaling;
+
+measurementDot[metric_, left_, right_] := <|"Metric" -> metric, "LeftVector" -> left, "RightVector" -> right|>;
+
+(* y.y of a massless momentum, with n.nbar = 2. *)
+measurementCelestialSquare[p_, {n_, nbar_}] := Inactive[Apply][Times, {
+  measurementDot[ObjectPart[n, 2], nbar, p], Inactive[Power][measurementDot[ObjectPart[n, 2], n, p], (-1)]}];
+
+(* The leading power of a kernel on one cut: far points leave its graph, an
+   edge to a far point being a constant. A graph without an edge at the
+   Fourier point has no value at nonzero b; one edge at a single internal
+   point is a plane wave times Gamma functions. *)
+measurementCelestialKernel[
+  kernel : (KeyValuePattern[{"CelestialPoints" -> internal_List, "CelestialEdges" -> edges_List, "CelestialFourierPoint" -> fourier_,
+    "CelestialFourierScale" -> scale_, "CelestialFourierVector" -> b_, "CelestialDirections" -> directions_List,
+    "CelestialScaling" -> scaling_}]?(RecordQ["CelestialKernel"])),
+  routing_
+] := Module[{rows, points, resolved, far, reduced, constants, metric = ObjectPart[First[directions], 2],
+    dT = algebraSpaceData[ObjectPart[b, 2]]["Dimension"], e, y},
+  rows = Map[Append[#["EdgePoints"], #["EdgeExponent"]] &, edges];
+  points = Complement[DeleteDuplicates[Flatten[Most /@ rows, 1]], internal];
+  resolved = AssociationMap[measurementResolveProperties[#, routing] &, points];
+  far = Select[points, measurementCelestialFarQ[#, scaling] &];
+  reduced = celestialFarPoints[rows, far];
+  constants = Cases[reduced["Constants"], {point_, exponent_} /; MemberQ[points, point] && !RecordQ["Momentum"][point] :>
+    Inactive[Power][measurementCelestialSquare[resolved[point], directions], -exponent]];
+  Which[
+    FreeQ[reduced["Edges"], fourier], (0),
+    Length[internal] === 1 && Length[reduced["Edges"]] === 1,
+      e = Last[First[reduced["Edges"]]];
+      y = resolved[First[DeleteCases[Most[First[reduced["Edges"]]], fourier]]];
+      Inactive[Apply][Times, Join[constants, {
+        Inactive[Power][Pi, dT/2], Inactive[Power][2, dT - 2 e], Inactive[Gamma][dT/2 - e], Inactive[Power][Inactive[Gamma][e], (-1)],
+        Inactive[Power][Inactive[Apply][Times, {-1, Inactive[Power][scale, (2)], measurementDot[metric, b, b]}], e - dT/2],
+        Inactive[Exp][Inactive[Apply][Times, {(I), scale, measurementDot[metric, b, y],
+          Inactive[Power][measurementDot[metric, First[directions], y], (-1)]}]]}]],
+    True,
+      Inactive[Apply][Times, Append[constants, Append[kernel, "CelestialEdges" -> Map[
+        <|"EdgePoints" -> (Most[#] /. resolved), "EdgeExponent" -> Last[#]|> &, reduced["Edges"]]]]]]
+];
+
+measurementCompileExpression[
+  kernel : (KeyValuePattern[{"CelestialPoints" -> _List, "CelestialEdges" -> _List}]?(RecordQ["CelestialKernel"])),
+  _List,
+  routing_?(RecordQ["MomentumRouting"])
+] := measurementCelestialKernel[kernel, routing];
+
 measurementCompileExpression[
   expr_?AtomQ,
   _List,
@@ -397,14 +465,16 @@ measurementReduce[operation_, _List] := Failure[
 measurementCompileForCut[
   (KeyValuePattern[{"MeasurementID" -> measurementID_, "Measurement" -> data_Association}]?(RecordQ["MeasurementOperator"])),
   cutGraph : (KeyValuePattern[{"CutID" -> _, "Selection" -> _Association}]?(RecordQ["CutGraph"])),
-  routing : (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> _Association}]?(RecordQ["MomentumRouting"]))
+  routing : (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> _Association}]?(RecordQ["MomentumRouting"])),
+  directionWeights_Association : <||>
 ] := Module[{particles, expression},
   particles = measurementParticleViews[cutGraph];
-  expression = measurementCompileExpression[
-    data["Expression"],
-    particles,
-    routing
-  ];
+  expression = Block[{$measurementDirectionWeights = directionWeights},
+    measurementCompileExpression[
+      data["Expression"],
+      particles,
+      routing
+    ]];
   If[
     ! FreeQ[expression, _Failure | $Failed],
     Return[Failure[

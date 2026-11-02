@@ -35,7 +35,8 @@ EFTrix 是有效场论矩阵元的计算框架；
 
 - Example 只含问题定义和计算调用，目标是得到完整的解析积分表示；不设计结果的后验物理恒等式、独立性或交叉路径检验。
 - 05 在主积分求值后按数学结构线性分组外层积分，Goal 为 OuterIntegrals 时交付止于此。Goal 为 OrderedExpansion 时交付止于 06：各组按线性拆成外层标量积分（每个最外层积分的每个项类一个），每个为一项，只算一次；走 Euler 路线的部分交回计划（各组的候选变量次序），各候选的立方体并行构造、按大小排序，每个立方体的积分、组改用下一候选与求和取 δ⁰ 各为一项，父项不重算；按数学结构积分：能精确积分的部分，值为从所述收敛域出发的亚纯延拓；其余部分（如带迭代主积分的项）在声明的有序极限下计算，端点指数及由此产生的极点精确保留，余项展开后再积分，截断写入分支约定；完整值再按请求声明的有序极限展开。WXF 使用标准数学表达式，集中声明自由参数、几何与定义、积分域与条件、regulator、整体归一化和分支处方；接手者无需 EFTrix 或物理模型即可解释并继续计算。
-- 程序检查（计数、类型、接口状态、新旧输出比较）在内存或一次性命令中完成后删除，不建永久测试套件。
+- 临时程序检查（计数、类型、接口状态等）在内存或一次性命令中完成后删除。
+- 已完成且确认的 detector 两圈解析与独立数值计算可建立永久快速回归，统一放在 `Tests/Regression/`，基准显式登记并纳入 Git；正常计算不读取它们。通用执行器不按 detector 分支，新 detector 增加基准数据和用例。约一分钟是代表性用例集经独立重放实测后的设计目标，不是给完整两圈计算设置超时；正确性与耗时分开报告，不通过超时截断或跳过用例制造通过。完整慢计算用于建立参考结果；快速回归用当前代码重算选定的小规模数学操作，不能只比较两份旧输出。基准只在明确接受计算结果后更新，不能随测试自动更新。详见 `Docs/Regression.md`。
 - 每项保留的运行时校验都须有不可替代的原因：外部输入边界、数学形式路由、结果是否真正完成的判定，或真实错误传播。重复执行同一计算以证明其自身正确不构成理由。
 - 运行时只校验外部来源的数据：用户声明与输入、非本程序产出的外部文件（本程序的阶段文件属于上游产物，按上文无条件信任）；这类校验与真实错误的传播属于算法本身，保留。第三方程序的输出解析后直接使用，不做正确性校验，包括结构重校、回代与重算比对；进程失败与中止作为真实错误传播。程序内部生成的中间对象与结果不做运行时自检，包括结构重校、重算比对、分解后回乘或回代验证；内部正确性由开发时的一次性程序检查保证，发现错误就修改代码。已生成的结果在后续阶段、拼装、保存、读取与报告中不再校验。数学模块判断“输入是否属于本模块形式”并据此返回 `None` 的判定是路由，不属于自检。
 
@@ -45,44 +46,35 @@ EFTrix 是有效场论矩阵元的计算框架；
 数据或入口的生产源删除后，专属的下游校验、错误分支和状态字段一并删除，不保留用于拒绝旧机制的逻辑。
 只声明并实现当前能力；不为未实现能力预写接口、拒绝分支或“不支持”状态。清理这类代码时删除对应逻辑，不以更换错误名称代替。外部声明的语法、必需数据与真实执行错误仍在各自边界处理。
 
-## Wolfram Language 项目
+## 六、调试、提速与运行控制
 
-- 每项涉及查阅 `.wl`、`.wls`、`.m` 源码的任务开始时，先发现并加载 `WolframLSP` 的 `list_project_files`、`document_symbols`、`read_source_file`，再实际使用 LSP 查阅源码。需要位置查询时，一并发现并加载 `hover_info`、`find_definition`、`find_references`。若当前环境提供 `ToolSearch` / `tool_search`，先通过该入口加载；若采用 `functions.exec` 的延迟工具目录，则先从 `ALL_TOOLS` 按服务名和工具名找到准确接口并读取其说明；工具已直接暴露或已加载时直接调用，不重复加载。不要因当前环境没有名为 `ToolSearch` 的工具就跳过 LSP。
-- 先实际调用 `list_project_files` 定位相关文件，再用 `document_symbols` 定位符号；已知精确文件时可直接从 `document_symbols` 开始。随后用 `read_source_file` 读取所需行段，按需用 `hover_info`、`find_definition`、`find_references` 查询位置。只看到工具名单或确认 MCP 已连接，不算完成源码导航。
-- 不要跳过 LSP，直接把 `Bash`、`Read`、`rg`、`grep`、`cat` 或整文件读取作为默认的首次源码查阅方式。只有已确认当前会话未暴露所需 LSP 工具、实际调用失败、返回空结果，或所需查询确实不受支持时，才对相应查询改用精确文件/符号搜索，并简要说明回退原因；不要根据未调用就推断 LSP 不可用。
-- `find_definition`、`find_references` 的行列从 0 开始。跨文件定位可能返回空结果；此时对项目源码做精确符号搜索，不据此断言符号未定义或无引用。`.wlt` 测试文件和 `.nb` notebook 可用精确文件搜索定位。
+**调试**
 
-<!-- mathematica-mcp:start -->
-# Mathematica MCP — Agent Instructions
+- 查原因前先找已跑通的对照：同阶段的其他 detector、HEAD 或已确认的运行。先比输入规模与耗时，再读代码；没有对照就先建立对照。
+- 每次只改一个变量。同一输入在两版代码上各跑一次，比推测更快定位回归。
+- 先分类再计时：看 `Outcome`、主积分形式和各阶段计数，从最上游的差异查起。卡住和失败在进度日志里相似。
+- 与 HEAD 对齐时逐阶段比较，下游只对其上游产出的表示有意义，不混用不同版本的阶段。
+- 不符预期时先查检查工具本身：新的比较或求值脚本先在已知答案上跑通，并确认实际运行的就是修改后的文件。比较用一般参数点，比较失败或取不到值不算一致。
+- 数学问题回到定义和被积函数；通过流程检查不等于数值正确，新形式进入下游前用独立数值核对。
 
-This project has a Mathematica MCP server connected. It gives you direct
-control of a running Mathematica instance through MCP tools.
+**提速**
 
-A "notebook" here means a LIVE WINDOW inside the Mathematica frontend, not a `.nb` file on disk. This lean profile exposes 12 consolidated tools.
+- 只优化决定总耗时的短板。局部变快但把成本转移到下游不算改善；存储的表达式大小不代表计算负担。
+- 先分段实测，再定方向。耗时只在相同负载下可比，比较时单独运行并记录负载。
+- 输入或日志中出现的异常数字先追查，再做别的实验。
 
-## Rules
+**运行控制**
 
-1. **ALWAYS use MCP tools** for Mathematica work.
-2. **NEVER** use `wolframscript` CLI, shell commands, `mkdir`, or manual `.nb` file creation.
+- 区分测试与生产，内存和时间上限只属于测试。
+- 每次运行前先写下要回答的问题、预期结果和判据。能用已有数据算出或用秒级小测试回答的，不启动长作业；说不出预期就先分析，不靠等待运行结果来获得结论。
+- 测试与诊断的目的是尽快拿到部分结果，不能任由程序卡死：在 `systemd-run --user` 的独立单元里运行，设置 `MemoryMax`、`MemorySwapMax=0` 与 `RuntimeMaxSec`，到限就停，分析已有结果后缩小问题再测。
+- 生产运行在测试确认资源行为后进行，不设时间或内存上限。框架与 Example 的正常计算路径不写依赖机器性能的时限或内存额度，也不用耗时决定算法走向：用户的 CPU 和内存各不相同，单核速度可能只有测试机的一半。
+- 可能超过一小时的运行，先用已完成的同类作业估算，再测代表性小样本并按规模外推，向用户说明后才启动。
+- 启动时说明预期时长与依据；测试还要说明上限和止损条件。设置后台等待和停滞判据，由完成项的间隔与内存增长判断，不用前台循环等待；进度无变化时先确认作业仍在运行。
+- 工作目录放在磁盘上，要保留的结果不放在 `/tmp`。
+- 一个阶段目录同时只有一个写入者。停止或续跑前确认需要保留的文件，之后通过实际读取确认续跑可用。结束时清理本次的作业和临时产物。
 
-## Style keywords
+**汇报**
 
-| User says | What to do |
-|-----------|------------|
-| "calculate", "compute", "solve", "evaluate" | `evaluate(code)` — kernel, result in chat |
-| "plot", "show", "in notebook" | `evaluate(code, target="notebook")` — in the live notebook |
-| "new notebook" | `notebooks(action="create", title=...)` then `evaluate(code, target="notebook")` |
-| "verify", "check derivation" | `verify_derivation(steps)` |
-Default when ambiguous: `evaluate(code)` (kernel)
-
-## Typical workflow
-
-```
-# User: "integrate x^2 in new notebook and plot it"
-1. notebooks(action="create", title="Integration")   # opens live notebook window
-2. evaluate("Integrate[x^2, x]", target="notebook")   # writes + evaluates there
-3. evaluate("Plot[x^3/3, {x, -2, 2}]", target="notebook")
-```
-
-That's it. No mkdir, no export, no file search.
-<!-- mathematica-mcp:end -->
+- 分开写实测、推断和未测，耗时注明条件。完整失败用例通过后才说已修好；对任何方案，验证后再判断它是否可行。
+- 汇报计算结果与决策所需的信息，已自行修复的操作失误不必展开。

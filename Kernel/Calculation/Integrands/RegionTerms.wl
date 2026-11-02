@@ -20,7 +20,7 @@
    homogeneity/scaleless-subintegral calculation.
    The decisions are returned as records for the stage report. *)
 
-ClearAll[regionModeWeights, regionCutContext, regionLines, regionSpanQ, regionContainedQ, regionList, regionLess,
+ClearAll[regionModeWeights, regionDirectionWeights, regionCutContext, regionLines, regionSpanQ, regionContainedQ, regionList, regionLess,
   regionFlagBasis, regionDecision, regionChainTerm, regionIntegrandTerms];
 
 (* The (n.k, nbar.k, transverse) weights of a declared mode, in the order of
@@ -35,17 +35,25 @@ regionModeWeights[definition_Association, basis_Association, mode_] := Module[
     True, Failure["LightConeConventionMismatch", <|"Convention" -> convention, "Basis" -> basis|>]]
 ];
 
-(* Per cut: the parent-mode lines in the routing names and the declared
-   relative weights. *)
-regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"]))] := Module[
-  {specification, definition, basis, relative, indexed, fields, edges, lines},
+(* The power of y = k_T/(n.k) in each declared mode. *)
+regionDirectionWeights[problem_] := Module[{specification, definition, basis},
   specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
   definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
   basis = ObjectPart[problem, 2, "LightConeBasis"];
-  relative = Association@KeyValueMap[Function[{parent, limit},
-    With[{p = regionModeWeights[definition, basis, parent], l = regionModeWeights[definition, basis, limit]},
-      parent -> If[FailureQ[p], p, If[FailureQ[l], l, l - p]]]], Lookup[definition, "ZeroBins", <||>]];
-  If[AnyTrue[relative, FailureQ], Return[SelectFirst[Values[relative], FailureQ]]];
+  AssociationMap[With[{weights = regionModeWeights[definition, basis, #]}, weights[[3]] - weights[[1]]] &,
+    Keys[definition["ModeScalings"]]]
+];
+
+(* Per cut: the parent-mode lines in the routing names and the declared
+   relative weights. *)
+regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"]))] := Module[
+  {specification, definition, basis, weights, relative, indexed, fields, edges, lines},
+  specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
+  definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
+  basis = ObjectPart[problem, 2, "LightConeBasis"];
+  weights = AssociationMap[regionModeWeights[definition, basis, #] &, Keys[definition["ModeScalings"]]];
+  If[AnyTrue[weights, FailureQ], Return[SelectFirst[Values[weights], FailureQ]]];
+  relative = Association@KeyValueMap[(#1 -> weights[#2] - weights[#1]) &, Lookup[definition, "ZeroBins", <||>]];
   indexed = assemblyIndexedCutData[cutData];
   fields = Association[Cases[assemblyForwardData[cutData["ForwardGraph"]]["Edges"],
     (KeyValuePattern[{"EdgeID" -> id_, "Properties" -> data_Association}]?(RecordQ["GraphEdge"])) :>
@@ -57,6 +65,7 @@ regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutDat
       <|"Label" -> label, "Edge" -> edges[calculationIndexKey[label]], "Field" -> field,
         "Mode" -> definition["FieldScalings"][field]["Mode"], "Momentum" -> assignment["Momentum"]|>]];
   <|"Lines" -> Select[lines, KeyExistsQ[relative, #["Mode"]] &], "Relative" -> relative, "Edges" -> edges,
+    "ModeWeights" -> weights, "LineModes" -> Association[(calculationIndexKey[#["Label"]] -> #["Mode"]) & /@ lines],
     "TransverseDimension" -> algebraSpaceData[basis["TransverseSpace"]]["Dimension"],
     "RoutingBases" -> KeyTake[routingData, {"CutMomentumBasis", "TLoopMomentumBasis", "AntiTLoopMomentumBasis"}]|>
 ];
@@ -144,7 +153,7 @@ regionChainTerm[records_List, chain_List, context_Association, decide_] := Modul
 regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
    regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
-   leadingRecords = <||>, decisions = <||>, lead, decide},
+   leadingRecords = <||>, decisions = <||>, lead, decide, parentModes, parentWeights, parentRules},
   If[data["Expression"] === (0), Return[<|"Integrands" -> {integrand}, "Records" -> {}|>]];
   dT = cutContext["TransverseDimension"];
   sys = lcSystem[data["LightConeBasis"], momenta, dT];
@@ -152,7 +161,12 @@ regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPha
     "Loops" -> Cases[Join @@ Lookup[data, {"TLoopMomentumBasis", "AntiTLoopMomentumBasis"}],
       (KeyValuePattern[{"BasisEdge" -> _, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :> sys["Index"][momentum]]|>];
   factors = lcTerms[sys, data["Expression"]];
-  originals = lcRecords[sys, #] & /@ factors;
+  parentModes = Association@Cases[Join @@ Lookup[data, {"CutMomentumBasis", "TLoopMomentumBasis", "AntiTLoopMomentumBasis"}],
+    (KeyValuePattern[{"BasisEdge" -> edge_, "BasisMomentum" -> momentum_}]?(RecordQ["MomentumBasisElement"])) :>
+      (momentum -> cutContext["LineModes"][calculationIndexKey[edge]])];
+  parentWeights = Lookup[cutContext["ModeWeights"], Lookup[parentModes, momenta]];
+  parentRules = lcScalingRules[Length[momenta], lcScalingMaps[IdentityMatrix[Length[momenta]], parentWeights]];
+  originals = lcRecords[sys, #, parentRules] & /@ factors;
   (* A term is scaleless under a scaling of all its momenta, or through a
      scaleless loop subintegral at fixed remaining momenta. *)
   scalings = Function[term, With[{scaling = lcHomogeneousScaling[term, Length[momenta], dT]},

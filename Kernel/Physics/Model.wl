@@ -1,12 +1,11 @@
-$fieldConjugation = Association[(ObjectPart[#, 1]->ObjectPart[#, 2, "ConjugateField"])&/@$fields];
-
 $tensorConjugation = AssociationMap[Identity,{
   "MetricTensor", "ColorFundamentalDelta", "ColorAdjointDelta",
   "ColorStructureConstant", "MomentumVector", "PerpendicularDiracSlash",
   "PerpendicularDiracGamma", "DiracSlashAlgebraElement", "DiracGammaAlgebraElement"
 }];
 
-$branchConjugation = <|"MapID" -> "BulkTToAntiT", "Adjoint" -> <|
+ClearAll[gaugeBranchConjugation];
+gaugeBranchConjugation[fields_List] := <|"MapID" -> "BulkTToAntiT", "Adjoint" -> <|
     "Scalars" -> <|
       (* Algebra reduction may introduce these real representation/dimension
          invariants after branch materialization. Declaring them here keeps
@@ -28,7 +27,7 @@ $branchConjugation = <|"MapID" -> "BulkTToAntiT", "Adjoint" -> <|
        model map; it does not infer missing endpoint images. *)
     "Orientations" -> <|"Incoming" -> "Outgoing", "Outgoing" -> "Incoming",
       "Source" -> "Target", "Target" -> "Source"|>,
-    "Fields" -> $fieldConjugation,
+    "Fields" -> Association[(ObjectPart[#, 1] -> ObjectPart[#, 2, "ConjugateField"]) & /@ fields],
     "Representations" -> <|
       "Fundamental" -> "AntiFundamental",
       "AntiFundamental" -> "Fundamental",
@@ -56,11 +55,18 @@ $branchConjugation = <|"MapID" -> "BulkTToAntiT", "Adjoint" -> <|
     |>]
   |>|>;
 
-ReferenceModel = <|"ModelID" -> "Reference", "Definition" -> <|
-    "Presentation" -> <|"Name" -> "Soft and collinear gauge fields", "TeX" -> "\\text{Soft and collinear gauge fields}",
-      "Description" -> "Gauge fields with explicitly declared momentum modes, interactions and prescriptions."|>,
-    "Fields" -> $fields,
-    "Parameters" -> <|
+(* Both models use sector-local LP fields. In SCET I these are the fields
+   after the BPS redefinition: ultrasoft interactions with the current are
+   declared through its Wilson lines, using SemiInfiniteWilsonEmissionRule.
+   Shared rules contain no model-ID, process or loop-order dispatch. *)
+ClearAll[scetModel];
+scetModel[id_, presentation_Association, modes_List, zeroBins_Association,
+    rapidity_Association] := Module[{fields},
+  fields = Flatten[gaugeModeFields /@ modes, 1];
+  <|"ModelID" -> id, "Definition" -> <|
+    "Presentation" -> presentation,
+    "Fields" -> fields,
+    "Parameters" -> Join[<|
       "StrongCoupling" -> <|"ParameterID" -> "BareStrongCoupling", "Declaration" -> <|
         "Expression" -> (StrongCoupling), "Domain" -> Reals,
         "Assumptions" -> {}, "MassDimension" -> (4 - SpacetimeDimension)/2,
@@ -73,30 +79,51 @@ ReferenceModel = <|"ModelID" -> "Reference", "Definition" -> <|
       "FundamentalCasimir" -> <|"ParameterID" -> "CF", "Declaration" -> <|
         "Expression" -> (FundamentalCasimir), "Domain" -> Reals,
         "Assumptions" -> {FundamentalCasimir > 0}, "MassDimension" -> 0,
-        "Presentation" -> $colorParameterPresentation[FundamentalCasimir]|>|>,
-      (* Domain, assumptions and dimension are those of the default binding. *)
+        "Presentation" -> $colorParameterPresentation[FundamentalCasimir]|>|>
+    |>, rapidity["Parameters"]],
+    "BulkPropagatorRules" -> Flatten[gaugeModePropagatorRules /@ modes, 1],
+    "BulkVertexRules" -> Flatten[gaugeModeVertexRules /@ modes, 1],
+    "BulkVertexFamilies" -> Flatten[gaugeModeVertexFamilies /@ modes, 1],
+    "CutRules" -> Flatten[gaugeModeCutRules[#, rapidity["CutPhaseSpaceFactors"]] & /@ modes, 1],
+    "SourceEmissionRules" -> {},
+    "BranchConjugation" -> gaugeBranchConjugation[fields],
+    "BulkBranchOverrides" -> {},
+    "AlgebraSpaces" -> $algebraSpaces,
+    "OperatorIndexFlows" -> $operatorIndexFlows,
+    "PowerCounting" -> scetPowerCounting[modes, fields, zeroBins],
+    "LightConeBasis" -> LightConeBasis,
+    "RapidityRegulatorPrescriptions" -> rapidity["Prescriptions"],
+    "DefaultRapidityRegulatorBinding" -> rapidity["Binding"],
+    "PerturbativeOrderNames" -> {"StrongCoupling"},
+    "PerturbativeOrderPerLoop" -> <|"StrongCoupling" -> 2|>
+  |>|>
+];
+
+SCET1Model = scetModel[
+  "SCET1",
+  <|"Name" -> "SCET I", "TeX" -> "\\mathrm{SCET}_{\\mathrm{I}}",
+    "Description" -> "Leading-power ultrasoft and collinear gauge theory after the BPS field redefinition; ultrasoft Wilson lines belong to the declared source operators."|>,
+  $scet1Modes,
+  <|"NCollinear" -> "Ultrasoft", "NBarCollinear" -> "Ultrasoft"|>,
+  <|"Parameters" -> <||>, "CutPhaseSpaceFactors" -> {},
+    "Prescriptions" -> {}, "Binding" -> None|>
+];
+
+SCET2Model = scetModel[
+  "SCET2",
+  <|"Name" -> "SCET II", "TeX" -> "\\mathrm{SCET}_{\\mathrm{II}}",
+    "Description" -> "Leading-power soft and collinear gauge theory with sector-local bulk rules and the Becher-Bell analytic real-cut rapidity prescription."|>,
+  $scet2Modes,
+  <|"NCollinear" -> "Soft", "NBarCollinear" -> "Soft"|>,
+  <|"Parameters" -> <|
+      (* Domain, assumptions and dimension come from the default binding. *)
       "RapidityScale" -> With[{binding = ObjectPart[BecherBellAnalyticBinding, 2]},
         <|"ParameterID" -> "nu", "Declaration" -> <|
           "Expression" -> (binding["Scale"]), "Domain" -> binding["ScaleDomain"],
           "Assumptions" -> binding["ScaleAssumptions"], "MassDimension" -> binding["ScaleMassDimension"],
           "Presentation" -> <|"TeX" -> "\\nu", "Name" -> "Rapidity-regulator scale"|>|>|>]
     |>,
-    "BulkPropagatorRules" -> $bulkPropagatorRules,
-    "BulkVertexRules" -> $bulkVertexRules,
-    "BulkVertexFamilies" -> $bulkVertexFamilies,
-    "CutRules" -> $cutRules,
-    "SourceEmissionRules" -> {},
-    "BranchConjugation" -> $branchConjugation,
-    "BulkBranchOverrides" -> {},
-    "AlgebraSpaces" -> $algebraSpaces,
-    "OperatorIndexFlows" -> $operatorIndexFlows,
-    "PowerCounting" -> ModePowerCounting,
-    "LightConeBasis" -> LightConeBasis,
-    "RapidityRegulatorPrescriptions" -> {
-      BecherBellAnalyticPrescription
-    },
-    "DefaultRapidityRegulatorBinding" ->
-      BecherBellAnalyticBinding,
-    "PerturbativeOrderNames" -> {"StrongCoupling"},
-    "PerturbativeOrderPerLoop" -> <|"StrongCoupling" -> 2|>
-  |>|>;
+    "CutPhaseSpaceFactors" -> {$becherBellCutPhaseSpaceFactor},
+    "Prescriptions" -> {BecherBellAnalyticPrescription},
+    "Binding" -> BecherBellAnalyticBinding|>
+];

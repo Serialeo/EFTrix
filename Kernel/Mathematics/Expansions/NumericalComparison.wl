@@ -43,14 +43,18 @@ numericalCheckWork[packet_Association] := Module[{seconds,value,input=packet["In
   {seconds,value}=AbsoluteTiming[CheckAbort[TimeConstrained[
     Switch[packet["Kind"],
       "Numerical",EvaluatePySecDecIntegral[input["Tasks"],input["Limits"],input["Point"],input["Backend"]],
-      "Reference",Module[{expression,tree,coefficients},
+      "Reference",Module[{expression,tree,coefficients,words,values},
         expression=integralExpandFunctions[input["Expression"],input["Functions"]];
         If[!FreeQ[expression,_ScalarIntegral],Return[None,Module]];
         expression=(expression//.input["Definitions"])/.input["Point"];
         tree=orderedLimitExpansion[expression,input["Limits"]];
         If[FailureQ[tree],Return[tree,Module]];
+        coefficients=numericalExpansionCoefficients[tree,False];
+        words=Union@Cases[Values[coefficients],mplG[w_List,1]:>w,{0,Infinity}];
+        values=If[words==={},{},psdGValues[words,input["Backend"]]];
+        If[FailureQ[values],Return[values,Module]];
         coefficients=Block[{$MaxExtraPrecision=500},
-          N[Expand[#],40]&/@numericalExpansionCoefficients[tree,False]];
+          N[Expand[#],40]&/@(coefficients/.Thread[(mplG[#,1]&/@words)->values])];
         If[AllTrue[Values[coefficients],NumberQ],coefficients,
           Failure["NumericalReferenceIncomplete",<|"Coefficients"->coefficients|>]]],
       "Comparison",numericalExpansionComparison[input["Reference"],

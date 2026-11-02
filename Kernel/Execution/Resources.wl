@@ -15,7 +15,7 @@ executionWorkerExchange[kernels_List,send_Function,label_String,seconds_] := Mod
       position=None;
       Do[kernel=$executionActiveWorkers[[j,"Kernel"]];
         If[!MemberQ[Kernels[],kernel],Throw[Failure["WorkerUnavailable",<|"Stage"->label|>]]];
-        response=Check[Parallel`Developer`ReceiveIfReady[kernel],$Failed];
+        response=Parallel`Developer`ReceiveIfReady[kernel];
         If[response=!=Parallel`Developer`$NotReady,position=j;Break[]],{j,Length[$executionActiveWorkers]}];
       If[position===None,Pause[0.01],
         $executionActiveWorkers=Delete[$executionActiveWorkers,position];

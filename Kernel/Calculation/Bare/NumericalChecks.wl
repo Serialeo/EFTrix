@@ -25,7 +25,8 @@ bareNumericalPacket[data_Association,{kind_String,g_Integer},seconds_] := Module
     "Numerical",<|"Tasks"->group["Tasks"],"Limits"->data["Request"]["OrderedLimits"],
       "Point"->config["Point"],"Backend"->config["Backend"]|>,
     "Reference",<|"Expression"->group["Expression"],"Functions"->data["Functions"],
-      "Definitions"->data["Definitions"],"Limits"->data["Request"]["OrderedLimits"],"Point"->config["Point"]|>,
+      "Definitions"->data["Definitions"],"Limits"->data["Request"]["OrderedLimits"],"Point"->config["Point"],
+      "Backend"->config["Backend"]|>,
     "Comparison",<|"Reference"->items[bareNumericalKey["Reference",g]]["Result"],
       "Numerical"->items[bareNumericalKey["Numerical",g]]["Result"],"Tolerance"->config["Tolerance"],
       "Accuracy"->KeyTake[config["Backend"],{"RelativeError","AbsoluteError"}]|>];
@@ -76,7 +77,7 @@ bareNumericalPublish[data_Association,directory_String,paths_Association] := Mod
     "StageReports"->(<|"Title"->bareStageTitle[#],"URL"->#|>&/@links)]
 ];
 
-Options[CheckBareNumericalResult]={"StageDirectory"->None,"ParallelWorkers"->2,"ItemTimeSeconds"->10800,
+Options[CheckBareNumericalResult]={"StageDirectory"->None,"ParallelWorkers"->2,"ItemTimeSeconds"->Infinity,
   "RelativeTolerance"->10^-5,"AbsoluteTolerance"->10^-10,"ErrorMultiplier"->5};
 CheckBareNumericalResult[assembly_?(RecordQ["AssemblyStage"]),analytic_?(RecordQ["ExpansionStage"]),
     point_List,settings_Association,OptionsPattern[]] := Module[{backend,tolerance},

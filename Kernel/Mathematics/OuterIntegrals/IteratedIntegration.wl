@@ -46,18 +46,21 @@ outerOneDimensional[f_,v_Symbol,bounds_List,assumptions_] := Module[{terms,kerne
    f is linear in the distribution. *)
 outerDiracDelta[f_,v_Symbol,{l_,u_},assumptions_] := Module[{deltas,w,a,root,magnitude,marker,rest},
   deltas=DeleteDuplicates@Cases[f,DiracDelta[x_]/;!FreeQ[x,v],{0,Infinity}];
-  If[Length[deltas]=!=1,Return[None]];
-  w=deltas[[1,1]];
-  If[!PolynomialQ[w,v] || Exponent[w,v]=!=1,Return[None]];
-  rest=f/.deltas[[1]]->marker;
-  If[(rest/.marker->0)=!=0 || Exponent[rest,marker]=!=1,Return[None]];
+  (* Another delta may involve v as well. Eliminate an admissible linear
+     one first, substituting its root into every remaining distribution. *)
+  Do[
+  w=distribution[[1]];
+  If[!PolynomialQ[w,v] || Exponent[w,v]=!=1,Continue[]];
+  rest=f/.distribution->marker;
+  If[(rest/.marker->0)=!=0 || Exponent[rest,marker]=!=1,Continue[]];
   rest=rest/.marker->1;
   a=Coefficient[w,v,1];root=Together[-(w/.v->0)/a];
   magnitude=Refine[Abs[a],assumptions];
   If[!FreeQ[magnitude,Abs] || outerSignOn[magnitude,assumptions]=!=1 ||
-      !TrueQ[Simplify[l<root<u,assumptions]],Return[None]];
-  <|"Value"->((rest/.v->root)/.indicator:(_HeavisideTheta|_UnitStep|_Boole):>Refine[indicator,assumptions])/magnitude,
-    "Point"->(v->root)|>
+      !TrueQ[Simplify[l<root<u,assumptions]],Continue[]];
+  Return[<|"Value"->((rest/.v->root)/.indicator:(_HeavisideTheta|_UnitStep|_Boole):>Refine[indicator,assumptions])/magnitude,
+    "Point"->(v->root)|>,Module],{distribution,deltas}];
+  None
 ];
 
 (* {value, conditions} of the integral of f over a cell, any variable order. *)
@@ -80,8 +83,8 @@ outerIntegrateCell[variables_List,condition_,f_,facts_] := Module[{cells,parts},
           If[quantified==={},Return[c,Module]];
           (* ForAll holds its arguments. *)
           q=With[{statement=ForAll@@{quantified,outer,c}},
-            TimeConstrained[Quiet@Resolve[statement,Reals],$outerSupportLimits["Seconds"],$Aborted]];
-          q=If[q===$Aborted || !FreeQ[q,ForAll|Exists|Resolve],ForAll@@{quantified,outer,c},Simplify[q,facts]];
+            Quiet@Resolve[statement,Reals]];
+          q=If[!FreeQ[q,ForAll|Exists|Resolve],ForAll@@{quantified,outer,c},Simplify[q,facts]];
           If[TrueQ[q],Nothing,q]]],result["Conditions"]];
         {inner[[1]],Join[conditions,inner[[2]]]}]]],cells];
     If[!MemberQ[parts,None],Return[{Total[parts[[All,1]]],Join@@parts[[All,2]]},Module]],
@@ -125,14 +128,27 @@ outerIntegrateSupport[inner_,validity_,variables_List,domains_Association,proper
 
 outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties_,facts_,
     functions_Association,identities_Association,limits_List] := Module[
-  {variables=variables0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts},
+  {variables=variables0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts,
+   residuals,continued,combined,kernelGroups},
   While[True,
     delta=None;
     Do[delta=outerDiracDelta[inner,v,domains[v],facts];If[delta=!=None,Break[]],{v,variables}];
     If[delta===None,Break[]];
     inner=delta["Value"];validity=validity/.delta["Point"];
     variables=DeleteCases[variables,delta["Point"][[1]]]];
+  (* Distinct generating kernels can require different scaling orbits.
+     Linearity separates their sums before imposing one set of weights;
+     each group keeps the same measure, domains and ordered limits. *)
+  kernelGroups=Values@GroupBy[If[Head[inner]===Plus,List@@inner,{inner}],outerTermKernels[#,variables]&,Total];
+  If[Length[kernelGroups]>1,
+    parts=outerIntegrateClass[#,variables,domains,validity,properties,facts,functions,identities,limits]&/@kernelGroups;
+    Return[{Total[parts[[All,1]]],Join@@parts[[All,2]],DeleteDuplicates[Join@@parts[[All,3]]]}]];
   scaled=If[variables==={},None,outerScaleIntegral[inner,variables,domains,validity,facts,functions,identities]];
+  (* The moment of a celestial kernel brings the variables of its Euler form. *)
+  If[scaled=!=None && scaled["Domains"]=!=<||>,
+    With[{result=outerIntegrateClass[scaled["Integrand"],scaled["Variables"],Join[domains,scaled["Domains"]],scaled["Validity"],
+        properties,facts && And@@scaled["Conditions"],functions,identities,limits]},
+      Return[{result[[1]],Join[scaled["Conditions"],result[[2]]],result[[3]]}]]];
   If[scaled=!=None,inner=scaled["Integrand"];validity=scaled["Validity"];
     variables=scaled["Variables"];conditions=scaled["Conditions"]];
   If[inner===0,Return[{0,{},{}}]];
@@ -169,6 +185,15 @@ outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties
      integrations that follow *)
   parts=outerIntegrateSupport[#,validity,variables,domains,properties,facts && And@@conditions]&/@parts;
   value=Total[parts[[All,1]]];
+  (* Continue the actual lower-dimensional integrals produced above. Their
+     completed inner integrations and convergence conditions are retained;
+     Euler plans must not start again from the unreduced integrand. *)
+  residuals=outerScalarIntegrals[value];
+  If[references==={} && residuals=!={} && AllTrue[residuals,Length[#[[1]]]<Length[variables]&],
+    conditions=Join[conditions,Join@@parts[[All,2]]];
+    continued=outerIntegrateScalar[#,facts && And@@conditions,functions,identities,limits]&/@residuals;
+    combined=outerSubstituteIntegrals[value,residuals,continued,facts && And@@conditions];
+    Return[{combined["Expression"],Join[conditions,combined["Conditions"]],combined["Truncation"]}]];
   (* a class with references has had its Euler integrals tried above *)
   If[references==={} && !FreeQ[value,ScalarIntegral],
     With[{e=euler[original,{value,Join[conditions,Join@@parts[[All,2]]],{}}]},If[e=!=None,Return[e]]]];
@@ -227,8 +252,7 @@ outerSubstituteIntegrals[expression_,integrals_List,results_List,facts_] := Modu
   value=value/.Log[r:(_Integer|_Rational)/;r>0]:>Total[#[[2]] Log[#[[1]]]&/@FactorInteger[r]];
   If[FreeQ[value,_ScalarIntegral],value=outerGammaCanonical[value]];
   <|"Expression"->value,
-    "Conditions"->With[{conditions=And@@Join@@results[[All,2]]},analyticConditionList[
-      TimeConstrained[Simplify[conditions,facts],$outerSupportLimits["Seconds"],conditions]]],
+    "Conditions"->With[{conditions=And@@Join@@results[[All,2]]},analyticConditionList[Simplify[conditions,facts]]],
     "Truncation"->DeleteDuplicates[Join@@results[[All,3]]],
     "Complete"->FreeQ[value,_ScalarIntegral]|>
 ];

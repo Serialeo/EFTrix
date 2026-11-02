@@ -1,7 +1,7 @@
 (* Exact source-integral-to-family construction. Source integrals and algebraic scratch data are consumed here; the result retains only reduction inputs and
    the coefficients needed to reconstruct the source integral. *)
 
-ClearAll[ibpIntegralMonomialFactorQ,ibpNonzeroIntegralMonomials,
+ClearAll[ibpIntegralMonomialFactorQ,ibpMonomialPairs,ibpNonzeroIntegralMonomials,ibpVanishingSum,ibpDropCancelledMonomials,
   ibpProjectionLoopSupport,
   ibpProjectionPositiveQuadraticQ,
   ibpProjectionIndependentLoopBlockData,
@@ -244,18 +244,44 @@ ibpProjectionFactorIndependentLoopBlocks[
    their coefficients, and drop exactly the monomials whose coefficient
    vanishes. Coefficients are tested, not replaced by their canonical form. *)
 ibpIntegralMonomialFactorQ[factor_] := MatchQ[factor,Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]|Power[Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],_Integer?Positive]];
-ibpNonzeroIntegralMonomials[expression_] := Module[{terms,pairs},
-  terms=If[Head[expression]===Plus,List@@expression,{expression}];
-  pairs=Map[Function[term,With[{factors=If[Head[term]===Times,List@@term,{term}]},
-    {Times@@Select[factors,ibpIntegralMonomialFactorQ],Times@@Select[factors,!ibpIntegralMonomialFactorQ[#]&]}]],terms];
-  pairs={#[[1,1]],Total[#[[All,2]]]}&/@GatherBy[pairs,First];
+ibpMonomialPairs[expression_] := Map[Function[term,With[{factors=If[Head[term]===Times,List@@term,{term}]},
+    {Times@@Select[factors,ibpIntegralMonomialFactorQ],Times@@Select[factors,!ibpIntegralMonomialFactorQ[#]&]}]],
+  If[Head[expression]===Plus,List@@expression,{expression}]];
+ibpNonzeroIntegralMonomials[expression_] := Module[{pairs},
+  pairs={#[[1,1]],Total[#[[All,2]]]}&/@GatherBy[ibpMonomialPairs[expression],First];
   Total[Times@@@Select[pairs,!identicallyZeroQ[Last[#]]&]]
 ];
 
+(* Whether terms of one monomial sum to zero. Their common factors are taken
+   out and powers of numeric products split, so that the test is rational in
+   the remaining atoms. *)
+ibpVanishingSum[terms_List] := Module[{lists,common,rest,kernels},
+  lists=If[Head[#]===Times,List@@#,{#}]&/@terms;
+  common=Intersection@@lists;
+  rest=Total[Times@@Complement[#,common]&/@lists]//.
+    Power[b_Times,e_]/;AllTrue[List@@b,NumericQ] && !NumericQ[e]:>Times@@(#^e&/@List@@b);
+  kernels=DeleteDuplicates@Cases[rest,_Hypergeometric0F1|_CelestialFourierKernel,{0,Infinity}];
+  identicallyZeroQ[rest/.Join[{Pi->executionSymbol["pi"]},Thread[kernels->Table[executionSymbol["kernel"],Length[kernels]]]]]
+];
+
+(* Outer factors merged per loop integrand differ between components, so that
+   a cancellation among them is not seen when equal factors are added. A
+   monomial whose coefficients sum to zero over all components of one
+   parameter binding leaves each of them. *)
+ibpDropCancelledMonomials[components_List] := Module[{rows,cancelled},
+  rows=Flatten[Map[Function[c,{#[[1]],c["ParameterIntegral"],c["ExternalFactor"] #[[2]]}&/@
+    ibpMonomialPairs[c["IntegralCombination"]]],components],1];
+  cancelled=#[[1,1;;2]]&/@Select[GatherBy[rows,Most],ibpVanishingSum[#[[All,3]]]&];
+  If[cancelled==={},Return[components]];
+  DeleteCases[Map[Function[c,Append[c,"IntegralCombination"->Total[Times@@@Select[ibpMonomialPairs[c["IntegralCombination"]],
+    !MemberQ[cancelled,{#[[1]],c["ParameterIntegral"]}]&]]]],components],KeyValuePattern["IntegralCombination"->0]]
+];
+
 (* Add only coefficients with exactly the same external factor and bound
-   parameter integral. This is finite linearity inside one source, never a
-   cancellation between independently reported physical cuts. Zero targets
-   are removed before any family inventory or native backend is constructed. *)
+   parameter integral, then remove monomials that cancel between different
+   factors. This is finite linearity inside one source, never a cancellation
+   between independently reported physical cuts. Zero targets are removed
+   before any family inventory or native backend is constructed. *)
 
 ibpProjectionCollectComponents[projection_?(RecordQ["IntegralFamilyProjection"])] := Module[
   {data=projection[[2]],components,groups,combined,used,problems},
@@ -268,6 +294,7 @@ ibpProjectionCollectComponents[projection_?(RecordQ["IntegralFamilyProjection"])
       Collect[Total[Lookup[group,"IntegralCombination"]],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])]]]},
     If[coefficient===0,Nothing,
       Append[First[group],"IntegralCombination"->coefficient]]]],groups];
+  combined=ibpDropCancelledMonomials[combined];
   used=DeleteDuplicates@Cases[Lookup[combined,"IntegralCombination",{}],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   problems=Map[Function[problem,With[{targets=Select[problem[[2,"Targets"]],MemberQ[used,#]&]},
     If[targets==={},Nothing,<|"ProblemID"->problem[[1]],"Specification"->Append[problem[[2]],"Targets"->targets]|>]]],data["Problems"]];

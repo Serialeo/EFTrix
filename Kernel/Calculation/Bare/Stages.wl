@@ -11,7 +11,8 @@
    item each, and expands the exact sum in the declared ordered limits.
    02-assembly, 03-families and every reduction round execute independent items: each
    completed item writes its own new result at once to the round's -items
-   directory, which is removed when the stage file containing it is written;
+   directory, which is removed when a completed stage file contains it;
+   an incomplete 06 retains the completed scalar items for continuation.
    a family stage continues from an assembly stage carrying those items.
    Recorded collection item results of a supplied stage are offered to every
    round by identity; the stage files of this invocation carry those not yet
@@ -86,9 +87,14 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
   stageWrite[stage_String,value_,writer_,reporter_,links_Association] := Module[{data,report,removed},
     data=writer[FileNameJoin[{directory,stage<>".wxf"}],withOffered[value]];
     If[FailureQ[data],Return[data,Module]];
-    removed=SelectFirst[bareStageRemoveDirectory/@openItems,FailureQ,Null];
-    If[FailureQ[removed],Return[removed,Module]];
-    openItems={};latest=value;
+    (* An incomplete 06 keeps its scalar-item records: its remaining group
+       expression alone does not contain the completed Euler subitems. *)
+    If[!(stage==="06-outer" && (value["OrderedExpansion"]===None ||
+        FailureQ[value["OrderedExpansion"]] || itemFailures=!={})),
+      removed=SelectFirst[bareStageRemoveDirectory/@openItems,FailureQ,Null];
+      If[FailureQ[removed],Return[removed,Module]];
+      openItems={}];
+    latest=value;
     report=reporter[FileNameJoin[{directory,stage<>".html"}],value,Sequence@@Normal[links]];
     If[FailureQ[report],AppendTo[failures,<|"Stage"->stage,"Cause"->report|>],
       AppendTo[reports,stage<>".html"]];
@@ -235,7 +241,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
       If[FailureQ[written],Return[failWithOverview[written]]]];
     remainders=Select[ObjectPart[reduction, "Outcomes"],!MemberQ[{None,"Outer"},bareOutcomeStage[#]]&];
     final=If[remainders==={} && !KeyExistsQ[reduction,"Collections"] && itemFailures==={},
-      bareOuterIntegralResult[reduction],None];
+      bareOuterIntegralResult[reduction,context["IBPBackend"]],None];
     If[final===None && !MemberQ[Join[bareOutcomeStage/@ObjectPart[reduction, "Outcomes"],
         Lookup[Lookup[reduction,"Collections",{}],"Stage",{}]],"Reduction"],
       written=reductionStage["05-masters",reduction];

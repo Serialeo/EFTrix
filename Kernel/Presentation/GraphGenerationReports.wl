@@ -58,7 +58,7 @@ graphGenerationReportHTML[result_?(RecordQ["GraphStage"]),overviewReport_:None] 
   {data,spec,graphs,summary,declarations,source,sections,conventions,fields,cuts,navigation},
   navigation=reportNavigation[<|"Calculation overview"->overviewReport|>];
   data=result;spec=ObjectPart[data["CalculationSpecification"], 2];
-  declarations=reportDeclarations[graphGenerationCompiledInput[result]];
+  declarations=reportDeclarations[graphGenerationCompiledInput[result],result["Measurement"]];
   reportInitialize[declarations];source=reportSource[declarations];
   graphs=data["ForwardGraphs"];cuts=data["CutGraphs"];
   summary=graphReportTable[{"Diagram generation","Value"},{{"Perturbative loop order",spec["LoopOrder"]},

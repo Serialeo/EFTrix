@@ -1129,6 +1129,7 @@ assemblySharedBareIntegrandData[
     cutMeasureData,
     sourceMomentumFactor,
     measurementExpression,
+    colorTerms,
     scalarSpectators,
     matrixElementReusableQ,
     measuredCutKernel,
@@ -1147,6 +1148,10 @@ assemblySharedBareIntegrandData[
   ];
   measurementExpression = measurementData["Expression"] /.
     assemblyMeasurementIndexRules[cutContributions];
+  (* Color charges in the measurement give one matrix element per insertion;
+     what remains of the measurement is scalar. *)
+  colorTerms = cutColorTerms[measurementExpression];
+  If[colorTerms =!= None, measurementExpression = Inactive[Total][Join @@ Lookup[colorTerms, "Scalars", {}]]];
   virtualMeasureNormalization =
     assemblyVirtualMeasureNormalization[routingData];
   cutStateKinematicsFactor = ObjectPart[compiledKinematics, 1, "Factor"];
@@ -1180,6 +1185,7 @@ assemblySharedBareIntegrandData[
     "CutMeasureData" -> cutMeasureData,
     "SourceMomentumFactor" -> sourceMomentumFactor,
     "MeasurementExpression" -> measurementExpression,
+    "ColorTerms" -> colorTerms,
     "MatrixElementReusableQ" -> matrixElementReusableQ,
     "MeasuredCutKernel" -> measuredCutKernel,
     "VirtualMeasureNormalization" -> virtualMeasureNormalization,
@@ -1303,35 +1309,39 @@ assemblyBareIntegrandForRealization[
   ];
   If[
     TrueQ[shared["MatrixElementReusableQ"]],
-    matrixElementWork = Inactive[Apply][Times, Join[
+    matrixElementWork = If[shared["ColorTerms"] === None,
+      {{shared["CutKernels"], shared["MeasurementExpression"]}},
+      Map[{cutColorKernels[shared["CutKernels"], #["Lines"]], #["Scalars"]} &, shared["ColorTerms"]]];
+    matrixElementWork = Map[Function[term, {Inactive[Apply][Times, Join[
       {weight, sourceContraction},
       realization["Factors"],
-      shared["CutKernels"]
-    ]]
+      First[term]
+    ]], Last[term]}], matrixElementWork]
   ];
   sourceContraction =.;
   If[
     TrueQ[shared["MatrixElementReusableQ"]],
     (* Reduce the common matrix only when the measured expression actually
        consumes this factorized result. It is not a second output channel. *)
-    matrixElementWork = ReduceAlgebraIR[
-      matrixElementWork,
+    matrixElementWork = Map[Function[term, {ReduceAlgebraIR[
+      First[term],
       "CliffordBackend" -> shared["CliffordBackend"]
-    ];
-    If[FailureQ[matrixElementWork],
+    ], Last[term]}], matrixElementWork];
+    If[AnyTrue[matrixElementWork[[All, 1]], FailureQ],
       Return[Failure[
         "BareIntegrandMatrixElementReductionFailed",
-        <|"RealizationKey" -> realizationKey, "Cause" -> matrixElementWork|>
+        <|"RealizationKey" -> realizationKey, "Cause" -> SelectFirst[matrixElementWork[[All, 1]], FailureQ]|>
       ]]
     ];
-    fullReductionInput = Inactive[Apply][Times, {
+    fullReductionInput = Inactive[Apply][Times, Join[{
       shared["VirtualMeasureNormalization"],
       bareIntegrandCutMeasure[shared["CutMeasureData"]],
       shared["SourceMomentumFactor"],
-      shared["CutStateKinematicsFactor"],
-      matrixElementWork,
-      shared["MeasurementExpression"]
-    }];
+      shared["CutStateKinematicsFactor"]},
+      If[shared["ColorTerms"] === None, First[matrixElementWork],
+        (* Each scalar measurement is one outer structure. *)
+        {Inactive[Total][Flatten[Function[term, Inactive[Apply][Times, {First[term], #}] & /@ Last[term]] /@ matrixElementWork]]}]
+    ]];
     expressionWork = ReduceAlgebraIR[
       fullReductionInput,
       "CliffordBackend" -> shared["CliffordBackend"]
