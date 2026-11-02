@@ -11,7 +11,7 @@
    Default output: GluonDGLAP/Stages/Order<order>/. The analytic goal ends at 06;
    --numerical explicitly starts the independent 07 calculation. *)
 
-Get[FileNameJoin[{DirectoryName[$InputFileName], "DGLAP.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName], "Common.wl"}]];
 
 ClearAll[OPMCGluonDGLAPDetector, OPMCGluonDGLAPRequest, OPMCGluonDGLAPProblem];
 
@@ -21,11 +21,11 @@ OPMCGluonDGLAPDetector[lorentzSpinParameter_] := OPMCDGLAPDetector[
   lorentzSpinParameter
 ];
 
-OPMCGluonDGLAPRequest[order_] := OPMCDGLAPRequest["OPMC.GluonDGLAP.Bare", order];
+OPMCGluonDGLAPRequest[order_] := OPMCRequest["OPMC.GluonDGLAP.Bare", order];
 
-OPMCGluonDGLAPProblem[request_] := OPMCDGLAPProblem[
+OPMCGluonDGLAPProblem[request_] := OPMCProblem[
   request, OPMCGluonDGLAPDetector, OPMCDGLAPPresentation["gluon", "g"]
 ];
 
-OPMCRunDGLAPExample[OPMCGluonDGLAPProblem, OPMCGluonDGLAPRequest,
+OPMCRunExample[OPMCGluonDGLAPProblem, OPMCGluonDGLAPRequest,
   $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "GluonDGLAP"}]];

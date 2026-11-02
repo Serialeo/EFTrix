@@ -84,6 +84,8 @@ reductionReportRemainder[input_Association] /; integralPlainQ[input] := Block[{$
   {variables=input["Integration"]["Variables"],expression=input["Expression"],name,i=0},
   Do[i++;name="\\ell_{"<>ToString[i]<>"}";
     AssociateTo[$reportLocalNames,reportKey[v["Variable"]]->name],{v,variables}];
+  Scan[If[!KeyExistsQ[$reportNames,reportKey[#]],reportLocalName[#,"s"]]&,
+    DeleteDuplicates@Cases[expression,_Symbol?(Context[#]=!="System`"&),Infinity]];
   StringJoin[("\\int_{"<>reportDomain[#["Domain"],#["Variable"]]<>"}"<>
     reportDifferential[#["Variable"],#["Dimension"]])&/@variables]<>
     "\\;\\left["<>reportBoundedTeX[expression]<>"\\right]"

@@ -5,14 +5,16 @@
      Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl --graphs [order] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl --assembly graphs.wxf [workers] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl --resume stageDirectory [workers] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/BFKL2.wl --numerical stageDirectory [workers]
 
    Default output: BFKL2/Stages/Order<order>/. *)
 
-Get[FileNameJoin[{DirectoryName[$InputFileName], "DGLAP.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName], "Common.wl"}]];
 
 ClearAll[
   OPMCDetectorDirections,
   OPMCCelestialKernel,
+  OPMCCelestialRemainder,
   OPMCBFKLColorProduct,
   OPMCBFKL2Detector,
   OPMCBFKL2Request,
@@ -40,6 +42,10 @@ OPMCCelestialKernel[first_, second_] := With[{
       "CelestialFourierScale" -> ScalarParameterExpression[OPMCHardScale],
       "CelestialFourierVector" -> OPMCImpactParameter|>, OPMCDetectorDirections]}]];
 
+(* The pair kernel minus its local limits, K_B w_first + K_B w_second. *)
+OPMCCelestialRemainder[first_, second_] := OPMCCelestialKernel[first, second] /.
+  kernel_?(RecordQ["CelestialKernel"]) :> <|"CelestialRemainderOf" -> kernel|>;
+
 (* T_r.T_s on the cut, an ordered product with a repeated label when r = s. *)
 OPMCBFKLColorProduct[first_, second_] := With[{
     index = <|"IndexLabel" -> "OPMC.BFKL", "IndexSpace" -> ColorAdjointSpace, "Variance" -> "Up",
@@ -49,7 +55,9 @@ OPMCBFKLColorProduct[first_, second_] := With[{
 
 (* D_B on a final state with the beam legs at y -> infinity: normal ordered
    pairs of cut particles, and the beam color Q_n = -Q_c of a colorless state
-   acting on every pair of cut particles, for both orders of the beam leg. *)
+   acting on every pair of cut particles, for both orders of the beam leg. A
+   pair of distinct particles then carries the kernel minus its local limits;
+   the terms with r = s are their color Casimirs. *)
 OPMCBFKL2Detector[lorentzSpinParameter_] := With[{
     first = <|"ParticleCollection" -> CandidateParticle, "ParticlePosition" -> 1|>,
     second = <|"ParticleCollection" -> CandidateParticle, "ParticlePosition" -> 2|>},
@@ -57,17 +65,17 @@ OPMCBFKL2Detector[lorentzSpinParameter_] := With[{
     "Expression" -> Inactive[Total][{
       <|"Collection" -> Inactive[Permutations][AllParticles, {2}], "BoundParticle" -> CandidateParticle,
         "Reduction" -> Total, "Integrand" -> Inactive[Apply][Times, {
-          OPMCCelestialKernel[<|"ParticleMomentum" -> first|>, <|"ParticleMomentum" -> second|>],
+          OPMCCelestialRemainder[<|"ParticleMomentum" -> first|>, <|"ParticleMomentum" -> second|>],
           OPMCBFKLColorProduct[first, second]}]|>,
-      <|"Collection" -> Inactive[Tuples][AllParticles, 2], "BoundParticle" -> CandidateParticle,
+      <|"Collection" -> Inactive[Tuples][AllParticles, 1], "BoundParticle" -> CandidateParticle,
         "Reduction" -> Total, "Integrand" -> Inactive[Apply][Times, {(-2),
           OPMCCelestialKernel[<|"ParticleMomentum" -> first|>, NVector],
-          OPMCBFKLColorProduct[first, second]}]|>}],
+          OPMCBFKLColorProduct[first, first]}]|>}],
     "Parameters" -> <|"HardScale" -> OPMCHardScale,
       "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>
   |>|>];
 
-OPMCBFKL2Request[order_] := OPMCDGLAPRequest["OPMC.BFKL2.Bare", order];
+OPMCBFKL2Request[order_] := OPMCRequest["OPMC.BFKL2.Bare", order];
 
 OPMCBFKL2Presentation = <|
   "Name" -> "OPMC bilinear BFKL current-soft joint matrix element",
@@ -79,7 +87,7 @@ OPMCBFKL2Presentation = <|
   }
 |>;
 
-OPMCBFKL2Problem[request_] := OPMCDGLAPProblem[request, OPMCBFKL2Detector, OPMCBFKL2Presentation];
+OPMCBFKL2Problem[request_] := OPMCProblem[request, OPMCBFKL2Detector, OPMCBFKL2Presentation];
 
-OPMCRunDGLAPExample[OPMCBFKL2Problem, OPMCBFKL2Request,
+OPMCRunExample[OPMCBFKL2Problem, OPMCBFKL2Request,
   $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "BFKL2"}]];

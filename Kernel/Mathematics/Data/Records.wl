@@ -125,6 +125,7 @@ $recordFields=<|
   "CutColorInsertion" -> {"ColorInsertionLines"},
   "CutColorLine" -> {"LineIndices", "LineCharges"},
   "CelestialEdge" -> {"EdgePoints", "EdgeExponent"},
+  "CelestialRemainder" -> {"CelestialRemainderOf"},
   "CelestialKernel" -> {"CelestialPoints", "CelestialEdges", "CelestialFourierPoint", "CelestialFourierScale",
     "CelestialFourierVector", "CelestialDirections", "CelestialScaling"},
   "ReduceOver" -> {"Collection", "BoundParticle", "Reduction", "Integrand"},
@@ -200,9 +201,10 @@ $recordFields=<|
      master functions they still refer to. OrderedExpansion is the tree of
      Request.OrderedLimits, a Failure, or None while integrals remain.
    NumericalCheckStage: explicit stage 07. NumericalCheck declares its point,
-     backend and comparison tolerances; Groups retain original source tasks
-     and analytic expressions. Items hold completed numerical, reference and
-     comparison operations. Failed operations keep their inputs in Groups;
+     backend and comparison tolerances; Groups retain the source tasks of each
+     numerical group, References the analytic outcomes. Items hold completed
+     numerical, reference and comparison operations. Failed operations keep
+     their inputs in Groups and References;
      Failures records their causes, and Summary reports completion/agreement. *)
 $recordForms=Association@KeyValueMap[Sort[#2]->#1&,$recordFields];
 (* A stage result is the record of its calculation stage, recognized by the

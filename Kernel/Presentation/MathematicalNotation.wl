@@ -211,6 +211,8 @@ reportTeX[Hypergeometric1F1[a_,b_,z_]] := reportHypergeometric[{a},{b},z];
 reportTeX[Hypergeometric0F1[b_,z_]] := reportHypergeometric[{},{b},z];
 reportTeX[CelestialFourierKernel[dT_,w_,_,_,singles_,pairs_]] :=
   reportFunction["\\mathcal K^{\\rm cel}_{"<>reportTeX[dT]<>"}",Join[{w},singles,pairs]];
+reportTeX[CelestialFourierRemainder[dT_,w_,_,_,singles_,pairs_]] :=
+  reportFunction["\\Delta^{\\rm cel}_{"<>reportTeX[dT]<>"}",Join[{w},singles,pairs]];
 (* Regularization is part of the function, not a removable Gamma prefactor. *)
 reportTeX[HypergeometricPFQRegularized[a_List,b_List,z_]] := reportHypergeometric[a,b,z,True];
 reportTeX[Hypergeometric2F1Regularized[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z,True];

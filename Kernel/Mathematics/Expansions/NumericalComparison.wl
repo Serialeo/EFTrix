@@ -57,8 +57,9 @@ numericalCheckWork[packet_Association] := Module[{seconds,value,input=packet["In
           N[Expand[#],40]&/@(coefficients/.Thread[(mplG[#,1]&/@words)->values])];
         If[AllTrue[Values[coefficients],NumberQ],coefficients,
           Failure["NumericalReferenceIncomplete",<|"Coefficients"->coefficients|>]]],
-      "Comparison",numericalExpansionComparison[input["Reference"],
-        numericalExpansionCoefficients[input["Numerical"]["OrderedExpansion"],True],input["Tolerance"],input["Accuracy"]]],
+      "Comparison",numericalExpansionComparison[Merge[input["Reference"],Total],
+        Merge[numericalExpansionCoefficients[#["OrderedExpansion"],True]&/@input["Numerical"],
+          <|"Value"->Total[Lookup[#,"Value"]],"Error"->Sqrt[Total[Lookup[#,"Error"]^2]]|>&],input["Tolerance"],input["Accuracy"]]],
     packet["ItemTimeSeconds"],Failure["NumericalCheckItemTimedOut",<|"Seconds"->packet["ItemTimeSeconds"]|>]],
     Failure["NumericalCheckItemAborted",<||>]]];
   <|"Result"->value,"Seconds"->seconds|>

@@ -25,7 +25,7 @@
    projective integral in celestialKernelMoment; its parameters are positive,
    with one Schwinger parameter set to 1 (Cheng-Wu). *)
 ClearAll[CelestialFourierKernel,celestialFarPoints,celestialPlaneWave,
-  celestialGraphPolynomials,celestialKernelMoment,celestialKernelArguments,celestialMomentVariableCount];
+  celestialGraphPolynomials,celestialKernelMoment,celestialKernelArguments,celestialMomentVariableCount,celestialLocalLimits,celestialRelabeled,celestialCanonical];
 
 (* The graph with the external points far removed, far from every other
    point: an edge to a far point becomes a constant, the square of that far
@@ -66,9 +66,24 @@ celestialGraphPolynomials[{internal_Integer,fourier_Integer},external_Integer,ro
 celestialMomentVariableCount[CelestialFourierKernel[_,_,{internal_,_},edges_,_,_]] :=
   Count[edges,{a_,_,_}/;a<=internal];
 
-celestialKernelArguments[CelestialFourierKernel[_,_,_,_,singles_,pairs_]] := DeleteCases[Join[singles,pairs],0];
+celestialKernelArguments[_[_,_,_,_,singles_,pairs_]] := DeleteCases[Join[singles,pairs],0];
 
-(* {value, conditions}: the moment with exponent A, at the invariants of the
+(* A relabeling of the external points leaves a kernel unchanged. The kernel with
+   the new label order[[i]] on point i, and the least of all its relabelings. *)
+celestialRelabeled[head_[dT_,w_,{internal_,fourier_},edges_,singles_,pairs_],order_List] := Module[
+  {map=Join[Range[internal],internal+order],inverse=Ordering[order],subsets=Subsets[Range[Length[singles]],{2}]},
+  head[dT,w,{internal,fourier},Sort[Join[Sort[map[[Most[#]]]],{Last[#]}]&/@edges],singles[[inverse]],
+    pairs[[First@FirstPosition[subsets,Sort[inverse[[#]]]]&/@subsets]]]];
+celestialCanonical[kernel_] := First@Sort[celestialRelabeled[kernel,#]&/@Permutations[Range[Length[kernel[[5]]]]]];
+
+(* The limits of a graph with one internal point in which every external point
+   but one leaves it, with no constant left: {K, s}, the plane wave K Exp[I W.y]
+   at the point of square s. *)
+celestialLocalLimits[CelestialFourierKernel[dT_,w_,{1,1},edges_,singles_,_]] := MapIndexed[
+  Function[{s,index},With[{graph=celestialFarPoints[edges,Delete[Range[2,Length[singles]+1],First[index]]]},
+    {celestialPlaneWave[graph["Edges"][[1,3]],dT,w],s}]],singles];
+
+(* The value and conditions of the moment with exponent A, at the invariants of the
    kernel, as a function of the supplied variables, Length[variables] =
    celestialMomentVariableCount, on (0, Infinity). *)
 celestialKernelMoment[CelestialFourierKernel[dT_,w_,{internal_,fourier_},edges_,singles_,pairs_],A_,variables_List] := Module[
@@ -91,5 +106,5 @@ celestialKernelMoment[CelestialFourierKernel[dT_,w_,{internal_,fourier_},edges_,
   <|"Value"->Times@@(invariant[Most[#]]^(-Last[#])&/@outer) Pi^(internal c) Gamma[c] Gamma[e0]/
       (Times@@(Gamma/@exponents) Gamma[c-mu]) (w/4)^(-e0) Times@@(parameters^(exponents-1)) U^(e0+mu-c) V^(e0-mu)
       (V minor (1+u)+u T)^(-e0) u^(mu-1) (1+u)^(e0-c),
-    "Conditions"->{Re[mu]>0,Re[c-mu]>0,Re[e0]>0}|>
+    "PoleExponent"->e0,"Conditions"->{Re[mu]>0,Re[c-mu]>0,Re[e0]>0}|>
 ];

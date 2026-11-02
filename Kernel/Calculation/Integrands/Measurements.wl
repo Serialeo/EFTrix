@@ -13,7 +13,7 @@ ClearAll[
   measurementCompileExpression,
   measurementReduce,measurementValidateDeclaration,measurementCompileForCut,
   measurementColorInsertion,measurementDirectionWeight,measurementCelestialFarQ,measurementDot,
-  measurementCelestialSquare,measurementCelestialKernel,$measurementDirectionWeights
+  measurementCelestialSquare,measurementCelestialKernel,measurementCelestialRemainder,$measurementDirectionWeights
 ];
 
 (* Measurements use ordinary operator records; Expression -> 1 is the
@@ -408,6 +408,19 @@ measurementCelestialKernel[
       Inactive[Apply][Times, Append[constants, Append[kernel, "CelestialEdges" -> Map[
         <|"EdgePoints" -> (Most[#] /. resolved), "EdgeExponent" -> Last[#]|> &, reduced["Edges"]]]]]]
 ];
+
+(* The kernel minus its local limits, in each of which one external point has
+   left the graph: it vanishes when a point is far on this cut. *)
+measurementCelestialRemainder[kernel_, routing_] :=
+  If[AnyTrue[Complement[DeleteDuplicates[Flatten[Lookup[kernel["CelestialEdges"], "EdgePoints"], 1]], kernel["CelestialPoints"]],
+      measurementCelestialFarQ[#, kernel["CelestialScaling"]] &], 0,
+    measurementCelestialKernel[kernel, routing] /. value_?(RecordQ["CelestialKernel"]) :> <|"CelestialRemainderOf" -> value|>];
+
+measurementCompileExpression[
+  (KeyValuePattern[{"CelestialRemainderOf" -> kernel_}]?(RecordQ["CelestialRemainder"])),
+  _List,
+  routing_?(RecordQ["MomentumRouting"])
+] := measurementCelestialRemainder[kernel, routing];
 
 measurementCompileExpression[
   kernel : (KeyValuePattern[{"CelestialPoints" -> _List, "CelestialEdges" -> _List}]?(RecordQ["CelestialKernel"])),

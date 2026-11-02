@@ -11,7 +11,7 @@
    Default output: Stages/Order<order>/. The analytic goal ends at 06;
    --numerical explicitly starts the independent 07 calculation. *)
 
-Get[FileNameJoin[{DirectoryName[$InputFileName], "DGLAP.wl"}]];
+Get[FileNameJoin[{DirectoryName[$InputFileName], "Common.wl"}]];
 
 ClearAll[OPMCQuarkDGLAPDetector, OPMCQuarkDGLAPRequest, OPMCQuarkDGLAPProblem];
 
@@ -22,11 +22,11 @@ OPMCQuarkDGLAPDetector[lorentzSpinParameter_] := OPMCDGLAPDetector[
   lorentzSpinParameter
 ];
 
-OPMCQuarkDGLAPRequest[order_] := OPMCDGLAPRequest["OPMC.QuarkDGLAP.Bare", order];
+OPMCQuarkDGLAPRequest[order_] := OPMCRequest["OPMC.QuarkDGLAP.Bare", order];
 
-OPMCQuarkDGLAPProblem[request_] := OPMCDGLAPProblem[
+OPMCQuarkDGLAPProblem[request_] := OPMCProblem[
   request, OPMCQuarkDGLAPDetector, OPMCDGLAPPresentation["quark", "q"]
 ];
 
-OPMCRunDGLAPExample[OPMCQuarkDGLAPProblem, OPMCQuarkDGLAPRequest,
+OPMCRunExample[OPMCQuarkDGLAPProblem, OPMCQuarkDGLAPRequest,
   $InputFileName, DirectoryName[$InputFileName]];

@@ -17,13 +17,13 @@
 | 06 | 外层积分、Euler 端点扣除、超对数积分和请求的有序展开 | `Kernel/Mathematics/OuterIntegrals/`、`Kernel/Mathematics/Expansions/` |
 
 模型只在声明层给出物理事实，数学模块不按来源编号或已知结果分支。
-两种 detector 共享 `Examples/OPMC/DGLAP.wl` 中的 current-soft 源、
+两种 detector 共享 `Examples/OPMC/Common.wl` 中的 current-soft 源、
 Mellin 权重、横向相位、regulator、有序极限和阶段调用。quark detector
 选择 `FermionNumber = ±1`；gluon detector 在当前模型中选择 `Spin = 1`
 的物理切割粒子。两者使用同一个 quark current-soft 源。
 
 坐标系按 `OPMC_Research.tex`：`X_c` 总横动量为零、源无相位，探测相位
-`w_r(b) = exp(-i b.q_r)` 带全部反冲。该约定由 `DGLAP.wl` 一次声明，quark、
+`w_r(b) = exp(-i b.q_r)` 带全部反冲。该约定由 `Common.wl` 一次声明，quark、
 gluon 与 BFKL2 共用。regulator 是纯幂次，因此 explicit soft 与 zero-bin 存在且
 积分为零：被测 collinear 粒子只经反冲依赖软动量，积分在 boost 下无尺度；被测
 软粒子只依赖方向与能量分数，积分在整体伸缩下无尺度。文中 quark 的
@@ -225,7 +225,8 @@ Order2 有序展开已不含私有 `mplG`：相关常数化为 `Log[2]`、π、�
 ## BFKL2 detector
 
 `Examples/OPMC/BFKL2.wl` 声明文中的 bilinear detector `D_B`：对全部切割粒子写
-`Ω̃_rs T_r·T_s` 的有序对之和，再加束流腿在 `y→∞` 时由 `Q_n = -Q_c` 给出的项。
+`Δ_rs T_r·T_s` 的有序对之和，`Δ_rs = Ω̃_rs - K_B (w_r + w_s)`，再加颜色守恒留下的
+`-2 K_B Σ_r C_r w_r`。这与 `Ω̃_rs` 加束流腿 `Q_n = -Q_c` 的写法逐项相等。
 Example 不列举 mode 组合，也不手写 `K_B`：
 
 - 探测核是一般的天球图（`CelestialKernel`）。内部点积分，外部点是切割粒子或
@@ -233,10 +234,18 @@ Example 不列举 mode 组合，也不手写 `K_B`：
 - 方向 `y = p_T/(n.p)` 的尺度取自模型的 mode 权重，正好给出文中的 E/F/N。
   比测量区 `y ~ λ` 更远的点离开图，只有一条边时得到平面波乘 Gamma 函数，
   这就是 `K_B w_r`；Fourier 点没有边时值为零。zero-bin 用同一规则。
+- `Δ_rs` 是一条记录（`CelestialRemainder`），有点在远处时为零。它在 `δ∩ = 0`
+  逐点为零，对 `J_L` 只有两个极点：`Y_rs → 0` 的 `J_L = 6-2D`，全部方向重合的
+  `J_L = 10-3D`。有序展开只需这两个留数，余项在 `J_L = 2-D` 由 `Σ R_j/δ_j` 给出，
+  留数因此多算一阶（`Mathematics/OuterIntegrals/CelestialRemainders.wl`）。
+- 三个切割粒子没有圈：把旁观者的方向精确积掉（`S` 在 Jacobi 坐标下只有两项，
+  部分分式后至多两条线），剩下 `(x_t, z, t)` 上的 Euler 积分，走 06 的引擎，
+  不进 IBP（`Integration/Reductions/CelestialRemainder.wl`）。两个切割粒子走
+  IBP 和 05，矩只留极点因子。直接积 7 维或对 7/7 切割族解微分方程都走不通。
 - 颜色是切割线上的有序生成元链（`ColorCharges`），同线重复即 Casimir。
   每种颜色插入约化一次矩阵元，标量测量留在 FORM 之外。
-- 径向 Mellin 矩由图多项式 `U, U_f, V, T` 给出，多出的 Schwinger 参数和
-  Euler 坐标交给 06 的 Euler 积分。
+
+坐标系取 `X_c` 总横动量为零、源无相位，探测相位带全部反冲。
 
 Order0、Order1 的 01–06 已完成，结果在 `Examples/OPMC/BFKL2/Stages/`：
 
@@ -248,7 +257,13 @@ Order0、Order1 的 01–06 已完成，结果在 `Examples/OPMC/BFKL2/Stages/`�
 | 余项 | 等于 `δ∩ = 0` 的局域化值加 `Res/(2ε)`，数值一致到约 12 位 |
 
 余项比较用的 quark/gluon 精确表达式取自同一坐标系的一次性运算。`L = 2` 图用
-链式公式作了逐点恒等式检查。07 尚未接入 BFKL2。Order2 尚未开始。
+链式公式作了逐点恒等式检查。
+
+Order2 的 05、06 已完成，结果在 `Examples/OPMC/BFKL2/Stages/Order2/`：142 个源积分
+全部得值，其中 2 个为零，无失败项。三个切割粒子的 23 个积分走 `CelestialRemainder`，
+其余走 IBP、05 和 06。`η^0` 项在 `J_L = 6-2D` 和 `J_L = 10-3D` 各有一个单极点，
+全部系数为实：字母不在 `(0,1)` 内，常数 `mplG` 共 169 个，深度 2 到 4。
+07 尚未在这份 06 上重跑，解析值还没有独立数值复核。
 BFKL4 还缺 `d^abc` 的颜色代数和多内部点图的 zero-bin 平面波化简。
 
 ## 运行、保存与续跑

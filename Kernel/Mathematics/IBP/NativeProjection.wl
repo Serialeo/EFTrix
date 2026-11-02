@@ -189,7 +189,7 @@ ibpNativeBoundaryDirection[pole:(_BoundaryValuePower|Power[_,_Integer?Negative])
    product d of its base enters as d^s through a marker, resolved per family
    by ibpFamilySymbolicLines. *)
 ibpNativeKernelPositions[kernel_Hypergeometric0F1] := {{2}};
-ibpNativeKernelPositions[kernel:CelestialFourierKernel[_,_,_,_,singles_,pairs_]] :=
+ibpNativeKernelPositions[kernel:(CelestialFourierKernel|CelestialFourierRemainder)[_,_,_,_,singles_,pairs_]] :=
   Join[{5,#}&/@Range[Length[singles]],{6,#}&/@Range[Length[pairs]]];
 ibpNativeKernelPositions[_] := {{1}};
 
@@ -270,7 +270,7 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
       shellBase=affinize[shell["Base"]];If[shellBase===None,Return[None,Module]]];
     AppendTo[shellCuts,<|"Base"->shellBase,"CutMomentum"->(shellMomentum//.rules)|>],{shell,shells}];
   poleRecords[] := Module[{rational=body/.{
-      Power[_,p_]/;!IntegerQ[p]:>1,(_Abs|_HeavisideTheta|_Hypergeometric0F1|_CelestialFourierKernel):>1}},
+      Power[_,p_]/;!IntegerQ[p]:>1,(_Abs|_HeavisideTheta|_Hypergeometric0F1|_CelestialFourierKernel|_CelestialFourierRemainder):>1}},
     DeleteDuplicates@Join[
       Cases[rational,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}],
       Cases[rational,p:Power[b_,n_Integer?Negative]/;vectorIntegralContainsQ[b,loops]:>p,{0,Infinity}]]];
@@ -354,7 +354,7 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
   regulated=If[regulator===None,{},Select[weights,
     !FreeQ[#[[2]],regulator["Parameter"]] && Together[#[[2]]/.regulator["Parameter"]->regulator["Point"]]===0&]];
   weights=Select[weights,!MemberQ[regulated,#]&];
-  kernels=DeleteDuplicates@Cases[body,w:(Abs|HeavisideTheta|Hypergeometric0F1|CelestialFourierKernel)[__]/;vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
+  kernels=DeleteDuplicates@Cases[body,w:(Abs|HeavisideTheta|Hypergeometric0F1|CelestialFourierKernel|CelestialFourierRemainder)[__]/;vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
   candidates=DeleteDuplicates@Cases[weights,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}];
   poles=DeleteDuplicates@Cases[body,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}];
   groups=GatherBy[ibpNativeBoundaryDirection[#,coordinates]&/@poles,#["Polynomial"]&];

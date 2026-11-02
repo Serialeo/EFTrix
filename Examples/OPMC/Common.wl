@@ -1,5 +1,5 @@
-(* Shared OPMC DGLAP measurement, current-soft source, request and stage calls.
-   Particle selection is supplied by each Example; the source is common. *)
+(* Shared by the OPMC Examples: current-soft source, request, ordered limits and
+   stage calls, with the DGLAP detector of the quark and gluon Examples. *)
 
 Needs["EFTrix`"];
 Needs["EFTrix`Physics`"];
@@ -126,8 +126,8 @@ ClearAll[
   OPMCDimensionRegulator,
   OPMCAnalyticRapidityRegulator,
   OPMCDimensionalEpsilon,
-  OPMCDGLAPRequest,
-  OPMCDGLAPProblem
+  OPMCRequest,
+  OPMCProblem
 ];
 
 OPMCLorentzSpinParameter = <|"ParameterID" -> "OPMC.JL", "Declaration" -> <|
@@ -168,7 +168,7 @@ OPMCDimensionalEpsilon = <|"ParameterID" -> "OPMC.epsilon", "Declaration" -> <|
    J_L; the principal parts of the J_L poles that reach J_L = 2 - D, at
    fixed D; the Laurent series in epsilon with D = 4 - 2 epsilon; and
    J_L -> 2 - D in the remainder of those principal parts. *)
-OPMCDGLAPRequest[requestID_String, order_Integer?NonNegative] := <|"RequestID" -> requestID, "Specification" -> <|
+OPMCRequest[requestID_String, order_Integer?NonNegative] := <|"RequestID" -> requestID, "Specification" -> <|
     "LoopOrder" -> order,
     "Goal" -> "OrderedExpansion",
     "Parameters" -> {OPMCHardScale, OPMCLorentzSpinParameter},
@@ -183,7 +183,7 @@ OPMCDGLAPRequest[requestID_String, order_Integer?NonNegative] := <|"RequestID" -
     }
   |>|>;
 
-OPMCDGLAPRequest[_String, order_] := Failure[
+OPMCRequest[_String, order_] := Failure[
   "NonNegativeOPMCLoopOrderRequired",
   <|"LoopOrder" -> HoldForm[order]|>
 ];
@@ -195,7 +195,7 @@ OPMCDGLAPRequest[_String, order_] := Failure[
    constraint and is not declared.
    The transverse momentum of the whole current sector X_c vanishes: the
    detector phases w_r(b) carry every recoil and the source has no phase. *)
-OPMCDGLAPProblem[
+OPMCProblem[
   request : (KeyValuePattern[{"RequestID" -> _, "Specification" -> _Association}]?(RecordQ["CalculationRequest"])),
   detector_, presentation_Association
 ] := Module[{lorentzSpinParameter, measurement},
@@ -220,21 +220,21 @@ OPMCDGLAPProblem[
   |>
 ];
 
-OPMCDGLAPProblem[request_, _, _Association] := Failure[
-  "InvalidOPMCDGLAPRequest",
+OPMCProblem[request_, _, _Association] := Failure[
+  "InvalidOPMCRequest",
   <|"Request" -> HoldForm[request]|>
 ];
 
 (* Stage commands use the same declared problem and the production writers.
    A saved graph result is consumed directly; reporting never regenerates it. *)
-ClearAll[OPMCDGLAPParseCount,OPMCDGLAPStageDirectory,
-  OPMCDGLAPGenerateGraphs,OPMCDGLAPWriteStage,OPMCDGLAPWriteOverview,
-  OPMCDGLAPNumericalPoint,OPMCDGLAPCheckNumerically,OPMCRunDGLAPExample];
+ClearAll[OPMCParseCount,OPMCStageDirectory,
+  OPMCGenerateGraphs,OPMCWriteStage,OPMCWriteOverview,
+  OPMCNumericalPoint,OPMCCheckNumerically,OPMCRunExample];
 
-OPMCDGLAPParseCount[text_String] :=
+OPMCParseCount[text_String] :=
   If[StringMatchQ[text,DigitCharacter..],FromDigits[text],Failure["NonNegativeIntegerArgumentRequired",<|"Value"->text|>]];
 
-OPMCDGLAPStageDirectory[exampleDirectory_String,order_Integer,path_:Automatic] := Module[{directory,created,cleaned},
+OPMCStageDirectory[exampleDirectory_String,order_Integer,path_:Automatic] := Module[{directory,created,cleaned},
   directory=If[path===Automatic,
     FileNameJoin[{exampleDirectory,"Stages","Order"<>ToString[order]}],
     ExpandFileName[path]];
@@ -247,7 +247,7 @@ OPMCDGLAPStageDirectory[exampleDirectory_String,order_Integer,path_:Automatic] :
     Failure["StageDirectoryCreationFailed",<|"Directory"->directory|>]]
 ];
 
-OPMCDGLAPGenerateGraphs[problem_,request_,order_Integer,executables_Association] := Module[{qgrafDirectory,result},
+OPMCGenerateGraphs[problem_,request_,order_Integer,executables_Association] := Module[{qgrafDirectory,result},
   qgrafDirectory=CreateDirectory[];
   result=WithCleanup[
     GenerateMatrixElementGraphs[
@@ -258,19 +258,19 @@ OPMCDGLAPGenerateGraphs[problem_,request_,order_Integer,executables_Association]
   result
 ];
 
-OPMCDGLAPWriteStage[name_String,value_,writer_,reporter_,directory_String,links_Association] := Module[{written},
+OPMCWriteStage[name_String,value_,writer_,reporter_,directory_String,links_Association] := Module[{written},
   written=writer[FileNameJoin[{directory,name<>".wxf"}],value];
   If[FailureQ[written],Return[written]];
   reporter[FileNameJoin[{directory,name<>".html"}],value,Sequence@@Normal[links]]
 ];
 
-OPMCDGLAPWriteOverview[value_,directory_String,links_List] :=
+OPMCWriteOverview[value_,directory_String,links_List] :=
   WriteCalculationReport[FileNameJoin[{directory,"index.html"}],value,"StageReports"->links];
 
 (* The numerical point is an explicit problem input. The impact parameter
    enters the measurement alone, so the point names the vector declared there;
    its transverse square uses the parent metric of the compiled geometry. *)
-OPMCDGLAPNumericalPoint[assembly_Association] := Module[{b,geometry,metric},
+OPMCNumericalPoint[assembly_Association] := Module[{b,geometry,metric},
   geometry=assembly["Declarations"]["Geometry"];
   b=SelectFirst[Lookup[assembly["Presentation"]["Parameters"],"Expression"],KeyExistsQ[geometry["Vectors"],#]&];
   metric=geometry["Vectors"][b]["Metric"];
@@ -279,19 +279,19 @@ OPMCDGLAPNumericalPoint[assembly_Association] := Module[{b,geometry,metric},
     FundamentalCasimir->4/3,RapidityScale->1,Dot[b,metric,b]->-1}
 ];
 
-OPMCDGLAPCheckNumerically[directory_String,workers_Integer:4] := Module[{assembly,analytic},
+OPMCCheckNumerically[directory_String,workers_Integer:4] := Module[{assembly,analytic},
   assembly=ReadBareIntegralAssemblyResult[FileNameJoin[{directory,"02-assembly.wxf"}]];
   If[FailureQ[assembly],Return[assembly]];
   analytic=ReadBareOrderedExpansionResult[FileNameJoin[{directory,"06-outer.wxf"}]];
   If[FailureQ[analytic],Return[analytic]];
-  CheckBareNumericalResult[assembly,analytic,OPMCDGLAPNumericalPoint[assembly],
+  CheckBareNumericalResult[assembly,analytic,OPMCNumericalPoint[assembly],
     <|"PythonExecutable"->Environment["EFTRIX_PYSECDEC_PYTHON"],"Workers"->workers,
       "RelativeError"->10^-4,"AbsoluteError"->10^-8|>,
     "StageDirectory"->directory,"ParallelWorkers"->Min[2,workers],"RelativeTolerance"->10^-4]
 ];
 
 (* Execute only when the calling Example is the command-line script. *)
-OPMCRunDGLAPExample[problem_,request_,scriptFile_String,exampleDirectory_String] :=
+OPMCRunExample[problem_,request_,scriptFile_String,exampleDirectory_String] :=
 With[{scriptPosition = FirstPosition[$CommandLine, "-script"]},
   If[! MissingQ[scriptPosition] &&
       ExpandFileName[ObjectPart[$CommandLine, FirstArgument[scriptPosition] + 1]] === ExpandFileName[scriptFile],
@@ -306,28 +306,28 @@ Module[
   If[arguments=!={} && FirstArgument[arguments]==="--numerical",
     If[Length[arguments]<2 || Length[arguments]>3,
       Print["Usage: ",FileNameTake[scriptFile]," --numerical stageDirectory [workers>=1]"];Exit[64]];
-    workers=If[Length[arguments]>=3,OPMCDGLAPParseCount[arguments[[3]]],4];
+    workers=If[Length[arguments]>=3,OPMCParseCount[arguments[[3]]],4];
     If[FailureQ[workers] || workers<1,Print["A positive integer worker count is required"];Exit[64]];
     stageDirectory=ExpandFileName[arguments[[2]]];
-    result=OPMCDGLAPCheckNumerically[stageDirectory,workers];
+    result=OPMCCheckNumerically[stageDirectory,workers];
     If[FailureQ[result],Print[result];Exit[1]];
     Print["Numerical verification: ",result["Summary"]];
     Exit[If[TrueQ[result["Summary"]["Agreement"]],0,1]]];
 
   If[arguments=!={} && FirstArgument[arguments]==="--graphs",
     If[Length[arguments]>3,Print["Usage: ",FileNameTake[scriptFile]," --graphs [order>=0] [stageDirectory]"];Exit[64]];
-    order=If[Length[arguments]>=2,OPMCDGLAPParseCount[ObjectPart[arguments, 2]],2];
+    order=If[Length[arguments]>=2,OPMCParseCount[ObjectPart[arguments, 2]],2];
     If[FailureQ[order],Print["A nonnegative integer loop order is required"];Exit[64]];
-    stageDirectory=OPMCDGLAPStageDirectory[exampleDirectory,order,
+    stageDirectory=OPMCStageDirectory[exampleDirectory,order,
       If[Length[arguments]>=3,ObjectPart[arguments, 3],Automatic]];
     If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
     Print["Stage directory: ",stageDirectory];
-    input=OPMCDGLAPGenerateGraphs[problem,request,order,executables];
+    input=OPMCGenerateGraphs[problem,request,order,executables];
     If[FailureQ[input],Print[input];Exit[1]];
-    written=OPMCDGLAPWriteStage["01-graphs",input,WriteGraphGenerationResult,
+    written=OPMCWriteStage["01-graphs",input,WriteGraphGenerationResult,
       WriteGraphGenerationReport,stageDirectory,<|"OverviewReport"->"index.html"|>];
     If[FailureQ[written],Print[written];Exit[1]];
-    written=OPMCDGLAPWriteOverview[input,stageDirectory,graphLinks];
+    written=OPMCWriteOverview[input,stageDirectory,graphLinks];
     If[FailureQ[written],Print[written];Exit[1]];
     Print["Forward graphs: ",Length[ObjectPart[input, "ForwardGraphs"]],
       "  cuts: ",Length[ObjectPart[input, "CutGraphs"]]];
@@ -339,9 +339,9 @@ Module[
     input=ReadGraphGenerationResult[ExpandFileName[ObjectPart[arguments, 2]]];
     If[FailureQ[input],Print[input];Exit[1]];
     order=ObjectPart[input, "CalculationSpecification", 2, "LoopOrder"];
-    workers=If[Length[arguments]>=3,OPMCDGLAPParseCount[ObjectPart[arguments, 3]],4];
+    workers=If[Length[arguments]>=3,OPMCParseCount[ObjectPart[arguments, 3]],4];
     If[FailureQ[workers] || workers<1,Print["A positive integer worker count is required"];Exit[64]];
-    stageDirectory=OPMCDGLAPStageDirectory[exampleDirectory,order,
+    stageDirectory=OPMCStageDirectory[exampleDirectory,order,
       If[Length[arguments]>=4,ObjectPart[arguments, 4],Automatic]];
     If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
     Print["Stage directory: ",stageDirectory];
@@ -366,7 +366,7 @@ Module[
     If[FailureQ[input],Print[input];Exit[1]];
     If[ExpressionForm[input]==="NumericalCheckStage",
       If[Length[arguments]>4,Print["Usage: ",FileNameTake[scriptFile]," --resume stageDirectory [workers>=1] [stageDirectory]"];Exit[64]];
-      workers=If[Length[arguments]>=3,OPMCDGLAPParseCount[arguments[[3]]],4];
+      workers=If[Length[arguments]>=3,OPMCParseCount[arguments[[3]]],4];
       If[FailureQ[workers] || workers<1,Print["A positive integer worker count is required"];Exit[64]];
       stageDirectory=ExpandFileName[If[Length[arguments]>=4,arguments[[4]],arguments[[2]]]];
       If[!DirectoryQ[stageDirectory] && !StringQ[Quiet@Check[CreateDirectory[stageDirectory,CreateIntermediateDirectories->True],$Failed]],
@@ -381,15 +381,15 @@ Module[
     order=If[ExpressionForm[input]==="GraphStage",
       ObjectPart[input, "CalculationSpecification", 2, "LoopOrder"],input["Request"]["LoopOrder"]];
     arguments=Prepend[Drop[arguments,2],ToString[order]],
-    order = If[Length[arguments] >= 1, OPMCDGLAPParseCount[ObjectPart[arguments, 1]], 2]];
-  workers = If[Length[arguments] >= 2, OPMCDGLAPParseCount[ObjectPart[arguments, 2]], 4];
+    order = If[Length[arguments] >= 1, OPMCParseCount[ObjectPart[arguments, 1]], 2]];
+  workers = If[Length[arguments] >= 2, OPMCParseCount[ObjectPart[arguments, 2]], 4];
   If[Length[arguments]>3 || FailureQ[order] || FailureQ[workers] || workers<1,
     Print["Usage: ",FileNameTake[scriptFile]," [order>=0] [workers>=1] [stageDirectory]"]; Exit[64]];
-  stageDirectory=OPMCDGLAPStageDirectory[exampleDirectory,order,
+  stageDirectory=OPMCStageDirectory[exampleDirectory,order,
     If[Length[arguments]>=3,ObjectPart[arguments, 3],Automatic]];
   If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
   If[!resume,
-  input = OPMCDGLAPGenerateGraphs[problem,request,order,executables];
+  input = OPMCGenerateGraphs[problem,request,order,executables];
   If[FailureQ[input], Print[input]; Exit[1]];
   Print["Forward graphs: ", Length[ObjectPart[input, "ForwardGraphs"]],
     "  cuts: ", Length[ObjectPart[input, "CutGraphs"]]],

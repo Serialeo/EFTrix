@@ -26,7 +26,7 @@ Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume Examples/OPMC
 assembly = ReadBareIntegralAssemblyResult[FileNameJoin[{directory, "02-assembly.wxf"}]];
 analytic = ReadBareOrderedExpansionResult[FileNameJoin[{directory, "06-outer.wxf"}]];
 check = CheckBareNumericalResult[
-  assembly, analytic, OPMCDGLAPNumericalPoint[assembly],
+  assembly, analytic, OPMCNumericalPoint[assembly],
   <|"PythonExecutable" -> Environment["EFTRIX_PYSECDEC_PYTHON"],
     "Workers" -> 4, "RelativeError" -> 10^-4, "AbsoluteError" -> 10^-8|>,
   "StageDirectory" -> directory, "ParallelWorkers" -> 2, "RelativeTolerance" -> 10^-4
@@ -38,14 +38,14 @@ check = CheckBareNumericalResult[pending, "StageDirectory" -> directory];
 ```
 
 一般调用者自行声明 `point`；OPMC 的点定义只在 Example 中出现一次。
-07 按 06 每个 outcome 的来源 ID 选取 02 积分并求和，不按物理通道、阶数、
-来源编号或预知答案分支。解析表达式在声明的数值点、按原有有序极限取系数。
+07 的数值部分只依赖 02：积分按参数区域集合分组，同组在各区域合并，不按物理通道、
+阶数、来源编号或 06 的结构分支。全部数值组求和后，与 06 全部 outcome 之和在声明的数值点、按原有有序极限比较一次。
 共同的参数、定义和函数从 06 直接消费；数值后端只收到 02、极限、点与配置。
 系数里的 `mplG[w, 1]` 由 pySecDec 安装自带的 GiNaC `ginsh` 取 50 位数值，
 符号 `-1` 对应字母的 `a - I 0`；可执行文件由 `PythonExecutable` 定位，不需要
 另外配置。
 
-每组的数值积分、解析系数求值、系数比较各为一项，完成即写入
+每个数值组、每个解析 outcome 的系数求值和最后的比较各为一项，完成即写入
 `07-numerical-items/result-*.wxf`。单项失败保留原输入，写入
 `failures/07-numerical/`，其他项继续；项日志位于 `log/07-numerical/`。
 完整阶段写为 `07-numerical.wxf` 与 `07-numerical.html`，接入 `index.html`；
@@ -82,7 +82,8 @@ check = CheckBareNumericalResult[pending, "StageDirectory" -> directory];
 | `psdKinematics` | 按声明的光锥方向消去无质量在壳条件、测量 δ，构造横向几何与测度 |
 | `psdFeynman`、`psdLinearParameter` | 一个虚圈的 Feynman 参数化、张量分子和可精确积分的线性参数 |
 | `psdScale` | 转动平均平面波，并按齐次性做整体横向尺度的 Mellin 积分 |
-| `psdIntegrals`、`psdCubes` | 将原积分写成单位立方体上的多项式幂，保留围道处方 |
+| `psdCelestialScale` | 天球核的矩；核减局域极限（`CelestialFourierRemainder`）是图的矩减去各局域平面波的矩，每一项都在参数中延拓后求和 |
+| `psdRecords`、`psdIntegrals`、`psdCubes` | 将原积分写成单位立方体上的多项式幂，保留围道处方 |
 | `psdMerge`、`psdSplit` | 同一参数区域先求和、精确约消，再切分需要围道的立方体 |
 | `psdSteps`、`psdAnalyzeScript`、`psdLocations` | 翻译有序极限，从扇区指数读取碰撞极点的位置和所需展开阶 |
 | `psdRunScript`、`psdExecute` | pySecDec 生成、编译、数值积分与独占工作目录的生命周期 |

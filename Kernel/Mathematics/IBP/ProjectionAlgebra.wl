@@ -260,7 +260,7 @@ ibpVanishingSum[terms_List] := Module[{lists,common,rest,kernels},
   common=Intersection@@lists;
   rest=Total[Times@@Complement[#,common]&/@lists]//.
     Power[b_Times,e_]/;AllTrue[List@@b,NumericQ] && !NumericQ[e]:>Times@@(#^e&/@List@@b);
-  kernels=DeleteDuplicates@Cases[rest,_Hypergeometric0F1|_CelestialFourierKernel,{0,Infinity}];
+  kernels=DeleteDuplicates@Cases[rest,_Hypergeometric0F1|_CelestialFourierKernel|_CelestialFourierRemainder,{0,Infinity}];
   identicallyZeroQ[rest/.Join[{Pi->executionSymbol["pi"]},Thread[kernels->Table[executionSymbol["kernel"],Length[kernels]]]]]
 ];
 

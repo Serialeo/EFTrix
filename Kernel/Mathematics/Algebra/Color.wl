@@ -2,7 +2,7 @@
    invariants. No tensor ID, model name or graph identity participates. *)
 
 ClearAll[
-  colorChargeMatrix, colorCompletenessTerms,
+  colorChargeMatrix, colorCompletenessTerms, colorTraceCanonical, colorTraceValue, colorTraceExpansion, colorClosedGraph,
   colorTensorQ, colorGeneratorData, colorGeneratorTensor,
   colorExpandGeneratorChain, colorValidateTensor, colorReducePrepared,
   colorPrepareExpression, colorIdentityStep,
@@ -11,6 +11,8 @@ ClearAll[
   colorGeneratorTraceStep, colorAlgebraRelevantQ,
   colorReduceMonomial, colorReduceExpression
 ];
+
+$colorTraceValues = <||>;
 
 colorTensorQ[t_?(RecordQ["Tensor"])] := Module[{role = algebraTensorRole[t], space},
   If[! MemberQ[{"IdentityTensor", "LieGenerator", "LieGeneratorChain",
@@ -435,6 +437,77 @@ colorCompletenessTerms[factors_List] := Module[
       algebraIdentityTensor[space, right["Left"], right["Right"]]}]}
 ];
 
+(* A closed graph of generators and structure constants in one representation
+   is a sum of products of traces, cyclic words of adjoint labels each occurring
+   twice. The same identities act on the words:
+     Tr[a B a C] = T_R Tr[B] Tr[C] - rho Tr[B C],
+     Tr[a B] Tr[a D] = T_R Tr[B D] - rho Tr[B] Tr[D],   rho = T_R/d_R,
+   with Tr[] = d_R and Tr[a] = 0. The value of a product of words depends on
+   their labels only through its canonical form and is computed once. *)
+colorTraceCanonical[words_List] := Module[{rotate, sorted, labels},
+  rotate[{}] := {};
+  rotate[word_List] := First@Sort[Table[RotateLeft[word, k], {k, 0, Length[word] - 1}]];
+  sorted = SortBy[rotate /@ words, {Length, Identity}];
+  labels = AssociationThread[#, Range[Length[#]]] &[DeleteDuplicates[Flatten[sorted]]];
+  SortBy[rotate /@ (sorted /. labels), {Length, Identity}]
+];
+
+colorTraceValue[words_List, parameters_List] := With[{key = {colorTraceCanonical[words], parameters}},
+  Lookup[$colorTraceValues, Key[key], $colorTraceValues[key] = colorTraceExpansion[First[key], parameters]]];
+
+colorTraceExpansion[words_List, {dimension_, normalization_, rho_}] := Module[
+  {empty = Count[words, {}], rest = DeleteCases[words, {}], word, others, letter, position, other, b, c, d},
+  If[rest === {}, Return[dimension^empty]];
+  If[MemberQ[rest, {_}], Return[0]];
+  word = First[rest]; others = Rest[rest]; letter = First[word];
+  position = FirstPosition[Rest[word], letter, None];
+  dimension^empty Expand@If[position =!= None,
+    b = Take[word, {2, First[position]}]; c = Drop[word, First[position] + 1];
+    normalization colorTraceValue[Join[{b, c}, others], {dimension, normalization, rho}] -
+      rho colorTraceValue[Join[{Join[b, c]}, others], {dimension, normalization, rho}],
+    other = SelectFirst[Range[Length[others]], MemberQ[others[[#]], letter] &];
+    d = With[{v = others[[other]]}, Rest[RotateLeft[v, First[FirstPosition[v, letter]] - 1]]];
+    b = Rest[word];
+    normalization colorTraceValue[Join[{Join[b, d]}, Delete[others, other]], {dimension, normalization, rho}] -
+      rho colorTraceValue[Join[{b, d}, Delete[others, other]], {dimension, normalization, rho}]]
+];
+
+(* The value of the closed graph in the factors, with its other factors, or
+   None when the color tensors are not such a graph. *)
+colorClosedGraph[factors_List] := Module[
+  {roles = If[RecordQ["Tensor"][#], algebraTensorRole[#], None] & /@ factors, generators, structures, identities, data,
+   space, adjoint, spaceData, keys, labels, next, seen = <||>, words = {}, start, word, current, rho, kappa, normalization, traces},
+  generators = Flatten[Position[roles, "LieGenerator"]];
+  structures = Flatten[Position[roles, "StructureConstant"]];
+  identities = Select[Flatten[Position[roles, "IdentityTensor"]], colorTensorQ[factors[[#]]] &];
+  If[generators === {} && structures === {} || identities =!= {}, Return[None]];
+  data = colorGeneratorData[factors[[#]]] & /@ generators;
+  adjoint = If[structures =!= {}, algebraTensorSpace[factors[[First[structures]]]], First[data]["AdjointSpace"]];
+  space = If[data =!= {}, First[data]["Space"], Lookup[algebraSpaceData[adjoint], "TraceRepresentation", None]];
+  If[space === None || !TrueQ[Lookup[algebraSpaceData[space], "GeneratorsComplete", False]] ||
+      !AllTrue[data, #["Space"] === space && #["AdjointSpace"] === adjoint &] ||
+      !AllTrue[structures, algebraTensorSpace[factors[[#]]] === adjoint &], Return[None]];
+  keys = Join[algebraIndexKey[#["Adjoint"]] & /@ data, Flatten[algebraIndexKey /@ ObjectPart[factors[[#]], 2] & /@ structures]];
+  If[!AllTrue[Tally[keys], #[[2]] === 2 &], Return[None]];
+  labels = AssociationThread[DeleteDuplicates[keys], Range[Length[DeleteDuplicates[keys]]]];
+  next = Association[MapIndexed[algebraIndexKey[#1["Left"]] -> First[#2] &, data]];
+  If[Length[next] =!= Length[data] || Sort[Keys[next]] =!= Sort[algebraIndexKey[#["Right"]] & /@ data], Return[None]];
+  Do[If[!KeyExistsQ[seen, k],
+      word = {}; current = k;
+      While[!KeyExistsQ[seen, current], seen[current] = True; AppendTo[word, labels[algebraIndexKey[data[[current, "Adjoint"]]]]];
+        current = next[algebraIndexKey[data[[current, "Right"]]]]];
+      AppendTo[words, word]], {k, Length[data]}];
+  spaceData = algebraSpaceData[space];
+  normalization = spaceData["GeneratorTraceNormalization"];
+  kappa = spaceData["GeneratorCommutatorCoefficient"];
+  rho = normalization spaceData["Dimension"] - spaceData["QuadraticCasimir"];
+  traces = Tuples[Map[Function[position, With[{l = Lookup[labels, algebraIndexKey /@ ObjectPart[factors[[position]], 2]]},
+    {{1, l}, {-1, l[[{2, 1, 3}]]}}]], structures]];
+  Append[Delete[factors, List /@ Join[generators, structures]],
+    Expand[Total[Function[choice, (Times @@ choice[[All, 1]]) colorTraceValue[Join[words, choice[[All, 2]]],
+      {spaceData["Dimension"], normalization, rho}]] /@ traces]]/(kappa normalization)^Length[structures]]
+];
+
 colorAlgebraRelevantQ[expression_] :=
   AnyTrue[
     algebraIndices[expression],
@@ -468,6 +541,8 @@ colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator}
     If[SameQ[next, current], next = colorGeneratorSandwichStep[current]];
     If[SameQ[next, current], next = colorGeneratorTraceStep[current]];
     If[SameQ[next, current],
+      next = colorClosedGraph[current];
+      If[next =!= None, current = next; Break[]];
       next = colorCompletenessTerms[current];
       If[next === None, Break[]];
       Return[canonicalizeIRSum[colorReduceMonomial /@ next], Module]];

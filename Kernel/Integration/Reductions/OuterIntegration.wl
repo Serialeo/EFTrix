@@ -115,7 +115,7 @@ outerIntegrationNormal[backend_Association,expression_] := Catch[Block[{$outerRa
 outerNormalIntegrand[ConditionalExpression[e_,c_],functions_Association] :=
   ConditionalExpression[outerNormalIntegrand[e,functions],c];
 outerNormalIntegrand[e_,functions_Association] := Module[{atoms,markers,rows},
-  atoms=DeleteDuplicates@Cases[e,(g_Symbol[___]/;KeyExistsQ[functions,g])|_Hypergeometric0F1|_CelestialFourierKernel|_DiracDelta|_HeavisideTheta,{0,Infinity}];
+  atoms=DeleteDuplicates@Cases[e,(g_Symbol[___]/;KeyExistsQ[functions,g])|_Hypergeometric0F1|_CelestialFourierKernel|_CelestialFourierRemainder|_DiracDelta|_HeavisideTheta,{0,Infinity}];
   markers=Table[executionSymbol["atom"],Length[atoms]];
   rows=Catch[eulerPolynomialCoefficients[e/.Thread[atoms->markers],markers],eulerMellinIntegrate];
   If[rows===None,Return[e]];

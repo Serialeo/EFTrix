@@ -143,7 +143,13 @@ outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties
   If[Length[kernelGroups]>1,
     parts=outerIntegrateClass[#,variables,domains,validity,properties,facts,functions,identities,limits]&/@kernelGroups;
     Return[{Total[parts[[All,1]]],Join@@parts[[All,2]],DeleteDuplicates[Join@@parts[[All,3]]]}]];
-  scaled=If[variables==={},None,outerScaleIntegral[inner,variables,domains,validity,facts,functions,identities]];
+  scaled=If[variables==={},None,outerScaleIntegral[inner,variables,domains,validity,facts,functions,identities,limits]];
+  (* A pole factor stays apart: the integrand is free of the pole, and the
+     factor takes one more order of it. *)
+  If[scaled=!=None && scaled["Factor"]=!=1,
+    With[{result=outerIntegrateClass[scaled["Integrand"],scaled["Variables"],domains,scaled["Validity"],
+        properties,facts && And@@scaled["Conditions"],functions,identities,celestialRaisedLimits[limits]]},
+      Return[{scaled["Factor"] result[[1]],Join[scaled["Conditions"],result[[2]]],result[[3]]}]]];
   (* The moment of a celestial kernel brings the variables of its Euler form. *)
   If[scaled=!=None && scaled["Domains"]=!=<||>,
     With[{result=outerIntegrateClass[scaled["Integrand"],scaled["Variables"],Join[domains,scaled["Domains"]],scaled["Validity"],
@@ -250,7 +256,9 @@ outerSubstituteIntegrals[expression_,integrals_List,results_List,facts_] := Modu
   value=expression/.Thread[integrals->results[[All,1]]];
   value=value/.(head:Gamma|PolyGamma)[arguments__]:>head@@(Together/@{arguments});
   value=value/.Log[r:(_Integer|_Rational)/;r>0]:>Total[#[[2]] Log[#[[1]]]&/@FactorInteger[r]];
-  If[FreeQ[value,_ScalarIntegral],value=outerGammaCanonical[value]];
+  (* With no integral left a support is a condition on the parameters; the
+     reality of a variable already integrated is no part of it. *)
+  If[FreeQ[value,_ScalarIntegral],value=outerGammaCanonical[value/.Boole[c_]:>Boole[Simplify[c/.Element[_,Reals]->True,facts]]]];
   <|"Expression"->value,
     "Conditions"->With[{conditions=And@@Join@@results[[All,2]]},analyticConditionList[Simplify[conditions,facts]]],
     "Truncation"->DeleteDuplicates[Join@@results[[All,3]]],

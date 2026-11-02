@@ -243,6 +243,8 @@ physicalScalarLower[(KeyValuePattern[{"CelestialPoints" -> internal_List, "Celes
     Dot[normal, g, #]/Dot[direction, g, #] & /@ lowered,
     2 Dot[#[[1]], g, #[[2]]]/(Dot[direction, g, #[[1]]] Dot[direction, g, #[[2]]]) & /@ Subsets[lowered, {2}]]
 ];
+physicalScalarLower[(KeyValuePattern[{"CelestialRemainderOf" -> kernel_}]?(RecordQ["CelestialRemainder"]))] :=
+  CelestialFourierRemainder @@ physicalScalarLower[kernel];
 physicalScalarLower[x_?AtomQ] /; !AssociationQ[x] := x;
 physicalScalarLower[x_Association] := Association@KeyValueMap[physicalScalarLower[#1]->physicalScalarLower[#2]&,x];
 physicalScalarLower[x_] := Map[physicalScalarLower,x];

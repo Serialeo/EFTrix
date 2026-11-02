@@ -38,6 +38,7 @@
   {"Mathematics", "OuterIntegrals", "EulerIntegrals.wl"},
   {"Mathematics", "OuterIntegrals", "MasterEulerForms.wl"},
   {"Mathematics", "OuterIntegrals", "IteratedIntegration.wl"},
+  {"Mathematics", "OuterIntegrals", "CelestialRemainders.wl"},
   {"Mathematics", "Expansions", "Polylogarithms.wl"},
   {"Mathematics", "Expansions", "OrderedLimits.wl"},
   {"Mathematics", "Expansions", "NumericalComparison.wl"},

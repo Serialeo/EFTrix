@@ -210,7 +210,7 @@ phaseSpacePropagatorPowerQ[Inactive[Power][base_, _], cuts_List] := Module[{fact
 phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
   expression,
   factor : ((_?(RecordQ["Exp"])) | (_?(RecordQ["Theta"])) | (_?(RecordQ["CutStateConstraintDelta"])) | (_?(RecordQ["Delta"])) | (_?(RecordQ["Abs"])) |
-      (_?(RecordQ["Log"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) | (_?(RecordQ["CelestialKernel"])) |
+      (_?(RecordQ["Log"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) | (_?(RecordQ["CelestialKernel"])) | (_?(RecordQ["CelestialRemainder"])) |
       (power : Inactive[Power][_, exponent_ /; ! IntegerQ[exponent] &&
         ! IntegerQ[coefficientDomainToOrdinary[exponent]]] /;
           ! phaseSpacePropagatorPowerQ[power, cuts])) /;
