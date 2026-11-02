@@ -1,5 +1,6 @@
 (* Outer integration of the grouped outer integrals of 05 (stage 06). A
-   group has no vector binder or constraint left. By linearity it is a sum
+   group has no vector binder left; its distributions are in its scalar
+   density. By linearity it is a sum
    of independent scalar integrals, one for each term class (the same Dirac
    distributions, that is the same measure) of each outermost scalar
    integral. The groups form one collection whose items are these distinct
@@ -21,8 +22,8 @@
    of these comes back as a plan (MasterEulerForms.wl): its groups with
    their candidate orders and the class results on success and on failure,
    a symbol standing for the value in the item's result. The cubes of the
-   evaluated candidates of every group are formed in parallel, each within
-   the ranking time (Phase Pieces), and ranked (outerEulerRanking); the
+   evaluated candidates of every group are formed in parallel (Phase
+   Pieces), and ranked (outerEulerRanking); the
    cubes of the first are items of their own (Phase Cube). A group with a
    cube of no value goes on with its next candidate, its cubes formed when
    they are not yet, and when it has none left the Euler integral takes its
@@ -30,7 +31,7 @@
    delta^0 (Phase Sum). The item's value is final when all its Euler
    integrals are. Every item is recorded and resumed by itself. *)
 ClearAll[outerIntegrationFacts,outerVectorComponents,outerIntegrationPrepare,outerIntegrationCollectionPrepare,
-  outerIntegrationNormal,outerIntegrationEvaluateScalar,outerIntegrationEvaluate,outerIntegrationAdvance,
+  outerIntegrationNormal,outerNormalIntegrand,outerGroupNormal,outerIntegrationEvaluateScalar,outerIntegrationEvaluate,outerIntegrationAdvance,
   outerIntegrationOutcome,outerIntegrationItemMembers,outerIntegrationAssemblyData,outerIntegrationAssemble];
 
 DefineIntegralReduction["OuterIntegration",<|
@@ -61,9 +62,13 @@ outerVectorComponents[expression_,vectors_List] := If[vectors==={},expression,
    outermost scalar integrals, and the item of each class integral. *)
 outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),context_Association] := Module[
   {integral=data["OuterIntegral"],expression,facts,functions,dependencies,integrals,classes},
-  If[integral["Integration"]["Variables"]=!={} || integral["Constraints"]=!={} ||
+  If[integral["Integration"]["Variables"]=!={} ||
     FreeQ[integral["Expression"],ScalarIntegral[_,{{_,_}..},_,_]],Return[None]];
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
+  (* Constraint records annotate deltas already present in Expression.
+     Scalar integration consumes those deltas in their bound scope; the
+     vector-constraint labels do not impose additional factors. *)
+  integral=Append[integral,"Constraints"->{}];
   expression=outerVectorComponents[integral["Expression"],
     Keys[Lookup[Lookup[integral,"Geometry",<||>],"Vectors",<||>]]];
   facts=outerIntegrationFacts[integral,data["AnalyticContext"]];
@@ -104,6 +109,25 @@ outerIntegrationNormal[backend_Association,expression_] := Catch[Block[{$outerRa
       If[FailureQ[forms],Throw[forms,outerIntegrationNormal],
         MapThread[If[#2===None,Together[#1],#2]&,{expressions,forms}]]]]},expression],outerIntegrationNormal];
 
+(* An integrand as a sum over products of master functions, kernels and
+   distributions, each coefficient in normal form (outerNormalForms). These
+   atoms stay top-level factors, as the outer integration reads them. *)
+outerNormalIntegrand[ConditionalExpression[e_,c_],functions_Association] :=
+  ConditionalExpression[outerNormalIntegrand[e,functions],c];
+outerNormalIntegrand[e_,functions_Association] := Module[{atoms,markers,rows},
+  atoms=DeleteDuplicates@Cases[e,(g_Symbol[___]/;KeyExistsQ[functions,g])|_Hypergeometric0F1|_CelestialFourierKernel|_CelestialFourierRemainder|_DiracDelta|_HeavisideTheta,{0,Infinity}];
+  markers=Table[executionSymbol["atom"],Length[atoms]];
+  rows=Catch[eulerPolynomialCoefficients[e/.Thread[atoms->markers],markers],eulerMellinIntegrate];
+  If[rows===None,Return[e]];
+  Total[MapThread[(Times@@(atoms^#1)) #2&,{rows[[All,1]],outerNormalForms[rows[[All,2]]]}]]
+];
+
+(* The integral of a group of 05 with its integrands in normal form: the sum
+   of its sources cancels there, and the stored form is much larger. *)
+outerGroupNormal[integral_Association,backend_Association] := Module[{functions=Lookup[integral,"Functions",<||>]},
+  outerIntegrationNormal[backend,Append[integral,"Expression"->(integral["Expression"]/.
+    ScalarIntegral[v_,d_,b_,p_]:>With[{normal=outerNormalIntegrand[b,functions]},ScalarIntegral[v,d,normal,p]])]]];
+
 outerIntegrationEvaluateScalar[input_Association] := outerIntegrationNormal[input["IBPBackend"],
   AssociationThread[{"Value","Conditions","Truncation"},
     outerIntegrateScalar[input["Integral"],input["Facts"],input["Functions"],input["FunctionIdentities"],
@@ -115,9 +139,10 @@ outerIntegrationEvaluateScalar[input_Association] := outerIntegrationNormal[inpu
 outerIntegrationEvaluate[input_Association] := Switch[input["Phase"],
   "Integral",With[{reaped=Reap[Block[{$outerEulerPending=True},outerIntegrationEvaluateScalar[input]],outerEulerPending]},
     If[FailureQ[First[reaped]] || Last[reaped]==={},First[reaped],Append[First[reaped],"Pending"->First[Last[reaped]]]]],
-  "Cube",<|"Value"->eulerCubeIntegrate[input["Piece"],input["Steps"]]|>,
+  "Cube",With[{terms=outerIntegrationNormal[input["IBPBackend"],outerCubeNormalTerms[input["Piece"]["Cube"]]]},
+    If[Head[terms]===Failure,terms,<|"Value"->eulerCubeIntegrate[<|input["Piece"],"Terms"->terms|>,input["Steps"]]|>]],
   "Pieces",With[{pieces=outerIntegrationNormal[input["IBPBackend"],
-      outerEulerCandidatePieces[input["Chamber"],input["Candidate"],input["Regulator"],input["Facts"],input["Seconds"]]]},
+      outerEulerCandidatePieces[input["Chamber"],input["Candidate"],input["Regulator"],input["Facts"]]]},
     If[Head[pieces]===Failure,pieces,<|"Value"->pieces|>]],
   "Sum",<|"Value"->outerEulerValue[input["Values"],input["Delta"]]|>];
 
@@ -141,16 +166,17 @@ outerIntegrationAdvance[context0_Association,results_Association] := Module[
     context["Inputs"]=Append[context["Inputs"],input];
     context["Members"]=Append[context["Members"],context["Members"][[parent]]];
     Length[context["Inputs"]]);
-  piecesItem[i_,r_,g_,k_,seconds_] := With[{plan=context["Pending"][i]["Plans"][[r]]["Plan"]},
-    add[<|"Phase"->"Pieces","Chamber"->plan["Chambers"][[g]]["Chamber"],"Candidate"->k,"Seconds"->seconds,
+  piecesItem[i_,r_,g_,k_] := With[{plan=context["Pending"][i]["Plans"][[r]]["Plan"]},
+    add[<|"Phase"->"Pieces","Chamber"->plan["Chambers"][[g]]["Chamber"],"Candidate"->k,
       "Regulator"->plan["Regulator"],"Facts"->plan["Facts"],"IBPBackend"->context["Inputs"][[i]]["IBPBackend"]|>,i]];
   (* group g of plan r goes on with the head of its queue *)
   next[i_,r_,g_,queue_List] := Which[
     queue==={},context[["Pending",Key[i],"Plans",r,"Value"]]=None,
     MissingQ[queue[[1,2]]],context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Pieces",
-      "Item"->piecesItem[i,r,g,queue[[1,1]],Infinity],"Queue"->Rest[queue]|>,
+      "Item"->piecesItem[i,r,g,queue[[1,1]]],"Queue"->Rest[queue]|>,
     True,context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Cubes","Queue"->Rest[queue],
-      "Items"->Map[add[<|"Phase"->"Cube","Piece"->#,"Steps"->context["Pending"][i]["Plans"][[r]]["Plan"]["Steps"]|>,i]&,
+      "Items"->Map[add[<|"Phase"->"Cube","Piece"->#,"Steps"->context["Pending"][i]["Plans"][[r]]["Plan"]["Steps"],
+        "IBPBackend"->context["Inputs"][[i]]["IBPBackend"]|>,i]&,
         queue[[1,2]]]|>];
   (* advance plan r of item i; True when something changed *)
   step[i_,r_] := Module[{plan=context["Pending"][i]["Plans"][[r]],values,done=False},
@@ -198,7 +224,7 @@ outerIntegrationAdvance[context0_Association,results_Association] := Module[
             With[{evaluated=Select[Range[Length[chamber["Candidates"]]],chamber["Candidates"][[#,3]]=!=None&]},
               If[evaluated==={},next[i,r,g,{#,Missing[]}&/@Range[Length[chamber["Candidates"]]]],
                 context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Ranking",
-                  "Items"->AssociationMap[piecesItem[i,r,g,#,$outerEulerRankSeconds]&,evaluated]|>]]],
+                  "Items"->AssociationMap[piecesItem[i,r,g,#]&,evaluated]|>]]],
           {g,Length[results[i]["Pending"][[r]]["Plan"]["Chambers"]]}],{r,Length[results[i]["Pending"]]}]]],
     {i,Keys[results]}];
   While[changed,changed=False;

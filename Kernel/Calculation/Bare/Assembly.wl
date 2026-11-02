@@ -19,7 +19,7 @@ ClearAll[bareSourcePrepareCut,bareSourceCutWork,barePrepareSourceRequest];
 bareSourcePrepareCut[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   {routing,measurement,kinematics,context,regions},
   routing=RouteCutGraphMomenta[cut,shared["SourceContract"]];If[FailureQ[routing],Return[routing]];
-  measurement=measurementCompileForCut[shared["Measurement"],cut,routing];
+  measurement=measurementCompileForCut[shared["Measurement"],cut,routing,regionDirectionWeights[shared["Problem"]]];
   If[FailureQ[measurement],Return[measurement]];
   kinematics=CompileCutStateKinematics[shared["CutStateKinematics"],cut,routing];
   If[FailureQ[kinematics],Return[kinematics]];
@@ -90,7 +90,7 @@ bareIntegralAssemblyResult[graphs_?(RecordQ["GraphStage"]),cuts_List,completed_A
     presentation,classification,tasks,c=0},
   problem=graphGenerationCompiledInput[graphs];spec=ObjectPart[problem, 2, "CalculationSpecification", 2];
   tasks=Flatten[Lookup[Values[KeySort[completed]],"Tasks"],1];
-  presentation=physicalMathematicalPresentation[reportDeclarations[problem]];
+  presentation=physicalMathematicalPresentation[reportDeclarations[problem,graphs["Measurement"]]];
   positions=GroupBy[Range[Length[tasks]],ObjectPart[tasks, #, 2, "Origin", "CutGraphSignature"]&];
   diagrams=Map[Function[graph,Module[{geometry=forwardGraphGeometry[graph]},
     <|"DiagramNumber"->ObjectPart[graph, 1, 2],"Topology"-><|

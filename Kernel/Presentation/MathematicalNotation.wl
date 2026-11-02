@@ -39,6 +39,11 @@ reportDeclarations[problem_?(RecordQ["Calculation"])] := Module[
   result
 ];
 
+(* A measurement declares further parameters, such as a detector position. *)
+reportDeclarations[problem_?(RecordQ["Calculation"]),measurement_] := With[{declarations=reportDeclarations[problem]},
+  Append[declarations,"Parameters"->DeleteDuplicates@Join[declarations["Parameters"],Cases[measurement,
+    (_?(RecordQ["ScalarParameter"]))|(_?(RecordQ["ExternalVector"])),Infinity]]]];
+
 reportRegister[expression_,p_Association] := Module[{key=reportKey[expression],previous},
   previous=Lookup[$reportNames,key,None];
   If[AssociationQ[previous] && previous["TeX"]=!=p["TeX"],
@@ -204,6 +209,10 @@ reportAppell[a_,b1_,b2_,c_,x_,y_] :=
     reportTeX[reportAffineScalar[c]]<>";\\,"<>reportTeX[x]<>",\\,"<>reportTeX[y]<>"\\right)";
 reportTeX[Hypergeometric1F1[a_,b_,z_]] := reportHypergeometric[{a},{b},z];
 reportTeX[Hypergeometric0F1[b_,z_]] := reportHypergeometric[{},{b},z];
+reportTeX[CelestialFourierKernel[dT_,w_,_,_,singles_,pairs_]] :=
+  reportFunction["\\mathcal K^{\\rm cel}_{"<>reportTeX[dT]<>"}",Join[{w},singles,pairs]];
+reportTeX[CelestialFourierRemainder[dT_,w_,_,_,singles_,pairs_]] :=
+  reportFunction["\\Delta^{\\rm cel}_{"<>reportTeX[dT]<>"}",Join[{w},singles,pairs]];
 (* Regularization is part of the function, not a removable Gamma prefactor. *)
 reportTeX[HypergeometricPFQRegularized[a_List,b_List,z_]] := reportHypergeometric[a,b,z,True];
 reportTeX[Hypergeometric2F1Regularized[a_,b_,c_,z_]] := reportHypergeometric[{a,b},{c},z,True];
@@ -278,6 +287,8 @@ reportTeX[x:(Equal|Unequal|Less|LessEqual|Greater|GreaterEqual|And|Or|Element)[_
   StringRiffle[reportTeX/@(ExpressionArguments[x]),Switch[Head[x],Equal,"=",Unequal,"\\ne ",Less,"<",LessEqual,"\\le ",
     Greater,">",GreaterEqual,"\\ge ",And,"\\;\\land\\;",Or,"\\;\\lor\\;",Element,"\\in "]];
 reportTeX[Not[value_]] := "\\neg\\left("<>reportTeX[value]<>"\\right)";
+reportTeX[Boole[condition_]] := "\\mathbf{1}_{\\left\\{"<>reportTeX[condition]<>"\\right\\}}";
+reportTeX[mplG[w_List,x_]] := "G\\left("<>StringRiffle[reportTeX/@w,","]<>";"<>reportTeX[x]<>"\\right)";
 reportTeX[value_Inequality] := reportTeX[And @@
   (Apply[ObjectPart[#, 2], ObjectPart[#, {1,3}]] & /@ Partition[ExpressionArguments[value],3,2])];
 reportTeX[ConditionalExpression[value_, condition_]] :=
@@ -286,9 +297,9 @@ reportTeX[value_Piecewise] := "\\begin{cases}"<>
   StringRiffle[(reportTeX[ObjectPart[#, 1]]<>" & "<>reportTeX[ObjectPart[#, 2]])& /@ ObjectPart[value, 1],"\\\\"]<>
   "\\\\"<>reportTeX[If[Length[value]===2,ObjectPart[value, 2],0]]<>" & \\text{otherwise}\\end{cases}";
 reportTeX[Exp[x_]] := "e^{"<>reportTeX[x]<>"}";
-reportTeX[x:(Log|Abs|Sin|Cos|Tan|ArcSin|Gamma|Beta|BesselJ|BesselK|DiracDelta|HeavisideTheta|Conjugate|Re|Im)[__]] :=
+reportTeX[x:(Log|Abs|Sin|Cos|Tan|ArcSin|Gamma|Beta|Zeta|BesselJ|BesselK|DiracDelta|HeavisideTheta|Conjugate|Re|Im)[__]] :=
   reportFunction[Switch[Head[x],Log,"\\log",Abs,"\\operatorname{abs}",Sin,"\\sin",Cos,"\\cos",Tan,"\\tan",
-    ArcSin,"\\arcsin",Gamma,"\\Gamma",Beta,"\\mathrm B",BesselJ,"J",BesselK,"K",DiracDelta,"\\delta",
+    ArcSin,"\\arcsin",Gamma,"\\Gamma",Beta,"\\mathrm B",Zeta,"\\zeta",BesselJ,"J",BesselK,"K",DiracDelta,"\\delta",
     HeavisideTheta,"\\theta",Conjugate,"\\operatorname{conj}",Re,"\\operatorname{Re}",Im,"\\operatorname{Im}"],ExpressionArguments[x]];
 reportTeX[PolyGamma[0,x_]] := reportFunction["\\psi",{x}];
 (* A master function declared in Functions is shown by a local name M_k. *)

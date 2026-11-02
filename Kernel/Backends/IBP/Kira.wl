@@ -61,10 +61,8 @@ kiraReductionInput[problem_?(RecordQ["IBPProblem"])] := Module[
   {data=problem[[2]],propagators,scalarPairs,kinematicParameters},
   If[!kiraIBPInputQ[problem],Return[None]];
   kinematicParameters=kiraIBPKinematicParameters[problem];
-  propagators=MapThread[
-    ibpKiraPropagatorData[#1,data["LoopMomenta"],data["ExternalMomenta"],
-      data["ScalarProducts"],kinematicParameters,#2,#3,#4]&,
-    Lookup[data,{"Propagators","TopSector","Cut","Prescription"}]];
+  propagators=ibpKiraPropagatorData[#,data["LoopMomenta"],data["ExternalMomenta"],
+    data["ScalarProducts"],kinematicParameters]& /@ data["Propagators"];
   If[MemberQ[propagators,None],Return[None]];
   scalarPairs=kiraScalarProductPair[First[#],data["ExternalMomenta"]]& /@ data["ScalarProducts"];
   If[MemberQ[scalarPairs,None],Return[None]];

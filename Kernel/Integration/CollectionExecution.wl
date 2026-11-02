@@ -93,13 +93,16 @@ integralItemCanonicalResult[input_,result_,rules_List] := Module[{inSymbols,held
   inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
   held=integralItemForm[result,rules];
   executionCanonicalRename[held,Join[inSymbols,Complement[executionGeneratedSymbols[held],inSymbols]]]];
-integralItemRestoreResult[input_,canonical_HoldComplete,rules_List] := Module[{inSymbols,back,extra},
+integralItemRestoreResult[input_,canonical_HoldComplete,rules_List] := Module[{inSymbols,back,extra,seen=<||>},
   inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
   back=MapIndexed[Replace[#1,HoldComplete[s_]:>(Indexed["GeneratedSymbol",#2]:>s)]&,inSymbols];
-  extra=Map[#->executionSymbol["itemSymbol"]&,
-    Complement[DeleteDuplicates@Cases[canonical,Indexed["GeneratedSymbol",{_Integer}],{0,Infinity},Heads->True],
-      Table[Indexed["GeneratedSymbol",{i}],{i,Length[inSymbols]}]]];
-  ReleaseHold[Activate[canonical/.back/.extra,Association]]/.(Reverse/@rules)];
+  (* Keep each new index once, in the same sorted order used for naming.
+     Occurrence lists and sequential replacement scans can dwarf a large
+     completed result. The input and result indices are disjoint. *)
+  Cases[canonical,Indexed["GeneratedSymbol",{i_Integer}]/;
+      i>Length[inSymbols] && !KeyExistsQ[seen,i]:>(seen[i]=True;Nothing),{0,Infinity},Heads->True];
+  extra=Map[Indexed["GeneratedSymbol",{#}]->executionSymbol["itemSymbol"]&,Sort[Keys[seen]]];
+  ReleaseHold[Activate[canonical/.Dispatch[Join[back,extra]],Association]]/.(Reverse/@rules)];
 
 (* A collection in source-binding form: method, member work, prepared context
    and inputs, and its successful item results. Runtime capabilities are
@@ -425,7 +428,8 @@ integralExecutionItemFailed[state_,binding_Association,failure_] := Module[
             $integralReductionModules[group["Method"]]["Collection"]["ItemMembers"][group["Context"]][[binding["ItemIndex"]]]]],1],
             integralExecutionPendingIndices[group]];
           recorded=integralExecutionNoteFailure[state,indices,"CollectionItem",group["Method"],failure,
-            <|"Collection"->id,"Item"->binding["ItemIndex"]|>];
+            <|"Collection"->id,"Item"->binding["ItemIndex"],
+              "Input"->(group["Inputs"][[binding["ItemIndex"]]]/.state["RuntimeRules"])|>];
           If[FailureQ[recorded],Return[recorded,Module]];
           If[integralExecutionRouteQ[group["Method"]],
             AssociateTo[group[["Results"]],binding["ItemIndex"]->failure],
@@ -607,11 +611,16 @@ integralExecutionRun[initial_Association,packets_List,context_Association,worker
      rounds still return the first module's outcome. *)
   worker=With[{sharedContext=context,
       continueOutcomes=TrueQ[initial["PauseCollections"]],seconds=initial["ItemTimeSeconds"]},
-    Function[packet,Block[{$integralReductionContinueOutcomes=continueOutcomes},
-      integralExecutionItemValue[If[seconds===Infinity,
+    Function[packet,Block[{$integralReductionContinueOutcomes=continueOutcomes},With[{started=SessionTime[]},
+      integralExecutionItemValue[CheckAbort[If[seconds===Infinity,
         Catch[integralCollectionWork[packet,sharedContext],_,integralExecutionThrown],
         TimeConstrained[Catch[integralCollectionWork[packet,sharedContext],_,integralExecutionThrown],
-          seconds,Failure["ItemTimeExhausted",<|"ItemTimeSeconds"->seconds|>]]]]]]];
+          seconds,Failure["ItemTimeExhausted",<|"ItemTimeSeconds"->seconds|>]]],
+        (* Backend cleanup can re-raise the deadline abort. Keep the
+           executing item's exhausted time distinct from an earlier abort. *)
+        If[seconds=!=Infinity && SessionTime[]-started>=seconds,
+          Failure["ItemTimeExhausted",<|"ItemTimeSeconds"->seconds|>],
+          Failure["IntegralItemAborted",<||>]]]]]]]];
   run=executionRunBoundedQueue[Range[nextID],worker,workers,prepare,accept,
     <|"UseWorkers"->(workers>1),"Enqueue"->enqueue|>];
   If[FailureQ[run],Return[Failure["IntegralPlanExecutionIncomplete",<|"Cause"->run,

@@ -52,7 +52,7 @@ bareStageAssemblyRecorder[directory_String,failures_String] := <|
 |>;
 
 (* Stage files and round item directories in calculation order. The items of
-   a round are superseded by the stage file written from that round. Rank by
+   a round are superseded by its completed stage file. Rank by
    stage, completion position and round; 05-masters follows all master rounds. *)
 bareStageRank[name_String] := Replace[name,{
   "01-graphs"->{1,0,0},"02-assembly"->{2,0,0},"03-families"->{3,0,0},"05-masters"->{5,1,0},"06-outer"->{6,0,0},"07-numerical"->{7,0,0},
@@ -171,6 +171,14 @@ ReadBareCalculationStages[directory_String] := Module[{stages,latest,result,rank
   latest=Last@SortBy[stages,bareStageRank[FileBaseName[#]]&];
   rank=bareStageRank[FileBaseName[latest]];
   result=bareStageRead[latest];If[FailureQ[result],Return[result]];
+  (* A partial 06 is a report of the remaining expression, not a completed
+     ordered expansion. Continue its scalar items against their original
+     05 groups; the retained item records supply every completed value. *)
+  If[ExpressionForm[result]==="ExpansionStage" &&
+      (result["OrderedExpansion"]===None || FailureQ[result["OrderedExpansion"]]),
+    latest=FileNameJoin[{directory,"05-masters.wxf"}];
+    result=ReadBareOuterIntegralResult[latest];If[FailureQ[result],Return[result]];
+    rank=bareStageRank[FileBaseName[latest]]];
   rounds=SortBy[Select[FileNames["*-items",directory],DirectoryQ[#] &&
       With[{r=bareStageItemsRank[FileNameTake[#]]},r=!=None && Order[rank,r]===1]&],
     bareStageItemsRank[FileNameTake[#]]&];

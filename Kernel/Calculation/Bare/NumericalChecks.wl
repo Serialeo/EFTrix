@@ -1,45 +1,47 @@
-(* Explicit stage 07: independently integrate the sources of each analytic
-   outcome, then compare ordered-expansion coefficients at the declared point.
-   The source binding, not a physical channel or a source count, defines each
-   sum. Numerical, reference and comparison operations are separate items. *)
-ClearAll[bareNumericalInput,bareNumericalKey,bareNumericalPacket,bareNumericalSummary,
+(* Explicit stage 07: independently integrate the assembled integrals, in groups
+   formed from their parametrization alone, then compare the sum of all ordered-
+   expansion coefficients with the sum of the analytic outcomes once, at the
+   declared point. Each numerical group, each analytic outcome and the comparison
+   are separate items. *)
+ClearAll[bareNumericalInput,bareNumericalKey,bareNumericalKeys,bareNumericalPacket,bareNumericalSummary,
   bareNumericalReset,bareNumericalPublish,CheckBareNumericalResult];
 
 bareNumericalKey[kind_String,group_Integer] := ToLowerCase[kind]<>"-"<>ToString[group];
 
 bareNumericalInput[assembly_Association,analytic_Association,point_List,backend_Association,tolerance_Association] :=
- Module[{tasks=assembly["IntegralTasks"],indices,groups},
-  indices=AssociationThread[Lookup[tasks,"IntegralID"],Range[Length[tasks]]];
-  groups=Map[Function[outcome,With[{numbers=Sort[indices[#["ID"]]&/@outcome["Outcome"]["Sources"]]},
-    <|"Integrals"->numbers,"Tasks"->tasks[[numbers]],
-      "Expression"->If[outcome["Outcome"]["Kind"]==="Value",outcome["Outcome"]["Expression"],
-        outcome["Outcome"]["Integral"]["Expression"]]|>]],analytic["Outcomes"]];
+ Module[{tasks=assembly["IntegralTasks"],groups,references},
+  groups=<|"Integrals"->#,"Tasks"->tasks[[#]]|>&/@psdIntegralGroups[tasks,assembly["Request"]["OrderedLimits"],point];
+  references=Function[outcome,If[outcome["Outcome"]["Kind"]==="Value",outcome["Outcome"]["Expression"],
+    outcome["Outcome"]["Integral"]["Expression"]]]/@analytic["Outcomes"];
   Join[KeyTake[assembly,{"Request","Presentation"}],KeyTake[analytic,{"Definitions","Functions"}],
     <|"NumericalCheck"-><|"Point"->point,"Backend"->backend,"Tolerance"->tolerance|>,
-      "Groups"->groups,"Items"-><||>,"Failures"-><||>|>]
+      "Groups"->groups,"References"->references,"Items"-><||>,"Failures"-><||>|>]
 ];
 
+bareNumericalKeys[data_Association,kind_String] := bareNumericalKey[kind,#]&/@Range[If[kind==="Numerical",Length[data["Groups"]],Length[data["References"]]]];
+
 bareNumericalPacket[data_Association,{kind_String,g_Integer},seconds_] := Module[
-  {group=data["Groups"][[g]],config=data["NumericalCheck"],items=data["Items"],input},
+  {config=data["NumericalCheck"],items=data["Items"],input},
   input=Switch[kind,
-    "Numerical",<|"Tasks"->group["Tasks"],"Limits"->data["Request"]["OrderedLimits"],
+    "Numerical",<|"Tasks"->data["Groups"][[g]]["Tasks"],"Limits"->data["Request"]["OrderedLimits"],
       "Point"->config["Point"],"Backend"->config["Backend"]|>,
-    "Reference",<|"Expression"->group["Expression"],"Functions"->data["Functions"],
-      "Definitions"->data["Definitions"],"Limits"->data["Request"]["OrderedLimits"],"Point"->config["Point"]|>,
-    "Comparison",<|"Reference"->items[bareNumericalKey["Reference",g]]["Result"],
-      "Numerical"->items[bareNumericalKey["Numerical",g]]["Result"],"Tolerance"->config["Tolerance"],
+    "Reference",<|"Expression"->data["References"][[g]],"Functions"->data["Functions"],
+      "Definitions"->data["Definitions"],"Limits"->data["Request"]["OrderedLimits"],"Point"->config["Point"],
+      "Backend"->config["Backend"]|>,
+    "Comparison",<|"Reference"->Lookup[Lookup[items,bareNumericalKeys[data,"Reference"]],"Result"],
+      "Numerical"->Lookup[Lookup[items,bareNumericalKeys[data,"Numerical"]],"Result"],"Tolerance"->config["Tolerance"],
       "Accuracy"->KeyTake[config["Backend"],{"RelativeError","AbsoluteError"}]|>];
   <|"Kind"->kind,"Input"->input,"ItemTimeSeconds"->seconds|>
 ];
 
-bareNumericalSummary[data_Association] := Module[{checks,rows,total=Length[data["Groups"]]},
+bareNumericalSummary[data_Association] := Module[{checks,rows},
   checks=Cases[KeyValueMap[If[StringStartsQ[#1,"comparison-"],#2["Result"],Nothing]&,data["Items"]],_Association];
   rows=Flatten[Lookup[checks,"Coefficients",{}],1];
-  <|"Groups"->total,"CompletedGroups"->Length[checks],"Sources"->Total[Length[#["Integrals"]]&/@data["Groups"]],
+  <|"Groups"->Length[data["Groups"]],"CompletedGroups"->Count[bareNumericalKeys[data,"Numerical"],key_/;KeyExistsQ[data["Items"],key]],"Sources"->Total[Length[#["Integrals"]]&/@data["Groups"]],
     "Compared"->Length[rows],"Passed"->Count[Lookup[rows,"Passed"],True],
     "RequestedAccuracyMet"->Count[Lookup[rows,"RequestedAccuracyMet"],True],
-    "Complete"->(Length[checks]===total),
-    "Agreement"->(Length[checks]===total && AllTrue[checks,TrueQ[#["Passed"]]&])|>
+    "Complete"->(checks=!={}),
+    "Agreement"->(checks=!={} && AllTrue[checks,TrueQ[#["Passed"]]&])|>
 ];
 
 (* A new invocation replaces only stage 07. Explicitly supplied continuation
@@ -58,11 +60,10 @@ bareNumericalReset[directory_String] := Module[{paths,removed,items,log,failures
   <|"Items"->items,"Log"->log,"Failures"->failures|>
 ];
 
-bareNumericalPublish[data_Association,directory_String,paths_Association] := Module[{written,links,summary,upstream},
+bareNumericalPublish[data_Association,directory_String,paths_Association] := Module[{written,links,upstream},
   written=bareStageItemWrite[FileNameJoin[{directory,"07-numerical.wxf"}],data];
   If[FailureQ[written],Return[written]];
-  summary=bareNumericalSummary[data];
-  If[summary["Complete"],written=bareStageRemoveDirectory[paths["Items"]];If[FailureQ[written],Return[written]]];
+  If[data["Summary"]["Complete"],written=bareStageRemoveDirectory[paths["Items"]];If[FailureQ[written],Return[written]]];
   upstream[name_] := If[FileExistsQ[FileNameJoin[{directory,name}]],name,None];
   written=WriteBareNumericalCheckReport[FileNameJoin[{directory,"07-numerical.html"}],data,
     "AssemblyReport"->upstream["02-assembly.html"],"InputReport"->upstream["06-outer.html"],"OverviewReport"->"index.html"];
@@ -77,7 +78,7 @@ bareNumericalPublish[data_Association,directory_String,paths_Association] := Mod
     "StageReports"->(<|"Title"->bareStageTitle[#],"URL"->#|>&/@links)]
 ];
 
-Options[CheckBareNumericalResult]={"StageDirectory"->None,"ParallelWorkers"->2,"ItemTimeSeconds"->10800,
+Options[CheckBareNumericalResult]={"StageDirectory"->None,"ParallelWorkers"->2,"ItemTimeSeconds"->Infinity,
   "RelativeTolerance"->10^-5,"AbsoluteTolerance"->10^-10,"ErrorMultiplier"->5};
 CheckBareNumericalResult[assembly_?(RecordQ["AssemblyStage"]),analytic_?(RecordQ["ExpansionStage"]),
     point_List,settings_Association,OptionsPattern[]] := Module[{backend,tolerance},
@@ -100,12 +101,13 @@ CheckBareNumericalResult[input_?(RecordQ["NumericalCheckStage"]),OptionsPattern[
   If[directory=!=None && !StringQ[directory],Return[Failure["ExplicitStageDirectoryRequired",<||>]]];
   If[StringQ[directory],paths=bareNumericalReset[directory];If[FailureQ[paths],Return[paths]];
     written=WriteBareNumericalCheckResult[FileNameJoin[{directory,"07-numerical.wxf"}],data];If[FailureQ[written],Return[written]]];
-  jobs=Select[Flatten[Table[{{"Numerical",g},{"Reference",g}},{g,Length[data["Groups"]]}],1],
+  jobs=Select[Join[Table[{"Numerical",g},{g,Length[data["Groups"]]}],Table[{"Reference",k},{k,Length[data["References"]]}]],
     !KeyExistsQ[data["Items"],bareNumericalKey@@#]&];
   scheduled=bareNumericalKey@@#&/@jobs;
-  ready[] := Select[Table[{"Comparison",g},{g,Length[data["Groups"]]}],Function[item,With[{g=item[[2]],key=bareNumericalKey@@item},
-    !MemberQ[scheduled,key] && !KeyExistsQ[data["Items"],key] &&
-      AllTrue[{"Numerical","Reference"},KeyExistsQ[data["Items"],bareNumericalKey[#,g]]&]]]];
+  ready[] := With[{key=bareNumericalKey["Comparison",1]},
+    If[!MemberQ[scheduled,key] && !KeyExistsQ[data["Items"],key] &&
+        AllTrue[Join[bareNumericalKeys[data,"Numerical"],bareNumericalKeys[data,"Reference"]],KeyExistsQ[data["Items"],#]&],
+      {{"Comparison",1}},{}]];
   enqueue=Function[{index,accepted},With[{more=ready[]},scheduled=Join[scheduled,bareNumericalKey@@#&/@more];more]];
   jobs=Join[jobs,enqueue[0,Null]];
   prepare=Function[{index,item},Module[{event},

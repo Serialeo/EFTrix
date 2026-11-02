@@ -1,13 +1,11 @@
 ClearAll[
   positiveCutMeasure,
-  $referenceCutPhaseSpaceFactors,
   quarkCutRule,
   gluonCutRule
 ];
 
-(* The reference Becher-Bell prescription belongs to the positive-energy
-   real-cut measure, independently of the particle's spin and species. *)
-$referenceCutPhaseSpaceFactors = {$becherBellCutPhaseSpaceFactor};
+(* Each model supplies its positive-energy cut-measure factors explicitly,
+   independently of the particle's spin and species. *)
 positiveCutMeasure[phaseSpaceFactors_List] := <|
   "PhaseSpaceFactors" -> phaseSpaceFactors,
   "OnShellKernel" -> PositiveEnergyOnShellKernel[CutMomentum,(0)],
@@ -18,11 +16,12 @@ positiveCutMeasure[phaseSpaceFactors_List] := <|
 quarkCutRule[
   ruleID_,
   mode_,
+  projection_,
   particleField_,
   antiField_,
   particleSignature_,
   antiSignature_,
-  phaseSpaceFactors_List : $referenceCutPhaseSpaceFactors
+  phaseSpaceFactors_List
 ] := <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
     "Mode" -> mode,
     (* The T operator creates the state; the AntiT operator annihilates it.
@@ -40,13 +39,13 @@ quarkCutRule[
     "StateVariable" -> {ruleID, "SpinState"},
     "StateDomain" -> {"SpinSummed"},
     "StateKernel" -> <|"StateSum" -> Inactive[Apply][Times, {
-        quarkScalarNumerator[mode][CutMomentum],
+        quarkScalarNumerator[projection][CutMomentum],
         fundamentalDelta[
           <|"ParticleIndex" -> "T", "IndexName" -> 1|>,
           <|"ParticleIndex" -> "AntiT", "IndexName" -> 1|>
         ],
         diracSlash[
-          quarkSlashMomentum[mode][CutMomentum],
+          quarkSlashMomentum[projection][CutMomentum],
           <|"ParticleIndex" -> If[ObjectPart[antiSignature, 2, "Variance"] === "Up", "T", "AntiT"], "IndexName" -> 2|>,
           <|"ParticleIndex" -> If[ObjectPart[antiSignature, 2, "Variance"] === "Up", "AntiT", "T"], "IndexName" -> 2|>
         ]
@@ -74,7 +73,7 @@ gluonCutRule[
   ruleID_,
   mode_,
   field_,
-  phaseSpaceFactors_List : $referenceCutPhaseSpaceFactors,
+  phaseSpaceFactors_List,
   reference_ : $physicalPolarizationReference
 ] := <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
     "Mode" -> mode,
@@ -97,71 +96,19 @@ gluonCutRule[
       }]|>
   |>,positiveCutMeasure[phaseSpaceFactors]]|>;
 
-$cutRules = {
-  quarkCutRule[
-    "SoftQuarkCut",
-    "Soft",
-    "SoftQuark",
-    "SoftAntiQuark",
-    $quarkIndexSignature,
-    $antiQuarkIndexSignature
-  ],
-  quarkCutRule[
-    "SoftAntiQuarkCut",
-    "Soft",
-    "SoftAntiQuark",
-    "SoftQuark",
-    $antiQuarkIndexSignature,
-    $quarkIndexSignature
-  ],
-  quarkCutRule[
-    "NCollinearQuarkCut",
-    "NCollinear",
-    "NCollinearQuark",
-    "NCollinearAntiQuark",
-    $quarkIndexSignature,
-    $antiQuarkIndexSignature
-  ],
-  quarkCutRule[
-    "NCollinearAntiQuarkCut",
-    "NCollinear",
-    "NCollinearAntiQuark",
-    "NCollinearQuark",
-    $antiQuarkIndexSignature,
-    $quarkIndexSignature
-  ],
-  quarkCutRule[
-    "NBarCollinearQuarkCut",
-    "NBarCollinear",
-    "NBarCollinearQuark",
-    "NBarCollinearAntiQuark",
-    $quarkIndexSignature,
-    $antiQuarkIndexSignature
-  ],
-  quarkCutRule[
-    "NBarCollinearAntiQuarkCut",
-    "NBarCollinear",
-    "NBarCollinearAntiQuark",
-    "NBarCollinearQuark",
-    $antiQuarkIndexSignature,
-    $quarkIndexSignature
-  ],
-  gluonCutRule[
-    "SoftGluonCut",
-    "Soft",
-    "SoftGluon"
-  ],
-  gluonCutRule[
-    "NCollinearGluonCut",
-    "NCollinear",
-    "NCollinearGluon"
-  ],
-  gluonCutRule[
-    "NBarCollinearGluonCut",
-    "NBarCollinear",
-    "NBarCollinearGluon"
-  ]
-};
+ClearAll[gaugeModeCutRules];
+gaugeModeCutRules[mode_Association, phaseSpaceFactors_List] := With[
+  {id = mode["Mode"], projection = mode["QuarkProjection"]},
+  {
+    quarkCutRule[id <> "QuarkCut", id, projection,
+      id <> "Quark", id <> "AntiQuark",
+      $quarkIndexSignature, $antiQuarkIndexSignature, phaseSpaceFactors],
+    quarkCutRule[id <> "AntiQuarkCut", id, projection,
+      id <> "AntiQuark", id <> "Quark",
+      $antiQuarkIndexSignature, $quarkIndexSignature, phaseSpaceFactors],
+    gluonCutRule[id <> "GluonCut", id, id <> "Gluon", phaseSpaceFactors]
+  }
+];
 
 (* The declared cut particles are massless amputated external states. Their
    on-shell self-energies are scaleless in dimensional regularization, so the

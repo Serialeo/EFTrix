@@ -1,6 +1,7 @@
 BeginPackage["EFTrix`Physics`", {"EFTrix`"}];
 
-ReferenceModel::usage = "ReferenceModel declares gauge fields, momentum-mode scalings, interactions, geometry and prescriptions.";
+SCET1Model::usage = "SCET1Model declares leading-power SCET I with two collinear sectors and an ultrasoft sector, their power counting and zero bins, and BPS-decoupled bulk rules. Ultrasoft Wilson lines are declared by source operators. No rapidity regulator is attached by default.";
+SCET2Model::usage = "SCET2Model declares leading-power SCET II with two collinear sectors and a soft sector, their power counting and zero bins, sector-local bulk rules, and the Becher-Bell analytic real-cut rapidity prescription.";
 WithCutPolarizationReference::usage = "WithCutPolarizationReference[model, reference] rebuilds all physical gluon cut-state projectors from a single explicit reference vector, preserving their support and regulator factors and leaving internal propagators unchanged. The reference must be nonsingular on the chosen cut domain.";
 PhysicalCutScheme::usage = "PhysicalCutScheme[id,ruleIDs] declares a physical cut scheme over the given cut rules: Lorentz momentum space, connected branches, amputated massless cut legs (unit LSZ residue in dimensional regularization), and vanishing scaleless virtual subgraphs attached to a single source point.";
 SemiInfiniteWilsonEmissionRule::usage = "SemiInfiniteWilsonEmissionRule[id,line,field,direction,path,adjoint] derives the eikonal signs and generator ordering of W=P exp[-i g0 Integral v.A] on Future (0,Infinity) or Past (-Infinity,0). adjoint must be True or False. Fourier convention is exp(-ip.x).";
@@ -14,7 +15,6 @@ FundamentalCasimir::usage = "FundamentalCasimir is the symbolic fundamental quad
 NVector::usage = "NVector is the n null basis direction.";
 NBarVector::usage = "NBarVector is the nbar null basis direction.";
 LightConeBasis::usage = "LightConeBasis declares the model light-cone geometry and positive-energy projection directions independently of power counting.";
-ModePowerCounting::usage = "ModePowerCounting explicitly declares momentum-component scaling, field modes and zero-bin overlaps.";
 SpacetimeDimension::usage = "SpacetimeDimension is the symbolic spacetime dimension, presented as D.";
 StrongCoupling::usage = "StrongCoupling is the symbolic bare strong coupling used by interaction-order metadata.";
 QuarkElectricCharge::usage = "QuarkElectricCharge is the symbolic electric charge of the reference quark flavor.";

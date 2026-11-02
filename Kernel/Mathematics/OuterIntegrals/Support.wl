@@ -7,8 +7,7 @@
    exponent is split into powers of factors of fixed sign. An integrand
    outside this form is not of this module's form (None). *)
 ClearAll[outerSupportSplit,outerSupportInterval,outerSupportCellBounds,outerSupportCells,
-  outerSupportBoundary,outerSignOn,outerPowerSplit,outerPositivePowers,$outerSupportLimits];
-$outerSupportLimits=<|"Seconds"->120,"Bytes"->2*1024^3|>;
+  outerSupportBoundary,outerSignOn,outerPowerSplit,outerPositivePowers];
 
 outerSignOn[x_,assumptions_] := Which[TrueQ[Simplify[x>0,assumptions]],1,TrueQ[Simplify[x<0,assumptions]],-1,True,0];
 
@@ -65,9 +64,8 @@ outerSupportCells[condition0_,order_List,facts_] := Module[{condition,relevant,r
   condition=condition0/.{Element[_,Reals]->True,_Unequal->True};
   relevant=And@@Select[Flatten[{facts/.{Element[_,Reals]->True,_Unequal->True}}/.And->List],
     IntersectingQ[analyticExpressionScalarSymbols[#],analyticExpressionScalarSymbols[condition]]&];
-  reduced=TimeConstrained[MemoryConstrained[Quiet@Reduce[condition&&relevant,order,Reals],
-    $outerSupportLimits["Bytes"],$Aborted],$outerSupportLimits["Seconds"],$Aborted];
-  If[reduced===$Aborted || !FreeQ[reduced,Reduce],Return[None]];
+  reduced=Quiet@Reduce[condition&&relevant,order,Reals];
+  If[!FreeQ[reduced,Reduce],Return[None]];
   If[reduced===False,Return[{}]];
   reduced=LogicalExpand[reduced];
   (* a disjunct with an equation is of measure zero *)

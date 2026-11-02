@@ -15,6 +15,7 @@
   {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
   {"Mathematics", "Integrals", "VectorGeometry.wl"},
   {"Mathematics", "Integrals", "TransversePlaneWave.wl"},
+  {"Mathematics", "Integrals", "CelestialKernels.wl"},
   {"Mathematics", "Integrals", "Representation.wl"},
   {"Mathematics", "Algebra", "ScalarPredicates.wl"},
   {"Mathematics", "IBP", "FamilyEquivalence.wl"},
@@ -25,6 +26,7 @@
   {"Mathematics", "Asymptotics", "RegionSubtractions.wl"},
   {"Mathematics", "Asymptotics", "LightConeComponents.wl"},
   {"Mathematics", "Asymptotics", "ParametricBoundaries.wl"},
+  {"Mathematics", "Integrals", "EulerScaling.wl"},
   {"Mathematics", "IBP", "DifferentialBoundaries.wl"},
   {"Mathematics", "IBP", "FamilyScaling.wl"},
 
@@ -36,6 +38,7 @@
   {"Mathematics", "OuterIntegrals", "EulerIntegrals.wl"},
   {"Mathematics", "OuterIntegrals", "MasterEulerForms.wl"},
   {"Mathematics", "OuterIntegrals", "IteratedIntegration.wl"},
+  {"Mathematics", "OuterIntegrals", "CelestialRemainders.wl"},
   {"Mathematics", "Expansions", "Polylogarithms.wl"},
   {"Mathematics", "Expansions", "OrderedLimits.wl"},
   {"Mathematics", "Expansions", "NumericalComparison.wl"},

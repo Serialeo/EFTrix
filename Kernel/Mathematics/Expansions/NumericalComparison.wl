@@ -23,16 +23,13 @@ numericalExpansionCoefficients[tree_,numeric_] := Module[{coefficients=<||>,walk
 numericalExpansionComparison[reference_Association,numeric_Association,tolerance_Association,accuracy_Association] :=
  Module[{rows,keys=Union[Keys[reference],Keys[numeric]]},
   rows=Map[Function[key,Module[{a=Lookup[reference,Key[key],0],n=Lookup[numeric,Key[key],<|"Value"->0,"Error"->0|>],
-      difference,allowed,rounding},
+      difference,allowed},
     difference=Abs[n["Value"]-a];
     allowed=Max[tolerance["ErrorMultiplier"] n["Error"],tolerance["RelativeTolerance"] Abs[a],tolerance["AbsoluteTolerance"]];
-    rounding=10^-14 Max[1,Abs[a]];
     <|"Coefficient"->key,"Reference"->a,"Value"->n["Value"],"Error"->n["Error"],
       "AbsoluteDifference"->difference,"RelativeDifference"->If[TrueQ[a==0],Missing["ZeroReference"],difference/Abs[a]],
       "Tolerance"->allowed,"Passed"->TrueQ[difference<=allowed],
-      "RequestedAccuracyMet"->TrueQ[n["Error"]<=Max[accuracy["RelativeError"] Abs[n["Value"]],accuracy["AbsoluteError"]]],
-      "WithinFiveEstimatedErrors"->TrueQ[difference<=5 n["Error"]],
-      "WithinFiveErrorsWithRoundingAllowance"->TrueQ[difference<=5 n["Error"]+rounding]|>]],keys];
+      "RequestedAccuracyMet"->TrueQ[n["Error"]<=Max[accuracy["RelativeError"] Abs[n["Value"]],accuracy["AbsoluteError"]]]|>]],keys];
   <|"Coefficients"->rows,"Passed"->AllTrue[rows,TrueQ[#["Passed"]]&],
     "Counts"-><|"Compared"->Length[rows],"Passed"->Count[Lookup[rows,"Passed"],True],
       "RequestedAccuracyMet"->Count[Lookup[rows,"RequestedAccuracyMet"],True]|>,
@@ -46,18 +43,23 @@ numericalCheckWork[packet_Association] := Module[{seconds,value,input=packet["In
   {seconds,value}=AbsoluteTiming[CheckAbort[TimeConstrained[
     Switch[packet["Kind"],
       "Numerical",EvaluatePySecDecIntegral[input["Tasks"],input["Limits"],input["Point"],input["Backend"]],
-      "Reference",Module[{expression,tree,coefficients},
+      "Reference",Module[{expression,tree,coefficients,words,values},
         expression=integralExpandFunctions[input["Expression"],input["Functions"]];
         If[!FreeQ[expression,_ScalarIntegral],Return[None,Module]];
         expression=(expression//.input["Definitions"])/.input["Point"];
         tree=orderedLimitExpansion[expression,input["Limits"]];
         If[FailureQ[tree],Return[tree,Module]];
+        coefficients=numericalExpansionCoefficients[tree,False];
+        words=Union@Cases[Values[coefficients],mplG[w_List,1]:>w,{0,Infinity}];
+        values=If[words==={},{},psdGValues[words,input["Backend"]]];
+        If[FailureQ[values],Return[values,Module]];
         coefficients=Block[{$MaxExtraPrecision=500},
-          N[Expand[#],40]&/@numericalExpansionCoefficients[tree,False]];
+          N[Expand[#],40]&/@(coefficients/.Thread[(mplG[#,1]&/@words)->values])];
         If[AllTrue[Values[coefficients],NumberQ],coefficients,
           Failure["NumericalReferenceIncomplete",<|"Coefficients"->coefficients|>]]],
-      "Comparison",numericalExpansionComparison[input["Reference"],
-        numericalExpansionCoefficients[input["Numerical"]["OrderedExpansion"],True],input["Tolerance"],input["Accuracy"]]],
+      "Comparison",numericalExpansionComparison[Merge[input["Reference"],Total],
+        Merge[numericalExpansionCoefficients[#["OrderedExpansion"],True]&/@input["Numerical"],
+          <|"Value"->Total[Lookup[#,"Value"]],"Error"->Sqrt[Total[Lookup[#,"Error"]^2]]|>&],input["Tolerance"],input["Accuracy"]]],
     packet["ItemTimeSeconds"],Failure["NumericalCheckItemTimedOut",<|"Seconds"->packet["ItemTimeSeconds"]|>]],
     Failure["NumericalCheckItemAborted",<||>]]];
   <|"Result"->value,"Seconds"->seconds|>

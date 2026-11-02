@@ -16,10 +16,15 @@ vectorIntegralCached[key_,value_] := Which[
   !AssociationQ[$vectorGeometryCache],value,
   KeyExistsQ[$vectorGeometryCache,key],$vectorGeometryCache[key],
   True,With[{result=value},AssociateTo[$vectorGeometryCache,key->result];result]];
-vectorIntegralTerms[vector_] := Module[{variables=Keys[$vectorGeometry["Vectors"]],rules},
-  rules=CoefficientRules[Expand[vector],variables];
-  ({Last[#],variables[[First@FirstPosition[First[#],1]]]}&)/@
-    Select[rules,Total[First[#]]===1&]
+vectorIntegralTerms[vector_] := Module[{expanded=Expand[vector],terms,factors,positions,result={}},
+  If[expanded===0,Return[{}]];
+  terms=If[Head[expanded]===Plus,List@@expanded,{expanded}];
+  Do[
+    factors=If[Head[term]===Times,List@@term,{term}];
+    positions=Select[Range[Length[factors]],KeyExistsQ[$vectorGeometry["Vectors"],factors[[#]]]&];
+    If[Length[positions]=!=1,Return[None,Module]];
+    AppendTo[result,{Times@@Delete[factors,First[positions]],factors[[First[positions]]]}],{term,terms}];
+  result
 ];
 vectorIntegralContainsQ[expression_,variables_List] := !FreeQ[expression,Alternatives@@variables];
 vectorIntegralPrimitiveDot[g_,a_,b_] := Module[{metric=$vectorGeometry["Metrics"][g],rule,va,vb,subspaces},
@@ -42,6 +47,7 @@ vectorIntegralDotValue[g_,left_,right_] := Module[{metric=$vectorGeometry["Metri
       (vectorIntegralDot[parent,left,#]&/@basis).inverse.
       (vectorIntegralDot[parent,#,right]&/@basis))/metric["EuclideanNormFactor"]]];
   a=vectorIntegralTerms[left];b=vectorIntegralTerms[right];
+  If[a===None||b===None,Return[Dot[left,g,right]]];
   Total@Flatten[Table[x[[1]] y[[1]] vectorIntegralPrimitiveDot[g,x[[2]],y[[2]]],{x,a},{y,b}]]
 ];
 vectorIntegralNormalize[expression_] := Module[{dots},
@@ -54,7 +60,7 @@ vectorIntegralEnergy[vector_] := Module[{future=$vectorGeometry["FutureDirection
   g=$vectorGeometry["Vectors"][First[future]]["Metric"];time=Total[future];
   norm=vectorIntegralDot[g,time,time];
   If[TrueQ[norm>0],Return[vectorIntegralDot[g,time,vector]/Sqrt[norm]]];
-  terms=vectorIntegralTerms[vector];Total[#[[1]]Indexed[#[[2]],1]&/@terms]
+  terms=vectorIntegralTerms[vector];If[terms===None,Indexed[vector,1],Total[#[[1]]Indexed[#[[2]],1]&/@terms]]
 ];
 vectorIntegralDimension[expression_] := Which[
   NumericQ[expression],0,
@@ -76,58 +82,167 @@ vectorIntegralInvariantConditions[dot:Dot[a_,g_,b_]] := Module[{v,w,m,sign},
 ];
 
 (* Affine vector constraints *)
-(* Exact coordinates for a declared linear functional and an orthogonal
-   projection with a two-dimensional null kernel. The delta Jacobian follows
-   from that kernel's Gram matrix, with no model or perturbative-order input. *)
-ClearAll[vectorIntegralConstraintChart,vectorIntegralConstraintRepresentation];
+(* Full vector deltas eliminate a vector directly. An orthogonal projection
+   fixes its image coordinates and leaves coordinates u_i=b_i.q in the
+   declared kernel. Their measure is du/Sqrt[Abs[Det[Gram]]]. Scalar linear
+   deltas then eliminate these coordinates with their own Jacobians. *)
+ClearAll[vectorConstraintKernel,vectorConstraintArgument,vectorConstraintRefresh,
+  vectorConstraintRemove,vectorConstraintPivot,vectorIntegralConstraintChart,
+  vectorIntegralConstraintRepresentation];
 
-vectorIntegralConstraintChart[input_Association] := Module[
-  {constraints=input["Constraints"],remaining=Lookup[input["Integration"]["Variables"],"Variable",{}],
-   rules={},removed={},binding=None,jacobian=1,linear,transverse,n,basis,gram,other,normalization,x,target,solution,part,
-   conditions=input["Assumptions"],parameters=input["Parameters"],held,body},
-  held=Select[remaining,!FreeQ[constraints,#]&];
-  Do[
-    linear=Select[constraints,#["Variables"]==={q}&&#["Projection"]["Kind"]==="LinearFunctional"&];
-    transverse=Select[constraints,#["Variables"]==={q}&&#["Projection"]["Kind"]==="OrthogonalProjection"&&#["Target"]===0&];
-    If[Length[linear]=!=1||Length[transverse]=!=1,Continue[]];
-    n=First[linear]["Projection"]["Vector"];basis=First[transverse]["Projection"]["KernelBasis"];
-    gram=First[transverse]["Projection"]["KernelGram"];
-    If[Length[basis]=!=2||!MemberQ[basis,n]||Diagonal[gram]=!={0,0},Continue[]];
-    other=First@DeleteCases[basis,n];normalization=gram[[1,2]];target=First[linear]["Target"];
-    If[!TrueQ[Refine[Element[{target,normalization},Reals]&&normalization!=0,conditions]],Continue[]];
-    x=executionSymbol["outerCoordinate"];solution=(target other+x n)/normalization;
-    AppendTo[rules,q->solution];removed=Join[removed,Lookup[Join[linear,transverse],"Distribution"]];
-    jacobian/=Abs[normalization];
-    part=<|"Variables"->{x},"Domains"->{{-Infinity,Infinity}},"Properties"-><|"ConvergenceConditions"->{}|>|>;
-    binding=scalarMergeBindings[binding,part];remaining=DeleteCases[remaining,q];
-    AssociateTo[parameters,x-><|"Domain"->Reals,
-      "MassDimension"->vectorIntegralScope[input,vectorIntegralDimension[Dot[other,First[linear]["Projection"]["Metric"],q]]],
-      "Assumptions"->{}|>];
-    conditions=conditions&&Element[x,Reals],{q,held}];
-  body=integralRenameBound[input["Expression"],Thread[removed->1]];
-  body=If[Head[body]===Plus,Total[jacobian*(List@@body)],jacobian body];
-  <|"Input"->Join[input,<|"Expression"->body,
-    "Geometry"->Append[input["Geometry"],"VectorDefinitions"->Join[
-      Lookup[input["Geometry"],"VectorDefinitions",{}],rules]],
-    "Integration"->Append[input["Integration"],"Variables"->
-      Select[input["Integration"]["Variables"],MemberQ[remaining,#["Variable"]]&]],
-    "Constraints"->Select[constraints,!MemberQ[removed,#["Distribution"]]&],
-    "Assumptions"->conditions,"Parameters"->parameters|>],"Binding"->binding|>
+vectorConstraintKernel[projection_,v_] := With[
+  {basis=projection["KernelBasis"],inverse=Inverse[projection["KernelGram"]],g=projection["Metric"]},
+  Expand@Sum[basis[[i]] inverse[[i,j]] vectorIntegralDot[g,basis[[j]],v],
+    {i,Length[basis]},{j,Length[basis]}]];
+
+vectorConstraintArgument[constraint_] := Module[
+  {projection=constraint["Projection"],v=constraint["MomentumArgument"],target=constraint["Target"],projected},
+  projected=Switch[projection["Kind"],
+    "Identity",v,
+    "LinearFunctional",vectorIntegralDot[projection["Metric"],projection["Vector"],v],
+    "OrthogonalProjection",v-vectorConstraintKernel[projection,v]];
+  Expand[If[target===0,projected,target-projected]]
 ];
 
-(* With every vector coordinate eliminated, no family or master remains.
-   Deliver the scalar integral explicitly; its outer integration is pending.
-   Partial charts remain owned by the IBP projection that uses them. *)
+vectorConstraintRefresh[constraint_,bound_List] := Module[{argument,distribution},
+  argument=vectorConstraintArgument[constraint];
+  distribution=If[constraint["Projection"]["Kind"]==="LinearFunctional",DiracDelta[argument],
+    Inactive[DiracDelta][<|"Vector"->argument,"Dimension"->constraint["Projection"]["Dimension"]|>]];
+  Append[constraint,{"Distribution"->distribution,
+    "Variables"->Select[bound,!FreeQ[argument,#]&]}]
+];
+
+(* Remove one multiplicative delta, including from each term of a sum.
+   None means this distribution is not a common factor of the density. *)
+vectorConstraintRemove[body_,distribution_] := Module[{factors,part,parts},
+  Which[
+    body===distribution,1,
+    MatchQ[body,Power[distribution,n_Integer/;n>0]],distribution^(Last[body]-1),
+    Head[body]===Times,
+      factors=List@@body;
+      (* A Jacobian can multiply a sum whose terms share the delta. Find
+         that common factor recursively without expanding the density. *)
+      Do[part=vectorConstraintRemove[factors[[i]],distribution];
+        If[part=!=None,Return[Times@@ReplacePart[factors,i->part],Module]],{i,Length[factors]}];None,
+    Head[body]===Plus,
+      parts=vectorConstraintRemove[#,distribution]&/@(List@@body);
+      If[MemberQ[parts,None],None,Total[parts]],
+    True,None]
+];
+
+(* A nonsingular affine pivot, independent of all bound coordinates. The
+   real, nonzero coefficient is needed for the delta change of variables. *)
+vectorConstraintPivot[argument_,q_,bound_List,conditions_] := Module[{p=Expand[argument],c},
+  If[!PolynomialQ[p,q]||Exponent[p,q]=!=1,Return[None]];
+  c=Coefficient[p,q];
+  If[!FreeQ[c,Alternatives@@bound]||!TrueQ[Refine[Element[c,Reals]&&c!=0,conditions]],Return[None]];
+  {c,Expand[p-c q]}
+];
+
+vectorIntegralConstraintChart[input_Association] := vectorIntegralScope[input,Module[
+  {constraints=input["Constraints"],remaining=Lookup[input["Integration"]["Variables"],"Variable",{}],
+   coordinates={},rules={},binding=None,body=input["Expression"],conditions=input["Assumptions"],
+   parameters=input["Parameters"],refresh,substitute,found,record,projection,pivot,stripped,
+   q,argument,solution,jacobian,basis,gram,target,u,dimension,scalarRules={},protected,markers,emptyDeltas},
+  refresh[] := Module[{updated=vectorConstraintRefresh[#,Join[remaining,coordinates]]&/@constraints},
+    body=integralRenameBound[body,Thread[Lookup[constraints,"Distribution",{}]->Lookup[updated,"Distribution",{}]]];
+    constraints=Select[updated,#["Variables"]=!={}&]];
+  substitute[rule_] := (
+    body=integralRenameBound[body,{rule}];
+    constraints=integralRenameBound[constraints,{rule}];
+    conditions=integralRenameBound[conditions,{rule}];
+    rules=(First[#]->integralRenameBound[Last[#],{rule}])&/@rules;
+    scalarRules=(First[#]->integralRenameBound[Last[#],{rule}])&/@scalarRules;
+    refresh[]);
+  refresh[];
+  While[True,
+    found=None;
+    Do[
+      record=constraints[[i]];projection=record["Projection"];
+      If[!MemberQ[{"Identity","OrthogonalProjection"},projection["Kind"]],Continue[]];
+      stripped=vectorConstraintRemove[body,record["Distribution"]];If[stripped===None,Continue[]];
+      If[projection["Kind"]==="OrthogonalProjection",
+        basis=projection["KernelBasis"];gram=projection["KernelGram"];target=record["Target"];
+        If[!TrueQ[Refine[Det[gram]!=0,conditions]]||
+            !AllTrue[basis,TrueQ[Refine[vectorIntegralDot[projection["Metric"],#,target]==0,conditions]]&],Continue[]]];
+      argument=If[projection["Kind"]==="Identity",record["MomentumArgument"]-record["Target"],record["MomentumArgument"]];
+      Do[
+        If[!FreeQ[record["Target"],candidate],Continue[]];
+        pivot=vectorConstraintPivot[argument,candidate,Join[remaining,coordinates],conditions];
+        If[pivot=!=None,found={i,candidate,pivot,stripped};Break[]],{candidate,remaining}];
+      If[found=!=None,Break[]],
+      {i,Ordering[Lookup[Lookup[constraints,"Projection",{}],"Kind",{}]]}];
+    If[found===None,Break[]];
+    {q,pivot,stripped}=found[[2;;4]];record=constraints[[found[[1]]]];projection=record["Projection"];
+    dimension=projection["Dimension"];
+    If[projection["Kind"]==="Identity",
+      solution=-pivot[[2]]/pivot[[1]];jacobian=Abs[pivot[[1]]]^(-dimension),
+      basis=projection["KernelBasis"];gram=projection["KernelGram"];
+      u=Table[executionSymbol["outerCoordinate"],Length[basis]];
+      solution=(record["Target"]-pivot[[2]]+vectorConstraintKernel[projection,pivot[[2]]])/pivot[[1]]+
+        Sum[basis[[i]] Inverse[gram][[i,j]] u[[j]],{i,Length[basis]},{j,Length[basis]}];
+      jacobian=Abs[pivot[[1]]]^(-dimension)/Sqrt[Abs[Det[gram]]];
+      coordinates=Join[coordinates,u];
+      Do[AssociateTo[parameters,u[[i]]-><|"Domain"->Reals,
+        "MassDimension"->vectorIntegralDimension[Dot[basis[[i]],projection["Metric"],q]],"Assumptions"->{}|>],{i,Length[u]}];
+      $vectorParameters=parameters;conditions=conditions&&Element[u,Reals]];
+    body=jacobian stripped;constraints=Delete[constraints,found[[1]]];remaining=DeleteCases[remaining,q];
+    substitute[q->Expand[solution]];AppendTo[rules,q->Expand[solution]]];
+  (* All light-cone constraints are treated together, including two that fix
+     a full transfer and constraints coupling several integration vectors. *)
+  While[True,
+    found=None;
+    Do[
+      record=constraints[[i]];If[record["Projection"]["Kind"]=!="LinearFunctional",Continue[]];
+      stripped=vectorConstraintRemove[body,record["Distribution"]];If[stripped===None,Continue[]];
+      argument=vectorConstraintArgument[record];
+      Do[pivot=vectorConstraintPivot[argument,candidate,Join[remaining,coordinates],conditions];
+        If[pivot=!=None,found={i,candidate,pivot,stripped};Break[]],{candidate,coordinates}];
+      If[found=!=None,Break[]],{i,Length[constraints]}];
+    If[found===None,Break[]];
+    {q,pivot,stripped}=found[[2;;4]];solution=-pivot[[2]]/pivot[[1]];
+    body=stripped/Abs[pivot[[1]]];constraints=Delete[constraints,found[[1]]];coordinates=DeleteCases[coordinates,q];
+    substitute[q->solution];AppendTo[scalarRules,q->solution];
+    parameters=KeyDrop[parameters,q];$vectorParameters=parameters];
+  (* Preserve the vector products in shells, prescribed poles and analytic
+     powers until their consumers use the energy sheet and causal signs.
+     Expanding an analytic power's positive affine product into a sum here
+     also hides the dependent regulator bases from the scalar projection. *)
+  protected=DeleteDuplicates@Cases[body,
+    factor:(DiracDelta[Dot[p_,_,p_]]|_BoundaryValuePower|Power[_,Except[_Integer]])/;
+      vectorIntegralContainsQ[factor,remaining]:>factor,{0,Infinity}];
+  markers=Table[executionSymbol["branchFactor"],Length[protected]];
+  body=vectorIntegralNormalize[body/.Thread[protected->markers]]/.Thread[markers->protected];
+  (* An external delta whose argument cannot vanish on the declared domain
+     has empty support. Possible parameter endpoints remain distributions. *)
+  emptyDeltas=Select[DeleteDuplicates@Cases[body,DiracDelta[_],{0,Infinity}],
+    FreeQ[First[#],Alternatives@@Join[remaining,coordinates]]&&
+      TrueQ[Refine[First[#]!=0,conditions]]&];
+  body=body/.Thread[emptyDeltas->0];
+  If[coordinates=!={},binding=<|"Variables"->coordinates,"Domains"->Table[{-Infinity,Infinity},Length[coordinates]],
+    "Properties"-><|"ConvergenceConditions"->{}|>|>];
+  <|"Input"->Join[input,<|"Expression"->body,
+    "Geometry"->Append[input["Geometry"],"VectorDefinitions"->Join[
+      (First[#]->integralRenameBound[Last[#],Join[rules,scalarRules]])&/@Lookup[input["Geometry"],"VectorDefinitions",{}],rules]],
+    "Integration"->Append[input["Integration"],"Variables"->
+      Select[input["Integration"]["Variables"],MemberQ[remaining,#["Variable"]]&]],
+    "Constraints"->constraints,"Assumptions"->conditions,"Parameters"->parameters|>],"Binding"->binding|>
+]];
+
+(* With every vector coordinate eliminated, deliver the resulting expression
+   or scalar integral. Existing subintegrals and unresolved boundary limits
+   remain pending. Partial charts are owned by the IBP projection. *)
 vectorIntegralConstraintRepresentation[source_Association] := Module[{chart,input,binding,body,components},
   If[source["Integration"]["Variables"]==={}||source["Constraints"]==={},Return[None]];
   chart=vectorIntegralConstraintChart[source];input=chart["Input"];binding=chart["Binding"];
-  If[binding===None||input["Integration"]["Variables"]=!={}||input["Constraints"]=!={},Return[None]];
+  If[input["Expression"]===0,Return[IntegralReductionValue[0]]];
+  If[input["Integration"]["Variables"]=!={}||input["Constraints"]=!={},Return[None]];
   body=integralRenameBound[input["Expression"],input["Geometry"]["VectorDefinitions"]];
   components=DeleteDuplicates@Cases[body,Indexed[_,1|{1}],{0,Infinity}];
   body=vectorIntegralScope[input,
     Refine[vectorIntegralNormalize[integralRenameBound[body,
       (#->vectorIntegralEnergy[First[#]])&/@components]],input["Assumptions"]]];
-  IntegralReductionRemainder[Join[input,<|
-    "Expression"->ScalarIntegral[binding["Variables"],binding["Domains"],body,binding["Properties"]],
-    "AnalyticDomain"->{}|>]]
+  If[binding=!=None,body=ScalarIntegral[binding["Variables"],binding["Domains"],body,binding["Properties"]]];
+  If[completedFamilyIntegralExpressionQ[body],IntegralReductionValue[body],
+    IntegralReductionRemainder[Join[input,<|"Expression"->body,"AnalyticDomain"->{}|>]]]
 ];

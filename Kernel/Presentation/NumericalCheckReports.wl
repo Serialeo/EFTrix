@@ -34,18 +34,14 @@ numericalReportHTML[data_Association,links_Association,dataFile_String] := Catch
     " &times; estimated error, "<>numericalReportNumber[tolerance["RelativeTolerance"]]<>" &times; |reference|, "<>
     numericalReportNumber[tolerance["AbsoluteTolerance"]]<>" ).</p>"<>
     "<p>Integration targets per expansion location: relative "<>numericalReportNumber[config["Backend"]["RelativeError"]]<>
-    ", absolute "<>numericalReportNumber[config["Backend"]["AbsoluteError"]]<>"; "<>
-    ToString[config["Backend"]["IntegrationTime"]]<>" seconds per location. "<>
+    ", absolute "<>numericalReportNumber[config["Backend"]["AbsoluteError"]]<>". "<>
     ToString[summary["RequestedAccuracyMet"]]<>" / "<>ToString[summary["Compared"]]<>
     " final coefficient error estimates meet these targets. An estimated error is not a certified bound; "<>
     "an accuracy shortfall does not by itself mean disagreement. Values, including roundoff-sized residuals, are shown without chopping.</p>";
-  groups=MapIndexed[Function[{group,position},Module[{g=First[position],key,check,rows,pending,failures,heading},
-    heading="<section><h2>Group "<>ToString[g]<>"</h2><p>Source integrals: "<>
-      StringRiffle[("I"<>ToString[#])&/@group["Integrals"],", "]<>".</p>";
-    key=bareNumericalKey["Comparison",g];
-    pending=Select[{"Numerical","Reference","Comparison"},!KeyExistsQ[items,bareNumericalKey[#,g]]&];
-    failures=KeyTake[data["Failures"],bareNumericalKey[#,g]&/@pending];
-    If[!KeyExistsQ[items,key],Return[heading<>"<p>Pending: "<>StringRiffle[pending,", "]<>".</p>"<>
+  groups=Module[{key=bareNumericalKey["Comparison",1],pending,failures,check,rows},
+    pending=Select[Join[bareNumericalKeys[data,"Numerical"],bareNumericalKeys[data,"Reference"],{key}],!KeyExistsQ[items,#]&];
+    failures=KeyTake[data["Failures"],pending];
+    If[!KeyExistsQ[items,key],Return["<section><h2>Comparison</h2><p>Pending: "<>StringRiffle[pending,", "]<>".</p>"<>
       StringJoin[KeyValueMap["<p>"<>graphReportEscape[#1]<>": "<>
         graphReportEscape[If[FailureQ[#2["Result"]],#2["Result"][[1]],"The operation did not produce a completed value."]]<>"</p>"&,failures]]<>"</section>",Module]];
     check=items[key]["Result"];
@@ -54,11 +50,13 @@ numericalReportHTML[data_Association,links_Association,dataFile_String] := Catch
       numericalReportNumber[row["Error"]]<>"</td><td>"<>numericalReportNumber[row["AbsoluteDifference"]]<>"</td><td>"<>
       numericalReportNumber[row["RelativeDifference"]]<>"</td><td>"<>If[row["Passed"],"Pass","Fail"]<>"</td><td>"<>
       If[row["RequestedAccuracyMet"],"Met","Not met"]<>"</td></tr>"],check["Coefficients"]];
-    heading<>"<p>Maximum nonzero-coefficient relative difference: "<>numericalReportNumber[check["MaxRelativeDifference"]]<>
+    "<section><h2>Comparison</h2><p>Numerical groups: "<>ToString[Length[data["Groups"]]]<>
+      "; analytic outcomes: "<>ToString[Length[data["References"]]]<>".</p>"<>
+      "<p>Maximum nonzero-coefficient relative difference: "<>numericalReportNumber[check["MaxRelativeDifference"]]<>
       ".</p><div style='overflow-x:auto'><table><thead><tr><th>Coefficient</th><th>Analytic</th><th>Numerical</th>"<>
       "<th>Estimated error</th><th>Absolute difference</th><th>Relative difference</th><th>Agreement</th><th>Accuracy target</th>"<>
-      "</tr></thead><tbody>"<>StringJoin[rows]<>"</tbody></table></div></section>"]],data["Groups"]];
-  reportDocument["Independent numerical verification",body<>StringJoin[groups]]
+      "</tr></thead><tbody>"<>StringJoin[rows]<>"</tbody></table></div></section>"];
+  reportDocument["Independent numerical verification",body<>groups]
 ]],reportTag];
 
 Options[WriteBareNumericalCheckReport]={"AssemblyReport"->None,"InputReport"->None,"OverviewReport"->None};

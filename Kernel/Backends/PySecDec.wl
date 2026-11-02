@@ -15,7 +15,10 @@
      one virtual loop: Feynman parameters, tensor numerators by pairings;
      the transverse plane wave: averaged over the direction of its external
        vector into 0F1, then integrated over the overall transverse scale by
-       the Mellin transform of 0F1, the rest being homogeneous in it.
+       the Mellin transform of 0F1, the rest being homogeneous in it;
+     a celestial Fourier kernel: its invariants are those of the angle
+       vectors, and the overall scale gives its moment, whose parameters
+       are further half lines (CelestialKernels.wl).
    Cubes of the same region, reached by the same parametrization, are summed
    into one integrand before the decomposition, so that singularities which
    cancel between the integrals of the sum never reach the subtraction.
@@ -25,18 +28,17 @@
    decomposed sectors; each location is expanded separately. Integrals of
    other forms return None. *)
 ClearAll[psdBackend, psdPoint, psdLinear, psdFrame, psdTermGroups, psdKinematics, psdRest,
-  psdMonomials, psdFeynman, psdPositive, psdProduct, psdHomogeneous, psdScale, psdSimplex,
-  psdHalfLine, psdSign, psdLinearParameter, psdCubes, psdMerge, psdSplit, psdSample, psdParts, psdLoopParts, psdIntegrals, psdSteps, psdSympy, psdAnalyzeScript, psdRunScript,
-  psdExecute, psdLocations, psdTree, EvaluatePySecDecIntegral];
+  psdMonomials, psdFeynman, psdPositive, psdProduct, psdHomogeneous, psdScale, psdCelestialScale, psdMomentRecord, psdSimplex,
+  psdRegularEnd, psdHalfLine, psdSign, psdLinearParameter, psdCubes, psdFanScript, psdTaskRecords, psdIntegralGroups, psdPrimitive, psdMeasure, psdMerge, psdSplit, psdSample, psdParts, psdLoopParts, psdIntegrals, psdSteps, psdSympy, psdAnalyzeScript, psdRunScript,
+  psdExecute, psdGScript, psdGValues, psdLocations, psdTree, psdRegularGamma, $psdLimitPoint, $psdRemainderRecords, psdRecords, psdRemainderRecords, EvaluatePySecDecIntegral];
 
 psdBackend[settings_Association] := Module[{data},
   data = Join[<|"JobDirectory" -> $TemporaryDirectory, "TimeConstraint" -> Infinity,
-    "RelativeError" -> 10^-5, "AbsoluteError" -> 10^-10, "IntegrationTime" -> 300,
+    "RelativeError" -> 10^-5, "AbsoluteError" -> 10^-10,
     "Workers" -> $ProcessorCount|>, settings];
   If[!KeyExistsQ[data, "PythonExecutable"] ||
       Complement[Keys[data], {"PythonExecutable", "JobDirectory", "TimeConstraint",
-        "RelativeError", "AbsoluteError", "IntegrationTime", "Workers"}] =!= {} ||
-      !(NumericQ[data["IntegrationTime"]] && TrueQ[data["IntegrationTime"] > 0]) ||
+        "RelativeError", "AbsoluteError", "Workers"}] =!= {} ||
       !AllTrue[Lookup[data, {"PythonExecutable", "JobDirectory"}], StringQ[#] && StringLength[#] > 0 &] ||
       !(IntegerQ[data["Workers"]] && data["Workers"] > 0) ||
       !AllTrue[Lookup[data, {"RelativeError", "AbsoluteError"}], NumericQ[#] && TrueQ[# > 0] &] ||
@@ -80,10 +82,11 @@ psdFrame[integral_Association] := Module[{metric, geometry = integral["Geometry"
 
 (* Terms grouped by their distributions and plane wave, which are factors. *)
 psdTermGroups[e_] := Module[{terms = If[Head[e] === Plus, List @@ e, {e}], special, split},
-  special[f_] := MatchQ[f, _DiracDelta | _HeavisideTheta | Inactive[DiracDelta][_] | Power[E, _]];
+  special[f_] := MatchQ[f, _DiracDelta | _HeavisideTheta | Inactive[DiracDelta][_] | Power[E, _] | _CelestialFourierKernel | _CelestialFourierRemainder];
   split[t_] := Module[{fs = If[Head[t] === Times, List @@ t, {t}], d, r},
-    d = Select[fs, special]; r = Times @@ Select[fs, !special[#] &];
-    If[!FreeQ[r, _DiracDelta | _HeavisideTheta | Inactive[DiracDelta] | Power[E, _?(!NumericQ[#] &)]],
+    d = Select[fs, special] /. kernel : (_CelestialFourierKernel | _CelestialFourierRemainder) :> celestialCanonical[kernel];
+    r = Times @@ Select[fs, !special[#] &];
+    If[!FreeQ[r, _DiracDelta | _HeavisideTheta | Inactive[DiracDelta] | Power[E, _?(!NumericQ[#] &)] | _CelestialFourierKernel | _CelestialFourierRemainder],
       None, Sort[d] -> r]];
   terms = split /@ terms;
   If[MemberQ[terms, None], None, Normal[GroupBy[terms, First -> Last, Total]]]
@@ -103,14 +106,15 @@ psdKinematics[dists_List, frame_Association, integral_Association, point_List] :
    rows, real, virtual, matrix, inverse, m, toParticles, alpha, beta, tau, measure,
    simplices = {}, halfLines = {}, supports = {}, origin = {}, centroid = None, free, points,
    r, gw, ravi = {}, sides, positions, lam = psdLam, b, wave, qvec, bw, kernel = None, basis,
-   decompose, table, lsyms, components, arg, coefficients, target, support, constraint, c},
+   decompose, table, lsyms, components, arg, coefficients, target, support, constraint, c, celestial},
   d = dim - 2;
   onshell = Cases[dists, DiracDelta[Dot[a_, metric, a_]] :> a];
   thetas = Cases[dists, HeavisideTheta[x_] :> (x /. Indexed[v_, {1}] :> v)];
   waves = Cases[dists, Power[E, x_] :> x];
+  celestial = Cases[dists, _CelestialFourierKernel | _CelestialFourierRemainder];
   transverse = Cases[dists, t : Inactive[DiracDelta][_Association] :> t];
   linear = Cases[dists, DiracDelta[x_] /; !MatchQ[x, Dot[a_, metric, a_]] :> x];
-  If[Length[onshell] + Length[thetas] + Length[waves] + Length[transverse] + Length[linear] =!=
+  If[Length[onshell] + Length[thetas] + Length[waves] + Length[celestial] + Length[transverse] + Length[linear] =!=
     Length[dists] || onshell === {}, Throw[None, psdTag]];
   rows = psdLinear[#, ivars] & /@ onshell;
   If[MemberQ[rows, None], Throw[None, psdTag]];
@@ -209,6 +213,11 @@ psdKinematics[dists_List, frame_Association, integral_Association, point_List] :
     If[!FreeQ[{qvec, wave /. bw[_] -> 0}, bw | Dot] || Expand[wave - I qvec . Array[bw, r]] =!= 0 ||
         !MemberQ[First /@ point, Dot[b, metric, b]], Throw[None, psdTag]];
     kernel = <|"Square" -> (Dot[b, metric, b] /. point), "Argument" -> Together[qvec . gw . qvec]|>];
+  (* A kernel depends on the invariants of the angle vectors alone. *)
+  If[celestial =!= {},
+    If[Length[celestial] =!= 1 || waves =!= {} || r === 0, Throw[None, psdTag]];
+    kernel = <|"Celestial" -> MapAt[Together[# /. Dot[x_, metric, y_] :> decompose[x] . table . decompose[y]] &,
+      First[celestial] /. point, {{5, All}, {6, All}}]|>];
   <|"Measure" -> measure, "Simplices" -> Join[simplices, If[ravi === {}, {}, {ravi}]],
     "HalfLines" -> halfLines, "Scale" -> If[r === 0, None, lam], "Kernel" -> kernel, "Dimension" -> dim,
     "Virtual" -> virtual, "LoopComponents" -> lsyms,
@@ -293,20 +302,21 @@ psdFeynman[props_List, powers_List, numerators_Association, kin_Association] := 
 
 (* Irreducible factors of base^exponent, each positive at the sample point
    when the exponent is not an integer; constants go to the prefactor. *)
-psdPositive[base_, exponent_, sample_] := Module[{t = Together[base], list, prefactor = 1, factors = {}},
+psdPositive[base_, exponent_, sample_] := Module[{t = Together[base], list, constant = 1, factors = {}},
   list = Join[FactorList[Numerator[t]], {#[[1]], -#[[2]]} & /@ FactorList[Denominator[t]]];
-  Do[Module[{f = item[[1]], k = item[[2]] exponent, value},
-    If[FreeQ[f, $psdVariable], prefactor *= f^k; Continue[]];
+  Do[Module[{f = item[[1]], m = item[[2]], value},
+    If[FreeQ[f, $psdVariable], constant *= f^m; Continue[]];
     value = f /. sample;
     If[!NumericQ[value] || value == 0, Return[None, Module]];
-    If[value < 0, f = -f; prefactor *= (-1)^k];
-    AppendTo[factors, {f, k}]], {item, list}];
-  {prefactor, factors}];
+    If[value < 0, f = -f; constant *= (-1)^m];
+    AppendTo[factors, {f, m exponent}]], {item, list}];
+  (* The signs of the factors combine before the power: (-1)^k (-1)^k is not 1. *)
+  {constant^exponent, factors}];
 
 (* A product as prefactor, powers {base, exponent} and one polynomial
    numerator; factors free of the variables go to the prefactor. *)
 psdProduct[expr_, sample_] := Catch[Module[{fs = If[Head[expr] === Times, List @@ expr, {expr}],
-    prefactor = 1, factors = {}, rational = 1, add, t},
+    prefactor = 1, factors = {}, rational = 1, add, t, numerator},
   add[base_, exponent_] := With[{p = psdPositive[base, exponent, sample]},
     If[p === None, Throw[None, psdTag]]; prefactor *= p[[1]]; factors = Join[factors, p[[2]]]];
   Do[Which[
@@ -316,7 +326,11 @@ psdProduct[expr_, sample_] := Catch[Module[{fs = If[Head[expr] === Times, List @
   t = Together[rational];
   add[1/Denominator[t], 1];
   If[!FreeQ[{Numerator[t], factors}, _psdProp | _psdL | psdLL], Throw[None, psdTag]];
-  <|"Prefactor" -> prefactor, "Factors" -> factors, "Numerator" -> Expand[Numerator[t]]|>
+  (* a Gamma function common to a sum of terms belongs in the prefactor *)
+  numerator = Expand[Numerator[t]];
+  With[{gammas = Times @@ DeleteDuplicates@Cases[numerator, _Gamma, {0, Infinity}]},
+    With[{rest = Expand[numerator/gammas]}, If[FreeQ[rest, _Gamma], prefactor *= gammas; numerator = rest]]];
+  <|"Prefactor" -> prefactor, "Factors" -> factors, "Numerator" -> numerator|>
 ], psdTag];
 
 (* Weights of the linear Feynman parameters under the transverse scale
@@ -354,6 +368,7 @@ psdScale[record_Association, kin_Association] := Catch[Module[{lam = psdLam, d =
   factors = DeleteCases[factors, {1, _}];
   If[!FreeQ[{factors, numerator, contour}, lam], Throw[None, psdTag]];
   If[kernel === None, Throw[0, psdTag]];
+  If[KeyExistsQ[kernel, "Celestial"], Throw[psdCelestialScale[record, kernel["Celestial"], factors, numerator, contour, power], psdTag]];
   zq = Together[kernel["Argument"]/lam^2]; z = -kernel["Square"]/4;
   If[!FreeQ[zq, lam] || !TrueQ[z > 0], Throw[None, psdTag]];
   a = Simplify[power + 1];
@@ -364,14 +379,73 @@ psdScale[record_Association, kin_Association] := Catch[Module[{lam = psdLam, d =
     "Nonnegative" -> scaled[[2, All, 1]]|>]
 ], psdTag];
 
+(* Gamma functions of a prefactor at a pole of the limit point, written as
+   Gamma[x+n+1] over a polynomial in the parameters. Returns the rational
+   factors in lowest terms and the rest: a zero of the kernel normalization
+   and a pole of its moment cancel exactly, and what stays is a polynomial
+   that belongs in the numerator, where it cannot raise the leading order of
+   the prefactor above a requested one. *)
+psdRegularGamma[e_, point_List] := Module[{shifted, factors, rationalQ},
+  shifted = e /. Gamma[x_] /; With[{x0 = x /. point}, IntegerQ[x0] && x0 <= 0] :>
+    With[{n = -(x /. point)}, Gamma[x + n + 1]/Product[x + k, {k, 0, n}]];
+  factors = If[Head[shifted] === Times, List @@ shifted, {shifted}];
+  rationalQ[f_] := !FreeQ[f, Alternatives @@ (First /@ point)] && FreeQ[f, _Gamma | _PolyGamma] &&
+    Internal`RationalFunctionQ[f, First /@ point];
+  {Cancel[Times @@ Select[factors, rationalQ]], Times @@ Select[factors, !rationalQ[#] &]}
+];
+
+(* The scale integral with a celestial kernel: its invariants are lambda^2
+   times functions of the other variables, so with rho = lambda^2 it is half
+   the moment with exponent a/2. Its Euler parameters are half lines. The pole
+   of the moment is exact, Gamma[e] = Gamma[e+1] Integrate[t^(e-1), {t,0,1}]: a
+   monomial on the unit interval brings it into the exponents of the sectors,
+   adding no polynomial and no chart. A
+   kernel minus its local limits is the sum of the moments of its graph and
+   of each limit, every one continued in the parameters. *)
+psdCelestialScale[record_Association, kernel_, factors_List, numerator_, contour_, power_] := Module[
+  {lam = psdLam, scaled, a = Simplify[power + 1], graph, c, wave},
+  scaled = MapAt[Together[#/lam^2] &, kernel, {{5, All}, {6, All}}];
+  If[!FreeQ[scaled, lam], Throw[None, psdTag]];
+  If[Head[scaled] === CelestialFourierRemainder && TrueQ[$psdRemainderRecords],
+    Return[Join[record, <|"Kernel" -> scaled, "Factors" -> factors, "Numerator" -> numerator, "Power" -> power|>]]];
+  graph = CelestialFourierKernel @@ scaled;
+  graph = Module[{variables = Table[psdH[Unique[]], celestialMomentVariableCount[graph]], moment, t = psdT[Unique[]], out},
+    moment = celestialKernelMoment[graph, a/2, variables];
+    moment = With[{e = moment["PoleExponent"]}, (moment["Value"]/2) /. Gamma[e] -> Gamma[e + 1] t^(e - 1)];
+    out = psdMomentRecord[record, moment, Append[variables, t], factors, numerator, contour];
+    Join[out, <|"HalfLines" -> DeleteCases[out["HalfLines"], t], "Units" -> {t}|>]];
+  If[Head[scaled] === CelestialFourierKernel, Return[graph]];
+  (* Integrate[rho^(A-1) 0F1(;c;-rho w s/4), {rho,0,Infinity}] for the plane
+     wave of a local limit at a point of square s *)
+  c = scaled[[1]]/2;
+  wave[{coefficient_, s_}] := psdMomentRecord[record, -coefficient Gamma[a/2] Gamma[c]/(2 Gamma[c - a/2]) (scaled[[2]] s/4)^(-a/2), {},
+    factors, numerator, contour];
+  Prepend[wave /@ celestialLocalLimits[CelestialFourierKernel @@ scaled], graph]
+];
+
+(* The record of an integrated scale: the moment, in Euler half lines, joins
+   the factors. *)
+psdMomentRecord[record_Association, moment_, variables_List, factors_List, numerator_, contour_] := Module[{sample, product, regular},
+  sample = Join[record["Sample"], Thread[variables -> Table[1/(3 + Prime[i + 20]/11), {i, Length[variables]}]]];
+  product = psdProduct[moment, sample];
+  If[product === None, Throw[None, psdTag]];
+  regular = psdRegularGamma[record["Prefactor"] product["Prefactor"], $psdLimitPoint];
+  Join[record, <|"Prefactor" -> Last[regular]/Denominator[First[regular]], "Factors" -> Join[factors, product["Factors"]],
+    "Numerator" -> Expand[numerator product["Numerator"] Numerator[First[regular]]], "Contour" -> contour,
+    "HalfLines" -> Join[record["HalfLines"], variables], "Sample" -> sample,
+    "Nonnegative" -> product["Factors"][[All, 1]]|>]
+];
+
 (* Primary sectors of a simplex sum x = 1 with generic weights w: in
    sector l, where x_j/w_j <= x_l/w_l, x_l = 1/(1+S) and x_j = c_j t_j/(1+S),
    c_j = w_j/w_l, S = sum c t, with Jacobian Prod c (1+S)^-n. A polynomial of
-   degree k in x becomes its homogenization at x_l = 1 times (1+S)^-k. The
-   unequal weights keep the sector boundaries off the coincidences of
-   equal coefficients, at which a threshold would meet them. *)
+   degree k in x becomes its homogenization at x_l = 1 times (1+S)^-k. With
+   a contour the unequal weights keep the sector boundaries off the
+   coincidences of equal coefficients, at which a threshold would meet them.
+   Without one there is no threshold, and unit weights keep the coefficients
+   small. *)
 psdSimplex[record_Association, xs_List] := Table[Module[{ts, s, sector, rec, num, power = -Length[xs],
-    w = Table[1 + (i - 1)/(i + 5), {i, Length[xs]}], c},
+    w = If[record["Contour"] === None, ConstantArray[1, Length[xs]], Table[1 + (i - 1)/(i + 5), {i, Length[xs]}]], c},
     ts = Table[psdT[Unique[]], Length[xs] - 1]; c = Delete[w, l]/w[[l]]; s = 1 + c . ts;
     sector[p_] := Module[{rules = CoefficientRules[p, xs], deg},
       If[rules === {}, Return[{0, 0}, Module]];
@@ -391,9 +465,34 @@ psdSimplex[record_Association, xs_List] := Table[Module[{ts, s, sector, rec, num
     rec],
   {l, Length[xs]}];
 
+(* Whether an end of a half line h, 0 or Infinity, is integrable at the limit
+   point of the parameters with nothing to subtract: the total power of h
+   there is above -1, and no factor that may vanish there together with other
+   variables has a negative exponent. *)
+psdRegularEnd[record_Association, h_, end_] := Module[{degree, leading, power, at = # /. $psdLimitPoint &},
+  degree[p_] := If[end === 0, Exponent[p, h, Min], Exponent[p, h]];
+  leading[p_] := Coefficient[Expand[p], h, degree[p]];
+  power = Total[(degree[#[[1]]] at[#[[2]]]) & /@ record["Factors"]] + degree[Expand[record["Numerator"]]];
+  If[end =!= 0, power = -power - 2];
+  NumericQ[power] && TrueQ[power > -1] && AllTrue[record["Factors"], FreeQ[#[[1]], h] || NumericQ[leading[#[[1]]]] || TrueQ[at[#[[2]]] >= 0] &]
+];
+
 (* A half line split at a generic point h0: h = h0 s, and h = h0/s with
-   Jacobian h0 s^-2. *)
-psdHalfLine[record_Association, h_] := Module[{s = psdS[Unique[]], h0 = 7/6, low, high, invert, power = -2, num},
+   Jacobian h0 s^-2. With one end regular and a contour free of h, one cube
+   reaches the other end at s = 0: h = s/(1-s) or h = (1-s)/s. *)
+psdHalfLine[record_Association, h_] := Module[{s = psdS[Unique[]], h0 = 7/6, low, high, invert, power = -2, num, chart},
+  chart[image_, base_] := Module[{map, jacobian = -2, one = record},
+    map[p_] := With[{deg = Exponent[p, h]}, {Expand[Together[base^deg (p /. h -> image)]], deg}];
+    one["Factors"] = Function[item, With[{p = map[item[[1]]]}, jacobian -= p[[2]] item[[2]]; {p[[1]], item[[2]]}]] /@
+      record["Factors"];
+    num = map[record["Numerator"]]; jacobian -= num[[2]]; one["Numerator"] = num[[1]];
+    one["Nonnegative"] = First[map[#]] & /@ record["Nonnegative"];
+    one["Factors"] = Append[one["Factors"], {base, jacobian}];
+    one["Variables"] = Append[record["Variables"], s];
+    one["Region"] = Append[record["Region"], "Chart"];
+    {one}];
+  If[FreeQ[record["Contour"], h] && psdRegularEnd[record, h, Infinity], Return[chart[s/(1 - s), 1 - s]]];
+  If[FreeQ[record["Contour"], h] && psdRegularEnd[record, h, 0], Return[chart[(1 - s)/s, s]]];
   invert[p_] := With[{deg = Exponent[p, h]}, {Expand[s^deg (p /. h -> h0/s)], deg}];
   low = record /. h -> h0 s; low["Variables"] = Append[record["Variables"], s];
   low["Prefactor"] = record["Prefactor"] h0; low["Region"] = Append[record["Region"], "Low"];
@@ -460,7 +559,7 @@ psdLinearParameter[record_Association, y_, linear_List] := Module[{contour = rec
    |c|^e Exp[I Pi e] (G - i0)^e for sigma = -1, G = sigma Sign[c] P:
    a G of fixed sign is a base with its phase, otherwise the contour
    polynomial of pySecDec's -i0 deformation. *)
-psdCubes[record_Association] := Catch[Module[{list = {Join[record, <|"Variables" -> {}|>]}, normalize, linear},
+psdCubes[record_Association] := Catch[Module[{list = {Join[record, <|"Variables" -> Lookup[record, "Units", {}]|>]}, normalize, linear},
   Do[list = Flatten[psdSimplex[#, xs] & /@ list], {xs, record["Simplices"]}];
   Do[list = Flatten[psdHalfLine[#, h] & /@ list], {h, record["HalfLines"]}];
   (* linear parameters whose coefficient in F has terms of one sign first *)
@@ -499,13 +598,33 @@ psdCubes[record_Association] := Catch[Module[{list = {Join[record, <|"Variables"
   Select[normalize /@ list, #["Numerator"] =!= 0 &]
 ], psdTag];
 
-(* Cube integrals of one region summed: the variables are identified in
+(* The rational contents of the bases, moved to the prefactor. *)
+psdPrimitive[record_Association] := Module[{z = record["Variables"], prefactor = record["Prefactor"], content, factors,
+    contour = record["Contour"]},
+  content[p_] := With[{cs = Last /@ CoefficientRules[p, z]}, (GCD @@ (Numerator /@ cs))/(LCM @@ (Denominator /@ cs))];
+  factors = Function[item, With[{g = content[item[[1]]]}, prefactor *= g^item[[2]]; {Expand[item[[1]]/g], item[[2]]}]] /@
+    record["Factors"];
+  If[contour =!= None, With[{g = content[contour["F"]]}, prefactor *= g^contour["Exponent"];
+    contour = Join[contour, <|"F" -> Expand[contour["F"]/g]|>]]];
+  Join[record, <|"Prefactor" -> prefactor, "Factors" -> factors, "Contour" -> contour|>]];
+
+(* The measure of a cube integral: its dimension and its bases of non-integer
+   powers, with the exponents up to integers and the variables in their
+   order. Integrals of one measure can be summed, whatever parametrization
+   they came from. *)
+psdMeasure[record_Association] := Module[{names = Thread[record["Variables"] -> Array[psdT, Length[record["Variables"]]]], fraction},
+  fraction[e_] := With[{x = Expand[e]}, x - Floor[Total[Select[If[Head[x] === Plus, List @@ x, {x}], NumericQ]]]];
+  {Length[names], Sort[DeleteCases[{#[[1]] /. names, fraction[#[[2]]]} & /@ record["Factors"], {_, 0}]],
+    If[record["Contour"] === None, None, {record["Contour"]["F"] /. names, fraction[record["Contour"]["Exponent"]]}]}];
+
+(* Cube integrals of one measure summed: the variables are identified in
    their order; for every base, including the prime, Pi and phase bases of
    the constant powers of the prefactors, the exponents differ by integers
-   and the rest of the prefactors by polynomials in the parameters, whose
-   denominators would raise the regulator orders of the whole sum. The
-   common exponent of a base is the least, the numerators carry the integer
-   remainders and the prefactor ratios. Integrals that differ otherwise stay
+   and the rest of the prefactors by rational functions, whose denominators
+   hold at most one parameter, so that the leading orders of the regulators
+   do not mix. The common exponent of a base is the least, the numerators
+   carry the integer remainders and the prefactor ratios, and the common
+   denominator goes to the prefactor. Integrals that differ otherwise stay
    apart. *)
 psdMerge[records_List] := Module[{z = records[[1]]["Variables"], recs, classes = {}, factors, constant, exponents,
     rest, ratio, compatible, power, combine, constantPower = Power[_?NumericQ, _?(!NumericQ[#] &)]},
@@ -526,7 +645,7 @@ psdMerge[records_List] := Module[{z = records[[1]]["Variables"], recs, classes =
       (r["Contour"] === None || Expand[r["Contour"]["F"] - c["Contour"]["F"]] === 0) &&
       AllTrue[Union[Keys[er], Keys[ec]], IntegerQ[Expand[Lookup[er, Key[#], 0] - Lookup[ec, Key[#], 0]]] &] &&
       With[{q = Together[ratio[r, c]]}, FreeQ[q, _Gamma | _PolyGamma | Power[_, e_ /; !IntegerQ[e]]] &&
-        NumericQ[Denominator[q]]]];
+        Length[Variables[Denominator[q]]] <= 1]];
   Do[With[{k = SelectFirst[Range[Length[classes]], compatible[r, classes[[#, 1]]] &, None]},
       If[k === None, AppendTo[classes, {r}], AppendTo[classes[[k]], r]]], {r, recs}];
   power[key_, e_] := Which[!ListQ[key], key^e, key === {"Constant", E}, E^(I Pi e), True, key[[2]]^e];
@@ -563,14 +682,16 @@ psdMerge[records_List] := Module[{z = records[[1]]["Variables"], recs, classes =
 (* Each deformation component vanishes at its own coordinate endpoints;
    face zeros can still deform tangentially. Distinct split points,
    x = p z and x = 1 - (1-p) z, avoid coincident endpoints of equal
-   coefficients when subsequent sectors meet coordinate corners. *)
+   coefficients when subsequent sectors meet coordinate corners. Only the
+   variables of the contour polynomial deform. *)
 psdSplit[record_Association] := If[record["Contour"] === None, {record},
   Fold[Function[{list, k}, Flatten[Function[rec, With[{x = rec["Variables"][[k]], p = (k + 2)/(2 k + 5)},
       Function[{map, jacobian}, Join[rec, <|"Prefactor" -> rec["Prefactor"] jacobian,
         "Factors" -> ({Expand[#[[1]] /. x -> map], #[[2]]} & /@ rec["Factors"]),
         "Numerator" -> Expand[rec["Numerator"] /. x -> map],
         "Contour" -> Join[rec["Contour"], <|"F" -> Expand[rec["Contour"]["F"] /. x -> map]|>]|>]] @@@
-        {{p x, p}, {1 - (1 - p) x, 1 - p}}]] /@ list]], {record}, Range[Length[record["Variables"]]]]];
+        {{p x, p}, {1 - (1 - p) x, 1 - p}}]] /@ list]], {record},
+    Select[Range[Length[record["Variables"]]], !FreeQ[record["Contour"]["F"], record["Variables"][[#]]] &]]];
 
 (* A sample point inside the domain: simplices at normalized positive
    weights, other variables at positive values. *)
@@ -613,24 +734,25 @@ psdLoopParts[body_, kin_Association] := Catch[Module[{props, pv, groups, loop = 
         "Linear" -> feynman["Linear"], "Simplex" -> {Complement[feynman["Variables"], feynman["Linear"]]}|>]]], groups], None]
 ], psdTag];
 
-(* The cube integrals of a stage-02 integral at a point, or None. The region
-   of a cube is its parametrization and the path of its sectors. *)
-psdIntegrals[integral_Association, point_List] := Catch[Module[{frame = psdFrame[integral],
-    groups, scalar = Select[point, Head[First[#]] === Symbol &], out = {}},
+(* The records of a stage-02 integral with its scale integrated, or None. The
+   point decides signs; only the rules scalar act on the integrand. The region
+   of a record is its parametrization. *)
+psdRecords[integral_Association, point_List, scalar_List] := Catch[Module[{frame = psdFrame[integral], groups, out = {}},
   If[frame === None, Throw[None, psdTag]];
   groups = psdTermGroups[integral["Expression"]];
   If[groups === None, Throw[None, psdTag]];
   Do[Module[{kin = psdKinematics[group[[1]], frame, integral, point], rest, parts},
       If[kin === None, Throw[None, psdTag]];
-      rest = psdRest[group[[2]], kin, frame["Metric"]];
+      rest = psdRest[group[[2]] /. Select[point, Head[First[#]] === Dot &], kin, frame["Metric"]];
       If[rest === None, Throw[None, psdTag]];
       parts = psdParts[rest /. scalar, kin];
       If[parts === None, Throw[None, psdTag]];
-      Do[Module[{expr = (kin["Measure"] part["Expression"]) /. scalar, simplices, sample, product, record, scaled, cubes},
+      Do[Module[{expr = (kin["Measure"] part["Expression"]) /. scalar, simplices, sample, product, record, scaled},
           simplices = Join[kin["Simplices"], part["Simplex"]];
           sample = psdSample[{expr, part["Contour"]}, simplices];
           product = psdProduct[expr, sample];
           If[product === None, Throw[None, psdTag]];
+          If[product["Prefactor"] === 0, Continue[]];
           record = <|"Prefactor" -> part["Prefactor"] product["Prefactor"], "Factors" -> product["Factors"],
             "Numerator" -> product["Numerator"], "Contour" -> (part["Contour"] /. scalar), "Linear" -> part["Linear"],
             "Simplices" -> simplices, "HalfLines" -> kin["HalfLines"], "Sample" -> sample,
@@ -638,12 +760,21 @@ psdIntegrals[integral_Association, point_List] := Catch[Module[{frame = psdFrame
           scaled = psdScale[record, Join[kin, <|"Kernel" -> (kin["Kernel"] /. scalar)|>]];
           If[scaled === None, Throw[None, psdTag]];
           If[scaled === 0, Continue[]];
-          cubes = psdCubes[scaled];
-          If[cubes === None, Throw[None, psdTag]];
-          out = Join[out, cubes]], {part, parts}]],
+          out = Join[out, Flatten[{scaled}]]], {part, parts}]],
     {group, groups}];
   out
 ], psdTag];
+
+(* The cube integrals of a stage-02 integral at a point, or None. *)
+psdIntegrals[integral_Association, point_List] := With[{records = psdRecords[integral, point, Select[point, Head[First[#]] === Symbol &]]},
+  If[records === None, None, Catch[Join @@ Map[Function[record, With[{cubes = psdCubes[record]},
+    If[cubes === None, Throw[None, psdTag], cubes]]], records], psdTag]]];
+
+(* The records of an integral with a kernel minus its local limits, in its
+   parameters, for its analytic integration. Positive parameters of the
+   assumptions decide the signs; the zero of the integrand has no record. *)
+psdRemainderRecords[integral_Association] := Block[{$psdRemainderRecords = True},
+  psdRecords[integral, Cases[integral["Assumptions"], Greater[s_Symbol, 0] :> (s -> 1), {0, Infinity}], {}]];
 
 (* The declared ordered limits as pySecDec regulators in their order:
    Laurent steps p -> point (or p -> relation(point + r) of a coordinate),
@@ -682,7 +813,59 @@ psdSympy[e_, names_List] := Module[{symbols = Table[Symbol["psdOut`" <> n[[2]]],
   StringReplace[text, {"Gamma[" -> "gamma(", "Log[" -> "log(", "Sqrt[" -> "sqrt(", "^" -> "**",
     "[" -> "(", "]" -> ")", "Pi" -> "pi"}]];
 
+(* generate_fan builds a cone for every product of the terms of all polynomials.
+   Only a vertex of their Minkowski sum gives a cone of full dimension, the others
+   give no sector, and it has one decomposition whose partial sums are vertices.
+   The sum is built one polynomial at a time and kept to its vertices. *)
+psdFanScript[] := {
+  "import itertools, os",
+  "import numpy as np",
+  "import pySecDec.decomposition.geometric as geometric",
+  "from pySecDec.algebra import Polynomial",
+  "from pySecDec.polytope import Polytope",
+  "hulls = itertools.count()",
+  "def extreme(points):",
+  "    if len(points) <= 2:",
+  "        return np.arange(len(points))",
+  "    polytope = Polytope(vertices=points)",
+  "    polytope.complete_representation(workdir='hull_%d_%d' % (os.getpid(), next(hulls)))",
+  "    index = {tuple(row): k for k, row in enumerate(points.tolist())}",
+  "    return np.array(sorted(index[tuple(row)] for row in polytope.vertices.tolist()))",
+  "def vertex_factors(expolists):",
+  "    totals, chosen = np.zeros((1, expolists[0].shape[1]), dtype=np.int64), [()]",
+  "    for exponents in expolists:",
+  "        exponents = np.unique(exponents, axis=0)",
+  "        exponents = exponents[extreme(exponents)]",
+  "        sums = (totals[:, None, :] + exponents[None, :, :]).reshape(-1, totals.shape[1])",
+  "        unique, inverse, counts = np.unique(sums, axis=0, return_inverse=True, return_counts=True)",
+  "        last = np.zeros(len(unique), dtype=np.int64)",
+  "        last[inverse.ravel()] = np.arange(len(sums))",
+  "        kept = last[np.flatnonzero(counts == 1)]",
+  "        kept = kept[extreme(sums[kept])]",
+  "        totals = sums[kept]",
+  "        chosen = [chosen[k // len(exponents)] + (exponents[k % len(exponents)],) for k in kept]",
+  "    return chosen",
+  "def generate_fan(*polynomials):",
+  "    expolists = [poly.expolist for poly in polynomials]",
+  "    n = polynomials[0].number_of_variables",
+  "    identity = Polynomial(np.identity(n, dtype=int), np.ones(n, dtype=int), copy=False)",
+  "    fan = []",
+  "    for factor in vertex_factors(expolists):",
+  "        cone = np.vstack(tuple(e - f.reshape(1, n) for e, f in zip(expolists, factor)))",
+  "        cone_poly = Polynomial(cone, np.ones(len(cone), dtype=int), copy=False)",
+  "        cone_poly += identity",
+  "        for i, hyperplane in enumerate(cone_poly.expolist):",
+  "            if (len(hyperplane) > 1 and (hyperplane > 0).all()) or (hyperplane == 0).all():",
+  "                cone_poly.coeffs[i] = 0",
+  "        cone = cone_poly.simplify().expolist",
+  "        if (len(cone) >= n and not (cone < 0).all(axis=1).any() and",
+  "                not any((hyperplane == cone).all(axis=-1).any() for hyperplane in -cone)):",
+  "            fan.append(cone)",
+  "    return fan",
+  "geometric.generate_fan = generate_fan"};
+
 psdAnalyzeScript[] := StringRiffle[{
+  Sequence @@ psdFanScript[],
   "import json",
   "from multiprocessing import Pool",
   "import sympy as sp",
@@ -718,7 +901,7 @@ psdAnalyzeScript[] := StringRiffle[{
 (* The runs of one job, each a sum of cube integrals with its orders, are
    generated and built side by side and integrated one after another. *)
 psdRunScript[] := StringRiffle[{
-  "import asyncio, json, subprocess, sys, time",
+  "import asyncio, json, os, subprocess, sys, time",
   "from concurrent.futures import ProcessPoolExecutor",
   "from contextlib import ExitStack",
   "from pathlib import Path",
@@ -734,7 +917,81 @@ psdRunScript[] := StringRiffle[{
   "            lines[row - 1] = lines[row - 1][:column] + '.0' + lines[row - 1][column:]",
   "    return ''.join(lines)",
   "'''",
-  "exporter.write_text(\"import io, tokenize\\n\" + export_source.replace(\"    return code\\n\", numeric_return, 1))",
+  "# The transform rounds to 1 where its weight is 0: a factor 1 - x gives 0 log(0).",
+  "exporter.write_text(\"import io, tokenize\\n\" + export_source.replace(\"    return code\\n\", numeric_return, 1).replace(",
+  "    '= ${i.qmcTransform}_f(${v});', '= vec_min(${i.qmcTransform}_f(${v}), 0x1.fffffffffffffp-1);', 3))",
+  "import hashlib, importlib, pickle",
+  "import sympy as sp",
+  "from pySecDec.misc import sympify_expression",
+  "maker = importlib.import_module('pySecDec.code_writer.make_package')",
+  "# A series of the expanded prefactor costs sympy hours; its order is in its structure.",
+  "series_order = maker.lowest_order",
+  "def laurent_order(e, x):",
+  "    if not e.has(x):",
+  "        return 0",
+  "    if e == x:",
+  "        return 1",
+  "    if e.is_Add:",
+  "        return min(laurent_order(t, x) for t in e.args)",
+  "    if e.is_Mul:",
+  "        return sum(laurent_order(t, x) for t in e.args)",
+  "    if e.is_Pow and e.exp.is_Integer:",
+  "        return laurent_order(e.base, x) * int(e.exp)",
+  "    raise ValueError",
+  "def lowest_order(expression, variable):",
+  "    try:",
+  "        return laurent_order(sympify_expression(expression), sp.Symbol(str(variable)))",
+  "    except ValueError:",
+  "        return series_order(expression, variable)",
+  "maker.lowest_order = lowest_order",
+  "# Cubes share few prefactors; packages run in separate processes, so the expansions go to files.",
+  "expand_prefactor = maker.expand_ginac",
+  "def expand_ginac(prefactor, regulators, orders):",
+  "    key = hashlib.sha1(repr((str(prefactor), [str(r) for r in regulators], [int(o) for o in orders])).encode()).hexdigest()",
+  "    path = Path('prefactor-' + key)",
+  "    if path.exists():",
+  "        return pickle.loads(path.read_bytes())",
+  "    value = expand_prefactor(prefactor, regulators, orders)",
+  "    temporary = Path('%s.%d' % (path, os.getpid()))",
+  "    temporary.write_bytes(pickle.dumps(value))",
+  "    temporary.replace(path)",
+  "    return value",
+  "maker.expand_ginac = expand_ginac",
+  "# Numerators hold no polynomial names; substituting each name into each coefficient costs most of a sector.",
+  "sector_source = Path(maker.__file__).read_text()",
+  "sector_source = sector_source[sector_source.index('def _process_secondary_sector'):sector_source.index('def _reduce_sectors_by_symmetries')]",
+  "sector_source = sector_source.replace('''        for poly in sector.other:",
+  "            poly.coeffs = np.array([Expression(coeff, symbols_polynomials_to_decompose) for coeff in poly.coeffs])",
+  "''', '').replace('''    for replacement in replacements:",
+  "        for i, poly in enumerate(sector.other):",
+  "            poly = poly.replace(-1, replacement, remove=True)",
+  "            for j, coeff in enumerate(poly.coeffs):",
+  "                poly.coeffs[j] = coeff.simplify()",
+  "            sector.other[i] = poly",
+  "''', '''    for i, poly in enumerate(sector.other):",
+  "        parsed = {}",
+  "        coeffs = np.empty(len(poly.coeffs), dtype=object)",
+  "        for j, coeff in enumerate(poly.coeffs):",
+  "            if coeff not in parsed:",
+  "                parsed[coeff] = Expression(coeff, symbols_other_polynomials).simplify()",
+  "            coeffs[j] = parsed[coeff].copy()",
+  "        sector.other[i] = ExponentiatedPolynomial(poly.expolist[:, :-len(polynomial_names)], coeffs, poly.exponent,",
+  "            list(poly.polysymbols)[:-len(polynomial_names)], copy=False)",
+  "''')",
+  "exec(compile(sector_source, maker.__file__, 'exec'), maker.__dict__)",
+  "# A derivative is tested for zero only to drop its term, and a full sympy simplify costs most of a contour-free 7-dimensional sector.",
+  "import textwrap",
+  "import pySecDec.algebra as algebra",
+  "derive_source = Path(algebra.__file__).read_text()",
+  "derive_source = derive_source[derive_source.index('class ProductRule'):]",
+  "derive_source = derive_source[derive_source.index('    def derive(self, index):'):]",
+  "derive_source = textwrap.dedent(derive_source[:derive_source.index('\\n    def ', 10)]).replace(",
+  "    'sympify_expression(expression[derivative_multiindex]).simplify() == 0',",
+  "    'sympify_expression(expression[derivative_multiindex]).expand() == 0')",
+  "derive_namespace = {}",
+  "exec(compile(derive_source, algebra.__file__, 'exec'), algebra.__dict__, derive_namespace)",
+  "algebra.ProductRule.derive = derive_namespace['derive']",
+  Sequence @@ psdFanScript[],
   "data = json.load(open('run.json'))",
   "regulators, workers = data['regulators'], data['workers']",
   "def generate(r):",
@@ -764,7 +1021,8 @@ psdRunScript[] := StringRiffle[{
   "with ExitStack() as stack:",
   "    logs = [Path('build-%d.log' % r) for r in runs]",
   "    streams = [stack.enter_context(path.open('wb')) for path in logs]",
-  "    builds = [subprocess.Popen(['make', '-C', 'psd%d' % r, '-j%d' % workers, '-l%d' % workers, 'disteval'],",
+  "    # -O1 costs 40% of the -O3 compile and integrates as fast; -O0 is 20 times slower.",
+  "    builds = [subprocess.Popen(['make', '-C', 'psd%d' % r, '-j%d' % workers, 'CXXFLAGS=-O1', 'disteval'],",
   "        stdout=stream, stderr=subprocess.STDOUT) for r, stream in zip(runs, streams)]",
   "    codes = [process.wait() for process in builds]",
   "build = time.time() - start",
@@ -793,7 +1051,7 @@ psdRunScript[] := StringRiffle[{
   "    library = DistevalLibrary('psd%d/disteval/psd%d.json' % (r, r),",
   "        workers=default_worker_commands('psd%d/disteval' % r)[:workers])",
   "    try:",
-  "        values = library(parameters={}, epsrel=data['epsrel'], epsabs=data['epsabs'], timeout=data['seconds'], format='json')",
+  "        values = library(parameters={}, epsrel=data['epsrel'], epsabs=data['epsabs'], format='json')",
   "    finally:",
   "        asyncio.run(stop_workers(library))",
   "    out.append({'values': [[list(k), [complex(v).real, complex(v).imag], [complex(e).real, complex(e).imag]]",
@@ -815,6 +1073,22 @@ psdExecute[script_String, input_Association, inputName_String, outputName_String
         Return[Failure["PySecDecProcessFailed", <|"ProcessResult" -> process|>], Module]];
       result = Quiet@Check[Import[FileNameJoin[{directory, outputName}], "RawJSON"], $Failed];
       If[result === $Failed, Failure["PySecDecOutputReadFailed", <|"ProcessResult" -> process|>], result]]]];
+
+(* Numerical values of G(a_1..a_n; 1) with rational letters, by the ginsh of
+   GiNaC installed with pySecDec. Sign -1 is the letter at a - I 0 of mplG. *)
+psdGScript[] := StringRiffle[{
+  "import json, os, subprocess, pySecDecContrib",
+  "words = json.load(open('input.json'))['words']",
+  "text = 'Digits=50:\\n' + ''.join('evalf(G({' + ','.join(w) + '},{' + ','.join(['-1'] * len(w)) + '},1));\\n' for w in words)",
+  "ginsh = os.path.join(pySecDecContrib.dirname, 'bin', 'ginsh')",
+  "out = subprocess.run([ginsh], input=text, capture_output=True, text=True, check=True).stdout",
+  "json.dump(out.split(), open('result.json', 'w'))"
+}, "\n"];
+
+psdGValues[words_List, backend_Association] := With[{
+    result = psdExecute[psdGScript[], <|"words" -> Map[ToString[#, InputForm] &, words, {2}]|>,
+      "input.json", "result.json", backend]},
+  If[FailureQ[result], result, ToExpression[StringReplace[#, "E" -> "*^"]] & /@ result]];
 
 (* Pole locations of the principal-parts parameter p. A decomposed sector
    variable of exponent c0 + c.r + c_p p + c'.r' (r expanded before, r'
@@ -895,15 +1169,25 @@ psdTree[results_Association, steps_Association] := Module[{coordinates = steps["
    point. With a principal-parts step the decomposed sectors are first
    analyzed for the pole locations of its parameter; each location is one
    pySecDec sum of all cube integrals expanded about it. *)
+psdTaskRecords[tasks_List, steps_Association, point_List] :=
+  Block[{$psdLimitPoint = With[{zero = Thread[steps["Regulators"] -> 0]}, Join[steps["Rules"] /. zero,
+      If[steps["Principal"] === None, {}, {steps["Principal"]["Parameter"] -> (steps["Principal"]["Point"] /. zero)}]]]},
+    psdIntegrals[#["Integral"], point] & /@ tasks];
+
+(* Numerical groups of integrals, from their parametrization alone: integrals
+   on the same regions merge there, keeping exact cancellation in one cube. *)
+psdIntegralGroups[tasks_List, limits_List, point_List] := With[{records = psdTaskRecords[tasks, psdSteps[limits], point]},
+  GatherBy[Range[Length[tasks]], If[records[[#]] === None, None, Union[#["Region"] & /@ Flatten[records[[#]]]]] &]];
+
 EvaluatePySecDecIntegral[tasks : {__?(RecordQ["MathematicalIntegral"])}, limits_List, point_List, settings_Association] :=
   Catch[Module[{ids = #["IntegralID"] & /@ tasks, steps, records, integrals, backend, names, regulatorNames,
       p = psdP["Principal"], input, analysis, locations, results = <||>, timings = <||>, rules, run},
   If[!psdPoint[point], Throw[Failure["InvalidPySecDecPoint", <|"Point" -> point|>], psdTag]];
   steps = psdSteps[limits];
   If[steps === None, Throw[Failure["UnsupportedOrderedLimits", <|"OrderedLimits" -> limits|>], psdTag]];
-  records = psdIntegrals[#["Integral"], point] & /@ tasks;
+  records = psdTaskRecords[tasks, steps, point];
   If[MemberQ[records, None], Throw[None, psdTag]];
-  integrals = Flatten[psdSplit /@ Flatten[psdMerge /@ GatherBy[Flatten[records], #["Region"] &]]];
+  integrals = Flatten[psdSplit /@ Flatten[psdMerge /@ GatherBy[psdPrimitive /@ Flatten[records], psdMeasure]]];
   If[integrals === {}, Throw[<|"Integrals" -> ids, "Point" -> point, "Cubes" -> 0,
     "OrderedExpansion" -> 0|>, psdTag]];
   backend = psdBackend[settings];
@@ -945,7 +1229,6 @@ EvaluatePySecDecIntegral[tasks : {__?(RecordQ["MathematicalIntegral"])}, limits_
   run[specs_] := Module[{result},
     result = psdExecute[psdRunScript[], <|"regulators" -> Values[regulatorNames], "workers" -> backend["Workers"],
         "epsrel" -> N[backend["RelativeError"]], "epsabs" -> N[backend["AbsoluteError"]],
-        "seconds" -> N[backend["IntegrationTime"]],
         "runs" -> Function[spec, With[{substitution = If[spec[[1]] === None, rules,
             Append[rules, steps["Principal"]["Parameter"] -> spec[[1]] + psdU]]},
           <|"orders" -> spec[[2]], "integrals" -> (input[#, substitution, True] & /@ integrals[[spec[[3]]]])|>]] /@ specs|>,

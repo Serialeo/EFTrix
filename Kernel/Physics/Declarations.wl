@@ -71,7 +71,8 @@ ColorFundamentalSpace = DeclareAlgebraSpace[
     "Dimension" -> ColorCount,
     "QuadraticCasimir" -> FundamentalCasimir,
     "GeneratorCommutatorCoefficient" -> I,
-    "GeneratorTraceNormalization" -> 1/2
+    "GeneratorTraceNormalization" -> 1/2,
+    "GeneratorsComplete" -> True
   |>
 ];
 
@@ -86,7 +87,8 @@ ColorAdjointSpace = DeclareAlgebraSpace[
     "Dimension" -> ColorCount^2 - 1,
     "QuadraticCasimir" -> ColorCount,
     "GeneratorCommutatorCoefficient" -> I,
-    "GeneratorTraceNormalization" -> ColorCount
+    "GeneratorTraceNormalization" -> ColorCount,
+    "TraceRepresentation" -> ColorFundamentalSpace
   |>
 ];
 
@@ -242,124 +244,49 @@ $ghostIndexSignature = {
 $antiGhostIndexSignature = {
   <|"Name" -> "AdjointColor", "Space" -> ColorAdjointSpace, "Variance" -> "Down"|>
 };
-ClearAll[ghostFields];
-ghostFields[mode_String] := Module[{suffix, modeName},
-  Switch[mode,
-    "Soft", suffix = "s"; modeName = "Soft",
-    "NCollinear", suffix = "n"; modeName = "n-collinear",
-    "NBarCollinear", suffix = "\\bar n"; modeName = "n-bar-collinear"
-  ];
+(* Each mode supplies its identity and notation once. Field species, their
+   conjugates and quantum numbers are shared by both SCET models. *)
+ClearAll[gaugeModeFields];
+gaugeModeFields[mode_Association] := With[
+  {id = mode["Mode"], suffix = mode["TeXSuffix"], name = mode["Name"]},
   {
-  <|"FieldID" -> mode <> "Ghost", "Definition" -> <|
-    "Sector" -> mode, "ConjugateField" -> mode <> "AntiGhost",
-    "Presentation" -> <|"TeX" -> "c_" <> suffix, "Name" -> modeName <> " ghost"|>,
-    "Statistics" -> $ghostStatistics, "Spin" -> 0,
-    "SpinRepresentation" -> <|"LorentzRepresentation" -> "GrassmannScalar"|>,
-    "IndexSignature" -> $ghostIndexSignature,
-    "QuantumNumbers" -> Join[$gluonQuantumNumbers, <|"GhostNumber" -> 1|>]|>|>,
-  <|"FieldID" -> mode <> "AntiGhost", "Definition" -> <|
-    "Sector" -> mode, "ConjugateField" -> mode <> "Ghost",
-    "Presentation" -> <|"TeX" -> "\\bar c_" <> suffix, "Name" -> modeName <> " antighost"|>,
-    "Statistics" -> $ghostStatistics, "Spin" -> 0,
-    "SpinRepresentation" -> <|"LorentzRepresentation" -> "ConjugateGrassmannScalar"|>,
-    "IndexSignature" -> $antiGhostIndexSignature,
-    "QuantumNumbers" -> Join[$gluonQuantumNumbers, <|"GhostNumber" -> -1|>]|>|>
+    <|"FieldID" -> id <> "Quark", "Definition" -> <|
+      "Sector" -> id, "ConjugateField" -> id <> "AntiQuark",
+      "Presentation" -> <|"TeX" -> "q_" <> suffix, "Name" -> name <> " quark"|>,
+      "Statistics" -> $fermionStatistics, "Spin" -> 1/2,
+      "SpinRepresentation" -> $quarkSpinRepresentation,
+      "IndexSignature" -> $quarkIndexSignature,
+      "QuantumNumbers" -> $quarkQuantumNumbers|>|>,
+    <|"FieldID" -> id <> "AntiQuark", "Definition" -> <|
+      "Sector" -> id, "ConjugateField" -> id <> "Quark",
+      "Presentation" -> <|"TeX" -> "\\bar q_" <> suffix, "Name" -> name <> " antiquark"|>,
+      "Statistics" -> $fermionStatistics, "Spin" -> 1/2,
+      "SpinRepresentation" -> $antiQuarkSpinRepresentation,
+      "IndexSignature" -> $antiQuarkIndexSignature,
+      "QuantumNumbers" -> $antiQuarkQuantumNumbers|>|>,
+    <|"FieldID" -> id <> "Gluon", "Definition" -> <|
+      "Sector" -> id, "ConjugateField" -> id <> "Gluon",
+      "Presentation" -> <|"TeX" -> "A_" <> suffix, "Name" -> name <> " gluon"|>,
+      "Statistics" -> $bosonStatistics, "Spin" -> 1,
+      "SpinRepresentation" -> $gluonSpinRepresentation,
+      "IndexSignature" -> $gluonIndexSignature,
+      "QuantumNumbers" -> $gluonQuantumNumbers|>|>,
+    <|"FieldID" -> id <> "Ghost", "Definition" -> <|
+      "Sector" -> id, "ConjugateField" -> id <> "AntiGhost",
+      "Presentation" -> <|"TeX" -> "c_" <> suffix, "Name" -> name <> " ghost"|>,
+      "Statistics" -> $ghostStatistics, "Spin" -> 0,
+      "SpinRepresentation" -> <|"LorentzRepresentation" -> "GrassmannScalar"|>,
+      "IndexSignature" -> $ghostIndexSignature,
+      "QuantumNumbers" -> Join[$gluonQuantumNumbers, <|"GhostNumber" -> 1|>]|>|>,
+    <|"FieldID" -> id <> "AntiGhost", "Definition" -> <|
+      "Sector" -> id, "ConjugateField" -> id <> "Ghost",
+      "Presentation" -> <|"TeX" -> "\\bar c_" <> suffix, "Name" -> name <> " antighost"|>,
+      "Statistics" -> $ghostStatistics, "Spin" -> 0,
+      "SpinRepresentation" -> <|"LorentzRepresentation" -> "ConjugateGrassmannScalar"|>,
+      "IndexSignature" -> $antiGhostIndexSignature,
+      "QuantumNumbers" -> Join[$gluonQuantumNumbers, <|"GhostNumber" -> -1|>]|>|>
   }
 ];
-
-$fields = Join[{
-
-  <|"FieldID" -> "SoftQuark", "Definition" -> <|
-      "Sector" -> "Soft",
-      "ConjugateField" -> "SoftAntiQuark",
-      "Presentation" -> <|"TeX" -> "q_s", "Name" -> "Soft quark"|>,
-      "Statistics" -> $fermionStatistics,
-      "Spin" -> 1/2,
-      "SpinRepresentation" -> $quarkSpinRepresentation,
-      "IndexSignature" -> $quarkIndexSignature,
-      "QuantumNumbers" -> $quarkQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "SoftAntiQuark", "Definition" -> <|
-      "Sector" -> "Soft",
-      "ConjugateField" -> "SoftQuark",
-      "Presentation" -> <|"TeX" -> "\\bar q_s", "Name" -> "Soft antiquark"|>,
-      "Statistics" -> $fermionStatistics,
-      "Spin" -> 1/2,
-      "SpinRepresentation" -> $antiQuarkSpinRepresentation,
-      "IndexSignature" -> $antiQuarkIndexSignature,
-      "QuantumNumbers" -> $antiQuarkQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "NCollinearQuark", "Definition" -> <|
-      "Sector" -> "NCollinear",
-      "ConjugateField" -> "NCollinearAntiQuark",
-      "Presentation" -> <|"TeX" -> "q_n", "Name" -> "n-collinear quark"|>,
-      "Statistics" -> $fermionStatistics,
-      "Spin" -> 1/2,
-      "SpinRepresentation" -> $quarkSpinRepresentation,
-      "IndexSignature" -> $quarkIndexSignature,
-      "QuantumNumbers" -> $quarkQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "NCollinearAntiQuark", "Definition" -> <|
-      "Sector" -> "NCollinear",
-      "ConjugateField" -> "NCollinearQuark",
-      "Presentation" -> <|"TeX" -> "\\bar q_n", "Name" -> "n-collinear antiquark"|>,
-      "Statistics" -> $fermionStatistics,
-      "Spin" -> 1/2,
-      "SpinRepresentation" -> $antiQuarkSpinRepresentation,
-      "IndexSignature" -> $antiQuarkIndexSignature,
-      "QuantumNumbers" -> $antiQuarkQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "NBarCollinearQuark", "Definition" -> <|
-      "Sector" -> "NBarCollinear",
-      "ConjugateField" -> "NBarCollinearAntiQuark",
-      "Presentation" -> <|"TeX" -> "q_{\\bar n}", "Name" -> "n-bar-collinear quark"|>,
-      "Statistics" -> $fermionStatistics,
-      "Spin" -> 1/2,
-      "SpinRepresentation" -> $quarkSpinRepresentation,
-      "IndexSignature" -> $quarkIndexSignature,
-      "QuantumNumbers" -> $quarkQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "NBarCollinearAntiQuark", "Definition" -> <|
-      "Sector" -> "NBarCollinear",
-      "ConjugateField" -> "NBarCollinearQuark",
-      "Presentation" -> <|"TeX" -> "\\bar q_{\\bar n}", "Name" -> "n-bar-collinear antiquark"|>,
-      "Statistics" -> $fermionStatistics,
-      "Spin" -> 1/2,
-      "SpinRepresentation" -> $antiQuarkSpinRepresentation,
-      "IndexSignature" -> $antiQuarkIndexSignature,
-      "QuantumNumbers" -> $antiQuarkQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "SoftGluon", "Definition" -> <|
-      "Sector" -> "Soft",
-      "ConjugateField" -> "SoftGluon",
-      "Presentation" -> <|"TeX" -> "A_s", "Name" -> "Soft gluon"|>,
-      "Statistics" -> $bosonStatistics,
-      "Spin" -> 1,
-      "SpinRepresentation" -> $gluonSpinRepresentation,
-      "IndexSignature" -> $gluonIndexSignature,
-      "QuantumNumbers" -> $gluonQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "NCollinearGluon", "Definition" -> <|
-      "Sector" -> "NCollinear",
-      "ConjugateField" -> "NCollinearGluon",
-      "Presentation" -> <|"TeX" -> "A_n", "Name" -> "n-collinear gluon"|>,
-      "Statistics" -> $bosonStatistics,
-      "Spin" -> 1,
-      "SpinRepresentation" -> $gluonSpinRepresentation,
-      "IndexSignature" -> $gluonIndexSignature,
-      "QuantumNumbers" -> $gluonQuantumNumbers
-    |>|>,
-  <|"FieldID" -> "NBarCollinearGluon", "Definition" -> <|
-      "Sector" -> "NBarCollinear",
-      "ConjugateField" -> "NBarCollinearGluon",
-      "Presentation" -> <|"TeX" -> "A_{\\bar n}", "Name" -> "n-bar-collinear gluon"|>,
-      "Statistics" -> $bosonStatistics,
-      "Spin" -> 1,
-      "SpinRepresentation" -> $gluonSpinRepresentation,
-      "IndexSignature" -> $gluonIndexSignature,
-      "QuantumNumbers" -> $gluonQuantumNumbers
-    |>|>
-}, Flatten[ghostFields /@ {"Soft", "NCollinear", "NBarCollinear"}, 1]];
 
 (* Light-cone geometry *)
 (* Model geometry is independent of the EFT scaling declarations. *)
@@ -377,19 +304,39 @@ LightConeBasis = <|
   }
 |>;
 
-(* EFT scaling and overlap declarations *)
-(* Momentum-component scaling, field modes and overlap subtractions.
-   These exponents define the EFT expansion independently of loop order. *)
-ModePowerCounting = <|
+(* Momentum exponents and quark projections are independent declarations.
+   None denotes an unprojected massless spinor; {v,w} denotes the leading
+   collinear numerator (w.p) slash[v]/(v.w). *)
+$scetCollinearModes = {
+  <|"Mode" -> "NCollinear", "Name" -> "n-collinear", "TeXSuffix" -> "n",
+    "Momentum" -> <|"NDot" -> 2, "NBarDot" -> 0, "Transverse" -> 1|>,
+    "QuarkProjection" -> {NVector, NBarVector}|>,
+  <|"Mode" -> "NBarCollinear", "Name" -> "n-bar-collinear", "TeXSuffix" -> "{\\bar n}",
+    "Momentum" -> <|"NDot" -> 0, "NBarDot" -> 2, "Transverse" -> 1|>,
+    "QuarkProjection" -> {NBarVector, NVector}|>
+};
+
+$scet1Modes = Prepend[$scetCollinearModes,
+  <|"Mode" -> "Ultrasoft", "Name" -> "Ultrasoft", "TeXSuffix" -> "{us}",
+    "Momentum" -> <|"NDot" -> 2, "NBarDot" -> 2, "Transverse" -> 2|>,
+    "QuarkProjection" -> None|>];
+
+$scet2Modes = Prepend[$scetCollinearModes,
+  <|"Mode" -> "Soft", "Name" -> "Soft", "TeXSuffix" -> "s",
+    "Momentum" -> <|"NDot" -> 1, "NBarDot" -> 1, "Transverse" -> 1|>,
+    "QuarkProjection" -> None|>];
+
+(* Power counting is built from the same modes and fields as the rules.
+   Overlap targets are explicit model input, independent of loop order. *)
+ClearAll[scetPowerCounting];
+scetPowerCounting[modes_List, fields_List, zeroBins_Association] := <|
   "LeadingPower" -> 0,
   "MomentumComponentConvention" -> <|
     "NDot" -> NVector,
     "NBarDot" -> NBarVector,
     "Transverse" -> TransverseSpace|>,
-  "ModeScalings" -> <|
-    "Soft" -> <|"Momentum" -> <|"NDot" -> 1, "NBarDot" -> 1, "Transverse" -> 1|>|>,
-    "NCollinear" -> <|"Momentum" -> <|"NDot" -> 2, "NBarDot" -> 0, "Transverse" -> 1|>|>,
-    "NBarCollinear" -> <|"Momentum" -> <|"NDot" -> 0, "NBarDot" -> 2, "Transverse" -> 1|>|>|>,
-  "ZeroBins" -> <|"NCollinear" -> "Soft", "NBarCollinear" -> "Soft"|>,
-  "FieldScalings" -> Association[(ObjectPart[#, 1]-><|"Mode"->ObjectPart[#, 2, "Sector"]|>)&/@$fields]
+  "ModeScalings" -> Association[(#["Mode"] -> <|"Momentum" -> #["Momentum"]|>) & /@ modes],
+  "ZeroBins" -> zeroBins,
+  "FieldScalings" -> Association[
+    (ObjectPart[#, 1] -> <|"Mode" -> ObjectPart[#, 2, "Sector"]|>) & /@ fields]
 |>;

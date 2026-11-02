@@ -6,13 +6,15 @@
 
    Components. For integration momenta k_j the ordinary symbols are
      lcA[j]=n.k_j, lcC[j]=nbar.k_j, lcG[i,j]=k_i.k_j-(lcA[i]lcC[j]+lcC[i]lcA[j])/N,
-     lcE[v,j]=v.k_j for a fixed transverse vector v,
+     lcE[v,j]=v_perp.k_j_perp for a fixed vector v,
    and lcGT, lcET for the same products in the transverse space. Products of
-   fixed vectors are fixed symbols. Each top-level factor of an integrand
-   becomes one record: a rational value, a denominator with its pole
+   fixed transverse projections are fixed symbols. Each top-level factor of
+   an integrand becomes records: a rational value, a denominator with its pole
    prescription, a symbolic power, an exponential, a scalar or transverse
-   delta, a positive-energy theta on its own mass shell (theta(n.K) there),
-   a measure, a constant, or an unknown factor that is kept unchanged.
+   delta, a positive-energy theta on its own mass shell,
+   a measure, a constant, or an unknown factor that is kept unchanged. A full
+   vector delta becomes two light-cone deltas and one transverse delta, with
+   its coordinate Jacobian.
 
    Scaling. A region scaling is k -> M^-1 Lambda M k, with Lambda diagonal
    per component (+, -, transverse) in the basis q = M k. The leading term of
@@ -21,9 +23,9 @@
    exact for the subsequent integral. Measures are replaced by the
    Jacobian of the whole map, sum_l (w+ + w- + d_T wT)_l.
 
-   A leading term whose positive-energy conditions theta(n.K) cannot hold
-   together, or whose delta argument tends to a nonzero constant, has an
-   empty support.
+   A leading term whose positive-energy conditions cannot hold
+   together, or whose scalar delta argument tends to a nonzero number, has
+   empty support. Deltas in external parameters remain distributions.
 
    Homogeneity. Delta constraints linear in one component are first
    integrated out on their support. An integrand whose remaining records are
@@ -34,13 +36,13 @@
    and is zero (scaleless). The test is sufficient, never necessary: a record
    that is not homogeneous only removes candidate weights. *)
 
-ClearAll[lcSystem, lcLinear, lcElementaryDot, lcDot, lcConstantQ, lcConstant, lcValue,
+ClearAll[lcSystem, lcLinear, lcFixedComponent, lcElementaryDot, lcDot, lcConstantQ, lcConstant, lcValue,
   lcRational, lcTermProducts, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
   lcTransverseRules, lcEliminate, lcChangeBasis,
   lcScalingMaps, lcScalingRules, lcLowest, lcLeadingPolynomial, lcLeadingRational,
-  lcLeadingRecord, lcThetaSupportQ, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight,
+  lcCelestialFar, lcLeadingRecord, lcThetaSupportQ, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight, lcShellTheta,
   lcHomogeneousScaling, lcSupportReduction, lcLoopSymbolQ, lcDependsQ, lcQuadraticForm,
-  lcPerpDot, lcBDot, lcBSum, lcBScale, lcLeePomeransky, lcScalelessSubintegral, lcOrdinaryIR, lcRationalIR, lcSymbolIR, lcRecordIR, lcTermIR,
+  lcPerpDot, lcBDot, lcBSum, lcBScale, lcLeePomeransky, lcScalelessSubintegral, lcOrdinaryIR, lcRationalIR, lcSymbolIR, lcVectorIR, lcLinearDeltaIR, lcRecordIR, lcTermIR,
   lcLambda, lcA, lcC, lcG, lcE, lcGT, lcET, lcX, lcXT];
 
 lcSystem[basis_Association, momenta_List, transverseDimension_] := <|
@@ -51,22 +53,25 @@ lcSystem[basis_Association, momenta_List, transverseDimension_] := <|
   "TransverseDimension" -> transverseDimension|>;
 
 (* A momentum-space vector as coefficients of integration momenta j, of n,
-   of nbar and of fixed transverse vectors {"Vector", v}. *)
+   of nbar and of fixed vectors {"Vector", v}. *)
 lcLinear[sys_Association, x_] := Module[{parts, scalar, vectors},
   Which[
     KeyExistsQ[sys["Index"], x], <|sys["Index"][x] -> 1|>,
     x === sys["NVector"], <|"N" -> 1|>,
     x === sys["NBarVector"], <|"NBar" -> 1|>,
-    MatchQ[x, KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> _}]] && ObjectPart[x, 2] === sys["Transverse"], <|{"Vector", x} -> 1|>,
+    MatchQ[x, (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["Momentum"]))] &&
+      MemberQ[{sys["Space"], sys["Transverse"]}, ObjectPart[x, 2]], <|{"Vector", x} -> 1|>,
     x === (0), <||>,
     MatchQ[x, Inactive[Total][_List]],
       parts = lcLinear[sys, #] & /@ ObjectPart[x, 1];
       If[MemberQ[parts, $Failed], $Failed, DeleteCases[Merge[parts, Total], 0]],
     MatchQ[x, Inactive[Apply][Times, _List]],
-      vectors = Select[ObjectPart[x, 1], ! MatchQ[#, (_?ordinaryCoefficientQ)] &];
+      If[MemberQ[ObjectPart[x, 1], 0], Return[<||>, Module]];
+      vectors = Select[ObjectPart[x, 1], lorentzVectorQ];
       If[Length[vectors] =!= 1, Return[$Failed, Module]];
-      scalar = Times @@ Cases[ObjectPart[x, 1], (c_?ordinaryCoefficientQ) :> c];
+      scalar = Times @@ (lcConstant /@ Select[ObjectPart[x, 1], ! lorentzVectorQ[#] &]);
       If[! FreeQ[scalar, Alternatives @@ sys["Momenta"]], Return[$Failed, Module]];
+      If[scalar === 0, Return[<||>, Module]];
       parts = lcLinear[sys, FirstArgument[vectors]];
       If[parts === $Failed, $Failed, DeleteCases[scalar # & /@ parts, 0]],
     MatchQ[x, (KeyValuePattern[{"LeftPosition" -> _, "RightPosition" -> _}]?(RecordQ["PositionDifference"]))],
@@ -76,21 +81,29 @@ lcLinear[sys_Association, x_] := Module[{parts, scalar, vectors},
     True, $Failed]
 ];
 
+lcFixedComponent[sys_, v_, direction_] := If[ObjectPart[v, 2] === sys["Transverse"], 0,
+  lcConstant[<|"Metric" -> sys["Space"], "LeftVector" -> direction, "RightVector" -> v|>]];
+
 lcElementaryDot[sys_, "Lorentz", u_Integer, v_Integer] :=
   (lcA[u] lcC[v] + lcC[u] lcA[v])/sys["N"] + lcG @@ Sort[{u, v}];
 lcElementaryDot[_, "Transverse", u_Integer, v_Integer] := lcGT @@ Sort[{u, v}];
 lcElementaryDot[sys_, kind_, u_, v_Integer] := lcElementaryDot[sys, kind, v, u];
 lcElementaryDot[_, "Lorentz", j_Integer, "N"] := lcA[j];
 lcElementaryDot[_, "Lorentz", j_Integer, "NBar"] := lcC[j];
-lcElementaryDot[_, "Lorentz", j_Integer, {"Vector", v_}] := lcE[v, j];
+lcElementaryDot[sys_, "Lorentz", j_Integer, {"Vector", v_}] := lcE[v, j] +
+  (lcA[j] lcFixedComponent[sys, v, sys["NBarVector"]] + lcC[j] lcFixedComponent[sys, v, sys["NVector"]])/sys["N"];
 lcElementaryDot[_, "Transverse", _Integer, "N" | "NBar"] := 0;
 lcElementaryDot[_, "Transverse", j_Integer, {"Vector", v_}] := lcET[v, j];
 lcElementaryDot[sys_, "Lorentz", "N", "NBar"] := sys["N"];
 lcElementaryDot[sys_, "Lorentz", "NBar", "N"] := sys["N"];
 lcElementaryDot[_, _, "N" | "NBar", "N" | "NBar"] := 0;
-lcElementaryDot[_, _, "N" | "NBar", {"Vector", _}] := 0;
-lcElementaryDot[_, _, {"Vector", _}, "N" | "NBar"] := 0;
-lcElementaryDot[_, "Lorentz", {"Vector", v_}, {"Vector", w_}] := lcX @@ Sort[{v, w}];
+lcElementaryDot[sys_, "Lorentz", "N", {"Vector", v_}] := lcFixedComponent[sys, v, sys["NVector"]];
+lcElementaryDot[sys_, "Lorentz", "NBar", {"Vector", v_}] := lcFixedComponent[sys, v, sys["NBarVector"]];
+lcElementaryDot[sys_, kind_, {"Vector", v_}, direction : ("N" | "NBar")] := lcElementaryDot[sys, kind, direction, {"Vector", v}];
+lcElementaryDot[_, "Transverse", "N" | "NBar", {"Vector", _}] := 0;
+lcElementaryDot[sys_, "Lorentz", {"Vector", v_}, {"Vector", w_}] := lcX @@ Sort[{v, w}] +
+  (lcFixedComponent[sys, v, sys["NVector"]] lcFixedComponent[sys, w, sys["NBarVector"]] +
+    lcFixedComponent[sys, v, sys["NBarVector"]] lcFixedComponent[sys, w, sys["NVector"]])/sys["N"];
 lcElementaryDot[_, "Transverse", {"Vector", v_}, {"Vector", w_}] := lcXT @@ Sort[{v, w}];
 
 lcDot[sys_Association, space_, x_, y_] := Module[{kind, lx, ly},
@@ -104,6 +117,8 @@ lcDot[sys_Association, space_, x_, y_] := Module[{kind, lx, ly},
 lcConstantQ[sys_Association, e_] := FreeQ[e, Alternatives @@ sys["Momenta"]];
 
 lcConstant[(v_?ordinaryCoefficientQ)] := v;
+lcConstant[(KeyValuePattern[{"ParameterID" -> _, "Declaration" -> data_Association}]?(RecordQ["ScalarParameter"]))] :=
+  lcConstant[data["Expression"]];
 lcConstant[Inactive[Total][l_List]] := Total[lcConstant /@ l];
 lcConstant[Inactive[Apply][Times, l_List]] := Times @@ (lcConstant /@ l);
 lcConstant[Inactive[Power][b_, e_]] := lcConstant[b]^lcConstant[e];
@@ -111,8 +126,10 @@ lcConstant[e_] := Inactive[Identity][e];
 
 lcValue[sys_Association, e_] := Module[{parts, base},
   Which[
+    MatchQ[e, (_?(RecordQ["ScalarProduct"]))],
+      base = lcDot[sys, ObjectPart[e, 1], ObjectPart[e, 2], ObjectPart[e, 3]];
+      If[base === $Failed && lcConstantQ[sys, e], lcConstant[e], base],
     lcConstantQ[sys, e], lcConstant[e],
-    MatchQ[e, (KeyValuePattern[{"Metric" -> _, "LeftVector" -> _, "RightVector" -> _}]?(RecordQ["ScalarProduct"]))], lcDot[sys, ObjectPart[e, 1], ObjectPart[e, 2], ObjectPart[e, 3]],
     MatchQ[e, Inactive[Total][_List] | Inactive[Apply][Times, _List]],
       parts = lcValue[sys, #] & /@ ObjectPart[e, 1];
       If[MemberQ[parts, $Failed], $Failed, If[ExpressionForm[e] === "Sum", Total[parts], Times @@ parts]],
@@ -160,6 +177,20 @@ lcMomentaIn[sys_Association, e_] := Sort@DeleteDuplicates@Cases[e,
 lcRecord[sys_Association, f_] := Module[{value, base, exponent, combination},
   Which[
     lcConstantQ[sys, f], <|"Kind" -> "Constant", "Source" -> f|>,
+    (* A celestial kernel keeps its momenta until a region takes the
+       direction of one of its points beyond the measured directions. *)
+    RecordQ["CelestialKernel"][f],
+      <|"Kind" -> "Unknown", "Momenta" -> lcMomentaIn[sys, f], "Source" -> f,
+        "Directions" -> Map[# -> lcRational[lcValue[sys, measurementCelestialSquare[#, f["CelestialDirections"]]]] &,
+          Complement[DeleteDuplicates[Flatten[Lookup[f["CelestialEdges"], "EdgePoints"], 1]], f["CelestialPoints"]]],
+        "Reduce" -> Function[far, lcCelestialFar[sys, f, far]]|>,
+    (* a kernel minus its local limits vanishes with a point far removed *)
+    RecordQ["CelestialRemainder"][f],
+      With[{kernel = f["CelestialRemainderOf"]},
+        <|"Kind" -> "Unknown", "Momenta" -> lcMomentaIn[sys, f], "Source" -> f,
+          "Directions" -> Map[# -> lcRational[lcValue[sys, measurementCelestialSquare[#, kernel["CelestialDirections"]]]] &,
+            Complement[DeleteDuplicates[Flatten[Lookup[kernel["CelestialEdges"], "EdgePoints"], 1]], kernel["CelestialPoints"]]],
+          "Reduce" -> Function[far, "Vanishing"]|>],
     MatchQ[f, (KeyValuePattern[{"Tensor" -> "DifferentialMomentumMeasure", "Indices" -> _, "Arguments" -> {_}, "Properties" -> _}]?(RecordQ["Tensor"]))], <|"Kind" -> "Measure", "Source" -> f|>,
     MatchQ[f, (KeyValuePattern[{"Momentum" -> _, "Mass" -> _, "Multiplicity" -> _Integer, "Prescription" -> _?(RecordQ["PolePrescription"])}]?(RecordQ["PropagatorDenominator"]))],
       value = lcValue[sys, Inactive[Total][{<|"Metric" -> sys["Space"], "LeftVector" -> ObjectPart[f, 1], "RightVector" -> ObjectPart[f, 1]|>,
@@ -197,12 +228,23 @@ lcRecord[sys_Association, f_] := Module[{value, base, exponent, combination},
         Inactive[Apply][Times, {(-1), <|"Metric" -> sys["Space"], "LeftVector" -> ObjectPart[f, 2, 1], "RightVector" -> #|>}] & /@ ObjectPart[f, 4], ObjectPart[f, 3]]]];
       If[value === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "Delta", "Rational" -> lcRational[value], "Source" -> f|>],
-    MatchQ[f, (KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"TransverseSpace" -> _}]?(RecordQ["CutStateTransverseProjection"])), "Target" -> 0, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
-      combination = lcLinear[sys, Inactive[Total][ObjectPart[f, 4]]];
-      If[combination === $Failed || ! AllTrue[Keys[combination], IntegerQ], lcRecord[sys, None, f],
+    MatchQ[f, (KeyValuePattern[{"Mode" -> _, "Projection" -> <|"TransverseSpace" -> sys["Transverse"]|>, "Target" -> _, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
+      combination = lcLinear[sys, Inactive[Total][Join[ObjectPart[f, 4],
+        If[ObjectPart[f, 3] === 0, {}, {Inactive[Apply][Times, {-1, ObjectPart[f, 3]}]}]]]];
+      If[combination === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "VectorDelta",
           "Coefficients" -> Table[Lookup[combination, j, 0], {j, Length[sys["Momenta"]]}],
+          "Fixed" -> KeySelect[combination, MatchQ[#, {"Vector", _}] &],
           "Source" -> f|>],
+    MatchQ[f, Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {_},
+        "Properties" -> KeyValuePattern["MomentumSpace" -> sys["Space"]]}]?(RecordQ["Tensor"]))]],
+      (* d^D k = d(n.k) d(nbar.k) d^dT k_perp / |n.nbar|. *)
+      combination = ObjectPart[f, 1, 3, 1];
+      Prepend[lcRecord[sys, <|"Mode" -> None, "Projection" -> #, "Target" -> 0,
+          "Momenta" -> {combination}|>] & /@ {
+          <|"ProjectionDirection" -> sys["NVector"]|>, <|"ProjectionDirection" -> sys["NBarVector"]|>,
+          <|"TransverseSpace" -> sys["Transverse"]|>},
+        <|"Kind" -> "Constant", "Source" -> Inactive[Abs][lcOrdinaryIR[sys, sys["N"]]]|>],
     MatchQ[f, Inactive[DiracDelta][_]],
       value = lcValue[sys, ObjectPart[f, 1]];
       If[value === $Failed, lcRecord[sys, None, f],
@@ -222,16 +264,23 @@ lcRecord[sys_Association, f_] := Module[{value, base, exponent, combination},
 lcRecord[sys_Association, None, f_] :=
   <|"Kind" -> "Unknown", "Momenta" -> lcMomentaIn[sys, f], "Source" -> f|>;
 
-(* The records of one product of factors. A positive-energy theta of a
-   momentum on its own massless shell is theta(n.K): on that shell n.K and
-   nbar.K have one sign. *)
-lcRecords[sys_Association, factors_List] := Module[{records, shells},
-  records = lcRecord[sys, #] & /@ factors;
-  shells = Cases[records, r_ /; KeyExistsQ[r, "Shell"] && MatchQ[r["Source"], (KeyValuePattern[{"OnShellMomentum" -> _, "Mass" -> 0}]?(RecordQ["OnShellDelta"]))] :> r["Shell"]];
+(* The records of one product of factors. Start with the timelike energy
+   direction n+nbar, then take its leading polynomial under the supplied
+   parent scaling. Subsequent region maps are relative to that parent;
+   applying them to a subleading parent energy component would spuriously
+   promote it. On the original massless shell this leading future null
+   projection selects the same energy sheet. OnShell keeps the momentum,
+   n.K, nbar.K and its exact shell for the homogeneity test. *)
+lcRecords[sys_Association, factors_List, parentRules_List] := Module[{records, shells},
+  records = Flatten[lcRecord[sys, #] & /@ factors, 1];
+  shells = Association@Cases[records, r_ /; KeyExistsQ[r, "Shell"] && MatchQ[r["Source"], (KeyValuePattern[{"OnShellMomentum" -> _, "Mass" -> 0}]?(RecordQ["OnShellDelta"]))] :> (r["Shell"] -> r["Rational"])];
   Map[Function[record, If[record["Kind"] =!= "Theta", record,
-    If[MemberQ[shells, record["Momentum"]],
-      <|"Kind" -> "Theta", "Rational" -> lcRational[lcDot[sys, sys["Space"], sys["NVector"], record["Momentum"]]],
-        "Source" -> record["Source"]|>,
+    If[KeyExistsQ[shells, record["Momentum"]],
+      With[{n = lcDot[sys, sys["Space"], sys["NVector"], record["Momentum"]],
+          nb = lcDot[sys, sys["Space"], sys["NBarVector"], record["Momentum"]]},
+        <|"Kind" -> "Theta", "Rational" -> Last[lcLeadingRational[lcRational[n + nb], parentRules]],
+          "OnShell" -> {record["Momentum"], lcRational[n], lcRational[nb], shells[record["Momentum"]]},
+          "Source" -> record["Source"]|>],
       lcRecord[sys, None, record["Source"]]]]], records]
 ];
 
@@ -286,21 +335,46 @@ lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Modu
       lead = lcLeadingRational[record["Rational"], rules];
       Which[
         lead === None, Failure["VanishingRegionDeltaArgument", <|"Factor" -> record["Source"]|>],
-        FreeQ[ObjectPart[lead, 2], _?lcSymbolQ], "Empty",
+        NumberQ[ObjectPart[lead, 2, 1]/ObjectPart[lead, 2, 2]], "Empty",
         True, {-ObjectPart[lead, 1], Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "VectorDelta",
       coefficients = Expand[record["Coefficients"] . ObjectPart[maps, 3]];
-      e = Min[lcLowest /@ DeleteCases[coefficients, 0]];
-      {-transverseDimension e, Append[record, "Coefficients" -> (Coefficient[#, lcLambda, e] & /@ coefficients)]},
+      e = Min[Join[lcLowest /@ DeleteCases[coefficients, 0], If[record["Fixed"] === <||>, {}, {0}]]];
+      If[e === Infinity, Return[Failure["VanishingRegionDeltaArgument", <|"Factor" -> record["Source"]|>]]];
+      coefficients = Coefficient[#, lcLambda, e] & /@ coefficients;
+      {-transverseDimension e, Append[record, {"Coefficients" -> coefficients,
+        "Fixed" -> If[e === 0, record["Fixed"], <||>]}]},
     "Theta",
       lead = lcLeadingRational[record["Rational"], rules];
-      If[lead === None || FreeQ[ObjectPart[lead, 2], _?lcSymbolQ],
+      If[lead === None,
         Failure["UndecidedRegionTheta", <|"Factor" -> record["Source"]|>],
         {0, Append[record, "Rational" -> ObjectPart[lead, 2]]}],
     "Unknown",
       fixed = AllTrue[record["Momenta"], Function[j, AllTrue[maps, ObjectPart[#, j] === UnitVector[Length[#], j] &]]];
-      If[fixed, {0, record}, Failure["UnexpandedRegionFactor", <|"Factor" -> record["Source"]|>]]
+      Which[
+        fixed, {0, record},
+        KeyExistsQ[record, "Directions"],
+          With[{far = Cases[record["Directions"], Verbatim[Rule][point_, rational_] /;
+              ObjectPart[lcLeadingRational[rational, rules], 1] < 0 :> point]},
+            If[far === {}, Failure["UnexpandedRegionFactor", <|"Factor" -> record["Source"]|>],
+              record["Reduce"][far]]],
+        True, Failure["UnexpandedRegionFactor", <|"Factor" -> record["Source"]|>]]
   ]
+];
+
+(* The kernel with the points far removed, its other factors constant in the
+   region: its plane wave, or the empty graph, whose value vanishes. *)
+lcCelestialFar[sys_Association, f_, far_List] := Module[
+  {rows = Map[Append[#["EdgePoints"], #["EdgeExponent"]] &, f["CelestialEdges"]], reduced, y, phase},
+  reduced = celestialFarPoints[rows, far];
+  If[FreeQ[reduced["Edges"], f["CelestialFourierPoint"]], Return["Vanishing"]];
+  If[Length[f["CelestialPoints"]] =!= 1 || Length[reduced["Edges"]] =!= 1,
+    Return[Failure["UnexpandedRegionFactor", <|"Factor" -> f|>]]];
+  y = First[DeleteCases[Most[First[reduced["Edges"]]], f["CelestialFourierPoint"]]];
+  phase = Inactive[Exp][Inactive[Apply][Times, {(I), f["CelestialFourierScale"],
+    measurementDot[ObjectPart[First[f["CelestialDirections"]], 2], f["CelestialFourierVector"], y],
+    Inactive[Power][measurementDot[ObjectPart[First[f["CelestialDirections"]], 2], First[f["CelestialDirections"]], y], (-1)]}]];
+  {0, Append[lcRecord[sys, phase], "Source" -> phase]}
 ];
 
 (* Whether the leading positive-energy conditions theta(L_i) > 0 with
@@ -354,8 +428,11 @@ lcChangeBasis[records_List, matrix_?MatrixQ] := Module[{inverse = Inverse[matrix
     _, ObjectPart[lcSubstitute[{record}, rules], 1]]], records]
 ];
 
-lcSubstitute[records_List, rules_] := Map[If[KeyExistsQ[#, "Rational"],
-  Append[#, "Rational" -> lcRational[(ObjectPart[#["Rational"], 1] /. rules)/(ObjectPart[#["Rational"], 2] /. rules)]], #] &, records];
+lcSubstitute[records_List, rules_] := With[{substitute = lcRational[(ObjectPart[#, 1] /. rules)/(ObjectPart[#, 2] /. rules)] &},
+  Map[Function[record, Module[{r = record},
+    If[KeyExistsQ[r, "Rational"], r["Rational"] = substitute[r["Rational"]]];
+    If[KeyExistsQ[r, "OnShell"], r["OnShell"] = MapAt[substitute, r["OnShell"], {{2}, {3}, {4}}]];
+    r]], records]];
 
 (* k_j0 transverse = sum_j r_j k_j transverse, on the support of a transverse delta. *)
 lcTransverseRules[j0_Integer, r_Association] := With[{others = Keys[r]}, {
@@ -364,10 +441,12 @@ lcTransverseRules[j0_Integer, r_Association] := With[{others = Keys[r]}, {
     With[{i = If[a === j0, b, a]}, Sum[r[j] h @@ Sort[{j, i}], {j, others}]],
   (h : lcE | lcET)[v_, j0] :> Sum[r[j] h[v, j], {j, others}]}];
 
-(* Delta constraints linear in one component with a constant coefficient are
+(* Homogeneous transverse constraints and scalar constraints linear in one
+   component with a constant coefficient are
    integrated out: the component is replaced on the support in every other
    record, and that delta and that component integration both disappear,
-   leaving a constant Jacobian. Components of momenta in unknown records are
+   leaving a constant Jacobian. Affine transverse constraints remain explicit
+   in the homogeneity equations. Components of momenta in unknown records are
    not replaced. Returns {records, eliminated {component, momentum}}, with
    components 1 (n.k), 2 (nbar.k) and 3 (transverse k). *)
 lcEliminate[records_List] := Module[
@@ -380,9 +459,9 @@ lcEliminate[records_List] := Module[
         record["Kind"] === "Delta" && FreeQ[ObjectPart[record["Rational"], 2], _?lcSymbolQ],
           p = ObjectPart[record["Rational"], 1];
           symbol = SelectFirst[Union[Cases[p, _lcA | _lcC, {0, Infinity}]],
-            ! MemberQ[blocked, FirstArgument[#]] && Exponent[p, #] === 1 && FreeQ[D[p, #], _?lcSymbolQ] &, None];
+            ! MemberQ[blocked, FirstArgument[#]] && Exponent[p, #] === 1 && NumberQ[Coefficient[p, #]] &, None];
           If[symbol =!= None, found = {i, symbol}; Break[]],
-        record["Kind"] === "VectorDelta",
+        record["Kind"] === "VectorDelta" && record["Fixed"] === <||>,
           c = record["Coefficients"];
           j0 = SelectFirst[Range[Length[c]], ObjectPart[c, #] =!= 0 && NumericQ[ObjectPart[c, #]] && ! MemberQ[blocked, #] &, None];
           If[j0 =!= None, found = {i, j0}; Break[]]],
@@ -392,7 +471,7 @@ lcEliminate[records_List] := Module[
     current = Delete[current, ObjectPart[found, 1]];
     If[record["Kind"] === "Delta",
       symbol = ObjectPart[found, 2]; p = ObjectPart[record["Rational"], 1];
-      current = lcSubstitute[current, {symbol -> Expand[symbol - p/D[p, symbol]]}];
+      current = lcSubstitute[current, {symbol -> Expand[symbol - p/Coefficient[p, symbol]]}];
       AppendTo[eliminated, {If[Head[symbol] === lcA, 1, 2], FirstArgument[symbol]}],
       j0 = ObjectPart[found, 2]; c = record["Coefficients"];
       r = Association[# -> -ObjectPart[c, #]/ObjectPart[c, j0] & /@ DeleteCases[Range[Length[c]], j0]];
@@ -418,13 +497,31 @@ lcPolynomialWeight[p_, u_] := Module[{q = Expand[p], variables, monomials, weigh
   {FirstArgument[weights], (# - FirstArgument[weights] == 0) & /@ Rest[weights]}
 ];
 
+(* On the exact massless shell of K, n.K nbar.K = |K_perp|^2 >= 0, so
+   theta(a n.K + b nbar.K) with numbers a, b >= 0 is unchanged by every
+   positive scaling of n.K and nbar.K, including where one of them is zero.
+   Such a theta only requires n.K and nbar.K to scale; after an expansion of
+   the shell it keeps its own polynomial. *)
+lcShellTheta[record_Association, records_List] := Module[{k, n, nb, shell, p, a, b},
+  If[record["Kind"] =!= "Theta" || ! KeyExistsQ[record, "OnShell"], Return[{record}]];
+  {k, n, nb, shell} = record["OnShell"];
+  If[! AnyTrue[records, #["Kind"] === "Delta" && Lookup[#, "Shell", None] === k &&
+      Together[ObjectPart[#["Rational"], 1]/ObjectPart[#["Rational"], 2] - ObjectPart[shell, 1]/ObjectPart[shell, 2]] === 0 &],
+    Return[{record}]];
+  {p, n, nb} = Together[ObjectPart[#, 1]/ObjectPart[#, 2]] & /@ {record["Rational"], n, nb};
+  If[n === 0 || nb === 0, Return[{record}]];
+  a = Together[(p /. _lcC -> 0)/n]; b = Together[(p /. _lcA -> 0)/nb];
+  If[NumericQ[a] && NumericQ[b] && a >= 0 && b >= 0 && a + b > 0 && Together[p - a n - b nb] === 0,
+    Append[record, "Rational" -> lcRational[#]] & /@ {n, nb}, {record}]
+];
+
 (* A scaling of the m momenta of the records' own basis under which the
    term, after its linear constraints are integrated out, is exactly
    homogeneous with a degree that does not vanish identically; or None. *)
 lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
   {reduced, eliminated, u, unknowns, equations = {}, degree, add, rational, nonzero, system, null,
    degrees, found},
-  {reduced, eliminated} = lcEliminate[records];
+  {reduced, eliminated} = lcEliminate[Join @@ (lcShellTheta[#, records] & /@ records)];
   unknowns = Flatten[Table[u[l, c], {l, m}, {c, 3}]];
   add[e_List] := (equations = Join[equations, e]);
   rational[{num_, den_}] := Module[{n = lcPolynomialWeight[num, u], d = lcPolynomialWeight[den, u]},
@@ -443,6 +540,7 @@ lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
         nonzero = Flatten[Position[record["Coefficients"], x_ /; x =!= 0, {1}, Heads -> False]];
         If[nonzero =!= {},
           add[(u[#, 3] - u[FirstArgument[nonzero], 3] == 0) & /@ Rest[nonzero]];
+          If[record["Fixed"] =!= <||>, add[{u[FirstArgument[nonzero], 3] == 0}]];
           degree += -transverseDimension u[FirstArgument[nonzero], 3]],
       "Unknown", add[Flatten[Table[u[l, c] == 0, {l, record["Momenta"]}, {c, 3}]]]],
     {record, reduced}];
@@ -474,20 +572,30 @@ lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
    coefficient vanishes on the support when it lies in the ideal of these
    relations, independently of any order of substitution. *)
 lcSupportReduction[records_List] := Module[{relations, vectors, variables, basis},
-  vectors = Union[Cases[records, (lcE | lcET)[v_, _] :> v, Infinity]];
+  vectors = Union[Cases[records, (lcE | lcET)[v_, _] :> v, Infinity],
+    Flatten[(Last /@ Keys[#["Fixed"]] &) /@ Select[records, #["Kind"] === "VectorDelta" &], 1]];
   relations = Join[
     Cases[records, r_Association /; r["Kind"] === "Delta" && FreeQ[ObjectPart[r["Rational"], 2], _?lcSymbolQ] :>
       ObjectPart[r["Rational"], 1]],
-    Flatten[Cases[records, r_Association /; r["Kind"] === "VectorDelta" :> With[{c = r["Coefficients"]},
-      Join[Table[Sum[ObjectPart[c, j] lcG @@ Sort[{j, i}], {j, Length[c]}], {i, Length[c]}],
-        Table[Sum[ObjectPart[c, j] lcE[v, j], {j, Length[c]}], {v, vectors}]]]]]];
-  relations = DeleteCases[Expand[relations], 0];
+    Flatten[Cases[records, r_Association /; r["Kind"] === "VectorDelta" :> With[{c = r["Coefficients"], fixed = r["Fixed"]},
+      Join[Table[Sum[ObjectPart[c, j] lcG @@ Sort[{j, i}], {j, Length[c]}] +
+          Total[KeyValueMap[#2 lcE[Last[#1], i] &, fixed]], {i, Length[c]}],
+        Table[Sum[ObjectPart[c, j] lcE[v, j], {j, Length[c]}] +
+          Total[KeyValueMap[#2 (lcX @@ Sort[{Last[#1], v}]) &, fixed]], {v, vectors}]]]]]];
+  (* Parameters constrained by deltas are polynomial variables too. Treating
+     them as invertible coefficients would lose endpoint support, including
+     parameter relations produced by eliminating integration components. *)
+  relations = DeleteCases[Expand[Numerator[Together[#]]] & /@ relations, 0];
   If[relations === {}, Return[Function[x, Expand[x]]]];
-  variables = Union[Cases[relations, _?lcSymbolQ, Infinity]];
+  variables = Variables[relations];
+  If[! AllTrue[relations, PolynomialQ[#, variables] &], Return[Function[x, Expand[x]]]];
   basis = GroebnerBasis[relations, variables, CoefficientDomain -> RationalFunctions];
   With[{b = basis, v = variables},
-    Function[x, Together[ObjectPart[PolynomialReduce[Expand[x], b, Union[v, Cases[x, _?lcSymbolQ, Infinity]],
-      CoefficientDomain -> RationalFunctions], 2]]]]
+    Function[x, Module[{r = Together[x], all},
+      all = Join[v, Complement[Variables[Numerator[r]], v]];
+      If[! PolynomialQ[Numerator[r], all], Return[r]];
+      Together[ObjectPart[PolynomialReduce[Expand[Numerator[r]], b, all,
+        CoefficientDomain -> RationalFunctions], 2]/Denominator[r]]]]]
 ];
 
 lcLoopSymbolQ[x_, loops_List] := MatchQ[x, (lcA | lcC)[j_] /; MemberQ[loops, j]] ||
@@ -584,17 +692,21 @@ lcScalelessSubintegral[records_List, loops_List, normalization_] := Module[{redu
 ];
 
 (* Inverse map of components to IR, used when a leading term must be handed on. *)
-lcSymbolIR[sys_Association, x_] := Module[{k = sys["Momenta"], dot, n = sys["NVector"], nb = sys["NBarVector"], s = sys["Space"]},
+lcSymbolIR[sys_Association, x_] := Module[{k = sys["Momenta"], dot, component, perp, n = sys["NVector"], nb = sys["NBarVector"], s = sys["Space"]},
   dot[a_, b_] := <|"Metric" -> s, "LeftVector" -> a, "RightVector" -> b|>;
+  component[direction_, v_] := If[ObjectPart[v, 2] === sys["Transverse"], 0, dot[direction, v]];
+  perp[a_, b_] := Inactive[Total][{dot[a, b],
+    Inactive[Apply][Times, {(-1/sys["N"]), component[n, a], component[nb, b]}],
+    Inactive[Apply][Times, {(-1/sys["N"]), component[nb, a], component[n, b]}]}];
   Replace[x, {
     lcA[j_] :> dot[n, ObjectPart[k, j]], lcC[j_] :> dot[nb, ObjectPart[k, j]],
     lcG[i_, j_] :> Inactive[Total][{dot[ObjectPart[k, i], ObjectPart[k, j]],
       Inactive[Apply][Times, {(-1/sys["N"]), dot[n, ObjectPart[k, i]], dot[nb, ObjectPart[k, j]]}],
       Inactive[Apply][Times, {(-1/sys["N"]), dot[nb, ObjectPart[k, i]], dot[n, ObjectPart[k, j]]}]}],
-    lcE[v_, j_] :> dot[v, ObjectPart[k, j]],
+    lcE[v_, j_] :> perp[v, ObjectPart[k, j]],
     lcGT[i_, j_] :> <|"Metric" -> sys["Transverse"], "LeftVector" -> ObjectPart[k, i], "RightVector" -> ObjectPart[k, j]|>,
     lcET[v_, j_] :> <|"Metric" -> sys["Transverse"], "LeftVector" -> v, "RightVector" -> ObjectPart[k, j]|>,
-    lcX[v_, w_] :> dot[v, w], lcXT[v_, w_] :> <|"Metric" -> sys["Transverse"], "LeftVector" -> v, "RightVector" -> w|>}]
+    lcX[v_, w_] :> perp[v, w], lcXT[v_, w_] :> <|"Metric" -> sys["Transverse"], "LeftVector" -> v, "RightVector" -> w|>}]
 ];
 
 lcOrdinaryIR[sys_, x_] := Which[
@@ -604,28 +716,55 @@ lcOrdinaryIR[sys_, x_] := Which[
   Head[x] === Plus, Inactive[Total][lcOrdinaryIR[sys, #] & /@ ExpressionArguments[x]],
   Head[x] === Times, Inactive[Apply][Times, lcOrdinaryIR[sys, #] & /@ ExpressionArguments[x]],
   Head[x] === Power, Inactive[Power][lcOrdinaryIR[sys, ObjectPart[x, 1]], lcOrdinaryIR[sys, ObjectPart[x, 2]]],
+  Head[x] === Abs, Inactive[Abs][lcOrdinaryIR[sys, ObjectPart[x, 1]]],
   True, Failure["UnrepresentableRegionValue", <|"Value" -> x|>]
 ];
 
 lcRationalIR[sys_, {num_, den_}] := lcOrdinaryIR[sys, Together[num/den]];
 
-(* A leading record as an IR factor; an unchanged record keeps its source. *)
-lcRecordIR[sys_Association, original_Association, record_Association] := Module[{coefficients},
-  If[record === original, Return[record["Source"]]];
+(* Keep the coefficients of a vector constraint explicit. Factoring out one
+   nonzero coefficient gives delta^d(c v) = |c|^-d delta^d(v). *)
+lcVectorIR[sys_, coefficients_List, fixed_Association] := Join[
+  MapThread[If[#1 === 0, Nothing, If[#1 === 1, #2,
+    Inactive[Apply][Times, {lcOrdinaryIR[sys, #1], #2}]]] &, {coefficients, sys["Momenta"]}],
+  KeyValueMap[If[#2 === 1, Last[#1], Inactive[Apply][Times, {lcOrdinaryIR[sys, #2], Last[#1]}]] &, fixed]];
+
+lcLinearDeltaIR[sys_, record_] := Module[{source = record["Source"], direction, variables, value, coefficients, c, target},
+  If[! MatchQ[source, (_?(RecordQ["CutStateConstraintDelta"]))],
+    Return[Inactive[DiracDelta][lcRationalIR[sys, record["Rational"]]]]];
+  direction = source["Projection"]["ProjectionDirection"];
+  If[! MemberQ[{sys["NVector"], sys["NBarVector"]}, direction],
+    Return[Inactive[DiracDelta][lcRationalIR[sys, record["Rational"]]]]];
+  variables = If[direction === sys["NVector"], lcA, lcC] /@ Range[Length[sys["Momenta"]]];
+  value = Together[ObjectPart[record["Rational"], 1]/ObjectPart[record["Rational"], 2]];
+  coefficients = Coefficient[value, #] & /@ variables;
+  If[AllTrue[coefficients, # === 0 &], Return[Inactive[DiracDelta][lcRationalIR[sys, record["Rational"]]]]];
+  c = SelectFirst[coefficients, NumberQ[#] && # =!= 0 &, 1];
+  target = -(value /. Thread[variables -> 0])/c;
+  Inactive[Apply][Times, {lcOrdinaryIR[sys, 1/Abs[c]],
+    Append[source, {"Target" -> lcOrdinaryIR[sys, target],
+      "Momenta" -> lcVectorIR[sys, coefficients/c, <||>]}]}]
+];
+
+(* A leading record as an IR factor. The light-cone theta must be emitted
+   even when its polynomial is unchanged: its equivalence to the original
+   energy theta used the massless shell before that shell was expanded. *)
+lcRecordIR[sys_Association, original_Association, record_Association] := Module[{coefficients, c},
+  If[record["Kind"] =!= "Theta" && KeySort[record] === KeySort[original], Return[record["Source"]]];
   Switch[record["Kind"],
     "Constant" | "Measure" | "Unknown", record["Source"],
     "Value", lcRationalIR[sys, record["Rational"]],
     "Denominator", <|"Base" -> lcRationalIR[sys, record["Rational"]], "Multiplicity" -> record["Power"], "Prescription" -> record["Prescription"]|>,
     "Power", Inactive[Power][lcRationalIR[sys, record["Rational"]], (record["Exponent"])],
     "Exp", Inactive[Exp][lcRationalIR[sys, record["Rational"]]],
-    "Delta", Inactive[DiracDelta][lcRationalIR[sys, record["Rational"]]],
+    "Delta", lcLinearDeltaIR[sys, record],
     "Theta", Inactive[HeavisideTheta][lcRationalIR[sys, record["Rational"]]],
     "VectorDelta",
       coefficients = record["Coefficients"];
-      If[! AllTrue[DeleteCases[coefficients, 0], # === 1 &] ||
-          ! MatchQ[record["Source"], (KeyValuePattern[{"Mode" -> _, "Projection" -> _?(RecordQ["CutStateTransverseProjection"]), "Target" -> _, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
-        Failure["UnrepresentableRegionTransverseDelta", <|"Coefficients" -> coefficients|>],
-        ReplaceObjectPart[record["Source"], 4 -> Pick[sys["Momenta"], coefficients, 1]]]
+      c = SelectFirst[coefficients, NumberQ[#] && # =!= 0 &, 1];
+      Inactive[Apply][Times, {Inactive[Power][lcOrdinaryIR[sys, Abs[c]], -sys["TransverseDimension"]],
+        Append[record["Source"], {"Target" -> 0,
+          "Momenta" -> lcVectorIR[sys, coefficients/c, (#/c & /@ record["Fixed"])]}]}]
   ]
 ];
 

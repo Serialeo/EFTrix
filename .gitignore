@@ -1,7 +1,7 @@
 Config/local.env
 Toolchain/
 Examples/**/*.wxf
-Examples/*/Stages/
+Examples/**/Stages/
 .DS_Store
 .pi
 .mcp/
