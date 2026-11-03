@@ -30,7 +30,7 @@ bareNumericalPacket[data_Association,{kind_String,g_Integer},seconds_] := Module
       "Backend"->config["Backend"]|>,
     "Comparison",<|"Reference"->Lookup[Lookup[items,bareNumericalKeys[data,"Reference"]],"Result"],
       "Numerical"->Lookup[Lookup[items,bareNumericalKeys[data,"Numerical"]],"Result"],"Tolerance"->config["Tolerance"],
-      "Accuracy"->KeyTake[config["Backend"],{"RelativeError","AbsoluteError"}]|>];
+      "Accuracy"->KeyTake[config["Backend"],{"RelativeError"}]|>];
   <|"Kind"->kind,"Input"->input,"ItemTimeSeconds"->seconds|>
 ];
 

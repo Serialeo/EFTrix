@@ -9,7 +9,7 @@ RunRegression::usage = "RunRegression[paths] loads explicit baseline files and r
 
 Begin["`Private`"];
 ClearAll[heldQ, finiteNumberQ, nonnegativeQ, validCaseQ, validBaselineQ,
-  exactEqual, measurement, numericalEqual, compare, attempt, outcome];
+  exactEqual, measurementKeysQ, measurement, numericalEqual, compare, attempt, outcome];
 
 heldQ[value_] := MatchQ[value, HoldComplete[_]];
 finiteNumberQ[value_] := NumberQ[value] && FreeQ[value, _DirectedInfinity | Indeterminate];
@@ -62,9 +62,12 @@ exactEqual[a_, b_, assumptions_] := Which[
   True, TrueQ[FullSimplify[a == b, Assumptions -> assumptions]]
 ];
 
+(* A numerical leaf of a backend expansion also carries the scale of its parts,
+   which the frozen tolerance policy here does not use. *)
+measurementKeysQ[value_Association] := MemberQ[{{"Error", "Value"}, {"Error", "Scale", "Value"}}, Sort[Keys[value]]];
 measurement[value_?finiteNumberQ] := <|"Value" -> value, "Error" -> 0|>;
-measurement[value_Association] /; Sort[Keys[value]] === {"Error", "Value"} :=
-  If[finiteNumberQ[value["Value"]] && nonnegativeQ[value["Error"]], value, None];
+measurement[value_Association] /; measurementKeysQ[value] :=
+  If[finiteNumberQ[value["Value"]] && nonnegativeQ[value["Error"]], KeyTake[value, {"Value", "Error"}], None];
 measurement[_] := None;
 
 numericalEqual[a_, b_, tolerance_Association] := Module[{actual = measurement[a], reference = measurement[b], allowed},
@@ -76,7 +79,7 @@ numericalEqual[a_, b_, tolerance_Association] := Module[{actual = measurement[a]
     allowed = Max[tolerance["AbsoluteTolerance"], tolerance["RelativeTolerance"] Abs[reference["Value"]],
       tolerance["ErrorMultiplier"] Sqrt[actual["Error"]^2 + reference["Error"]^2]];
     Return[TrueQ[Abs[actual["Value"] - reference["Value"]] <= allowed]]];
-  If[AnyTrue[{a, b}, AssociationQ[#] && Sort[Keys[#]] === {"Error", "Value"} &], Return[False]];
+  If[AnyTrue[{a, b}, AssociationQ[#] && measurementKeysQ[#] &], Return[False]];
   Which[
     AssociationQ[a] && AssociationQ[b],
       Sort[Keys[a]] === Sort[Keys[b]] && AllTrue[Keys[b], numericalEqual[a[#], b[#], tolerance] &],

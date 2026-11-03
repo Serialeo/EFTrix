@@ -29,19 +29,18 @@
    other forms return None. *)
 ClearAll[psdBackend, psdPoint, psdLinear, psdFrame, psdTermGroups, psdKinematics, psdRest,
   psdMonomials, psdFeynman, psdPositive, psdProduct, psdHomogeneous, psdScale, psdCelestialScale, psdMomentRecord, psdSimplex,
-  psdRegularEnd, psdHalfLine, psdSign, psdLinearParameter, psdCubes, psdFanScript, psdTaskRecords, psdIntegralGroups, psdPrimitive, psdMeasure, psdMerge, psdSplit, psdSample, psdParts, psdLoopParts, psdIntegrals, psdSteps, psdSympy, psdAnalyzeScript, psdRunScript,
-  psdExecute, psdGScript, psdGValues, psdLocations, psdTree, psdRegularGamma, $psdLimitPoint, $psdRemainderRecords, psdRecords, psdRemainderRecords, EvaluatePySecDecIntegral];
+  psdRegularEnd, psdHalfLine, psdSign, psdLinearParameter, psdCubes, psdFanScript, psdTaskRecords, psdIntegralGroups, psdPrimitive, psdMeasure, psdMerge, psdSplit, psdSample, psdParts, psdLoopParts, psdIntegrals, psdSteps, psdSympy, psdAnalyzeScript, psdCompactDerivativeScript, psdRunScript,
+  psdExecute, psdGScript, psdGValues, psdLocations, psdTree, psdEvaluateCubes, psdRegularGamma, $psdLimitPoint, $psdRemainderRecords, psdRecords, psdRemainderRecords, EvaluatePySecDecIntegral];
 
 psdBackend[settings_Association] := Module[{data},
   data = Join[<|"JobDirectory" -> $TemporaryDirectory, "TimeConstraint" -> Infinity,
-    "RelativeError" -> 10^-5, "AbsoluteError" -> 10^-10,
-    "Workers" -> $ProcessorCount|>, settings];
+    "RelativeError" -> 10^-5, "Workers" -> $ProcessorCount|>, settings];
   If[!KeyExistsQ[data, "PythonExecutable"] ||
       Complement[Keys[data], {"PythonExecutable", "JobDirectory", "TimeConstraint",
-        "RelativeError", "AbsoluteError", "Workers"}] =!= {} ||
+        "RelativeError", "Workers"}] =!= {} ||
       !AllTrue[Lookup[data, {"PythonExecutable", "JobDirectory"}], StringQ[#] && StringLength[#] > 0 &] ||
       !(IntegerQ[data["Workers"]] && data["Workers"] > 0) ||
-      !AllTrue[Lookup[data, {"RelativeError", "AbsoluteError"}], NumericQ[#] && TrueQ[# > 0] &] ||
+      !(NumericQ[data["RelativeError"]] && TrueQ[data["RelativeError"] > 0]) ||
       !(data["TimeConstraint"] === Infinity ||
         (NumberQ[data["TimeConstraint"]] && TrueQ[data["TimeConstraint"] > 0])),
     Return[Failure["InvalidPySecDecBackend", <|"Settings" -> settings|>]]];
@@ -898,6 +897,100 @@ psdAnalyzeScript[] := StringRiffle[{
   "json.dump(result, open('analyze-result.json', 'w'))"
 }, "\n"];
 
+(* Preserve affine regulator powers as a common factor while differentiating.
+   Each logarithm retains the branch of its original base. *)
+psdCompactDerivativeScript[] := {
+  "\"\"\"Exact regulator derivatives of affine power products.",
+  "",
+  "Keep the original powers and separate logarithms, including their branches.",
+  "Only pure regulator derivatives use this route; other forms use pySecDec.",
+  "\"\"\"",
+  "from itertools import product",
+  "from math import comb",
+  "import numpy as np",
+  "from pySecDec.algebra import (",
+  "    Polynomial, ExponentiatedPolynomial, Product, Sum, Pow, Log, Function,",
+  ")",
+  "",
+  "",
+  "def is_zero(expr):",
+  "    expr = expr.simplify()",
+  "    return type(expr) is Polynomial and (expr.coeffs == 0).all()",
+  "",
+  "",
+  "def compact_derivatives(tracker, expression, regulators):",
+  "    indices = tuple(regulators)",
+  "    keys = list(tracker.derivative_tracks)",
+  "    if (not keys or not isinstance(expression, Product) or",
+  "            any(any(v for i, v in enumerate(k) if i not in indices) for k in keys)):",
+  "        return tracker.compute_derivatives(expression)",
+  "    powers, bases, exponents, rest = [], [], [], []",
+  "    for factor in expression.factors:",
+  "        if type(factor) is Pow:",
+  "            base, exponent = factor.base, factor.exponent",
+  "        elif type(factor) is ExponentiatedPolynomial:",
+  "            base = Polynomial(factor.expolist, factor.coeffs, factor.polysymbols)",
+  "            exponent = factor.exponent",
+  "        else:",
+  "            rest.append(factor)",
+  "            continue",
+  "        if (type(exponent) is not Polynomial or",
+  "                np.any(exponent.expolist[:, indices].sum(axis=1) > 1) or",
+  "                np.any(exponent.expolist[:, indices] < 0) or",
+  "                not all(is_zero(base.derive(i)) for i in indices)):",
+  "            rest.append(factor)",
+  "            continue",
+  "        powers.append(factor)",
+  "        bases.append(base)",
+  "        exponents.append(exponent)",
+  "    if len(powers) < 2:",
+  "        return tracker.compute_derivatives(expression)",
+  "",
+  "    n = expression.number_of_variables",
+  "    symbols = expression.symbols",
+  "    def constant(c):",
+  "        return Polynomial(np.zeros((1, n), dtype=int), np.array([c]), symbols)",
+  "    logs = [Sum(*(Product(e.derive(i), Log(b)) for b, e in zip(bases, exponents))).simplify()",
+  "            for i in indices]",
+  "    prefactor = Product(*powers).simplify()",
+  "    remainder = Product(*rest).simplify() if rest else constant(1)",
+  "    zero = (0,) * len(indices)",
+  "    derivatives = {zero: remainder}",
+  "    def remainder_derivative(k):",
+  "        if k not in derivatives:",
+  "            i = next(i for i, v in enumerate(k) if v)",
+  "            lower = list(k)",
+  "            lower[i] -= 1",
+  "            derivatives[k] = remainder_derivative(tuple(lower)).derive(indices[i]).simplify()",
+  "        return derivatives[k]",
+  "",
+  "    out = {}",
+  "    for key in keys:",
+  "        alpha = tuple(key[i] for i in indices)",
+  "        summands = []",
+  "        for beta in product(*(range(a + 1) for a in alpha)):",
+  "            derivative = remainder_derivative(beta)",
+  "            if is_zero(derivative):",
+  "                continue",
+  "            factors = [derivative]",
+  "            coefficient = 1",
+  "            for i, (a, b) in enumerate(zip(alpha, beta)):",
+  "                coefficient *= comb(a, b)",
+  "                degree = a - b",
+  "                if degree:",
+  "                    if is_zero(logs[i]):",
+  "                        factors = []",
+  "                        break",
+  "                    # FORM's existing protected power keeps the log sum intact.",
+  "                    factors.append(logs[i] if degree == 1 else",
+  "                                   Function('SecDecInternalPow', logs[i], constant(degree)))",
+  "            if factors:",
+  "                summands.append(Product(constant(coefficient), *factors).simplify())",
+  "        out[key] = (Product(prefactor, Sum(*summands)).simplify()",
+  "                    if summands else constant(0))",
+  "    return out"
+};
+
 (* The runs of one job, each a sum of cube integrals with its orders, are
    generated and built side by side and integrated one after another. *)
 psdRunScript[] := StringRiffle[{
@@ -918,8 +1011,10 @@ psdRunScript[] := StringRiffle[{
   "    return ''.join(lines)",
   "'''",
   "# The transform rounds to 1 where its weight is 0: a factor 1 - x gives 0 log(0).",
+  "# The first three templates are the vector CPU ones, the last the scalar CUDA one.",
   "exporter.write_text(\"import io, tokenize\\n\" + export_source.replace(\"    return code\\n\", numeric_return, 1).replace(",
-  "    '= ${i.qmcTransform}_f(${v});', '= vec_min(${i.qmcTransform}_f(${v}), 0x1.fffffffffffffp-1);', 3))",
+  "    '= ${i.qmcTransform}_f(${v});', '= vec_min(${i.qmcTransform}_f(${v}), 0x1.fffffffffffffp-1);', 3).replace(",
+  "    '= ${i.qmcTransform}_f(${v});', '= fmin(${i.qmcTransform}_f(${v}), 0x1.fffffffffffffp-1);'))",
   "import hashlib, importlib, pickle",
   "import sympy as sp",
   "from pySecDec.misc import sympify_expression",
@@ -978,19 +1073,62 @@ psdRunScript[] := StringRiffle[{
   "        sector.other[i] = ExponentiatedPolynomial(poly.expolist[:, :-len(polynomial_names)], coeffs, poly.exponent,",
   "            list(poly.polysymbols)[:-len(polynomial_names)], copy=False)",
   "''')",
+  Sequence @@ psdCompactDerivativeScript[],
+  "maker._compact_derivatives = compact_derivatives",
+  "sector_source = sector_source.replace('derivative_tracker.compute_derivatives(full_expression).items()', '_compact_derivatives(derivative_tracker, full_expression, regulator_indices).items()')",
   "exec(compile(sector_source, maker.__file__, 'exec'), maker.__dict__)",
-  "# A derivative is tested for zero only to drop its term, and a full sympy simplify costs most of a contour-free 7-dimensional sector.",
+  "# A derivative is tested for zero only to drop its term. The tested constant is",
+  "# the sum of its coefficients; expanding that avoids a string round trip through sympy.",
   "import textwrap",
   "import pySecDec.algebra as algebra",
+  "def constant_is_zero(constant):",
+  "    total = sp.Integer(0)",
+  "    for c in constant.coeffs:",
+  "        total += sympify_expression(c) if isinstance(c, algebra._Expression) else c",
+  "    return sp.expand(total) == 0",
+  "algebra.constant_is_zero = constant_is_zero",
   "derive_source = Path(algebra.__file__).read_text()",
   "derive_source = derive_source[derive_source.index('class ProductRule'):]",
   "derive_source = derive_source[derive_source.index('    def derive(self, index):'):]",
   "derive_source = textwrap.dedent(derive_source[:derive_source.index('\\n    def ', 10)]).replace(",
   "    'sympify_expression(expression[derivative_multiindex]).simplify() == 0',",
-  "    'sympify_expression(expression[derivative_multiindex]).expand() == 0')",
+  "    'constant_is_zero(expression[derivative_multiindex])')",
   "derive_namespace = {}",
   "exec(compile(derive_source, algebra.__file__, 'exec'), algebra.__dict__, derive_namespace)",
   "algebra.ProductRule.derive = derive_namespace['derive']",
+  "# Regulator expansion copies and replaces expression trees. Replaced factors are new",
+  "# objects, so a constant coefficient wraps them without the deep copy of Product.__mul__,",
+  "# and a leaf free of the replaced variable is shared instead of copied into every order.",
+  "def product_rule_replace(self, index, value, remove=False):",
+  "    summands = []",
+  "    for coeff, term in zip(self.coeffs, self.factorlist):",
+  "        factors = [self.expressions[j][tuple(m)].replace(index, value, remove) for j, m in enumerate(term)]",
+  "        constant = algebra.Polynomial(np.zeros([1, self.number_of_variables], dtype=int), np.array([sp.Integer(int(coeff))]), self.symbols, copy=False)",
+  "        summands.append(algebra.Product(constant, *factors, copy=False))",
+  "    return algebra.Sum(*summands, copy=False)",
+  "algebra.ProductRule.replace = product_rule_replace",
+  "polynomial_replace = algebra.Polynomial.replace",
+  "def shared_replace(expression, index, value, remove=False):",
+  "    if (not remove and type(expression) is algebra.Polynomial and not expression.expolist[:, index].any() and",
+  "            not any(isinstance(c, algebra._Expression) for c in expression.coeffs)):",
+  "        return expression",
+  "    return polynomial_replace(expression, index, value, remove)",
+  "algebra.Polynomial.replace = shared_replace",
+  "import pySecDec.expansion as expansion",
+  "def expand_Taylor_step(expression, index, order):",
+  "    order = int(order)",
+  "    n = expression.number_of_variables",
+  "    expolist = np.zeros((1 + order, n), dtype=int)",
+  "    expolist[:, index] = np.arange(1 + order)",
+  "    coeffs = [expression.replace(index, 0)]",
+  "    inverse_factorial = sp.Integer(1)",
+  "    for i in range(order):",
+  "        inverse_factorial /= i + 1",
+  "        expression = expression.simplify().derive(index)",
+  "        constant = algebra.Polynomial(np.zeros([1, n], dtype=int), np.array([inverse_factorial]), expression.symbols, copy=False)",
+  "        coeffs.append(algebra.Product(constant, expression.replace(index, 0), copy=False))",
+  "    return algebra.Polynomial(expolist, np.array(coeffs), expression.symbols, copy=False)",
+  "expansion._expand_Taylor_step = expand_Taylor_step",
   Sequence @@ psdFanScript[],
   "data = json.load(open('run.json'))",
   "regulators, workers = data['regulators'], data['workers']",
@@ -1003,7 +1141,10 @@ psdRunScript[] := StringRiffle[{
   "            requested_orders=run['orders'], polynomials_to_decompose=['(%s)**(%s)' % tuple(p) for p in item['polynomials']],",
   "            polynomial_names=names, other_polynomials=[item['numerator']],",
   "            prefactor=item['prefactor'], decomposition_method='geometric_no_primary', enforce_complex=True,",
-  "            use_iterative_sort=False, use_light_Pak=False, use_dreadnaut=False, use_Pak=False, processes=workers)",
+  "            use_iterative_sort=False, use_light_Pak=False, use_dreadnaut=False, use_Pak=False, processes=workers,",
+  "            # The sectors share one form.set; FORM restarts a sector each time it triples its",
+  "            # WorkSpace from 50M, and a small WorkSpace also makes it sort through files.",
+  "            form_work_space='1350M')",
   "        if item['contour'] is not None:",
   "            options['contour_deformation_polynomial'] = names[item['contour']]",
   "            options['positive_polynomials'] = [n for i, n in enumerate(names) if i != item['contour']]",
@@ -1016,13 +1157,21 @@ psdRunScript[] := StringRiffle[{
   "runs = range(len(data['runs']))",
   "with ProcessPoolExecutor(len(runs)) as pool:",
   "    generation = list(pool.map(generate, runs))",
+  "# With nvcc and a CUDA device present the runs integrate on the devices, one worker each.",
+  "import re, shutil",
+  "nvcc = shutil.which('nvcc')",
+  "devices = re.findall(r'compute_capability: (\\d+)', subprocess.run([str(Path(contrib_dirname) / 'bin' / 'pysecdec_listcuda')],",
+  "    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout) if nvcc else []",
+  "cuda = ['NVCC=' + nvcc, 'SECDEC_WITH_CUDA_FLAGS=' + ' '.join('-gencode=arch=compute_%s,code=sm_%s' % (c, c)",
+  "    for c in sorted(set(devices)))] if devices else []",
   "start = time.time()",
   "# Each build writes directly to its owned workspace; no unread pipe can stall it.",
   "with ExitStack() as stack:",
   "    logs = [Path('build-%d.log' % r) for r in runs]",
   "    streams = [stack.enter_context(path.open('wb')) for path in logs]",
   "    # -O1 costs 40% of the -O3 compile and integrates as fast; -O0 is 20 times slower.",
-  "    builds = [subprocess.Popen(['make', '-C', 'psd%d' % r, '-j%d' % workers, 'CXXFLAGS=-O1', 'disteval'],",
+  "    # The integrands use 4-wide double vectors, which the default target splits in two.",
+  "    builds = [subprocess.Popen(['make', '-C', 'psd%d' % r, '-j%d' % workers, 'CXXFLAGS=-O1 -march=native', *cuda, 'disteval'],",
   "        stdout=stream, stderr=subprocess.STDOUT) for r, stream in zip(runs, streams)]",
   "    codes = [process.wait() for process in builds]",
   "build = time.time() - start",
@@ -1034,6 +1183,20 @@ psdRunScript[] := StringRiffle[{
   "        sys.exit(1)",
   "from pySecDec.integral_interface import DistevalLibrary",
   "from pySecDec.disteval import default_worker_commands",
+  "# The scale of a coefficient is the sum of the absolute values of its sector",
+  "# integrals, |W| |I|. Each coefficient stops at the relative error times this",
+  "# scale, so an exact zero needs no absolute target and a cancelling sum stops",
+  "# at the accuracy of its parts. Each coefficient is returned with its scale.",
+  "import pySecDec.disteval as disteval",
+  "eval_source = Path(disteval.__file__).read_text()",
+  "eval_source = eval_source[eval_source.index('async def do_eval('):eval_source.index('async def clear_eval(')].replace(",
+  "    'amp_maxerr = np.maximum(epsabs, np.maximum(amp_absval, amp_abserr)*epsrel)',",
+  "    'amp_maxerr = np.maximum(np.maximum(np.abs(W) @ np.abs(kern_val), amp_abserr)*epsrel, np.finfo(float).tiny)').replace(",
+  "    'for (a, p), val, var in sorted(zip(ap2coeffs.keys(), amp_val, amp_var))',",
+  "    'for (a, p), val, var, scale in sorted(zip(ap2coeffs.keys(), amp_val, amp_var, np.abs(W) @ np.abs(kern_val)))').replace(",
+  "    '(np.sqrt(np.real(var)), np.sqrt(np.imag(var)))]\\n                for (a, p), val, var, scale',",
+  "    '(np.sqrt(np.real(var)), np.sqrt(np.imag(var))), scale]\\n                for (a, p), val, var, scale')",
+  "exec(compile(eval_source, disteval.__file__, 'exec'), disteval.__dict__)",
   "async def stop_workers(library):",
   "    running = library.prepared[-3].workers",
   "    for worker in running:",
@@ -1049,13 +1212,14 @@ psdRunScript[] := StringRiffle[{
   "for r in runs:",
   "    start = time.time()",
   "    library = DistevalLibrary('psd%d/disteval/psd%d.json' % (r, r),",
-  "        workers=default_worker_commands('psd%d/disteval' % r)[:workers])",
+  "        workers=[['nice', sys.executable, '-m', 'pySecDecContrib', 'pysecdec_cudaworker', '-d', str(i)] for i in range(len(devices))]",
+  "            or default_worker_commands('psd%d/disteval' % r)[:workers])",
   "    try:",
-  "        values = library(parameters={}, epsrel=data['epsrel'], epsabs=data['epsabs'], format='json')",
+  "        values = library(parameters={}, epsrel=data['epsrel'], format='raw')",
   "    finally:",
   "        asyncio.run(stop_workers(library))",
-  "    out.append({'values': [[list(k), [complex(v).real, complex(v).imag], [complex(e).real, complex(e).imag]]",
-  "        for k, (v, e) in values['sums']['sum0'].items()],",
+  "    out.append({'values': [[[int(x) for x in k], [float(x) for x in v], [float(x) for x in e], float(s)]",
+  "        for k, v, e, s in values['sums']['sum0']],",
   "        'seconds': {'Generation': generation[r], 'Build': build, 'Integration': time.time() - start}})",
   "json.dump({'runs': out}, open('result.json', 'w'))"
 }, "\n"];
@@ -1123,12 +1287,13 @@ psdLocations[forms_List, steps_Association, p_] := Module[{index = steps["Princi
      remainder = (expansion at P)_{u^0} - sum_{L != P} sum_m r_{L,m} (P - L)^-m,
    and Laurent nodes of the later coordinate. A location is written in the
    parameter of that coordinate's relation. Coefficients are values with
-   absolute error estimates. *)
+   absolute error estimates and the scale of their parts: the sum of the
+   absolute values of the sector integrals, carried linearly. *)
 psdTree[results_Association, steps_Association] := Module[{coordinates = steps["Coordinates"],
     principal = steps["Principal"], laurent, entry, below, build},
   laurent[c_, data_Association] := <|"Operation" -> "Laurent", "Variable" -> c["Variable"], "Point" -> c["Point"],
     "Order" -> c["Order"], "Coefficients" -> KeySort[data]|>;
-  entry[{v_, e_}] := <|"Value" -> v, "Error" -> e|>;
+  entry[{v_, e_, s_}] := <|"Value" -> v, "Error" -> e, "Scale" -> s|>;
   below[keys_, prefix_, level_, order_] := Select[Union[Select[keys, Take[#, level - 1] === prefix &][[All, level]]],
     # <= order &];
   If[principal === None, Return[Module[{data = results[None]},
@@ -1143,7 +1308,8 @@ psdTree[results_Association, steps_Association] := Module[{coordinates = steps["
     original[x_] := Simplify[x /. r -> (later["Variable"] - later["Point"]) /.
       First@Solve[later["Parameter"] == later["Relation"], later["Variable"]]];
     combine[prefix_] := Module[{poles = {}, remainder = <||>, add},
-      add[k_, v_, e_] := (remainder[k] = With[{old = Lookup[remainder, k, {0, 0}]}, {old[[1]] + v, Sqrt[old[[2]]^2 + e^2]}]);
+      add[k_, v_, e_, s_] := (remainder[k] = With[{old = Lookup[remainder, k, {0, 0, 0}]},
+        {old[[1]] + v, Sqrt[old[[2]]^2 + e^2], old[[3]] + s}]);
       KeyValueMap[Function[{location, data}, Module[{rows = Select[Normal[data], Take[#[[1]], index - 1] === prefix &],
           delta = Coefficient[Expand[point - location], r]},
         If[location === point,
@@ -1153,7 +1319,8 @@ psdTree[results_Association, steps_Association] := Module[{coordinates = steps["
               "Residue" -> laurent[later, Association[#[[1, index + 1]] -> entry[#[[2]]] & /@
                 Select[residue, #[[1, index + 1]] <= later["Order"] &]]]|>];
             If[location =!= point,
-              Do[add[row[[1, index + 1]] - m, -row[[2, 1]] delta^-m, Abs[delta^-m] row[[2, 2]]], {row, residue}]]],
+              Do[add[row[[1, index + 1]] - m, -row[[2, 1]] delta^-m, Abs[delta^-m] row[[2, 2]], Abs[delta^-m] row[[2, 3]]],
+                {row, residue}]]],
           {m, Union[-Select[rows[[All, 1, index]], Negative]]}]]], results];
       <|"Operation" -> "PrincipalParts", "Parameter" -> principal["Parameter"], "Point" -> principal["OriginalPoint"],
         "Poles" -> poles, "Remainder" -> laurent[later, Association[KeyValueMap[#1 -> entry[#2] &,
@@ -1180,14 +1347,20 @@ psdIntegralGroups[tasks_List, limits_List, point_List] := With[{records = psdTas
   GatherBy[Range[Length[tasks]], If[records[[#]] === None, None, Union[#["Region"] & /@ Flatten[records[[#]]]]] &]];
 
 EvaluatePySecDecIntegral[tasks : {__?(RecordQ["MathematicalIntegral"])}, limits_List, point_List, settings_Association] :=
-  Catch[Module[{ids = #["IntegralID"] & /@ tasks, steps, records, integrals, backend, names, regulatorNames,
-      p = psdP["Principal"], input, analysis, locations, results = <||>, timings = <||>, rules, run},
+  Catch[Module[{steps, records, integrals},
   If[!psdPoint[point], Throw[Failure["InvalidPySecDecPoint", <|"Point" -> point|>], psdTag]];
   steps = psdSteps[limits];
   If[steps === None, Throw[Failure["UnsupportedOrderedLimits", <|"OrderedLimits" -> limits|>], psdTag]];
   records = psdTaskRecords[tasks, steps, point];
   If[MemberQ[records, None], Throw[None, psdTag]];
   integrals = Flatten[psdSplit /@ Flatten[psdMerge /@ GatherBy[psdPrimitive /@ Flatten[records], psdMeasure]]];
+  psdEvaluateCubes[integrals, #["IntegralID"] & /@ tasks, steps, point, settings]
+], psdTag];
+
+(* Consume already prepared mathematical cubes without redoing their parents. *)
+psdEvaluateCubes[integrals_List, ids_List, steps_Association, point_List, settings_Association] :=
+  Catch[Module[{backend, names, regulatorNames, p = psdP["Principal"], input, analysis, locations,
+      results = <||>, timings = <||>, rules, run},
   If[integrals === {}, Throw[<|"Integrals" -> ids, "Point" -> point, "Cubes" -> 0,
     "OrderedExpansion" -> 0|>, psdTag]];
   backend = psdBackend[settings];
@@ -1228,7 +1401,7 @@ EvaluatePySecDecIntegral[tasks : {__?(RecordQ["MathematicalIntegral"])}, limits_
   (* runs of {location, orders, cube indices} in one job *)
   run[specs_] := Module[{result},
     result = psdExecute[psdRunScript[], <|"regulators" -> Values[regulatorNames], "workers" -> backend["Workers"],
-        "epsrel" -> N[backend["RelativeError"]], "epsabs" -> N[backend["AbsoluteError"]],
+        "epsrel" -> N[backend["RelativeError"]],
         "runs" -> Function[spec, With[{substitution = If[spec[[1]] === None, rules,
             Append[rules, steps["Principal"]["Parameter"] -> spec[[1]] + psdU]]},
           <|"orders" -> spec[[2]], "integrals" -> (input[#, substitution, True] & /@ integrals[[spec[[3]]]])|>]] /@ specs|>,
@@ -1236,7 +1409,7 @@ EvaluatePySecDecIntegral[tasks : {__?(RecordQ["MathematicalIntegral"])}, limits_
     If[FailureQ[result], Throw[Failure["PySecDecEvaluationFailed", <|"Integrals" -> ids,
       "Point" -> point, "Locations" -> specs[[All, 1]], "Cause" -> result|>], psdTag]];
     MapThread[Function[{spec, out}, timings[spec[[1]]] = out["seconds"];
-      Association[#[[1]] -> {#[[2, 1]] + I #[[2, 2]], Abs[#[[3, 1]] + I #[[3, 2]]]} & /@ out["values"]]],
+      Association[#[[1]] -> {#[[2, 1]] + I #[[2, 2]], Abs[#[[3, 1]] + I #[[3, 2]]], #[[4]]} & /@ out["values"]]],
       {specs, result["runs"]}]];
   If[steps["Principal"] === None,
     results[None] = First[run[{{None, steps["Orders"], All}}]],
@@ -1248,20 +1421,23 @@ EvaluatePySecDecIntegral[tasks : {__?(RecordQ["MathematicalIntegral"])}, limits_
         ToExpression[StringReplace[#, "**" -> "^"], InputForm]] /. s_Symbol /; Context[s] === "psdIn`" :>
           Switch[SymbolName[s], "p", p, "u", psdU, _, psdR[ToExpression[StringDrop[SymbolName[s], 1]]]] &, analysis, {3}], steps, p];
     (* At P the remainder needs the declared orders. Elsewhere only the
-       residues r_m are needed, through the later order m for their value at
-       P: the expansion starts at order 1 and is repeated when a pole of
+       residues r_m are needed, through the requested later order plus m for their value at
+       P: the expansion starts one order higher and is repeated when a pole of
        higher order appears. All locations run in one job. *)
     Module[{index = steps["Principal"]["Index"], point0 = Expand[steps["Principal"]["Point"]], pending, values, poles},
       pending = KeyValueMap[{#1, If[#1 === point0, ReplacePart[steps["Orders"], index -> 0],
-        ReplacePart[steps["Orders"], {index -> -1, index + 1 -> Max[steps["Orders"][[index + 1]], 1]}]], #2["Integrals"]} &,
+        ReplacePart[steps["Orders"], {index -> -1, index + 1 -> steps["Orders"][[index + 1]] + 1}]], #2["Integrals"]} &,
         locations];
       While[pending =!= {},
         values = run[pending];
         pending = Join @@ MapThread[Function[{spec, value},
-          poles = Max[0, -Select[Normal[value], Abs[#[[2, 1]]] > 100 #[[2, 2]] + 10^-30 &][[All, 1, index]]];
-          If[spec[[1]] === point0 || poles <= spec[[2, index + 1]] || spec[[2, index + 1]] >= locations[spec[[1]]]["Order"],
+          (* A pole coefficient counts when it stands out of its error, which is
+             relative to the scale of its parts; a false pole only costs a pass. *)
+          poles = Max[0, -Select[Normal[value], Abs[#[[2, 1]]] > 5 #[[2, 2]] + 10^-30 &][[All, 1, index]]];
+          If[spec[[1]] === point0 || poles <= spec[[2, index + 1]] - steps["Orders"][[index + 1]] ||
+              spec[[2, index + 1]] >= steps["Orders"][[index + 1]] + locations[spec[[1]]]["Order"],
             results[spec[[1]]] = value; {},
-            {ReplacePart[spec, {2, index + 1} -> Min[poles, locations[spec[[1]]]["Order"]]]}]], {pending, values}]]]];
+            {ReplacePart[spec, {2, index + 1} -> steps["Orders"][[index + 1]] + Min[poles, locations[spec[[1]]]["Order"]]]}]], {pending, values}]]]];
   <|"Integrals" -> ids, "Point" -> point, "Cubes" -> Length[integrals],
     "Locations" -> If[steps["Principal"] === None, {}, Keys[results]], "Seconds" -> timings,
     "OrderedExpansion" -> psdTree[results, steps]|>

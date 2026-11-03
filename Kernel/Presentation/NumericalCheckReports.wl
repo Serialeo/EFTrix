@@ -30,13 +30,14 @@ numericalReportHTML[data_Association,links_Association,dataFile_String] := Catch
     "<p>Point: "<>point<>".</p><p>"<>ToString[summary["Sources"]]<>" sources; "<>
     ToString[summary["CompletedGroups"]]<>" / "<>ToString[summary["Groups"]]<>" groups completed; "<>
     ToString[summary["Passed"]]<>" / "<>ToString[summary["Compared"]]<>" coefficient comparisons passed.</p>"<>
-    "<p>Agreement: absolute difference &le; max("<>numericalReportNumber[tolerance["ErrorMultiplier"]]<>
-    " &times; estimated error, "<>numericalReportNumber[tolerance["RelativeTolerance"]]<>" &times; |reference|, "<>
+    "<p>The scale of a numerical coefficient is the sum of the absolute values of the sector integrals it adds. "<>
+    "Agreement: absolute difference &le; max("<>numericalReportNumber[tolerance["ErrorMultiplier"]]<>
+    " &times; estimated error, "<>numericalReportNumber[tolerance["RelativeTolerance"]]<>" &times; max(|reference|, scale), "<>
     numericalReportNumber[tolerance["AbsoluteTolerance"]]<>" ).</p>"<>
-    "<p>Integration targets per expansion location: relative "<>numericalReportNumber[config["Backend"]["RelativeError"]]<>
-    ", absolute "<>numericalReportNumber[config["Backend"]["AbsoluteError"]]<>". "<>
+    "<p>Integration target per coefficient: "<>numericalReportNumber[config["Backend"]["RelativeError"]]<>
+    " &times; scale. "<>
     ToString[summary["RequestedAccuracyMet"]]<>" / "<>ToString[summary["Compared"]]<>
-    " final coefficient error estimates meet these targets. An estimated error is not a certified bound; "<>
+    " final coefficient error estimates meet this target. An estimated error is not a certified bound; "<>
     "an accuracy shortfall does not by itself mean disagreement. Values, including roundoff-sized residuals, are shown without chopping.</p>";
   groups=Module[{key=bareNumericalKey["Comparison",1],pending,failures,check,rows},
     pending=Select[Join[bareNumericalKeys[data,"Numerical"],bareNumericalKeys[data,"Reference"],{key}],!KeyExistsQ[items,#]&];

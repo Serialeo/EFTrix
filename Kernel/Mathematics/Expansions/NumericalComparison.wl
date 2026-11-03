@@ -1,13 +1,33 @@
 (* Numerical comparison of ordered-expansion trees. A path records every
    Laurent coefficient and moving principal part. Missing coefficients of a
-   completed sparse expansion are zero; unfinished values remain unfinished. *)
-ClearAll[numericalExpansionCoefficients,numericalExpansionComparison,numericalCheckWork];
+   completed sparse expansion are zero; unfinished values remain unfinished.
+   A numerical coefficient carries the scale of its parts, the sum of the
+   absolute values of the integrals it adds; accuracy is relative to it. *)
+ClearAll[numericalExpansionCoefficients,numericalExpansionSum,numericalExpansionComparison,numericalCheckWork];
+
+(* Add completed numerical trees in the same declared ordered limits.
+   Distinct pole locations and orders remain distinct; absent sparse terms
+   contribute zero. Error estimates combine as for independent integrals,
+   scales add. *)
+numericalExpansionSum[trees_List] := Module[{terms=DeleteCases[trees,0],first,poles},
+  If[terms==={},Return[0]];
+  If[Length[terms]===1,Return[First[terms]]];
+  first=First[terms];
+  Switch[Lookup[first,"Operation",None],
+    "Laurent",Join[first,<|"Coefficients"->Map[numericalExpansionSum,Merge[Lookup[terms,"Coefficients"],Identity]]|>],
+    "PrincipalParts",
+      poles=GatherBy[Flatten[Lookup[terms,"Poles"],1],{#["Location"],#["Order"]}&];
+      Join[first,<|"Poles"->(Join[First[#],<|"Residue"->numericalExpansionSum[Lookup[#,"Residue"]]|>]&/@poles),
+        "Remainder"->numericalExpansionSum[Lookup[terms,"Remainder"]]|>],
+    _,<|"Value"->Total[Lookup[terms,"Value"]],"Error"->Sqrt[Total[Lookup[terms,"Error"]^2]],
+      "Scale"->Total[Lookup[terms,"Scale"]]|>]
+];
 
 numericalExpansionCoefficients[tree_,numeric_] := Module[{coefficients=<||>,walk,add},
   add[path_,value_] := If[numeric,
-    With[{old=Lookup[coefficients,Key[path],<|"Value"->0,"Error"->0|>]},
+    With[{old=Lookup[coefficients,Key[path],<|"Value"->0,"Error"->0,"Scale"->0|>]},
       AssociateTo[coefficients,path-><|"Value"->old["Value"]+value["Value"],
-        "Error"->Sqrt[old["Error"]^2+value["Error"]^2]|>]],
+        "Error"->Sqrt[old["Error"]^2+value["Error"]^2],"Scale"->old["Scale"]+value["Scale"]|>]],
     AssociateTo[coefficients,path->(Lookup[coefficients,Key[path],0]+value)]];
   walk[node_,path_] := Which[
     AssociationQ[node] && Lookup[node,"Operation",None]==="Laurent",
@@ -22,14 +42,15 @@ numericalExpansionCoefficients[tree_,numeric_] := Module[{coefficients=<||>,walk
 
 numericalExpansionComparison[reference_Association,numeric_Association,tolerance_Association,accuracy_Association] :=
  Module[{rows,keys=Union[Keys[reference],Keys[numeric]]},
-  rows=Map[Function[key,Module[{a=Lookup[reference,Key[key],0],n=Lookup[numeric,Key[key],<|"Value"->0,"Error"->0|>],
-      difference,allowed},
+  rows=Map[Function[key,Module[{a=Lookup[reference,Key[key],0],
+      n=Lookup[numeric,Key[key],<|"Value"->0,"Error"->0,"Scale"->0|>],difference,allowed},
     difference=Abs[n["Value"]-a];
-    allowed=Max[tolerance["ErrorMultiplier"] n["Error"],tolerance["RelativeTolerance"] Abs[a],tolerance["AbsoluteTolerance"]];
-    <|"Coefficient"->key,"Reference"->a,"Value"->n["Value"],"Error"->n["Error"],
+    allowed=Max[tolerance["ErrorMultiplier"] n["Error"],tolerance["RelativeTolerance"] Max[Abs[a],n["Scale"]],
+      tolerance["AbsoluteTolerance"]];
+    <|"Coefficient"->key,"Reference"->a,"Value"->n["Value"],"Error"->n["Error"],"Scale"->n["Scale"],
       "AbsoluteDifference"->difference,"RelativeDifference"->If[TrueQ[a==0],Missing["ZeroReference"],difference/Abs[a]],
       "Tolerance"->allowed,"Passed"->TrueQ[difference<=allowed],
-      "RequestedAccuracyMet"->TrueQ[n["Error"]<=Max[accuracy["RelativeError"] Abs[n["Value"]],accuracy["AbsoluteError"]]]|>]],keys];
+      "RequestedAccuracyMet"->TrueQ[n["Error"]<=accuracy["RelativeError"] n["Scale"]]|>]],keys];
   <|"Coefficients"->rows,"Passed"->AllTrue[rows,TrueQ[#["Passed"]]&],
     "Counts"-><|"Compared"->Length[rows],"Passed"->Count[Lookup[rows,"Passed"],True],
       "RequestedAccuracyMet"->Count[Lookup[rows,"RequestedAccuracyMet"],True]|>,
@@ -59,7 +80,8 @@ numericalCheckWork[packet_Association] := Module[{seconds,value,input=packet["In
           Failure["NumericalReferenceIncomplete",<|"Coefficients"->coefficients|>]]],
       "Comparison",numericalExpansionComparison[Merge[input["Reference"],Total],
         Merge[numericalExpansionCoefficients[#["OrderedExpansion"],True]&/@input["Numerical"],
-          <|"Value"->Total[Lookup[#,"Value"]],"Error"->Sqrt[Total[Lookup[#,"Error"]^2]]|>&],input["Tolerance"],input["Accuracy"]]],
+          <|"Value"->Total[Lookup[#,"Value"]],"Error"->Sqrt[Total[Lookup[#,"Error"]^2]],
+            "Scale"->Total[Lookup[#,"Scale"]]|>&],input["Tolerance"],input["Accuracy"]]],
     packet["ItemTimeSeconds"],Failure["NumericalCheckItemTimedOut",<|"Seconds"->packet["ItemTimeSeconds"]|>]],
     Failure["NumericalCheckItemAborted",<||>]]];
   <|"Result"->value,"Seconds"->seconds|>

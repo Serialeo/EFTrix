@@ -286,7 +286,7 @@ OPMCCheckNumerically[directory_String,workers_Integer:4] := Module[{assembly,ana
   If[FailureQ[analytic],Return[analytic]];
   CheckBareNumericalResult[assembly,analytic,OPMCNumericalPoint[assembly],
     <|"PythonExecutable"->Environment["EFTRIX_PYSECDEC_PYTHON"],"Workers"->workers,
-      "RelativeError"->10^-4,"AbsoluteError"->10^-8|>,
+      "RelativeError"->10^-4|>,
     "StageDirectory"->directory,"ParallelWorkers"->Min[2,workers],"RelativeTolerance"->10^-4]
 ];
 
