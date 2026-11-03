@@ -376,8 +376,6 @@ reductionReportHTML[result:(_?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage
 Options[WriteBareIntegralReductionReport]={"Title"->"Integral reduction","InputReport"->None,"OverviewReport"->None};
 WriteBareIntegralReductionReport[path_String,result_?(RecordQ["ReductionStage"]),OptionsPattern[]] := Module[
   {report,coefficientFile=FileBaseName[path]<>"-coefficients.wxf",written},
-  If[FileExistsQ[ExpandFileName[path]],
-    Return[Failure["StageOutputAlreadyExists",<|"Path"->ExpandFileName[path]|>]]];
   report=reductionReportHTML[result,OptionValue["Title"],OptionValue["InputReport"],OptionValue["OverviewReport"],coefficientFile];
   If[FailureQ[report],Return[report]];
   If[report["Coefficients"]["Sources"]=!=<||>,

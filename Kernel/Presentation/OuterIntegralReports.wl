@@ -33,8 +33,6 @@ outerIntegralReportLead[data_Association,dataFile_String] := Catch[
 Options[WriteBareOuterIntegralReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareOuterIntegralReport[path_String,result_?(RecordQ["OuterStage"]),OptionsPattern[]] := Module[
   {lead,report},
-  If[FileExistsQ[ExpandFileName[path]],
-    Return[Failure["StageOutputAlreadyExists",<|"Path"->ExpandFileName[path]|>]]];
   lead=outerIntegralReportLead[result,FileBaseName[path]<>".wxf"];If[FailureQ[lead],Return[lead]];
   report=reductionReportHTML[result,"Outer integral groups",OptionValue["InputReport"],
     OptionValue["OverviewReport"],FileBaseName[path]<>"-coefficients.wxf",lead];
@@ -95,8 +93,6 @@ orderedExpansionReportLead[data_Association,dataFile_String] := Catch[Module[{ex
 Options[WriteBareOrderedExpansionReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareOrderedExpansionReport[path_String,result_?(RecordQ["ExpansionStage"]),OptionsPattern[]] := Module[
   {lead,report},
-  If[FileExistsQ[ExpandFileName[path]],
-    Return[Failure["StageOutputAlreadyExists",<|"Path"->ExpandFileName[path]|>]]];
   lead=Block[{$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},
     orderedExpansionReportLead[result,FileBaseName[path]<>".wxf"]];
   If[FailureQ[lead],Return[lead]];

@@ -4,7 +4,7 @@
    declared point. Each numerical group, each analytic outcome and the comparison
    are separate items. *)
 ClearAll[bareNumericalInput,bareNumericalKey,bareNumericalKeys,bareNumericalPacket,bareNumericalSummary,
-  bareNumericalReset,bareNumericalPublish,CheckBareNumericalResult];
+  bareNumericalStart,bareNumericalPublish,CheckBareNumericalResult];
 
 bareNumericalKey[kind_String,group_Integer] := ToLowerCase[kind]<>"-"<>ToString[group];
 
@@ -44,20 +44,19 @@ bareNumericalSummary[data_Association] := Module[{checks,rows},
     "Agreement"->(checks=!={} && AllTrue[checks,TrueQ[#["Passed"]]&])|>
 ];
 
-(* A new invocation replaces only stage 07. Explicitly supplied continuation
-   data is already in memory before its item directory is rebuilt. *)
-bareNumericalReset[directory_String] := Module[{paths,removed,items,log,failures},
+(* A new invocation writes stage 07 again and leaves 01-06 as they are. Its
+   stage file holds every completed item supplied with it, so the item
+   directory it supersedes is replaced only after that file exists. *)
+bareNumericalStart[directory_String,data_Association] := Module[{items,log,written},
   If[!DirectoryQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
   items=FileNameJoin[{directory,"07-numerical-items"}];
   log=FileNameJoin[{directory,"log","07-numerical"}];
-  failures=FileNameJoin[{directory,"failures","07-numerical"}];
-  paths=Join[Select[FileNameJoin[{directory,#}]&/@{"07-numerical.wxf","07-numerical.html"},FileExistsQ],
-    Select[{items,log,failures},DirectoryQ]];
-  Do[removed=Quiet@Check[If[DirectoryQ[path],DeleteDirectory[path,DeleteContents->True],DeleteFile[path]];True,False];
-    If[!TrueQ[removed],Return[Failure["StageOutputCleanupFailed",<|"Path"->path|>],Module]],{path,paths}];
-  Do[If[!StringQ[Quiet@Check[CreateDirectory[path,CreateIntermediateDirectories->True],$Failed]],
+  written=WriteBareNumericalCheckResult[FileNameJoin[{directory,"07-numerical.wxf"}],data];
+  If[FailureQ[written],Return[written]];
+  written=bareStageRemoveDirectory[items];If[FailureQ[written],Return[written]];
+  Do[If[!DirectoryQ[path] && !StringQ[Quiet@Check[CreateDirectory[path,CreateIntermediateDirectories->True],$Failed]],
     Return[Failure["StageDirectoryCreationFailed",<|"Directory"->path|>],Module]],{path,{items,log}}];
-  <|"Items"->items,"Log"->log,"Failures"->failures|>
+  <|"Items"->items,"Log"->log,"Failures"->FileNameJoin[{directory,"failures","07-numerical"}]|>
 ];
 
 bareNumericalPublish[data_Association,directory_String,paths_Association] := Module[{written,links,upstream},
@@ -70,10 +69,6 @@ bareNumericalPublish[data_Association,directory_String,paths_Association] := Mod
   If[FailureQ[written],Return[written]];
   links=SortBy[Select[FileNameTake/@FileNames["*.html",directory],bareStageRank[FileBaseName[#]]=!=None&],
     bareStageRank[FileBaseName[#]]&];
-  written=If[FileExistsQ[FileNameJoin[{directory,"index.html"}]],
-    Quiet@Check[DeleteFile[FileNameJoin[{directory,"index.html"}]];Null,
-      Failure["StageOutputCleanupFailed",<|"Path"->FileNameJoin[{directory,"index.html"}]|>]],Null];
-  If[FailureQ[written],Return[written]];
   WriteCalculationReport[FileNameJoin[{directory,"index.html"}],data,
     "StageReports"->(<|"Title"->bareStageTitle[#],"URL"->#|>&/@links)]
 ];
@@ -99,8 +94,7 @@ CheckBareNumericalResult[input_?(RecordQ["NumericalCheckStage"]),OptionsPattern[
   If[!IntegerQ[workers] || workers<1,Return[Failure["PositiveParallelWorkerCountRequired",<|"ParallelWorkers"->workers|>]]];
   If[!(seconds===Infinity || (NumberQ[seconds] && seconds>0)),Return[Failure["PositiveItemTimeRequired",<|"ItemTimeSeconds"->seconds|>]]];
   If[directory=!=None && !StringQ[directory],Return[Failure["ExplicitStageDirectoryRequired",<||>]]];
-  If[StringQ[directory],paths=bareNumericalReset[directory];If[FailureQ[paths],Return[paths]];
-    written=WriteBareNumericalCheckResult[FileNameJoin[{directory,"07-numerical.wxf"}],data];If[FailureQ[written],Return[written]]];
+  If[StringQ[directory],paths=bareNumericalStart[directory,data];If[FailureQ[paths],Return[paths]]];
   jobs=Select[Join[Table[{"Numerical",g},{g,Length[data["Groups"]]}],Table[{"Reference",k},{k,Length[data["References"]]}]],
     !KeyExistsQ[data["Items"],bareNumericalKey@@#]&];
   scheduled=bareNumericalKey@@#&/@jobs;

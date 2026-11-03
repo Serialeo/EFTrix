@@ -4,10 +4,12 @@
 (* Explicit stage-file I/O only. No default path, discovery or cache lookup. *)
 ClearAll[stageWriteFile,stageWriteResult,stageReadResult];
 
+(* The file is written beside its target and renamed over it, so an existing
+   file is replaced in one step and never removed before its replacement is
+   complete. *)
 stageWriteFile[path_String,value_,format_String] := Module[
   {target,temp=None,created,result,cleanup,cleaned},
   target=ExpandFileName[path];
-  If[FileExistsQ[target],Return[Failure["StageOutputAlreadyExists",<|"Path"->target|>]]];
   If[!DirectoryQ[DirectoryName[target]],
     Return[Failure["StageOutputDirectoryRequired",<|"Path"->target|>]]];
   cleanup[] := If[StringQ[temp] && FileExistsQ[temp],
@@ -21,7 +23,7 @@ stageWriteFile[path_String,value_,format_String] := Module[
       If[!StringQ[Quiet@Check[Switch[format,"Text",Export[temp,value,"Text",CharacterEncoding->"UTF-8"],
           "WXF",Export[temp,stageEncode[value],format],_,Export[temp,value,format]],$Failed]],
         Failure["StageOutputWriteFailed",<|"Path"->target|>],
-        If[StringQ[Quiet@Check[RenameFile[temp,target,OverwriteTarget->False],$Failed]],
+        If[StringQ[Quiet@Check[RenameFile[temp,target,OverwriteTarget->True],$Failed]],
           target,Failure["StageOutputPublishFailed",<|"Path"->target|>]]]],
     cleaned=cleanup[];If[FailureQ[cleaned],Print[cleaned]];Abort[]];
   cleaned=cleanup[];

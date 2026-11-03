@@ -6,7 +6,7 @@
      Runtime/eftrix-kernel -script Examples/OPMC/BFKL4DP.wl [order] [workers] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/BFKL4DP.wl --graphs [order] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/BFKL4DP.wl --assembly graphs.wxf [workers] [stageDirectory]
-     Runtime/eftrix-kernel -script Examples/OPMC/BFKL4DP.wl --resume stageDirectory [workers] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/BFKL4DP.wl --resume stageDirectory [workers]
 
    Default output: BFKL4DP/Stages/Order<order>/. *)
 

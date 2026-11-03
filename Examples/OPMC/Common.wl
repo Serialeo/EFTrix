@@ -234,17 +234,15 @@ ClearAll[OPMCParseCount,OPMCStageDirectory,
 OPMCParseCount[text_String] :=
   If[StringMatchQ[text,DigitCharacter..],FromDigits[text],Failure["NonNegativeIntegerArgumentRequired",<|"Value"->text|>]];
 
-OPMCStageDirectory[exampleDirectory_String,order_Integer,path_:Automatic] := Module[{directory,created,cleaned},
+(* The directory is created when missing and never emptied: each stage the
+   run writes replaces its old file and removes only the later stages it
+   makes stale. *)
+OPMCStageDirectory[exampleDirectory_String,order_Integer,path_:Automatic] := Module[{directory},
   directory=If[path===Automatic,
     FileNameJoin[{exampleDirectory,"Stages","Order"<>ToString[order]}],
     ExpandFileName[path]];
-  If[DirectoryQ[directory],
-    cleaned=Quiet@Check[DeleteDirectory[directory,DeleteContents->True];True,False];
-    If[!TrueQ[cleaned],
-      Return[Failure["StageDirectoryCleanupFailed",<|"Directory"->directory|>]]]];
-  created=Quiet@Check[CreateDirectory[directory,CreateIntermediateDirectories->True],$Failed];
-  If[StringQ[created],directory,
-    Failure["StageDirectoryCreationFailed",<|"Directory"->directory|>]]
+  If[DirectoryQ[directory] || StringQ[Quiet@Check[CreateDirectory[directory,CreateIntermediateDirectories->True],$Failed]],
+    directory,Failure["StageDirectoryCreationFailed",<|"Directory"->directory|>]]
 ];
 
 OPMCGenerateGraphs[problem_,request_,order_Integer,executables_Association] := Module[{qgrafDirectory,result},
@@ -327,6 +325,8 @@ Module[
     written=OPMCWriteStage["01-graphs",input,WriteGraphGenerationResult,
       WriteGraphGenerationReport,stageDirectory,<|"OverviewReport"->"index.html"|>];
     If[FailureQ[written],Print[written];Exit[1]];
+    written=SupersedeBareCalculationStages[stageDirectory,"01-graphs"];
+    If[FailureQ[written],Print[written];Exit[1]];
     written=OPMCWriteOverview[input,stageDirectory,graphLinks];
     If[FailureQ[written],Print[written];Exit[1]];
     Print["Forward graphs: ",Length[ObjectPart[input, "ForwardGraphs"]],
@@ -359,18 +359,17 @@ Module[
       "  contributions: ",Length[result["Contributions"]]];
     Exit[0]];
 
+  (* A calculation continues in its own stage directory. *)
   resume=Length[arguments]>=1 && FirstArgument[arguments]==="--resume";
   If[resume,
-    If[Length[arguments]<2,Print["--resume requires a stage directory"];Exit[64]];
-    input=ReadBareCalculationStages[ExpandFileName[ObjectPart[arguments, 2]]];
+    If[Length[arguments]<2 || Length[arguments]>3,
+      Print["Usage: ",FileNameTake[scriptFile]," --resume stageDirectory [workers>=1]"];Exit[64]];
+    stageDirectory=ExpandFileName[ObjectPart[arguments, 2]];
+    input=ReadBareCalculationStages[stageDirectory];
     If[FailureQ[input],Print[input];Exit[1]];
     If[ExpressionForm[input]==="NumericalCheckStage",
-      If[Length[arguments]>4,Print["Usage: ",FileNameTake[scriptFile]," --resume stageDirectory [workers>=1] [stageDirectory]"];Exit[64]];
       workers=If[Length[arguments]>=3,OPMCParseCount[arguments[[3]]],4];
       If[FailureQ[workers] || workers<1,Print["A positive integer worker count is required"];Exit[64]];
-      stageDirectory=ExpandFileName[If[Length[arguments]>=4,arguments[[4]],arguments[[2]]]];
-      If[!DirectoryQ[stageDirectory] && !StringQ[Quiet@Check[CreateDirectory[stageDirectory,CreateIntermediateDirectories->True],$Failed]],
-        Print["Cannot create stage directory: ",stageDirectory];Exit[73]];
       input["NumericalCheck"]=Append[input["NumericalCheck"],
         "Backend"->Append[input["NumericalCheck"]["Backend"],"Workers"->workers]];
       result=CheckBareNumericalResult[input,"StageDirectory"->stageDirectory,"ParallelWorkers"->Min[2,workers]];
@@ -385,9 +384,10 @@ Module[
   workers = If[Length[arguments] >= 2, OPMCParseCount[ObjectPart[arguments, 2]], 4];
   If[Length[arguments]>3 || FailureQ[order] || FailureQ[workers] || workers<1,
     Print["Usage: ",FileNameTake[scriptFile]," [order>=0] [workers>=1] [stageDirectory]"]; Exit[64]];
-  stageDirectory=OPMCStageDirectory[exampleDirectory,order,
-    If[Length[arguments]>=3,ObjectPart[arguments, 3],Automatic]];
-  If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]];
+  If[!resume,
+    stageDirectory=OPMCStageDirectory[exampleDirectory,order,
+      If[Length[arguments]>=3,ObjectPart[arguments, 3],Automatic]];
+    If[FailureQ[stageDirectory],Print[stageDirectory];Exit[73]]];
   If[!resume,
   input = OPMCGenerateGraphs[problem,request,order,executables];
   If[FailureQ[input], Print[input]; Exit[1]];

@@ -5,7 +5,7 @@
    continuation: its latest stage file and the items of later rounds form the
    current stage result, the collection item results offered by identity. *)
 ClearAll[bareStageItemLabel,bareStageItemWrite,bareStageItemRecorder,bareStageAssemblyRecorder,
-  bareStageRank,bareStageItemsRank,bareStageRead,bareStageReadItems,bareStageFold,
+  bareStageRank,bareStageItemsRank,bareStageLatest,bareStageRead,bareStageReadItems,bareStageFold,
   bareStageOfferResults,bareStageCoverage,bareStageCompleteCollection,
   ReadBareCalculationStages];
 
@@ -17,8 +17,6 @@ bareStageItemLabel[labels_Association,sources_List] := Module[{numbers},
     "I"<>ToString[FirstArgument[numbers]]<>"+"<>ToString[Length[numbers]-1]<>"more"]];
 
 bareStageItemWrite[path_String,value_] := Module[{written},
-  If[FileExistsQ[path] && !TrueQ[Quiet@Check[DeleteFile[path];True,False]],
-    Return[Failure["StageItemRecordFailed",<|"Path"->path|>]]];
   written=stageWriteFile[path,value,"WXF"];
   If[FailureQ[written],Failure["StageItemRecordFailed",<|"Path"->path,"Cause"->written|>],Null]];
 
@@ -66,6 +64,10 @@ bareStageItemsRank[name_String] := Replace[name,{
   s_/;StringMatchQ[s,"04-reduction-"~~DigitCharacter..~~"-items"]:>{4,0,FromDigits[StringDelete[s,{"04-reduction-","-items"}]]},
   s_/;StringMatchQ[s,"05-masters-"~~DigitCharacter..~~"-items"]:>{5,0,FromDigits[StringDelete[s,{"05-masters-","-items"}]]},
   _->None}];
+
+(* The name of the latest stage file of a directory, or None. *)
+bareStageLatest[directory_String] := With[{stages=Select[FileBaseName/@FileNames["*.wxf",directory],bareStageRank[#]=!=None&]},
+  If[stages==={},None,Last@SortBy[stages,bareStageRank]]];
 
 bareStageRead[path_String] := Switch[FirstArgument[bareStageRank[FileBaseName[path]]],
   1,ReadGraphGenerationResult[path],2,ReadBareIntegralAssemblyResult[path],
@@ -164,12 +166,12 @@ bareStageFold[data_?(RecordQ["NumericalCheckStage"]),read_Association] :=
   Append[data,"Items"->Join[data["Items"],read["ItemResults"]]];
 bareStageFold[result_,_Association] := result;
 
-ReadBareCalculationStages[directory_String] := Module[{stages,latest,result,rank,rounds,read},
+ReadBareCalculationStages[directory_String] := Module[{latest,result,rank,rounds,read},
   If[!DirectoryQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
-  stages=Select[FileNames["*.wxf",directory],bareStageRank[FileBaseName[#]]=!=None&];
-  If[stages==={},Return[Failure["StageResultRequired",<|"Directory"->directory|>]]];
-  latest=Last@SortBy[stages,bareStageRank[FileBaseName[#]]&];
-  rank=bareStageRank[FileBaseName[latest]];
+  latest=bareStageLatest[directory];
+  If[latest===None,Return[Failure["StageResultRequired",<|"Directory"->directory|>]]];
+  rank=bareStageRank[latest];
+  latest=FileNameJoin[{directory,latest<>".wxf"}];
   result=bareStageRead[latest];If[FailureQ[result],Return[result]];
   (* A partial 06 is a report of the remaining expression, not a completed
      ordered expansion. Continue its scalar items against their original

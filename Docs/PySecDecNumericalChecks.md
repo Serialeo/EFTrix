@@ -18,8 +18,9 @@ Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume Examples/OPMC
 ```
 
 `--numerical` 显式读取同一目录的 `02-assembly.wxf` 和 `06-outer.wxf`，
-覆盖本轮 07 的产物与日志，保留解析阶段。`--resume` 先读取已落盘的 07
-及其已完成项，再重建 07 输出；已完成的积分、解析系数和比较都不重算。
+重写 07，保留解析阶段。`--resume` 读取已落盘的 07 及其已完成项，先把它们
+写进新的 `07-numerical.wxf`，再替换已被它包含的项目录；已完成的积分、解析
+系数和比较都不重算。
 命令中的 worker 数用于 pySecDec，最多同时执行两个阶段项。
 
 在已加载 EFTrix 与 Example 的 Mathematica 会话中：

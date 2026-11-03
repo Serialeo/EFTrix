@@ -369,8 +369,10 @@ Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --resume Examples/OPMC
 Runtime/eftrix-kernel -script Examples/OPMC/QuarkDGLAP.wl --numerical Examples/OPMC/Stages/Order2 4
 ```
 
-默认输出为 `Examples/OPMC/Stages/Order<阶>/`。每次调用覆盖该阶上一份
-阶段产物和日志；续跑先读入已有阶段与已完成项，再重建输出目录。
+默认输出为 `Examples/OPMC/Stages/Order<阶>/`。目录从不清空：写出的阶段
+文件原子替换同名旧文件，某阶段写出后才移除其后已失效的阶段。`--resume`
+在原目录就地续跑，不删除、不重写已有阶段；未完成轮次沿用已落盘的项，约化
+轮次接在已有轮号之后。日志按进程分文件保留。
 完成项逐项落盘，单项错误保留原输入并报告。阶段完成后，其阶段文件取代
 本轮的项文件。保存和读取不重算、不对上游结果做重复校验。
 
@@ -419,8 +421,7 @@ Fermat 程序另有中间表达式存活期过长的问题：捕获的一批实�
 先前在 gluon 调试之后出现的内存异常应沿通用几何、投影和判定路径定位，
 不能把 quark/gluon 分别特判或跳过未完成项来掩盖回归。
 
-`--numerical` 保留 01–06，只替换 07 的产物与日志；`--resume` 在存在 07 时
-继续其未完成项。07 每组的数值积分、解析系数和比较分别落盘，完整结果为
+`--numerical` 保留 01–06，只重写 07；`--resume` 在存在 07 时继续其未完成项。07 每组的数值积分、解析系数和比较分别落盘，完整结果为
 `07-numerical.wxf`、`07-numerical.html`，并链接到本阶总览。精度目标与比较
 门槛分开记录，详见 [07 数值复核](PySecDecNumericalChecks.md)。
 

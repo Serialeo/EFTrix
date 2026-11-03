@@ -5,7 +5,7 @@
      Runtime/eftrix-kernel -script Examples/OPMC/GluonDGLAP.wl [order] [workers] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/GluonDGLAP.wl --graphs [order] [stageDirectory]
      Runtime/eftrix-kernel -script Examples/OPMC/GluonDGLAP.wl --assembly graphs.wxf [workers] [stageDirectory]
-     Runtime/eftrix-kernel -script Examples/OPMC/GluonDGLAP.wl --resume stageDirectory [workers] [stageDirectory]
+     Runtime/eftrix-kernel -script Examples/OPMC/GluonDGLAP.wl --resume stageDirectory [workers]
      Runtime/eftrix-kernel -script Examples/OPMC/GluonDGLAP.wl --numerical stageDirectory [workers]
 
    Default output: GluonDGLAP/Stages/Order<order>/. The analytic goal ends at 06;
