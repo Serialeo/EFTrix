@@ -243,6 +243,10 @@ ibpTriangularValues[problem_?(RecordQ["IBPProblem"]),system_Association,letters_
   charts=parametricBoundaryCharts[problem,#,conditions,invariants]&/@masters;
   If[AllTrue[charts,#==="Empty"&],Throw[ConstantArray[0,n],ibpTriangularValues]];
   If[!AllTrue[charts,ListQ],Throw[None,ibpTriangularValues]];
+  (* Cuts that fix every Baikov variable leave point charts: each master is
+     its exact product of powers on the chamber, with no equation to solve. *)
+  If[AllTrue[Flatten[charts],#["Variables"]==={}&],
+    Throw[Map[Function[group,Total[pbChartValue[#,conditions]&/@group]],charts],ibpTriangularValues]];
   (* Direct chart values, only where the corner solution does not exist: its
      powers and tangent integrals are what the outer integration takes, a
      Gauss function of the outer variables is not. *)
