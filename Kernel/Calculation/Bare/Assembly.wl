@@ -21,6 +21,7 @@ bareSourcePrepareCut[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   routing=RouteCutGraphMomenta[cut,shared["SourceContract"]];If[FailureQ[routing],Return[routing]];
   measurement=measurementCompileForCut[shared["Measurement"],cut,routing,regionDirectionWeights[shared["Problem"]]];
   If[FailureQ[measurement],Return[measurement]];
+  If[measurement["CompiledMeasurement"]["Expression"] === 0, Return[None]];
   kinematics=CompileCutStateKinematics[shared["CutStateKinematics"],cut,routing];
   If[FailureQ[kinematics],Return[kinematics]];
   context=PrepareBareIntegrandAssembly[shared["Problem"],cut,routing,measurement,kinematics,
@@ -38,6 +39,7 @@ bareSourceCutWork[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   {context,groups=<||>,regions={},bare,materialized,region,separated,fixed,tasks},
   context=bareSourcePrepareCut[cut,shared];
   If[FailureQ[context],Return[Failure["BareAssemblyPrepareFailed",<|"Cause"->context|>]]];
+  If[context === None, Return[<|"Tasks" -> {}, "Regions" -> {}|>]];
   Do[
     bare=assemblyBareIntegrandAt[ObjectPart[context["CutGraph"], 1],context,i];
     materialized=If[FailureQ[bare],bare,rapidityMaterializeCutPhaseSpaceIntegrand[bare,shared["RapidityContext"]]];

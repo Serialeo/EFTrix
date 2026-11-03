@@ -14,6 +14,7 @@ ClearAll[
   phaseSpaceOuterLinearFunctionals,
   phaseSpaceOuterCombinations,
   phaseSpaceSupportCombination,
+  phaseSpaceProductFactors,
   phaseSpaceOuterTerms,
   phaseSpaceMomentumTerms,
   phaseSpaceMomentumCombination,
@@ -209,8 +210,11 @@ phaseSpacePropagatorPowerQ[Inactive[Power][base_, _], cuts_List] := Module[{fact
 
 phaseSpaceOuterFactors[expression_, cuts_List] := DeleteDuplicates@Cases[
   expression,
-  factor : ((_?(RecordQ["Exp"])) | (_?(RecordQ["Theta"])) | (_?(RecordQ["CutStateConstraintDelta"])) | (_?(RecordQ["Delta"])) | (_?(RecordQ["Abs"])) |
-      (_?(RecordQ["Log"])) | (_?(RecordQ["BesselJ"])) | (_?(RecordQ["BesselK"])) | (_?(RecordQ["CelestialKernel"])) | (_?(RecordQ["CelestialRemainder"])) |
+  (* Match expression heads directly. Reconstructing RecordQ predicates for
+     every node of a large rational numerator dominates this traversal. *)
+  factor : (Inactive[Exp][___] | Inactive[HeavisideTheta][___] | Inactive[DiracDelta][___] |
+      Inactive[Abs][___] | Inactive[Log][___] | Inactive[BesselJ][___] | Inactive[BesselK][___] |
+      (a_Association /; MemberQ[{"CutStateConstraintDelta", "CelestialKernel", "CelestialRemainder"}, recordForm[a]]) |
       (power : Inactive[Power][_, exponent_ /; ! IntegerQ[exponent] &&
         ! IntegerQ[coefficientDomainToOrdinary[exponent]]] /;
           ! phaseSpacePropagatorPowerQ[power, cuts])) /;
@@ -305,12 +309,18 @@ phaseSpaceSupportCombination[vector_, combination_List, expression_] := Module[
 
 (* Distribute sums that carry cut-dependent non-rational factors, so that each
    additive term has one outer structure. *)
+(* The factors of a product with nested products flattened. *)
+phaseSpaceProductFactors[factors_List] := Join @@ Map[
+  If[MatchQ[#, Inactive[Apply][Times, _List]], phaseSpaceProductFactors[ObjectPart[#, 1]], {#}] &, factors];
+
+(* A sum with outer factors is distributed wherever it sits in a product,
+   including inside nested products; otherwise the term keeps its form. *)
 phaseSpaceOuterTerms[expression_, cuts_List] := Module[{factors, position},
   Which[
     MatchQ[expression, Inactive[Total][_List]],
       Flatten[phaseSpaceOuterTerms[#, cuts] & /@ ObjectPart[expression, 1], 1],
     MatchQ[expression, Inactive[Apply][Times, _List]],
-      factors = ObjectPart[expression, 1];
+      factors = phaseSpaceProductFactors[ObjectPart[expression, 1]];
       position = SelectFirst[Range[Length[factors]],
         MatchQ[ObjectPart[factors, #], Inactive[Total][_List]] &&
           phaseSpaceOuterFactors[ObjectPart[factors, #], cuts] =!= {} &, None];
@@ -355,8 +365,8 @@ phaseSpaceInsertOuterMomenta[data_Association, expression_, combinations_List] :
       ]
     ],
     {total, totals}];
-  substituted[value_] := phaseSpaceCombineMomenta[
-    canonicalizeIR[value /. measureRules /. constraintRules /. rules]];
+  substituted[value_] := If[transfers === {}, value,
+    phaseSpaceCombineMomenta[canonicalizeIR[value /. measureRules /. constraintRules /. rules]]];
   integrationMomenta = data["IntegrationMomenta"] /.
     ((#["Eliminated"] -> #["Momentum"]) & /@ transfers);
   basis = DeleteCases[data["CutMomentumBasis"],
@@ -438,8 +448,11 @@ phaseSpaceOuterMomentumData[data_Association] := Module[
   If[FailureQ[failure], Return[failure]];
   groups = GatherBy[Transpose[{terms, combinations}], Last];
   Map[Function[group, Module[{inserted},
+    (* If every term has the same outer structure, retain the original
+       factorization instead of distributing and then reassembling it. *)
     inserted = phaseSpaceInsertOuterMomenta[data,
-      If[Length[group] === 1, ObjectPart[group, 1, 1], Inactive[Total][ObjectPart[group, All, 1]]], ObjectPart[group, 1, 2]];
+      Which[Length[groups] === 1, expression, Length[group] === 1, ObjectPart[group, 1, 1],
+        True, Inactive[Total][ObjectPart[group, All, 1]]], ObjectPart[group, 1, 2]];
     If[FailureQ[inserted], inserted, phaseSpaceUnparameterizedData[inserted]]]],
     groups]
 ];

@@ -40,7 +40,7 @@ ClearAll[lcSystem, lcLinear, lcFixedComponent, lcElementaryDot, lcDot, lcConstan
   lcRational, lcTermProducts, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
   lcTransverseRules, lcEliminate, lcChangeBasis,
   lcScalingMaps, lcScalingRules, lcLowest, lcLeadingPolynomial, lcLeadingRational,
-  lcCelestialFar, lcLeadingRecord, lcThetaSupportQ, lcRegionLeading, lcMonomialWeight, lcPolynomialWeight, lcShellTheta,
+  lcCelestialFar, lcRecordFactors, lcLeadingProduct, lcLeadingRecord, lcThetaSupportQ, lcRegionLeading, lcExactKernelInvariantQ, lcMonomialWeight, lcPolynomialWeight, lcShellTheta,
   lcHomogeneousScaling, lcSupportReduction, lcLoopSymbolQ, lcDependsQ, lcQuadraticForm,
   lcPerpDot, lcBDot, lcBSum, lcBScale, lcLeePomeransky, lcScalelessSubintegral, lcOrdinaryIR, lcRationalIR, lcSymbolIR, lcVectorIR, lcLinearDeltaIR, lcRecordIR, lcTermIR,
   lcLambda, lcA, lcC, lcG, lcE, lcGT, lcET, lcX, lcXT];
@@ -183,14 +183,14 @@ lcRecord[sys_Association, f_] := Module[{value, base, exponent, combination},
       <|"Kind" -> "Unknown", "Momenta" -> lcMomentaIn[sys, f], "Source" -> f,
         "Directions" -> Map[# -> lcRational[lcValue[sys, measurementCelestialSquare[#, f["CelestialDirections"]]]] &,
           Complement[DeleteDuplicates[Flatten[Lookup[f["CelestialEdges"], "EdgePoints"], 1]], f["CelestialPoints"]]],
-        "Reduce" -> Function[far, lcCelestialFar[sys, f, far]]|>,
+        "Reduce" -> Function[{far, rules, maps}, lcCelestialFar[sys, f, far, rules, maps]]|>,
     (* a kernel minus its local limits vanishes with a point far removed *)
     RecordQ["CelestialRemainder"][f],
       With[{kernel = f["CelestialRemainderOf"]},
         <|"Kind" -> "Unknown", "Momenta" -> lcMomentaIn[sys, f], "Source" -> f,
           "Directions" -> Map[# -> lcRational[lcValue[sys, measurementCelestialSquare[#, kernel["CelestialDirections"]]]] &,
             Complement[DeleteDuplicates[Flatten[Lookup[kernel["CelestialEdges"], "EdgePoints"], 1]], kernel["CelestialPoints"]]],
-          "Reduce" -> Function[far, "Vanishing"]|>],
+          "Reduce" -> Function[{far, rules, maps}, "Vanishing"]|>],
     MatchQ[f, (KeyValuePattern[{"Tensor" -> "DifferentialMomentumMeasure", "Indices" -> _, "Arguments" -> {_}, "Properties" -> _}]?(RecordQ["Tensor"]))], <|"Kind" -> "Measure", "Source" -> f|>,
     MatchQ[f, (KeyValuePattern[{"Momentum" -> _, "Mass" -> _, "Multiplicity" -> _Integer, "Prescription" -> _?(RecordQ["PolePrescription"])}]?(RecordQ["PropagatorDenominator"]))],
       value = lcValue[sys, Inactive[Total][{<|"Metric" -> sys["Space"], "LeftVector" -> ObjectPart[f, 1], "RightVector" -> ObjectPart[f, 1]|>,
@@ -312,12 +312,27 @@ lcLeadingRational[{num_, den_}, rules_] := Module[{n, d},
   {ObjectPart[n, 1] - ObjectPart[d, 1], {ObjectPart[n, 2], ObjectPart[d, 2]}}
 ];
 
+(* A transformed factor can become a product. Keep its parent slot for IR
+   reconstruction, but expose all children to subsequent scaling and
+   scalelessness decisions. *)
+lcRecordFactors[records_List] := Join @@ Map[
+  If[#["Kind"] === "Product", lcRecordFactors[#["Factors"]], {#}] &, records];
+
+lcLeadingProduct[records_List, rules_, maps_, d_] := Module[{leading},
+  leading = lcLeadingRecord[#, rules, maps, d] & /@ records;
+  Which[
+    AnyTrue[leading, FailureQ], SelectFirst[leading, FailureQ],
+    MemberQ[leading, "Empty" | "Vanishing"], "Vanishing",
+    True, {Total[First /@ leading], <|"Kind" -> "Product", "Factors" -> (Last /@ leading)|>}]
+];
+
 (* Algebraic region coefficients. Fourier kernels remain exact: a pointwise
    Taylor expansion of a phase does not establish an expansion of its integral.
    Delta support is carried into the subsequent complete-integrand calculation. *)
 lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Module[
   {lead, coefficients, e, kind = record["Kind"], fixed},
   Switch[kind,
+    "Product", lcLeadingProduct[record["Factors"], rules, maps, transverseDimension],
     "Constant" | "Measure", {0, record},
     "Value",
       lead = lcLeadingRational[record["Rational"], rules];
@@ -357,24 +372,24 @@ lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Modu
           With[{far = Cases[record["Directions"], Verbatim[Rule][point_, rational_] /;
               ObjectPart[lcLeadingRational[rational, rules], 1] < 0 :> point]},
             If[far === {}, Failure["UnexpandedRegionFactor", <|"Factor" -> record["Source"]|>],
-              record["Reduce"][far]]],
+              record["Reduce"][far, rules, maps]]],
         True, Failure["UnexpandedRegionFactor", <|"Factor" -> record["Source"]|>]]
   ]
 ];
 
-(* The kernel with the points far removed, its other factors constant in the
-   region: its plane wave, or the empty graph, whose value vanishes. *)
-lcCelestialFar[sys_Association, f_, far_List] := Module[
-  {rows = Map[Append[#["EdgePoints"], #["EdgeExponent"]] &, f["CelestialEdges"]], reduced, y, phase},
+(* Take the same graph limit used by measurement compilation. Removed-edge
+   powers, convolution coefficients and Fourier normalization all survive.
+   A remaining multi-point graph is exact in the retained directions. *)
+lcCelestialFar[sys_Association, f_, far_List, rules_, maps_] := Module[
+  {rows = Map[Append[#["EdgePoints"], #["EdgeExponent"]] &, f["CelestialEdges"]], reduced,
+   value, factors, records},
   reduced = celestialFarPoints[rows, far];
-  If[FreeQ[reduced["Edges"], f["CelestialFourierPoint"]], Return["Vanishing"]];
-  If[Length[f["CelestialPoints"]] =!= 1 || Length[reduced["Edges"]] =!= 1,
-    Return[Failure["UnexpandedRegionFactor", <|"Factor" -> f|>]]];
-  y = First[DeleteCases[Most[First[reduced["Edges"]]], f["CelestialFourierPoint"]]];
-  phase = Inactive[Exp][Inactive[Apply][Times, {(I), f["CelestialFourierScale"],
-    measurementDot[ObjectPart[First[f["CelestialDirections"]], 2], f["CelestialFourierVector"], y],
-    Inactive[Power][measurementDot[ObjectPart[First[f["CelestialDirections"]], 2], First[f["CelestialDirections"]], y], (-1)]}]];
-  {0, Append[lcRecord[sys, phase], "Source" -> phase]}
+  value = measurementCelestialReduced[f, reduced["Edges"]];
+  If[value === 0, Return["Vanishing"]];
+  factors = flattenIRProductFactors[Join[
+    measurementCelestialConstants[reduced["Constants"], f["CelestialDirections"]], {value}]];
+  records = lcRecord[sys, #] & /@ factors;
+  lcLeadingProduct[records, rules, maps, sys["TransverseDimension"]]
 ];
 
 (* Whether the leading positive-energy conditions theta(L_i) > 0 with
@@ -417,6 +432,19 @@ lcRegionLeading[records_List,matrix_?MatrixQ,weights_List,transverseDimension_,l
   <|"Outcome"->"Leading","Power"->jacobian+Total[FirstArgument/@leading],"Records"->(Last/@leading)|>
 ];
 
+(* Algebraic leading coefficients are homogeneous under the map that produced
+   them. Their degree is also the degree of the full density only when its
+   exact kernels are invariant under that same map. In particular, a Fourier
+   phase with nonzero scaling weight prevents this conclusion. *)
+lcExactKernelInvariantQ[record_Association, rules_, maps_] := Switch[record["Kind"],
+  "Product", AllTrue[record["Factors"], lcExactKernelInvariantQ[#, rules, maps] &],
+  "Exp", With[{r = record["Rational"]},
+    Together[(r[[1]] /. rules) r[[2]] - r[[1]] (r[[2]] /. rules)] === 0],
+  "Unknown", AllTrue[record["Momenta"],
+    Function[j, AllTrue[maps, #[[j]] === UnitVector[Length[#], j] &]]],
+  _, True
+];
+
 (* Records in the basis q = M k. The component symbols keep their heads and
    now refer to the q momenta. *)
 lcChangeBasis[records_List, matrix_?MatrixQ] := Module[{inverse = Inverse[matrix], rules},
@@ -425,7 +453,7 @@ lcChangeBasis[records_List, matrix_?MatrixQ] := Module[{inverse = Inverse[matrix
     "VectorDelta", Append[record, "Coefficients" -> record["Coefficients"] . inverse],
     "Unknown", Append[record, "Momenta" -> Union @@ (Flatten[Position[ObjectPart[inverse, #], x_ /; x =!= 0, {1},
       Heads -> False]] & /@ record["Momenta"])],
-    _, ObjectPart[lcSubstitute[{record}, rules], 1]]], records]
+    _, ObjectPart[lcSubstitute[{record}, rules], 1]]], lcRecordFactors[records]]
 ];
 
 lcSubstitute[records_List, rules_] := With[{substitute = lcRational[(ObjectPart[#, 1] /. rules)/(ObjectPart[#, 2] /. rules)] &},
@@ -521,6 +549,12 @@ lcShellTheta[record_Association, records_List] := Module[{k, n, nb, shell, p, a,
 lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
   {reduced, eliminated, u, unknowns, equations = {}, degree, add, rational, nonzero, system, null,
    degrees, found},
+  (* Exact unknown kernels fix all components of their momenta. If they cover
+     the whole basis, no nonzero scaling can satisfy the equations below;
+     these momenta also cannot be eliminated by lcEliminate. *)
+  If[Complement[Range[m], Union @@ Lookup[
+      Select[lcRecordFactors[records], #["Kind"] === "Unknown" &], "Momenta", {}]] === {},
+    Return[None]];
   {reduced, eliminated} = lcEliminate[Join @@ (lcShellTheta[#, records] & /@ records)];
   unknowns = Flatten[Table[u[l, c], {l, m}, {c, 3}]];
   add[e_List] := (equations = Join[equations, e]);
@@ -683,7 +717,7 @@ lcLeePomeransky[records_List, reduce_, loops_List, normalization_] := Module[
 ];
 
 (* The first set of loop momenta whose subintegral is scaleless, or None. *)
-lcScalelessSubintegral[records_List, loops_List, normalization_] := Module[{reduce},
+lcScalelessSubintegral[input_List, loops_List, normalization_] := Module[{reduce, records = lcRecordFactors[input]},
   If[loops === {}, Return[None]];
   reduce = lcSupportReduction[records];
   Catch[Do[With[{found = lcLeePomeransky[records, reduce, subset, normalization]},
@@ -752,6 +786,7 @@ lcLinearDeltaIR[sys_, record_] := Module[{source = record["Source"], direction, 
 lcRecordIR[sys_Association, original_Association, record_Association] := Module[{coefficients, c},
   If[record["Kind"] =!= "Theta" && KeySort[record] === KeySort[original], Return[record["Source"]]];
   Switch[record["Kind"],
+    "Product", canonicalizeIRProduct[lcRecordIR[sys, <||>, #] & /@ record["Factors"]],
     "Constant" | "Measure" | "Unknown", record["Source"],
     "Value", lcRationalIR[sys, record["Rational"]],
     "Denominator", <|"Base" -> lcRationalIR[sys, record["Rational"]], "Multiplicity" -> record["Power"], "Prescription" -> record["Prescription"]|>,

@@ -16,7 +16,7 @@ ClearAll[
   canonicalizeIR, algebraNumericPart, algebraCoefficientSum, canonicalizeIRSum, canonicalizeIRProduct, canonicalizeIRProductValue,
   canonicalizeIRNCProduct, canonicalizeIRPower, alphaRenameAlgebraIR,
   algebraBindingRules, resolveAlgebraIRBindings, CanonicalizeAlgebraIR,
-  ReduceAlgebraIR
+  ReduceAlgebraIR, algebraReduceWeightedSum
 ];
 
 algebraFail[tag_, data_Association] := Throw[Failure[tag, data], algebraFailureTag];
@@ -392,6 +392,23 @@ resolveAlgebraIRBindings[expression_] := Catch[Module[{rules, resolved},
   resolved = expression /. rules;
   resolved //. (KeyValuePattern[{"Expression" -> body_, "Bindings" -> _List}]?(RecordQ["BoundExpression"])) :> body
 ], algebraFailureTag];
+
+(* Reduce a linear family with independent scalar coefficients. Color
+   contraction can then combine equal Clifford/Lorentz structures before
+   those structures are reduced. Insert the actual scalar IR weights only
+   afterwards; they need not be ordinary coefficients themselves. *)
+algebraReduceWeightedSum[expressions_List, weights_List, backend_] := Module[
+  {markers = Table[Unique["linear", {Temporary}], Length[expressions]], reduced, insert},
+  reduced = ReduceAlgebraIR[Inactive[Total][MapThread[
+    Inactive[Apply][Times, {#1, #2}] &, {markers, expressions}]],
+    "CliffordBackend" -> backend];
+  If[FailureQ[reduced], Return[reduced]];
+  insert[p_?ordinaryCoefficientQ] := If[FreeQ[p, Alternatives @@ markers], p,
+    canonicalizeIRSum[MapThread[
+      canonicalizeIRProduct[{Coefficient[p, #1], #2}] &, {markers, weights}]]];
+  insert[e_] := algebraMapChildren[insert, e];
+  canonicalizeIR[insert[reduced]]
+];
 
 (* Rename a complete coupled scope, not its expression and measure separately.
    Variance variants of the same wire receive the same new label. *)

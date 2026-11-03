@@ -24,7 +24,7 @@
    Hypergeometric2F1[mu, e0; c; -T U/(V U_f)], whose Euler form leaves the
    projective integral in celestialKernelMoment; its parameters are positive,
    with one Schwinger parameter set to 1 (Cheng-Wu). *)
-ClearAll[CelestialFourierKernel,celestialFarPoints,celestialPlaneWave,
+ClearAll[CelestialFourierKernel,celestialFarPoints,celestialPlaneWave,celestialCombineEdges,celestialChainReduce,
   celestialGraphPolynomials,celestialKernelMoment,celestialKernelArguments,celestialMomentVariableCount,celestialLocalLimits,celestialRelabeled,celestialCanonical];
 
 (* The graph with the external points far removed, far from every other
@@ -42,6 +42,37 @@ celestialFarPoints[edges_List,far_List] := Module[{kept,removed,exponents},
 
 (* Integrate[Exp[I W.y] ((y-Y)^2)^(-e), y] = Exp[I W.Y] times this. *)
 celestialPlaneWave[e_,dT_,w_] := Pi^(dT/2) 2^(dT-2 e) Gamma[dT/2-e]/Gamma[e] w^(e-dT/2);
+
+celestialCombineEdges[edges_List] := DeleteCases[
+  KeyValueMap[Append[#1, Expand[#2]] &, GroupBy[edges, Sort[Most[#]] & -> Last, Total]], {_, _, 0}];
+
+(* Integrate every degree-two non-Fourier vertex using the convolution
+     integral dx / ((x-a)^2)^p ((x-b)^2)^q
+       = C(p,q;d) / ((a-b)^2)^(p+q-d/2).
+   C is initially defined for Re[p],Re[q]<d/2 and Re[p+q]>d/2,
+   then continued meromorphically (Isaev, arXiv:0709.0419, eq. 3.3).
+   Parallel edges add their exponents before counting degree. A non-Fourier
+   vertex with zero or one neighbor is a scaleless integral. The unreduced
+   graph remains explicit; no special graph or detector is recognized. *)
+celestialChainReduce[internal_List, fourier_, edges_List, d_] := Module[
+  {points = internal, rows = celestialCombineEdges[edges], coefficient = 1,
+   vertex, incident, neighbors, p, q},
+  While[True,
+    If[FreeQ[rows, fourier], coefficient = 0; Break[]];
+    vertex = SelectFirst[DeleteCases[points, fourier],
+      Count[rows, row_ /; MemberQ[Most[row], #]] <= 2 &, None];
+    If[vertex === None, Break[]];
+    incident = Select[rows, MemberQ[Most[#], vertex] &];
+    If[Length[incident] < 2, coefficient = 0; Break[]];
+    neighbors = First[DeleteCases[Most[#], vertex]] & /@ incident;
+    {p, q} = incident[[All, 3]];
+    coefficient *= Pi^(d/2) Gamma[d/2-p] Gamma[d/2-q] Gamma[p+q-d/2]/
+      (Gamma[p] Gamma[q] Gamma[d-p-q]);
+    rows = celestialCombineEdges[Append[Select[rows, !MemberQ[Most[#], vertex] &],
+      Append[neighbors, p+q-d/2]]];
+    points = DeleteCases[points, vertex]];
+  <|"Coefficient" -> coefficient, "Internal" -> points, "Edges" -> rows|>
+];
 
 (* The polynomials of a graph in the parameters of its edges at internal
    points. rows are {A, B, parameter} with A internal. *)
@@ -104,7 +135,7 @@ celestialKernelMoment[CelestialFourierKernel[dT_,w_,{internal_,fourier_},edges_,
   V=polynomials["Pairs"].pairs;
   T=U weights.singles-Total[MapThread[weights[[#1[[1]]]] weights[[#1[[2]]]] #2&,{invariantPairs,pairs}]];
   <|"Value"->Times@@(invariant[Most[#]]^(-Last[#])&/@outer) Pi^(internal c) Gamma[c] Gamma[e0]/
-      (Times@@(Gamma/@exponents) Gamma[c-mu]) (w/4)^(-e0) Times@@(parameters^(exponents-1)) U^(e0+mu-c) V^(e0-mu)
+      (Times@@(Gamma/@exponents) Gamma[c-mu]) (w/4)^(-e0) Times@@(parameters^(exponents-1)) U^(e0+mu-c) V^(e0-mu) *
       (V minor (1+u)+u T)^(-e0) u^(mu-1) (1+u)^(e0-c),
     "PoleExponent"->e0,"Conditions"->{Re[mu]>0,Re[c-mu]>0,Re[e0]>0}|>
 ];

@@ -13,7 +13,8 @@ ClearAll[
   measurementCompileExpression,
   measurementReduce,measurementValidateDeclaration,measurementCompileForCut,
   measurementColorInsertion,measurementDirectionWeight,measurementCelestialFarQ,measurementDot,
-  measurementCelestialSquare,measurementCelestialKernel,measurementCelestialRemainder,$measurementDirectionWeights
+  measurementCelestialSquare,measurementCelestialDistance,measurementCelestialConstants,
+  measurementCelestialReduced,measurementCelestialKernel,measurementCelestialRemainder,$measurementDirectionWeights
 ];
 
 (* Measurements use ordinary operator records; Expression -> 1 is the
@@ -376,6 +377,42 @@ measurementDot[metric_, left_, right_] := <|"Metric" -> metric, "LeftVector" -> 
 measurementCelestialSquare[p_, {n_, nbar_}] := Inactive[Apply][Times, {
   measurementDot[ObjectPart[n, 2], nbar, p], Inactive[Power][measurementDot[ObjectPart[n, 2], n, p], (-1)]}];
 
+measurementCelestialDistance[p_, q_, {n_, _}] := Inactive[Apply][Times, {
+  2, measurementDot[ObjectPart[n, 2], p, q],
+  Inactive[Power][measurementDot[ObjectPart[n, 2], n, p], -1],
+  Inactive[Power][measurementDot[ObjectPart[n, 2], n, q], -1]}];
+
+measurementCelestialConstants[constants_List, directions_List] := Map[
+  Function[constant, Inactive[Power][
+    If[ListQ[First[constant]], measurementCelestialDistance[Sequence @@ First[constant], directions],
+      measurementCelestialSquare[First[constant], directions]], -Last[constant]]], constants];
+
+(* Consume a graph in resolved momentum directions. Chain integration is
+   shared with the scalar mathematics; any remaining graph stays explicit. *)
+measurementCelestialReduced[kernel_, rows_List] := Module[
+  {b = kernel["CelestialFourierVector"], scale = kernel["CelestialFourierScale"],
+   directions = kernel["CelestialDirections"], fourier = kernel["CelestialFourierPoint"],
+   d, reduced, edges, internal, coefficient, e, y, metric},
+  d = algebraSpaceData[ObjectPart[b, 2]]["Dimension"];
+  metric = ObjectPart[First[directions], 2];
+  reduced = celestialChainReduce[kernel["CelestialPoints"], fourier, rows, d];
+  If[reduced["Coefficient"] === 0, Return[0]];
+  {edges, internal} = Lookup[reduced, {"Edges", "Internal"}];
+  coefficient = Inactivate[reduced["Coefficient"], Gamma | Power | Times] /.
+    Inactive[Times][factors___] :> Inactive[Apply][Times, {factors}];
+  If[Length[internal] === 1 && Length[edges] === 1,
+    e = Last[First[edges]];
+    y = First[DeleteCases[Most[First[edges]], fourier]];
+    Inactive[Apply][Times, {coefficient,
+      Inactive[Power][Pi, d/2], Inactive[Power][2, d-2 e],
+      Inactive[Gamma][d/2-e], Inactive[Power][Inactive[Gamma][e], -1],
+      Inactive[Power][Inactive[Apply][Times, {-1, Inactive[Power][scale, 2], measurementDot[metric, b, b]}], e-d/2],
+      Inactive[Exp][Inactive[Apply][Times, {I, scale, measurementDot[metric, b, y],
+        Inactive[Power][measurementDot[metric, First[directions], y], -1]}]]}],
+    Inactive[Apply][Times, {coefficient, Join[kernel, <|"CelestialPoints" -> internal,
+      "CelestialEdges" -> Map[<|"EdgePoints" -> Most[#], "EdgeExponent" -> Last[#]|> &, edges]|>]}]]
+];
+
 (* The leading power of a kernel on one cut: far points leave its graph, an
    edge to a far point being a constant. A graph without an edge at the
    Fourier point has no value at nonzero b; one edge at a single internal
@@ -385,28 +422,20 @@ measurementCelestialKernel[
     "CelestialFourierScale" -> scale_, "CelestialFourierVector" -> b_, "CelestialDirections" -> directions_List,
     "CelestialScaling" -> scaling_}]?(RecordQ["CelestialKernel"])),
   routing_
-] := Module[{rows, points, resolved, far, reduced, constants, metric = ObjectPart[First[directions], 2],
-    dT = algebraSpaceData[ObjectPart[b, 2]]["Dimension"], e, y},
+] := Module[{rows, points, resolved, infinity, far, reduced, constants},
   rows = Map[Append[#["EdgePoints"], #["EdgeExponent"]] &, edges];
   points = Complement[DeleteDuplicates[Flatten[Most /@ rows, 1]], internal];
   resolved = AssociationMap[measurementResolveProperties[#, routing] &, points];
-  far = Select[points, measurementCelestialFarQ[#, scaling] &];
+  (* A projective point at infinity is taken before mode scaling. In
+     particular a pair containing that point and a soft direction loses
+     its infinity factors before the soft direction moves far away. *)
+  infinity = Select[points, RecordQ["Momentum"]];
+  rows = celestialFarPoints[rows, infinity]["Edges"];
+  far = Select[Complement[points, infinity], measurementCelestialFarQ[#, scaling] &];
   reduced = celestialFarPoints[rows, far];
-  constants = Cases[reduced["Constants"], {point_, exponent_} /; MemberQ[points, point] && !RecordQ["Momentum"][point] :>
-    Inactive[Power][measurementCelestialSquare[resolved[point], directions], -exponent]];
-  Which[
-    FreeQ[reduced["Edges"], fourier], (0),
-    Length[internal] === 1 && Length[reduced["Edges"]] === 1,
-      e = Last[First[reduced["Edges"]]];
-      y = resolved[First[DeleteCases[Most[First[reduced["Edges"]]], fourier]]];
-      Inactive[Apply][Times, Join[constants, {
-        Inactive[Power][Pi, dT/2], Inactive[Power][2, dT - 2 e], Inactive[Gamma][dT/2 - e], Inactive[Power][Inactive[Gamma][e], (-1)],
-        Inactive[Power][Inactive[Apply][Times, {-1, Inactive[Power][scale, (2)], measurementDot[metric, b, b]}], e - dT/2],
-        Inactive[Exp][Inactive[Apply][Times, {(I), scale, measurementDot[metric, b, y],
-          Inactive[Power][measurementDot[metric, First[directions], y], (-1)]}]]}]],
-    True,
-      Inactive[Apply][Times, Append[constants, Append[kernel, "CelestialEdges" -> Map[
-        <|"EdgePoints" -> (Most[#] /. resolved), "EdgeExponent" -> Last[#]|> &, reduced["Edges"]]]]]]
+  constants = measurementCelestialConstants[reduced["Constants"] /. resolved, directions];
+  Inactive[Apply][Times, Append[constants,
+    measurementCelestialReduced[kernel, reduced["Edges"] /. resolved]]]
 ];
 
 (* The kernel minus its local limits, in each of which one external point has

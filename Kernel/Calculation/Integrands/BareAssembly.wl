@@ -1323,14 +1323,14 @@ assemblyBareIntegrandForRealization[
     TrueQ[shared["MatrixElementReusableQ"]],
     (* Reduce the common matrix only when the measured expression actually
        consumes this factorized result. It is not a second output channel. *)
-    matrixElementWork = Map[Function[term, {ReduceAlgebraIR[
-      First[term],
-      "CliffordBackend" -> shared["CliffordBackend"]
-    ], Last[term]}], matrixElementWork];
-    If[AnyTrue[matrixElementWork[[All, 1]], FailureQ],
+    matrixElementWork = algebraReduceWeightedSum[
+      matrixElementWork[[All, 1]],
+      If[shared["ColorTerms"] === None, matrixElementWork[[All, 2]],
+        Inactive[Total][#] & /@ matrixElementWork[[All, 2]]], shared["CliffordBackend"]];
+    If[FailureQ[matrixElementWork],
       Return[Failure[
         "BareIntegrandMatrixElementReductionFailed",
-        <|"RealizationKey" -> realizationKey, "Cause" -> SelectFirst[matrixElementWork[[All, 1]], FailureQ]|>
+        <|"RealizationKey" -> realizationKey, "Cause" -> matrixElementWork|>
       ]]
     ];
     fullReductionInput = Inactive[Apply][Times, Join[{
@@ -1338,9 +1338,7 @@ assemblyBareIntegrandForRealization[
       bareIntegrandCutMeasure[shared["CutMeasureData"]],
       shared["SourceMomentumFactor"],
       shared["CutStateKinematicsFactor"]},
-      If[shared["ColorTerms"] === None, First[matrixElementWork],
-        (* Each scalar measurement is one outer structure. *)
-        {Inactive[Total][Flatten[Function[term, Inactive[Apply][Times, {First[term], #}] & /@ Last[term]] /@ matrixElementWork]]}]
+      {matrixElementWork}
     ]];
     expressionWork = ReduceAlgebraIR[
       fullReductionInput,

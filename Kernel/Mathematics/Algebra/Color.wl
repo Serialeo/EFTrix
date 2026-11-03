@@ -3,7 +3,7 @@
 
 ClearAll[
   colorChargeMatrix, colorCompletenessTerms, colorTraceCanonical, colorTraceValue, colorTraceExpansion, colorClosedGraph,
-  colorTensorQ, colorGeneratorData, colorGeneratorTensor,
+  colorTensorQ, colorGeneratorData, colorGeneratorDataValue, colorGeneratorTensor,
   colorExpandGeneratorChain, colorValidateTensor, colorReducePrepared,
   colorPrepareExpression, colorIdentityStep,
   colorGeneratorPairStep, colorStructureConstantPairStep,
@@ -24,7 +24,8 @@ colorTensorQ[t_?(RecordQ["Tensor"])] := Module[{role = algebraTensorRole[t], spa
 ];
 colorTensorQ[_] := False;
 
-colorGeneratorData[t_?(RecordQ["Tensor"])] := Module[{data, indices, slots, adjointSlot, space, adjointSpace},
+colorGeneratorData[t_?(RecordQ["Tensor"])] := colorGeneratorDataValue[t];
+colorGeneratorDataValue[t_?(RecordQ["Tensor"])] := Module[{data, indices, slots, adjointSlot, space, adjointSpace},
   data = ObjectPart[t, 4]; indices = ObjectPart[t, 2];
   slots = Lookup[data, "MatrixSlots", None];
   adjointSlot = Lookup[data, "GeneratorSlot", None];
@@ -569,6 +570,10 @@ colorReduceExpression[t_?(RecordQ["Tensor"])] := Which[
 ];
 colorReduceExpression[e_] := algebraMapChildren[colorReduceExpression, e];
 
-colorReducePrepared[expression_] :=
-  canonicalizeIR[colorReduceExpression[colorPrepareExpression[expression]]];
+(* Each generator's immutable slots and wires are consumed many times by
+   the local contractions. Resolve them once within this reduction only. *)
+colorReducePrepared[expression_] := Block[{colorGeneratorData},
+  colorGeneratorData[t_?(RecordQ["Tensor"])] := colorGeneratorData[t] = colorGeneratorDataValue[t];
+  canonicalizeIR[colorReduceExpression[colorPrepareExpression[expression]]]
+];
 

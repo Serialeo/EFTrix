@@ -121,9 +121,15 @@ regionFlagBasis[chain_List, m_Integer] := Module[{rows = {}, modes = {}, dims = 
 (* The decision on one leading-power region term; Records are returned when
    the term is kept for a longer chain. *)
 regionDecision[records_List, matrix_?MatrixQ, weights_List, context_Association, lead_] := Module[
-  {dT=context["TransverseDimension"],full,scaling},
+  {dT=context["TransverseDimension"],full,scaling,maps,rules,power},
   full=lcRegionLeading[records,matrix,weights,dT,lead];
   If[FailureQ[full] || full["Outcome"]==="EmptySupport",Return[full]];
+  maps=lcScalingMaps[matrix,weights];
+  rules=lcScalingRules[Length[matrix],maps];
+  power=Together[full["Power"]];
+  If[power=!=0 && AllTrue[full["Records"],lcExactKernelInvariantQ[#,rules,maps]&],
+    Return[<|"Outcome"->"Scaleless","Scaling"->weights,"Degree"->power,
+      "RegionHomogeneous"->True,"Records"->full["Records"]|>]];
   scaling=lcHomogeneousScaling[lcChangeBasis[full["Records"],matrix],Length[matrix],dT];
   If[scaling===None,
     scaling=lcScalelessSubintegral[full["Records"],context["Loops"],context["Normalization"]]];
@@ -135,15 +141,19 @@ regionDecision[records_List, matrix_?MatrixQ, weights_List, context_Association,
       "Records"->full["Records"]|>]
 ];
 
-(* The term of one chain, applied step by step in the chain's flag basis.
-   A step that is not kept makes the whole chain zero with that outcome. *)
+(* All steps of one chain are diagonal in the same flag basis. A nonzero
+   homogeneity degree under one of these maps survives subsequent commuting
+   leading operations (or the term becomes zero). General scaleless proofs
+   need not commute with them, so only RegionHomogeneous stops a chain here.
+   An extended chain can change the flag basis and is still visited below. *)
 regionChainTerm[records_List, chain_List, context_Association, decide_] := Module[
   {m = Length[context["Momenta"]], flag, current = records, decision, weights},
   flag = regionFlagBasis[chain, m];
   Do[
     weights = Table[If[l <= ObjectPart[flag["Dimensions"], i], context["Relative"][ObjectPart[flag["Modes"], l]], {0, 0, 0}], {l, m}];
     decision = decide[current, flag["Matrix"], weights];
-    If[FailureQ[decision] || ! KeyExistsQ[decision, "Records"], Return[decision, Module]];
+    If[FailureQ[decision] || ! KeyExistsQ[decision, "Records"] ||
+        TrueQ[Lookup[decision,"RegionHomogeneous",False]], Return[decision, Module]];
     current = decision["Records"], {i, Length[chain]}];
   decision
 ];
@@ -153,7 +163,7 @@ regionChainTerm[records_List, chain_List, context_Association, decide_] := Modul
 regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
    regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
-   leadingRecords = <||>, decisions = <||>, lead, decide, parentModes, parentWeights, parentRules},
+   leadingRecords = <||>, decisions = <||>, scalingDecisions = <||>, lead, decide, parentModes, parentWeights, parentRules},
   If[data["Expression"] === (0), Return[<|"Integrands" -> {integrand}, "Records" -> {}|>]];
   dT = cutContext["TransverseDimension"];
   sys = lcSystem[data["LightConeBasis"], momenta, dT];
@@ -186,9 +196,20 @@ regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPha
   lead[record_, rules_, maps_, d_] := With[{key = {record, maps}},
     If[KeyExistsQ[leadingRecords, key], leadingRecords[key],
       leadingRecords[key] = lcLeadingRecord[record, rules, maps, d]]];
-  decide[current_, matrix_, weights_] := With[{key = {current, matrix, weights}},
-    If[KeyExistsQ[decisions, key], decisions[key],
-      decisions[key] = regionDecision[current, matrix, weights, context, lead]]];
+  (* Support and homogeneity under the actual region map do not depend on
+     which flag basis represents that map. General scaleless proofs still
+     use their own basis-dependent key. *)
+  decide[current_, matrix_, weights_] := Module[{maps=lcScalingMaps[matrix,weights],key,scalingKey,value},
+    scalingKey={current,maps};
+    If[KeyExistsQ[scalingDecisions,Key[scalingKey]],
+      value=scalingDecisions[scalingKey];
+      Return[If[TrueQ[Lookup[value,"RegionHomogeneous",False]],Append[value,"Scaling"->weights],value]]];
+    key={current,matrix,weights};
+    If[KeyExistsQ[decisions,Key[key]],Return[decisions[key]]];
+    value=regionDecision[current,matrix,weights,context,lead];
+    If[AssociationQ[value] && (value["Outcome"]==="EmptySupport" || TrueQ[Lookup[value,"RegionHomogeneous",False]]),
+      scalingDecisions[scalingKey]=value,decisions[key]=value];
+    value];
   lines = regionLines[cutContext, data, sys];
   regions = regionList[lines];
   (* Chains grow only through steps that are not zero by their own region. *)
