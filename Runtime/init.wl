@@ -41,3 +41,9 @@ If[Check[Get[EFTrixRuntime`Private`sourceFile], $Failed] === $Failed,
   Message[EFTrixRuntime`$Configuration::source, EFTrixRuntime`Private`sourceFile];
   Quit[65]
 ];
+
+(* A run started by Runtime/eftrix-diag writes item events under its directory. *)
+With[{directory = Environment["EFTRIX_DIAGNOSTIC_DIRECTORY"]},
+  If[StringQ[directory],
+    EFTrix`Private`$executionLogDirectory = FileNameJoin[{directory, "log"}]]
+];

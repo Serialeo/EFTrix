@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Test and diagnostic runs of EFTrix scripts in a limited systemd user unit.
+# Each run owns Diagnostics/NAME/: run.log (time-stamped stdout and stderr),
+# log/ (item events), status (limits and final result) and command.
+set -euo pipefail
+
+eftrix_runtime_directory="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+source "$eftrix_runtime_directory/eftrix-env.sh"
+self="$eftrix_runtime_directory/eftrix-diag"
+
+usage() {
+    cat >&2 <<'EOF'
+Usage:
+  eftrix-diag run NAME --memory SIZE --time SPAN SCRIPT.wl [ARGUMENT ...]
+  eftrix-diag status NAME
+  eftrix-diag wait NAME [INTERVAL_SECONDS]
+  eftrix-diag stop NAME
+SIZE and SPAN use systemd syntax, e.g. --memory 24G --time 30min.
+The script reads its arguments after "-script file" in $CommandLine and may
+write files under Environment["EFTRIX_DIAGNOSTIC_DIRECTORY"].
+EOF
+    exit 64
+}
+
+fail() { printf 'eftrix-diag: %s\n' "$*" >&2; exit 1; }
+
+[[ $# -ge 2 ]] || usage
+command="$1" name="$2"
+shift 2
+[[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "NAME may contain only letters, digits, '_', '.' and '-': $name"
+directory="$EFTRIX_SOURCE_ROOT/Diagnostics/$name"
+unit="eftrix-diag-$name"
+
+# Running until every process of the unit is gone, including deactivation.
+active() {
+    case "$(systemctl --user show -p ActiveState --value "$unit")" in
+    active | activating | deactivating | reloading) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
+# One line: item events by type, memory of the running unit, last output line.
+summary() {
+    local events memory last
+    shopt -s nullglob
+    local files=("$directory"/log/*.jsonl)
+    shopt -u nullglob
+    events="no item events"
+    if ((${#files[@]})); then
+        events="$({ grep -ho '"Event":"[A-Za-z]*"' "${files[@]}" || true; } | sed 's/"Event":"\(.*\)"/\1/' |
+            sort | uniq -c | awk '{printf "%s%s=%s", (NR>1?" ":""), $2, $1}')"
+    fi
+    memory=""
+    if active; then
+        memory="$(systemctl --user show -p MemoryCurrent --value "$unit" |
+            awk '$1 ~ /^[0-9]+$/ {printf " memory=%.1fG", $1/2^30}')"
+    fi
+    last="$(tail -n 1 "$directory/run.log" 2>/dev/null | cut -c1-200)"
+    printf '%s%s | %s\n' "$events" "$memory" "$last"
+}
+
+final_report() {
+    cat "$directory/status"
+    printf -- '--- last lines of %s\n' "$directory/run.log"
+    tail -n 5 "$directory/run.log"
+    grep -q '^service_result=success$' "$directory/status"
+}
+
+case "$command" in
+run)
+    memory="" span=""
+    while [[ $# -gt 0 && "$1" == --* ]]; do
+        [[ $# -ge 2 ]] || usage
+        case "$1" in
+        --memory) memory="$2" ;;
+        --time) span="$2" ;;
+        *) usage ;;
+        esac
+        shift 2
+    done
+    [[ -n "$memory" && -n "$span" && $# -ge 1 ]] || usage
+    [[ -f "$1" ]] || fail "script not found: $1"
+    script="$(readlink -f -- "$1")"
+    shift
+    ! active || fail "$unit is already running"
+    [[ ! -e "$directory" ]] || fail "$directory exists; choose another NAME or remove it"
+    mkdir -p "$directory/log"
+    printf '%q ' "$script" "$@" >"$directory/command"
+    printf '\n' >>"$directory/command"
+    printf 'unit=%s\nstarted=%(%F %T)T\nmemory_max=%s\ntime_max=%s\n' "$unit" -1 "$memory" "$span" >"$directory/status"
+    systemd-run --user --quiet --collect --unit="$unit" \
+        --working-directory="$EFTRIX_SOURCE_ROOT" -E PATH \
+        -p MemoryMax="$memory" -p MemorySwapMax=0 -p RuntimeMaxSec="$span" \
+        -p TimeoutStopSec=5s \
+        -p "ExecStopPost=\"$self\" _finish $name" \
+        "$self" _exec "$name" "$script" "$@"
+    printf 'started %s\nlog: %s/run.log\n' "$unit" "$directory"
+    ;;
+_exec)
+    export EFTRIX_DIAGNOSTIC_DIRECTORY="$directory"
+    set +e
+    "$eftrix_runtime_directory/eftrix-kernel" -script "$@" 2>&1 |
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            printf '%(%T)T %s\n' -1 "$line"
+        done >>"$directory/run.log"
+    exit "${PIPESTATUS[0]}"
+    ;;
+_finish)
+    # ExecStopPost: systemd sets SERVICE_RESULT, EXIT_CODE and EXIT_STATUS.
+    peak="$(systemctl --user show -p MemoryPeak --value "$unit" |
+        awk '$1 ~ /^[0-9]+$/ {printf "%.2fG", $1/2^30}')"
+    started="$(sed -n 's/^started=//p' "$directory/status")"
+    printf 'finished=%(%F %T)T\nelapsed_seconds=%s\nservice_result=%s\nexit_code=%s\nexit_status=%s\nmemory_peak=%s\n' \
+        -1 "$(($(date +%s) - $(date -d "$started" +%s)))" \
+        "${SERVICE_RESULT:-}" "${EXIT_CODE:-}" "${EXIT_STATUS:-}" "$peak" >>"$directory/status"
+    ;;
+status)
+    [[ -d "$directory" ]] || fail "no run named $name"
+    cat "$directory/status"
+    if active; then printf 'state=running\n'; fi
+    summary
+    ;;
+wait)
+    # For Monitor: a line when the item counts change, a heartbeat with the
+    # time since the last change, then the final status. Exit 0 on success.
+    [[ -d "$directory" ]] || fail "no run named $name"
+    interval="${1:-60}"
+    previous="" unchanged=0
+    while active; do
+        line="$(summary)"
+        counts="${line%% |*}"
+        if [[ "$counts" != "$previous" ]]; then
+            printf '%(%T)T %s\n' -1 "$line"
+            previous="$counts" unchanged=0
+        else
+            unchanged=$((unchanged + interval))
+            if ((unchanged % (10 * interval) == 0)); then
+                printf '%(%T)T unchanged for %ss: %s\n' -1 "$unchanged" "$line"
+            fi
+        fi
+        sleep "$interval"
+    done
+    # ExecStopPost may still be writing the status.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        grep -q '^finished=' "$directory/status" && break
+        sleep 1
+    done
+    summary
+    final_report
+    ;;
+stop)
+    [[ -d "$directory" ]] || fail "no run named $name"
+    active || fail "$unit is not running"
+    printf 'stop_requested=%(%F %T)T\n' -1 >>"$directory/status"
+    systemctl --user stop "$unit"
+    final_report || true
+    ;;
+*)
+    usage
+    ;;
+esac
