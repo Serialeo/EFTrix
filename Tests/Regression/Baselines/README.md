@@ -7,5 +7,3 @@
 `Failure["NoRegressionBaselines", ...]`，不会显示通过。
 首个 quark 两圈基准须从已确认计算中提取、
 独立重放、实测并精简后登记。
-
-格式、登记和运行方式见 [回归测试说明](../../../Docs/Regression.md)。
