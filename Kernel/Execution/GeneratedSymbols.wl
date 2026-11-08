@@ -17,17 +17,19 @@ executionSymbol[base_String,attributes_List] := Unique[executionSymbolContext[]<
 (* Mathematics is named and compared up to renaming of its generated symbols:
    they are numbered by first occurrence, independently of the process that
    created them. Association heads are made inert so that keys are renamed.
-   Collect only distinct names, and rename with one dispatched traversal.
-   Lists of every occurrence and its full position can be much larger than
-   a scalar expression with millions of repeated symbol occurrences. *)
-ClearAll[executionGeneratedSymbols,executionCanonicalRename,executionCanonicalForm];
-executionGeneratedSymbols[held_HoldComplete] := Module[{seen=<||>},
-  Cases[held,s_Symbol/;!KeyExistsQ[seen,HoldComplete[s]]:>
-    (seen[HoldComplete[s]]=StringMatchQ[SymbolName[Unevaluated[s]],__~~"$"~~DigitCharacter..];Nothing),
-    {0,Infinity},Heads->True];
-  Keys[Select[seen,TrueQ]]];
-executionCanonicalRename[held_HoldComplete,symbols_List] := With[{rules=MapIndexed[
-    Function[{symbol,i},symbol/.HoldComplete[s_]:>(HoldPattern[s]:>Indexed["GeneratedSymbol",i])],symbols]},
-  held/.Dispatch[rules]];
+   The distinct symbols come from the leaves in their order, taken at once
+   and deduplicated, so no condition is evaluated for each occurrence; the
+   transient leaf list is no larger than the expression's own leaves.
+   Renaming is one dispatched traversal with literal left-hand sides, which
+   Dispatch hashes; a symbol with an own value is matched verbatim. *)
+ClearAll[executionDistinctSymbols,executionSymbolRule,executionGeneratedSymbols,
+  executionCanonicalRename,executionCanonicalForm];
+executionDistinctSymbols[held_HoldComplete] :=
+  Cases[DeleteDuplicates[Level[held,{-1},HoldComplete,Heads->True]],s_Symbol:>HoldComplete[s]];
+executionSymbolRule[HoldComplete[s_],new_] := If[OwnValues[s]==={},Rule@@HoldComplete[s,new],HoldPattern[s]->new];
+executionGeneratedSymbols[held_HoldComplete] := Select[executionDistinctSymbols[held],
+  Replace[#,HoldComplete[s_]:>StringMatchQ[SymbolName[Unevaluated[s]],__~~"$"~~DigitCharacter..]]&];
+executionCanonicalRename[held_HoldComplete,symbols_List] :=
+  held/.Dispatch[MapIndexed[executionSymbolRule[#1,Indexed["GeneratedSymbol",#2]]&,symbols]];
 executionCanonicalForm[held_HoldComplete] := With[{form=held/.Association->Inactive[Association]},
   executionCanonicalRename[form,executionGeneratedSymbols[form]]];

@@ -3,7 +3,8 @@
    half-line are decomposed exactly at the point of the declared ordered
    limits (Kernel/Mathematics/OuterIntegrals/CelestialRemainders.wl).
    All sources share one collection of distinct Euler pieces. A piece is
-   computed and recorded once; each source restores its own coefficients.
+   computed and recorded once; each source restores its own coefficients,
+   and sources that need the same pieces are assembled as one outcome.
    Failed pieces retain their inputs without delaying unrelated sources. *)
 ClearAll[celestialRemainderPrepare,celestialRemainderCollectionPrepare,
   celestialRemainderCollectionEvaluate,celestialRemainderItemMembers,
@@ -57,12 +58,17 @@ celestialRemainderCollectionEvaluate[input_Association] := With[
     First[computed]===None,Failure["CelestialRemainderFormRequired",<|"Piece"->input["Piece"]|>],
     True,<|"Value"->First[computed],"Conditions"->If[Last[computed]==={},{},Join@@First[Last[computed]]]|>]];
 
+(* Members that need the same items are one outcome, the sum of their
+   values: they complete or fail together in any case. Each item enters
+   once with the sum of its coefficients; the worker that assembles it
+   writes equal regular integrals of different items once. *)
 celestialRemainderAssemblyData[context_Association,results_Association,members_List] :=
-  Table[With[{terms=context["MemberItems"][[k]]},<|"Members"->{k},"Data"-><|
-    "Value"->Total[#[[1]] results[#[[2]]]["Value"]&/@terms],
-    "Conditions"->DeleteDuplicates[Join@@(results[#]["Conditions"]&/@DeleteDuplicates[terms[[All,2]]])]|>|>],{k,members}];
+  Map[Function[group,With[{terms=Join@@context["MemberItems"][[group]]},<|"Members"->group,"Data"-><|
+    "Value"->Total[KeyValueMap[#2 results[#1]["Value"]&,GroupBy[terms,Last->First,Total]]],
+    "Conditions"->DeleteDuplicates[Join@@(results[#]["Conditions"]&/@DeleteDuplicates[terms[[All,2]]])]|>|>]],
+    GatherBy[members,Union[context["MemberItems"][[#,All,2]]]&]];
 
-celestialRemainderAssemble[data_Association,{_Association}] :=
-  IntegralReductionValue[data["Value"],<|"Conditions"->data["Conditions"],
+celestialRemainderAssemble[data_Association,{__Association}] :=
+  IntegralReductionValue[eulerCollectRegular[data["Value"]],<|"Conditions"->data["Conditions"],
     "BranchConventions"->{<|"Definition"->"CelestialRemainders",
       "Remainder"->"Each record is the sum of exact Gaussian Euler integrals of its graph and local terms on the half-line, at the point of the declared ordered limits; all parameters remain symbolic."|>,eulerTruncation}|>];
