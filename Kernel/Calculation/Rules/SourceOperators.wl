@@ -18,6 +18,10 @@ ClearAll[
   emissionRuleContribution,
   validateSourceEmissionRule,
   wilsonLineContributions,
+  sourceRuleContributions,
+  sourceFactorContributions,
+  sourceFactorByID,
+  sourceFactorKernelMonomials,
   endpointChannel,
   endpointIndicesForChannel,
   orderedAdjacencyBindings,
@@ -434,7 +438,12 @@ wilsonLineContributions[
   model_?(RecordQ["Model"]),
   (KeyValuePattern[{"LineID" -> lineID_, "Path" -> lineData_Association}]?(RecordQ["WilsonLine"])),
   targetPerturbativeOrder_Association
-] := Module[
+] := sourceRuleContributions[model, lineID, lineData, targetPerturbativeOrder];
+
+(* Wilson lines and explicitly declared composite source factors share the
+   same emission rules, grade accounting and multiplicity materialization. *)
+sourceRuleContributions[model_?(RecordQ["Model"]), lineID_,
+  lineData_Association, targetPerturbativeOrder_Association] := Module[
   {ruleIDs, rules, mismatches, candidates},
   ruleIDs = Lookup[lineData, "EmissionRuleIDs", Missing["NotSpecified"]];
   If[! ListQ[ruleIDs],
@@ -474,6 +483,36 @@ wilsonLineContributions[
     ] &
   ]
 ];
+
+sourceFactorContributions[model_?(RecordQ["Model"]), factorID_,
+  data_Association, target_Association] := Module[{required, missing, contributions, endpointSpaces},
+  required = {"EmissionRuleIDs", "Indices", "LeftEndpoints", "RightEndpoints", "IndexBindings"};
+  missing = Select[required, !KeyExistsQ[data, #]&];
+  If[missing =!= {}, Return[Failure["IncompleteSourceFactorDeclaration",
+    <|"FactorID" -> factorID, "MissingKeys" -> missing|>]]];
+  If[!AssociationQ[data["Indices"]] ||
+      !AllTrue[Values[data["Indices"]], RecordQ["Index"]] ||
+      !AllTrue[Lookup[data, {"LeftEndpoints", "RightEndpoints", "IndexBindings"}], ListQ],
+    Return[Failure["InvalidSourceFactorDeclaration", <|"FactorID" -> factorID|>]]];
+  contributions = sourceRuleContributions[model, factorID, data, target];
+  If[FailureQ[contributions], Return[contributions]];
+  endpointSpaces = DeleteDuplicates[ObjectPart[#["EndpointIndex"], 2]& /@
+    Join[data["LeftEndpoints"], data["RightEndpoints"]]];
+  (* Source terms are multilinear vertices. Keep each summand as its own
+     kernel term, so dummy wires from alternative words never become shared
+     incidence edges when this factor is joined to the surrounding operator. *)
+  Flatten[Map[Function[contribution,
+    Append[contribution, "Kernel" -> Inactive[Apply][Times, #]]& /@
+      sourceFactorKernelMonomials[contribution["Kernel"], endpointSpaces]], contributions], 1]
+];
+
+sourceFactorKernelMonomials[expression : Inactive[Total][terms_List], spaces_List] :=
+  If[AnyTrue[Cases[terms, _?(RecordQ["Index"]), Infinity], MemberQ[spaces, ObjectPart[#,2]]&],
+    Join @@ (sourceFactorKernelMonomials[#, spaces]& /@ terms), {{expression}}];
+sourceFactorKernelMonomials[Inactive[Apply][Times, factors_List], spaces_List] := Fold[
+  Function[{prefixes, part}, Flatten[Table[Join[a,b], {a,prefixes}, {b,part}], 1]],
+  {{}}, sourceFactorKernelMonomials[#, spaces]& /@ factors];
+sourceFactorKernelMonomials[expression_, _List] := {{expression}};
 
 endpointChannel[(KeyValuePattern[{"EndpointChannel" -> channelID_}]?(RecordQ["OperatorEndpoint"]))] := channelID;
 
@@ -575,6 +614,10 @@ compileSourceOperatorExpression[
   contribution = localFieldContribution[model, factorID, data];
   If[FailureQ[contribution], contribution, {contribution}]
 ];
+
+compileSourceOperatorExpression[model_?(RecordQ["Model"]),
+  (KeyValuePattern[{"FactorID" -> factorID_, "SourceFactor" -> data_Association}]?(RecordQ["SourceFactor"])),
+  target_Association] := sourceFactorContributions[model, factorID, data, target];
 
 compileSourceOperatorExpression[
   model_?(RecordQ["Model"]),
@@ -719,6 +762,25 @@ sourceOpenIndexTarget[
   ];
   sourceLocalFieldIndex[factorID, FirstArgument[matches]]
 ];
+
+sourceFactorByID[expression_, factorID_] := Module[{matches},
+  matches = Cases[expression,
+    factor : (KeyValuePattern[{"FactorID" -> factorID, "SourceFactor" -> _Association}]?(RecordQ["SourceFactor"])) :> factor,
+    {0, Infinity}];
+  If[Length[matches] === 1, FirstArgument[matches],
+    Failure["SourceFactorReferenceUnresolved", <|"FactorID" -> factorID, "Matches" -> matches|>]]
+];
+
+sourceOpenIndexTarget[(_?(RecordQ["Model"])), expression_,
+  (KeyValuePattern[{"SourceFactor" -> factorID_, "IndexName" -> name_}]?(RecordQ["SourceFactorIndex"]))] :=
+  Module[{factor, indices},
+    factor = sourceFactorByID[expression, factorID];
+    If[FailureQ[factor], Return[factor]];
+    indices = Lookup[ObjectPart[factor, 2], "Indices", <||>];
+    If[!AssociationQ[indices] || !KeyExistsQ[indices, name] || !RecordQ["Index"][indices[name]],
+      Failure["SourceFactorIndexUnresolved", <|"FactorID" -> factorID, "IndexName" -> name|>],
+      indices[name]]
+  ];
 
 sourceOpenIndexTarget[
   model_?(RecordQ["Model"]),

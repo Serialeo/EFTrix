@@ -92,6 +92,8 @@ $recordFields=<|
   "SourceTopologyKey" -> {"Contour", "ExternalFields", "PerturbativeOrder", "Power"},
   "SourceKernelTerm" -> {"TermID", "Kernel"},
   "LocalField" -> {"SlotID", "LocalField"},
+  "SourceFactor" -> {"FactorID", "SourceFactor"},
+  "SourceFactorIndex" -> {"SourceFactor", "IndexName"},
   "WilsonLine" -> {"LineID", "Path"},
   "WilsonEndpoint" -> {"Line", "Endpoint", "Representation"},
   "FieldIndex" -> {"FieldSlot", "IndexName"},

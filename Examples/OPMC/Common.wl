@@ -7,11 +7,139 @@ Needs["EFTrix`Physics`"];
 ClearAll[
   OPMCHardScale,
   OPMCImpactParameter,
+  OPMCImpactParameterDetector,
   OPMCDGLAPDetector,
   OPMCSourceEmissionRules,
   OPMCCurrentSoftSource,
   OPMCCurrentSoftSourceContract
 ];
+
+(* Gluon-source additions. Existing quark-source declarations above and below
+   are unchanged. The transverse building block is declared once for every
+   detector. Its Wilson reference is the existing W_nbar direction n. *)
+ClearAll[OPMCGluonBuildingBlock, OPMCGluonSourceEmissionRules,
+  OPMCGluonCurrentSoftSource, OPMCGluonCurrentSoftSourceContract,
+  OPMCGluonMeasuredProblem, OPMCGluonProblem, OPMCGluonSourcePresentation,
+  OPMCGluonColorInsertion];
+
+OPMCGluonBuildingBlock = TransverseGaugeSourceFactor["OPMC.G.Bperp",
+  "OPMC.G.Bperp.rule", "NBarCollinearGluon", NVector, NBarVector, "Future", True];
+
+(* The adjoint component is 2 Tr[t^a U B U^dagger]. Keeping its free a
+   makes the trace normalization explicit even with symbolic C_F and N_c. *)
+OPMCGluonColorInsertion = Module[{id="OPMC.G.Color",index,a,l,r},
+  index[name_,space_,variance_] := <|"IndexLabel"->{id,name},"IndexSpace"->space,
+    "Variance"->variance,"Scope"-><|"LocalScope"->{"SourceFactor",id}|>|>;
+  a=index["AdjointColor",ColorAdjointSpace,"Up"];
+  l=index["LeftColor",ColorFundamentalSpace,"Up"];
+  r=index["RightColor",ColorFundamentalSpace,"Down"];
+  <|"Factor"-><|"FactorID"->id,"SourceFactor"-><|"EmissionRuleIDs"->{"OPMC.G.Color.rule"},
+    "Indices"-><|"AdjointColor"->a,"LeftColor"->l,"RightColor"->r|>,"IndexBindings"->{},
+    "LeftEndpoints"->{<|"EndpointChannel"->"FundamentalColor","EndpointIndex"->l|>},
+    "RightEndpoints"->{<|"EndpointChannel"->"FundamentalColor","EndpointIndex"->r|>}|>|>,
+    "EmissionRules"->{<|"RuleID"->"OPMC.G.Color.rule","Emission"-><|
+      "LineID"->id,"Multiplicity"->0,"PerturbativeOrderName"->"StrongCoupling",
+      "PerturbativeOrderPerEmission"->1,"RaySlots"->{},
+      "Kernel"-><|"Tensor"->"ColorGenerator","Indices"->{a,l,r},"Arguments"->{},
+        "Properties"-><|"AlgebraRole"->"LieGenerator","AlgebraSpace"->ColorFundamentalSpace,
+          "AdjointSpace"->ColorAdjointSpace,"GeneratorSlot"->1,"MatrixSlots"->{2,3}|>|>,
+      "IndexBindings"->{},"PerturbativeOrder"-><|"StrongCoupling"->0|>,"EFTPowerShift"->0|>|>}|>
+];
+
+OPMCGluonSourceEmissionRules = Join[OPMCGluonColorInsertion["EmissionRules"],
+  OPMCGluonBuildingBlock["EmissionRules"], {
+  SemiInfiniteWilsonEmissionRule["OPMC.G.YbarDagger.rule", "OPMC.G.YbarDagger",
+    "SoftGluon", NBarVector, "Future", False],
+  SemiInfiniteWilsonEmissionRule["OPMC.G.Yn.rule", "OPMC.G.Yn",
+    "SoftGluon", NVector, "Past", False],
+  SemiInfiniteWilsonEmissionRule["OPMC.G.YnDagger.rule", "OPMC.G.YnDagger",
+    "SoftGluon", NVector, "Past", True],
+  SemiInfiniteWilsonEmissionRule["OPMC.G.Ybar.rule", "OPMC.G.Ybar",
+    "SoftGluon", NBarVector, "Future", True]
+}];
+
+(* Matrix form of adjoint transport: U^{ba} t^a = U t^b U^dagger.
+   New soft chains have ordinary matrix variances; quark rules are untouched. *)
+OPMCGluonSourceEmissionRules = OPMCGluonSourceEmissionRules /.
+  i : KeyValuePattern[{"IndexLabel" -> {line_String,"OperatorEndpoint","FundamentalColor","Right"},
+    "IndexSpace" -> _,"Variance" -> _,"Scope" -> _}] :>
+      Append[i,"Variance" -> "Down"];
+
+OPMCGluonCurrentSoftSource = <|"OperatorID" -> "OPMC.G.O", "Definition" -> <|
+  "Expression" -> <|"OrderedOperators" -> {
+    OPMCGluonColorInsertion["Factor"],
+    <|"LineID" -> "OPMC.G.YbarDagger", "Path" -> <|"Representation" -> "Fundamental",
+      "EmissionRuleIDs" -> {"OPMC.G.YbarDagger.rule"}|>|>,
+    <|"LineID" -> "OPMC.G.Yn", "Path" -> <|"Representation" -> "Fundamental",
+      "EmissionRuleIDs" -> {"OPMC.G.Yn.rule"}|>|>,
+    OPMCGluonBuildingBlock["Factor"],
+    <|"LineID" -> "OPMC.G.YnDagger", "Path" -> <|"Representation" -> "Fundamental",
+      "EmissionRuleIDs" -> {"OPMC.G.YnDagger.rule"}|>|>,
+    <|"LineID" -> "OPMC.G.Ybar", "Path" -> <|"Representation" -> "Fundamental",
+      "EmissionRuleIDs" -> {"OPMC.G.Ybar.rule"}|>|>
+  }|>,
+  "OpenIndices" -> <|
+    "Lorentz" -> <|"FieldIndex" -> <|"SourceFactor" -> "OPMC.G.Bperp","IndexName" -> "Lorentz"|>,"Variance" -> "Down"|>,
+    "Color" -> <|"FieldIndex" -> <|"SourceFactor" -> "OPMC.G.Color","IndexName" -> "AdjointColor"|>,"Variance" -> "Down"|>,
+    "LeftColor" -> <|"FieldIndex" -> <|"SourceFactor" -> "OPMC.G.Color","IndexName" -> "LeftColor"|>,"Variance" -> "Down"|>,
+    "RightColor" -> <|"FieldIndex" -> <|"Line" -> "OPMC.G.Ybar","Endpoint" -> "Right","Representation" -> "FundamentalColor"|>,"Variance" -> "Up"|>
+  |>, "EFTPower" -> 0|>|>;
+
+OPMCGluonCurrentSoftSourceContract[presentation_Association] := Module[
+  {ref, metricContraction},
+  ref[branch_,slot_] := <|"OpenIndex" -> branch,"Slot" -> slot|>;
+  (* Every B_perp vertex obeys n.B_perp = nbar.B_perp = 0, so
+     g_perp^(mu nu) B_perp_mu B_perp_nu = g^(mu nu) B_perp_mu B_perp_nu.
+     The transverse polarization average -1/(D-2) is unchanged. *)
+  metricContraction =
+    <|"Tensor" -> "MetricTensor","Indices" -> {ref["T","Lorentz"],ref["AntiT","Lorentz"]},
+      "Arguments" -> {},"Properties" -> <|"AlgebraRole" -> "Metric","TensorSpace" -> LorentzSpace|>|>;
+  <|"ContractID" -> "OPMC.G.CurrentSoft","Insertions" -> <|
+    "Presentation" -> presentation,
+    "TInsertion" -> <|"InsertionID" -> "OPMC.G.T","Insertion" -> <|
+      "Branch" -> "T","Position" -> 0,"Operator" -> OPMCGluonCurrentSoftSource|>|>,
+    "AntiTInsertion" -> <|"InsertionID" -> "OPMC.G.AntiT","Insertion" -> <|
+      "Branch" -> "AntiT","Position" -> 0,"Operator" -> OPMCGluonCurrentSoftSource,"Conjugate" -> True|>|>,
+    "SourceEmissionRules" -> OPMCGluonSourceEmissionRules,
+    "SourceMomentumMode" -> <|"RoutingID" -> "PositionSpace","Convention" -> <|
+      "FourierSign" -> -1,"MomentumSpace" -> LorentzSpace|>|>,
+    (* Each source contributes 2 Tr[t^a U B U^dagger]. 2Q converts the
+       elementary vector cut normalization to the quark-source Born value. *)
+    "SourceContraction" -> Inactive[Apply][Times, {
+      -8 ScalarParameterExpression[OPMCHardScale]/((ColorCount^2-1)(SpacetimeDimension-2)),
+      Inactive[Power][2 Pi,SpacetimeDimension-1],metricContraction,
+      <|"Tensor" -> "ColorAdjointDelta","Indices" -> {ref["AntiT","Color"],ref["T","Color"]},
+        "Arguments" -> {},"Properties" -> <|"AlgebraRole" -> "IdentityTensor","AlgebraSpace" -> ColorAdjointSpace,"MatrixSlots" -> {1,2}|>|>,
+      <|"Tensor" -> "ColorFundamentalDelta","Indices" -> {ref["T","LeftColor"],ref["T","RightColor"]},
+        "Arguments" -> {},"Properties" -> <|"AlgebraRole" -> "IdentityTensor","AlgebraSpace" -> ColorFundamentalSpace,"MatrixSlots" -> {1,2}|>|>,
+      <|"Tensor" -> "ColorFundamentalDelta","Indices" -> {ref["AntiT","LeftColor"],ref["AntiT","RightColor"]},
+        "Arguments" -> {},"Properties" -> <|"AlgebraRole" -> "IdentityTensor","AlgebraSpace" -> ColorFundamentalSpace,"MatrixSlots" -> {1,2}|>|>}],
+    "StatisticsConvention" -> <|"ConventionID" -> "GluonCurrentSoftVacuum","Signs" -> <|
+      "BranchOrder" -> {"AntiT","T"},"ExternalSourceOrder" -> {"T","AntiT"},"PairingCrossingFactor" -> 1|>|>,
+    "RapidityRegulatorBinding" -> BecherBellAnalyticBinding|>|>
+];
+
+OPMCGluonMeasuredProblem[request_,measurement_Association,presentation_Association] :=
+  Module[{problem,model,definition,parameters,parameter,declaration},
+    problem=OPMCMeasuredProblem[request,measurement,presentation];
+    model=problem["Model"];definition=model["Definition"];parameters=definition["Parameters"];
+    parameter=parameters["FundamentalCasimir"];declaration=parameter["Declaration"];
+    (* SU(N_c), already fixed by d_A=N_c^2-1 and T_F=1/2, written explicitly
+       because both N_c and C_F occur in the exported mathematical objects. *)
+    declaration=Append[declaration,"Assumptions" -> Append[declaration["Assumptions"],
+      2 ColorCount FundamentalCasimir == ColorCount^2-1]];
+    parameter=Append[parameter,"Declaration"->declaration];
+    parameters=Append[parameters,"FundamentalCasimir"->parameter];
+    definition=Append[definition,"Parameters"->parameters];
+    model=Append[model,"Definition"->definition];
+    Join[problem,<|"Model"->model,"SourceContract"->OPMCGluonCurrentSoftSourceContract[presentation]|>]
+  ];
+OPMCGluonProblem[request_,detector_,presentation_Association] :=
+  OPMCGluonMeasuredProblem[request,detector[CalculationParameter[request,"OPMC.JL"]],presentation];
+OPMCGluonSourcePresentation[label_String] := <|
+  "Name" -> "OPMC gluon source with "<>label<>" detector", "TeX" -> "G_g",
+  "Description" -> "Adjoint-color and transverse-polarization averaged gluon current-soft matrix element.",
+  "Definitions" -> {"O_g^{\\mu,a}=\\mathcal B_{\\bar n\\perp}^{\\mu,b}\\mathcal Y_{\\bar n}^{\\dagger bc}\\mathcal Y_n^{ca}"}|>;
 
 OPMCHardScale = <|"ParameterID" -> "OPMC.Q", "Declaration" -> <|
     "Expression" -> (Q),
@@ -29,23 +157,28 @@ OPMCImpactParameter = ValidateExternalVector@<|"ExternalVector" -> "OPMC.b", "Ve
     |>
   |>|>;
 
-(* The Q-normalized detector sums xi^(2-D-JL) exp[-i b_E.q_E],
+(* The Q-normalized detector sums xi^weight exp[-i b_E.q_E] over the collection,
    xi=(n.p)/Q and q_E=Q p_E/(n.p). The inherited Lorentz transverse dot
    product is minus the Euclidean one, giving the +i phase below. *)
-OPMCDGLAPDetector[measurementID_String, particleCondition_, lorentzSpinParameter_] :=
+OPMCImpactParameterDetector[measurementID_String, collection_, weight_, parameters_Association] :=
   <|"MeasurementID" -> measurementID, "Measurement" -> <|
-    "Expression" -> <|"Collection" -> <|"ParticleCondition" -> particleCondition|>, "BoundParticle" -> CandidateParticle, "Reduction" -> Total, "Integrand" -> Inactive[Apply][Times, {
+    "Expression" -> <|"Collection" -> collection, "BoundParticle" -> CandidateParticle, "Reduction" -> Total, "Integrand" -> Inactive[Apply][Times, {
         Inactive[Power][Inactive[Apply][Times, {
             <|"Metric" -> LorentzSpace, "LeftVector" -> NVector, "RightVector" -> <|"ParticleMomentum" -> CandidateParticle|>|>,
-            Inactive[Power][ScalarParameterExpression[OPMCHardScale], (-1)]}], Inactive[Total][{(2 - SpacetimeDimension),
-            Inactive[Apply][Times, {(-1), ScalarParameterExpression[lorentzSpinParameter]}]}]],
+            Inactive[Power][ScalarParameterExpression[OPMCHardScale], (-1)]}], weight],
         Inactive[Exp][Inactive[Apply][Times, {
           (I), ScalarParameterExpression[OPMCHardScale],
           <|"Metric" -> LorentzSpace, "LeftVector" -> OPMCImpactParameter, "RightVector" -> <|"ParticleMomentum" -> CandidateParticle|>|>,
           Inactive[Power][<|"Metric" -> LorentzSpace, "LeftVector" -> NVector, "RightVector" -> <|"ParticleMomentum" -> CandidateParticle|>|>, (-1)]}]]}]|>,
-    "Parameters" -> <|"HardScale" -> OPMCHardScale,
-      "LorentzSpin" -> lorentzSpinParameter, "Position" -> OPMCImpactParameter|>
+    "Parameters" -> Join[<|"HardScale" -> OPMCHardScale|>, parameters, <|"Position" -> OPMCImpactParameter|>]
   |>|>;
+
+(* The DGLAP detector counts the selected particles with weight 2-D-JL. *)
+OPMCDGLAPDetector[measurementID_String, particleCondition_, lorentzSpinParameter_] :=
+  OPMCImpactParameterDetector[measurementID, <|"ParticleCondition" -> particleCondition|>,
+    Inactive[Total][{(2 - SpacetimeDimension),
+      Inactive[Apply][Times, {(-1), ScalarParameterExpression[lorentzSpinParameter]}]}],
+    <|"LorentzSpin" -> lorentzSpinParameter|>];
 
 (* DIS geometry in the model's W=P exp[-i g0 Integral v.A] convention.
    W_future transports 0 -> +infinity and transforms U(+infinity) W U^dagger(0).
@@ -127,7 +260,8 @@ ClearAll[
   OPMCAnalyticRapidityRegulator,
   OPMCDimensionalEpsilon,
   OPMCRequest,
-  OPMCProblem
+  OPMCProblem,
+  OPMCMeasuredProblem
 ];
 
 OPMCLorentzSpinParameter = <|"ParameterID" -> "OPMC.JL", "Declaration" -> <|
@@ -198,10 +332,19 @@ OPMCRequest[_String, order_] := Failure[
 OPMCProblem[
   request : (KeyValuePattern[{"RequestID" -> _, "Specification" -> _Association}]?(RecordQ["CalculationRequest"])),
   detector_, presentation_Association
-] := Module[{lorentzSpinParameter, measurement},
+] := Module[{lorentzSpinParameter},
   lorentzSpinParameter = CalculationParameter[request, "OPMC.JL"];
   If[FailureQ[lorentzSpinParameter], Return[lorentzSpinParameter]];
-  measurement = detector[lorentzSpinParameter];
+  OPMCMeasuredProblem[request, detector[lorentzSpinParameter], presentation]
+];
+
+OPMCProblem[request_, _, _Association] := Failure[
+  "InvalidOPMCRequest",
+  <|"Request" -> HoldForm[request]|>
+];
+
+(* A detector without Lorentz spin enters the problem directly. *)
+OPMCMeasuredProblem[request_, measurement_Association, presentation_Association] :=
   <|
     "Model" -> WithCutPolarizationReference[SCET2Model, NVector],
     "SourceContract" -> OPMCCurrentSoftSourceContract[presentation],
@@ -217,13 +360,7 @@ OPMCProblem[
     "CutScheme" -> PhysicalCutScheme["CurrentSoft",
       {"NBarCollinearQuarkCut", "NBarCollinearAntiQuarkCut",
         "NBarCollinearGluonCut", "SoftQuarkCut", "SoftAntiQuarkCut", "SoftGluonCut"}]
-  |>
-];
-
-OPMCProblem[request_, _, _Association] := Failure[
-  "InvalidOPMCRequest",
-  <|"Request" -> HoldForm[request]|>
-];
+  |>;
 
 (* Stage commands use the same declared problem and the production writers.
    A saved graph result is consumed directly; reporting never regenerates it. *)
