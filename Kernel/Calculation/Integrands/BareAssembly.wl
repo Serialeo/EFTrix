@@ -1224,17 +1224,23 @@ PrepareBareIntegrandAssembly[
     measurement,
     compiledKinematics
   ];
-  If[
-    FailureQ[shared],
-    shared,
-    AssociateTo[shared, "CliffordBackend" -> backend];
-    <|
-      "Problem" -> problem,
-      "CutGraph" -> cutGraph,
-      "Routing" -> routing,
-      "Shared" -> shared
-    |>
-  ]
+  If[FailureQ[shared], Return[shared]];
+  AssociateTo[shared, "CliffordBackend" -> backend];
+  (* The index-free spectators are common to every realization of the cut and
+     share no wire with its matrix element: reduce them once here. *)
+  If[TrueQ[shared["MatrixElementReusableQ"]],
+    AssociateTo[shared, "ReducedSpectators" -> ReduceAlgebraIR[Inactive[Apply][Times, {
+      shared["VirtualMeasureNormalization"],
+      bareIntegrandCutMeasure[shared["CutMeasureData"]],
+      shared["SourceMomentumFactor"],
+      shared["CutStateKinematicsFactor"]}], "CliffordBackend" -> backend]];
+    If[FailureQ[shared["ReducedSpectators"]], Return[shared["ReducedSpectators"]]]];
+  <|
+    "Problem" -> problem,
+    "CutGraph" -> cutGraph,
+    "Routing" -> routing,
+    "Shared" -> shared
+  |>
 ];
 
 assemblyBareIntegrandID[baseID_, realizationKey_] := {
@@ -1258,7 +1264,6 @@ assemblyBareIntegrandForRealization[
     expressionWork,
     matrixElementWork,
     integrationDomainExpression,
-    fullReductionInput,
     stateExpression,
     canonicalScope,
     expression,
@@ -1298,11 +1303,12 @@ assemblyBareIntegrandForRealization[
   (* Keep the integration domain as a compact current datum.  Algebra may
      reduce the numerator to zero, but that must not erase the already-declared
      on-shell/support domain or require retaining the full pre-reduction tree. *)
+  (* One record-form lookup per association, not one test per form. *)
   integrationDomainExpression = With[
     {factors = Cases[
       expressionWork,
-      (_?(RecordQ["OnShellDelta"])) | (_?(RecordQ["PositiveEnergyTheta"])) |
-        (_?(RecordQ["CutStateConstraintDelta"])) | (_?(RecordQ["Theta"])),
+      (record_Association /; MemberQ[{"OnShellDelta", "PositiveEnergyTheta", "CutStateConstraintDelta"},
+        recordForm[record]]) | (_?(RecordQ["Theta"])),
       {0, Infinity}
     ]},
     If[factors === {}, (1), Inactive[Apply][Times, factors]]
@@ -1333,17 +1339,7 @@ assemblyBareIntegrandForRealization[
         <|"RealizationKey" -> realizationKey, "Cause" -> matrixElementWork|>
       ]]
     ];
-    fullReductionInput = Inactive[Apply][Times, Join[{
-      shared["VirtualMeasureNormalization"],
-      bareIntegrandCutMeasure[shared["CutMeasureData"]],
-      shared["SourceMomentumFactor"],
-      shared["CutStateKinematicsFactor"]},
-      {matrixElementWork}
-    ]];
-    expressionWork = ReduceAlgebraIR[
-      fullReductionInput,
-      "CliffordBackend" -> shared["CliffordBackend"]
-    ],
+    expressionWork = canonicalizeIR[canonicalizeIRProduct[{shared["ReducedSpectators"], matrixElementWork}]],
     expressionWork = ReduceAlgebraIR[
       assemblyStateSums[expressionWork,shared["CutContributions"]],
       "CliffordBackend" -> shared["CliffordBackend"]
@@ -1358,7 +1354,6 @@ assemblyBareIntegrandForRealization[
   stateExpression=expressionWork;
   expressionWork =.;
   matrixElementWork =.;
-  fullReductionInput =.;
   canonicalScope = assemblyCanonicalScope[
     stateExpression,
     shared["CutMeasureData"],

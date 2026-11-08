@@ -248,13 +248,15 @@ ExpressionForm[value_] := Which[
   AssociationQ[value],recordForm[value],ordinaryCoefficientQ[value],"Scalar",True,Head[value]
 ];
 (* Only an association is a record, and a form fixed by the head is decided
-   by the head, so these tests do not classify the whole value. *)
-RecordQ[k_String] /; KeyExistsQ[$recordFields,k] || MemberQ[$stageForms,k] :=
-  Function[value,AssociationQ[value] && recordForm[value]===k];
-RecordQ[k_String] /; MemberQ[$expressionHeadForms,k] :=
-  With[{head=First[Keys[Select[$expressionHeadForms,#===k&]]]},Function[value,Head[value]===head]];
-RecordQ["Product"] := Function[value,MatchQ[value,Inactive[Apply][Times,_List]]];
+   by the head, so these tests do not classify the whole value. The forms are
+   fixed when this file loads, so the test of each form is defined once here
+   rather than selected anew in every pattern test; a record form takes
+   precedence over a head form of the same name. *)
 RecordQ[k_String] := Function[value,ExpressionForm[value]===k];
+RecordQ["Product"] = Function[value,MatchQ[value,Inactive[Apply][Times,_List]]];
+KeyValueMap[With[{head=#1,k=#2},RecordQ[k]=Function[value,Head[value]===head]]&,$expressionHeadForms];
+Scan[With[{k=#},RecordQ[k]=Function[value,AssociationQ[value] && recordForm[value]===k]]&,
+  Join[Keys[$recordFields],$stageForms]];
 ExpressionArguments[value_] := Which[
   MatchQ[value,Inactive[Apply][Times,_List]],{value[[2]]},
   recordFieldsOf[value]=!=None,Lookup[value,recordFieldsOf[value]],

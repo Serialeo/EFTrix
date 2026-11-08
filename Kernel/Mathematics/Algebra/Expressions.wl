@@ -4,7 +4,7 @@
 
 ClearAll[
   algebraFail, algebraCheck, algebraSpaceData, algebraSpaceKind,
-  algebraTensorRole, algebraTensorSpace, algebraMapChildren, algebraIndices,
+  algebraTensorRole, algebraTensorSpace, algebraMapChildren, algebraIndices, algebraIndicesValue,
   algebraIndexKey, algebraSameIndexQ, algebraIndexPairQ, algebraIndexCount,
   algebraContractTwoIndexTensor,
   algebraIdentityTensor, algebraMetricTensor,
@@ -14,6 +14,7 @@ ClearAll[
   algebraFreeIndexSignature, algebraIndexSignature, algebraIndexProductSignature,
   flattenIRSumTerms, flattenIRProductFactors, flattenIRNCFactors,
   canonicalizeIR, algebraNumericPart, algebraCoefficientSum, canonicalizeIRSum, canonicalizeIRProduct, canonicalizeIRProductValue,
+  algebraCanonicalTermData, algebraCanonicalTerm, canonicalizeIRCanonicalSum,
   canonicalizeIRNCProduct, canonicalizeIRPower, alphaRenameAlgebraIR,
   algebraBindingRules, resolveAlgebraIRBindings, CanonicalizeAlgebraIR,
   ReduceAlgebraIR, algebraReduceWeightedSum
@@ -60,19 +61,21 @@ algebraMapChildren[_, e_?AtomQ] := e;
 algebraMapChildren[f_, e_] := Map[f, e];
 
 (* Indices occurring in the expression, not copies in tensor definitions or
-   representation metadata. Variance remains separate from wire identity. *)
-algebraIndices[index_?(RecordQ["Index"])] := {index};
-algebraIndices[(_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) |
+   representation metadata. Variance remains separate from wire identity.
+   ReduceAlgebraIR temporarily memoizes algebraIndices over this value. *)
+algebraIndices[expression_] := algebraIndicesValue[expression];
+algebraIndicesValue[index_?(RecordQ["Index"])] := {index};
+algebraIndicesValue[(_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) |
   (_?(RecordQ["ScalarParameter"])) | (_?(RecordQ["Scalar"])) | (_?(RecordQ["PolePrescription"]))] := {};
-algebraIndices[(KeyValuePattern[{"Tensor" -> _, "Indices" -> indices_List, "Arguments" -> arguments_List, "Properties" -> _Association}]?(RecordQ["Tensor"]))] :=
+algebraIndicesValue[(KeyValuePattern[{"Tensor" -> _, "Indices" -> indices_List, "Arguments" -> arguments_List, "Properties" -> _Association}]?(RecordQ["Tensor"]))] :=
   Join[indices, Flatten[algebraIndices /@ arguments, 1]];
-algebraIndices[(KeyValuePattern[{"Expression" -> body_, "Bindings" -> _List}]?(RecordQ["BoundExpression"]))] := algebraIndices[body];
-algebraIndices[(KeyValuePattern[{"AlgebraSpace" -> _, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] := Flatten[algebraIndices /@ factors, 1];
-algebraIndices[(KeyValuePattern[{"TraceSpace" -> _, "Trace" -> body_}]?(RecordQ["Trace"]))] := algebraIndices[body];
-algebraIndices[(KeyValuePattern[{"MatrixSpace" -> _, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] := Join[indices, algebraIndices[body]];
-algebraIndices[_?AtomQ] := {};
-algebraIndices[e_Association] := Flatten[algebraIndices /@ Values[e], 1];
-algebraIndices[e_] := Flatten[algebraIndices /@ (ExpressionArguments[e]), 1];
+algebraIndicesValue[(KeyValuePattern[{"Expression" -> body_, "Bindings" -> _List}]?(RecordQ["BoundExpression"]))] := algebraIndices[body];
+algebraIndicesValue[(KeyValuePattern[{"AlgebraSpace" -> _, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] := Flatten[algebraIndices /@ factors, 1];
+algebraIndicesValue[(KeyValuePattern[{"TraceSpace" -> _, "Trace" -> body_}]?(RecordQ["Trace"]))] := algebraIndices[body];
+algebraIndicesValue[(KeyValuePattern[{"MatrixSpace" -> _, "Indices" -> indices_List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] := Join[indices, algebraIndices[body]];
+algebraIndicesValue[_?AtomQ] := {};
+algebraIndicesValue[e_Association] := Flatten[algebraIndices /@ Values[e], 1];
+algebraIndicesValue[e_] := Flatten[algebraIndices /@ (ExpressionArguments[e]), 1];
 algebraIndexKey[(KeyValuePattern[{"IndexLabel" -> id_, "IndexSpace" -> space_, "Variance" -> _, "Scope" -> owner_}]?(RecordQ["Index"]))] := {id, space, owner};
 algebraSameIndexQ[a_?(RecordQ["Index"]), b_?(RecordQ["Index"])] := SameQ[algebraIndexKey[a], algebraIndexKey[b]];
 algebraSameIndexQ[_, _] := False;
@@ -91,16 +94,23 @@ algebraVectorTensor[space_, vector_, index_] := <|"Tensor" -> "VectorComponent",
 (* Contract an explicitly declared metric/identity, rejecting ambiguous wires.
    Removing one tensor is the strictly decreasing measure of this step. *)
 algebraContractTwoIndexTensor[factors_List, position_Integer, space_, traceValue_] :=
- Module[{indices, rest, left, right, leftUses, rightUses, from, to, uses},
+ Module[{indices, rest, restIndices, restKeys, flatIndices, flatKeys, left, right, leftKey, rightKey,
+    leftUses, rightUses, from, to, uses, fromKey},
   indices = ObjectPart[factors, position, 2];
   If[! MatchQ[indices, {(_?(RecordQ["Index"])), (_?(RecordQ["Index"]))}] ||
       ! AllTrue[indices, SameQ[ObjectPart[#, 2], space] &],
     algebraFail["InvalidTwoIndexTensor", <|"Tensor" -> ObjectPart[factors, position]|>]];
   {left, right} = indices;
+  {leftKey, rightKey} = algebraIndexKey /@ indices;
   rest = Delete[factors, position];
-  leftUses = Select[algebraIndices[rest], algebraSameIndexQ[#, left] &];
-  rightUses = Select[algebraIndices[rest], algebraSameIndexQ[#, right] &];
-  If[algebraSameIndexQ[left, right],
+  (* Each occurrence's wire key is formed once and compared by SameQ. *)
+  restIndices = algebraIndices /@ rest;
+  restKeys = Map[algebraIndexKey, restIndices, {2}];
+  flatIndices = Flatten[restIndices, 1];
+  flatKeys = Flatten[restKeys, 1];
+  leftUses = Pick[flatIndices, SameQ[#, leftKey] & /@ flatKeys];
+  rightUses = Pick[flatIndices, SameQ[#, rightKey] & /@ flatKeys];
+  If[SameQ[leftKey, rightKey],
     If[leftUses =!= {} || ! algebraIndexPairQ[left, right],
       algebraFail["InvalidIndexTrace", <|"Indices" -> indices|>]];
     If[MissingQ[traceValue],
@@ -118,8 +128,13 @@ algebraContractTwoIndexTensor[factors_List, position_Integer, space_, traceValue
      occurrence inherits the other tensor leg's variance, e.g.
      g_(mu nu) gamma^mu = gamma_nu. Binding resolution separately preserves
      occurrence variance because it does not insert a metric. *)
-  rest /. index_?(RecordQ["Index"]) /; algebraSameIndexQ[index, from] :>
-    <|"IndexLabel" -> ObjectPart[to, 1], "IndexSpace" -> ObjectPart[to, 2], "Variance" -> ObjectPart[to, 3], "Scope" -> ObjectPart[to, 4]|>
+  (* Only the factor carrying the other occurrence changes. *)
+  fromKey = If[from === left, leftKey, rightKey];
+  MapAt[
+    ReplaceAll[#, index_?(RecordQ["Index"]) /; algebraSameIndexQ[index, from] :>
+      <|"IndexLabel" -> ObjectPart[to, 1], "IndexSpace" -> ObjectPart[to, 2], "Variance" -> ObjectPart[to, 3], "Scope" -> ObjectPart[to, 4]|>] &,
+    rest,
+    Position[restKeys, keys_List /; MemberQ[keys, fromKey], {1}, Heads -> False]]
 ];
 
 flattenIRSumTerms[terms_List] := FixedPoint[
@@ -152,6 +167,28 @@ canonicalizeIRSum[terms_List] := Module[{data, combined},
   combined = Map[
     canonicalizeIRProduct[{algebraCoefficientSum[ObjectPart[#, All, 1]], ObjectPart[#, 1, 2]}] &,
     GatherBy[data, Last]];
+  combined = Sort[DeleteCases[combined, 0]];
+  Switch[Length[combined], 0, (0), 1, FirstArgument[combined], _, Inactive[Total][combined]]
+];
+
+(* The same merge for terms already in canonical form, as canonicalizeIR
+   produces them: a canonical product leads with its ordinary coefficient and
+   its other factors are merged and sorted, so the term splits into
+   coefficient and key, and the merged term is rebuilt, without
+   canonicalizing either product again. *)
+algebraCanonicalTermData[Inactive[Apply][Times, factors_List]] := If[ordinaryCoefficientQ[First[factors]],
+  {First[factors], If[Length[factors] === 2, Last[factors], Inactive[Apply][Times, Rest[factors]]]},
+  {1, Inactive[Apply][Times, factors]}];
+algebraCanonicalTermData[(value_?ordinaryCoefficientQ)] := {value, (1)};
+algebraCanonicalTermData[term_] := {1, term};
+algebraCanonicalTerm[coefficient_, key_] := Which[
+  coefficient === 0, (0), key === (1), coefficient, coefficient === 1, key,
+  MatchQ[key, Inactive[Apply][Times, _List]], Inactive[Apply][Times, Prepend[ObjectPart[key, 1], coefficient]],
+  True, Inactive[Apply][Times, {coefficient, key}]];
+canonicalizeIRCanonicalSum[terms_List] := Module[{combined},
+  algebraCheck[terms];
+  combined = Map[algebraCanonicalTerm[algebraCoefficientSum[ObjectPart[#, All, 1]], ObjectPart[#, 1, 2]] &,
+    GatherBy[algebraCanonicalTermData /@ flattenIRSumTerms[terms], Last]];
   combined = Sort[DeleteCases[combined, 0]];
   Switch[Length[combined], 0, (0), 1, FirstArgument[combined], _, Inactive[Total][combined]]
 ];
@@ -230,7 +267,7 @@ canonicalizeIRNCProduct[space_, factors_List] := Module[{flat, coefficient, word
     canonicalizeIRProduct[{(coefficient), <|"AlgebraSpace" -> space, "OrderedFactors" -> word|>}]]
 ];
 
-canonicalizeIR[Inactive[Total][terms_List]] := canonicalizeIRSum[canonicalizeIR /@ terms];
+canonicalizeIR[Inactive[Total][terms_List]] := canonicalizeIRCanonicalSum[canonicalizeIR /@ terms];
 canonicalizeIR[Inactive[Apply][Times, factors_List]] := canonicalizeIRProduct[canonicalizeIR /@ factors];
 canonicalizeIR[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] :=
   canonicalizeIRNCProduct[space, canonicalizeIR /@ factors];
@@ -442,13 +479,15 @@ CanonicalizeAlgebraIR[expression_] := Catch[
    intermediate size rather than assuming a model-independent one-pass DAG.
    Dummy names remain scoped by the caller's coupled canonicalization. *)
 Options[ReduceAlgebraIR] = {"CliffordBackend" -> None};
-ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRProduct},
+ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRProduct, algebraIndices},
   (* Color, Clifford and Lorentz reduction repeatedly encounter the same
-     products. Their canonical form depends on the complete factor list,
-     including all space declarations. Share it only during this reduction;
-     Block restores the ordinary definition on return, Failure or abort. *)
+     products and query the indices of the same factors. Their canonical form
+     depends on the complete factor list, including all space declarations.
+     Share both only during this reduction; Block restores the ordinary
+     definitions on return, Failure or abort. *)
   canonicalizeIRProduct[factors_List] := canonicalizeIRProduct[factors] =
     canonicalizeIRProductValue[factors];
+  algebraIndices[e_] := algebraIndices[e] = algebraIndicesValue[e];
   Module[
     {current, next, backend = OptionValue["CliffordBackend"]},
     If[backend =!= None, algebraCheck[formBackendValidation[backend]]];

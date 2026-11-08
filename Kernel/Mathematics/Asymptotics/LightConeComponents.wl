@@ -36,8 +36,8 @@
    and is zero (scaleless). The test is sufficient, never necessary: a record
    that is not homogeneous only removes candidate weights. *)
 
-ClearAll[lcSystem, lcLinear, lcFixedComponent, lcElementaryDot, lcDot, lcConstantQ, lcConstant, lcValue,
-  lcRational, lcTermProducts, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
+ClearAll[lcSystem, lcLinear, lcFixedComponent, lcElementaryDot, lcDot, lcDotValue, lcConstantQ, lcConstant, lcValue,
+  lcValueValue, lcRational, lcRationalValue, lcTermProducts, lcTerms, lcRecord, lcRecords, lcSymbolQ, lcMomentaIn, lcSubstitute,
   lcTransverseRules, lcEliminate, lcChangeBasis,
   lcScalingMaps, lcScalingRules, lcLowest, lcLeadingPolynomial, lcLeadingRational,
   lcCelestialFar, lcRecordFactors, lcLeadingProduct, lcLeadingRecord, lcThetaSupportQ, lcRegionLeading, lcExactKernelInvariantQ, lcMonomialWeight, lcPolynomialWeight, lcShellTheta,
@@ -106,7 +106,10 @@ lcElementaryDot[sys_, "Lorentz", {"Vector", v_}, {"Vector", w_}] := lcX @@ Sort[
     lcFixedComponent[sys, v, sys["NBarVector"]] lcFixedComponent[sys, w, sys["NVector"]])/sys["N"];
 lcElementaryDot[_, "Transverse", {"Vector", v_}, {"Vector", w_}] := lcXT @@ Sort[{v, w}];
 
-lcDot[sys_Association, space_, x_, y_] := Module[{kind, lx, ly},
+(* regionIntegrandTerms temporarily memoizes lcDot, lcValue and lcRational
+   over these values: one analysis meets the same products many times. *)
+lcDot[sys_Association, space_, x_, y_] := lcDotValue[sys, space, x, y];
+lcDotValue[sys_Association, space_, x_, y_] := Module[{kind, lx, ly},
   kind = Which[space === sys["Space"], "Lorentz", space === sys["Transverse"], "Transverse", True, None];
   If[kind === None, Return[$Failed]];
   lx = lcLinear[sys, x]; ly = lcLinear[sys, y];
@@ -124,7 +127,8 @@ lcConstant[Inactive[Apply][Times, l_List]] := Times @@ (lcConstant /@ l);
 lcConstant[Inactive[Power][b_, e_]] := lcConstant[b]^lcConstant[e];
 lcConstant[e_] := Inactive[Identity][e];
 
-lcValue[sys_Association, e_] := Module[{parts, base},
+lcValue[sys_Association, e_] := lcValueValue[sys, e];
+lcValueValue[sys_Association, e_] := Module[{parts, base},
   Which[
     MatchQ[e, (_?(RecordQ["ScalarProduct"]))],
       base = lcDot[sys, ObjectPart[e, 1], ObjectPart[e, 2], ObjectPart[e, 3]];
@@ -139,7 +143,8 @@ lcValue[sys_Association, e_] := Module[{parts, base},
     True, $Failed]
 ];
 
-lcRational[value_] := With[{t = Together[value]}, {Expand[Numerator[t]], Expand[Denominator[t]]}];
+lcRational[value_] := lcRationalValue[value];
+lcRationalValue[value_] := With[{t = Together[value]}, {Expand[Numerator[t]], Expand[Denominator[t]]}];
 
 (* The integrand as a sum of products, each split into its sorted
    nonordinary and ordinary factors with a multiplicity. A sum is distributed

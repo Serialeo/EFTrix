@@ -8,12 +8,19 @@ ClearAll[
   lorentzOrthogonalQ, lorentzScalarProduct, lorentzScalarProductValue, lorentzMetricStep,
   lorentzVectorPairStep, lorentzPolarizationProjectorData,
   lorentzPolarizationProjectorVectorContraction,
-  lorentzPolarizationProjectorTerms,
+  lorentzPolarizationProjectorTerms, lorentzPolarizationProjectorTensor,
   lorentzPolarizationProjectorAppliedVectorTerms,
   lorentzPolarizationProjectorChainContraction,
   lorentzPolarizationProjectorPairContraction,
   lorentzPolarizationProjectorStep,
-  lorentzReducePrepared, lorentzReduceMonomial,
+  lorentzReducePrepared, lorentzPrepareScalars, lorentzReduceMonomial,
+  lorentzMergeTerms, lorentzDistributeTerms, lorentzNetworkSplit, lorentzNetworkReduced,
+  lorentzNetworkCollect, lorentzNetworkNode, lorentzNetworkWires,
+  lorentzNetworkMerge, lorentzReduceNetwork,
+  lorentzNetworkComponent, lorentzNetworkComponentValue,
+  lorentzCoefficientAtom, lorentzCoefficientAtomID, lorentzCoefficientAtomValue,
+  lorentzCoefficientToken, lorentzCoefficientCollect, lorentzCoefficientTimes,
+  lorentzCoefficientPolynomial, lorentzCoefficientFactors,
   lorentzPrepareExpression, lorentzAlgebraRelevantQ, lorentzReduceExpression
 ];
 
@@ -233,6 +240,24 @@ lorentzPolarizationProjectorVectorContraction[data_Association, left_, right_] :
   }]
 ];
 
+(* The defining rank-two tensor on the projector's own indices. *)
+lorentzPolarizationProjectorTensor[data_Association] := Module[
+  {space, momentum, reference, left, right, kr, rr, vector},
+  space = data["Space"];
+  momentum = data["Momentum"];
+  reference = data["Reference"];
+  {left, right} = data["Indices"];
+  kr = lorentzScalarProduct[space, momentum, reference];
+  rr = lorentzScalarProduct[space, reference, reference];
+  vector[v_, index_] := algebraVectorTensor[space, v, index];
+  canonicalizeIRSum[{
+    canonicalizeIRProduct[{(-1), algebraMetricTensor[space, left, right]}],
+    canonicalizeIRProduct[{Inactive[Power][kr, (-1)], vector[momentum, left], vector[reference, right]}],
+    canonicalizeIRProduct[{Inactive[Power][kr, (-1)], vector[reference, left], vector[momentum, right]}],
+    canonicalizeIRProduct[{(-1), rr, Inactive[Power][kr, (-2)], vector[momentum, left], vector[momentum, right]}]
+  }]
+];
+
 (* Scalar rank-two decomposition used only for projector-projector closure.
    Outer terms are kept as data, separately from tensor sums, so the 4x4 contraction is
    evaluated directly into scalar products without creating tensor branches. *)
@@ -373,11 +398,13 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
    currentSharedSlot, currentFreeSlot, currentVectorPosition,
    currentVectorFactor, otherPosition, otherSharedSlots, otherSharedSlot,
    otherFreeSlot, otherFreeIndex, otherFreeUses, otherVectorPosition,
-   otherVectorFactor, dimension, kr, rr, kk},
+   otherVectorFactor, dimension, kr, rr, kk, factorKeys},
   positions = Select[
     Range[Length[factors]],
     algebraTensorRole[ObjectPart[factors, #]] === "PolarizationProjector" &
   ];
+  (* The wire keys of every factor, formed once for all projectors. *)
+  factorKeys = If[positions === {}, {}, (algebraIndexKey /@ algebraIndices[#]) & /@ factors];
   Do[
     tensor = ObjectPart[factors, position];
     data = lorentzPolarizationProjectorData[tensor];
@@ -400,14 +427,10 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
       }];
       Throw[Append[Delete[factors, position], replacement], lorentzStepTag]
     ];
-    leftUses = Select[
-      Delete[Range[Length[factors]], position],
-      AnyTrue[algebraIndices[ObjectPart[factors, #]], algebraSameIndexQ[#, ObjectPart[indices, 1]] &] &
-    ];
-    rightUses = Select[
-      Delete[Range[Length[factors]], position],
-      AnyTrue[algebraIndices[ObjectPart[factors, #]], algebraSameIndexQ[#, ObjectPart[indices, 2]] &] &
-    ];
+    leftUses = With[{key = algebraIndexKey[ObjectPart[indices, 1]]}, Select[
+      Delete[Range[Length[factors]], position], MemberQ[ObjectPart[factorKeys, #], key] &]];
+    rightUses = With[{key = algebraIndexKey[ObjectPart[indices, 2]]}, Select[
+      Delete[Range[Length[factors]], position], MemberQ[ObjectPart[factorKeys, #], key] &]];
     If[Length[leftUses] =!= 1 || Length[rightUses] =!= 1, Continue[]];
     leftPosition = FirstArgument[leftUses];
     rightPosition = FirstArgument[rightUses];
@@ -443,13 +466,9 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
         otherSharedSlot = FirstArgument[otherSharedSlots];
         otherFreeSlot = 3 - otherSharedSlot;
         otherFreeIndex = ObjectPart[otherData["Indices"], otherFreeSlot];
-        otherFreeUses = Select[
+        otherFreeUses = With[{key = algebraIndexKey[otherFreeIndex]}, Select[
           Delete[Range[Length[factors]], {{position}, {otherPosition}}],
-          AnyTrue[
-            algebraIndices[ObjectPart[factors, #]],
-            algebraSameIndexQ[#, otherFreeIndex] &
-          ] &
-        ];
+          MemberQ[ObjectPart[factorKeys, #], key] &]];
         If[
           Length[otherFreeUses] === 1 &&
             MatchQ[currentVectorFactor, (_?(RecordQ["Tensor"]))] &&
@@ -534,6 +553,18 @@ lorentzPolarizationProjectorStep[factors_List] := Catch[Module[
           lorentzStepTag
         ]
       ]
+    ];
+    (* A projector whose legs end on two different projectors closes neither
+       as a vector chain nor as a pair. Its defining tensor joins the two
+       neighbors through the metric term and ends them on vectors otherwise. *)
+    If[
+      leftPosition =!= rightPosition &&
+        algebraTensorRole[leftFactor] === "PolarizationProjector" &&
+        algebraTensorRole[rightFactor] === "PolarizationProjector",
+      Throw[
+        Append[Delete[factors, position], lorentzPolarizationProjectorTensor[data]],
+        lorentzStepTag
+      ]
     ],
     {position, positions}
   ];
@@ -556,6 +587,102 @@ lorentzReduceMonomial[factors_List] := Module[{current, next, expanded},
       Return[canonicalizeIRSum[lorentzReduceMonomial /@ expanded], Module]]
   ];
   canonicalizeIRProduct[current]
+];
+
+(* A connected block containing Lorentz sums is contracted as a tensor network.
+   Distributing every sum of the block first would form the Cartesian product
+   of all its sums before any wire is contracted. Here a node is the list of
+   its alternatives {scalar coefficient, structural factors}. Two nodes that
+   share a wire are multiplied, each product of alternatives is reduced as a
+   monomial, and alternatives with the same remaining structure are collected.
+   Coefficients stay fully distributed and merged, so the value does not
+   depend on the order in which nodes are contracted.
+   A coefficient is held as a list {ordinary coefficient, monomial} over the
+   scalar factors of its canonical terms. Each factor is interned once per
+   reduction; a mergeable base keeps its positive and negative powers apart,
+   and a factor that is not mergeable keeps its occurrences, exactly as
+   canonicalizeIRProduct does. Products and like terms then use ordinary
+   multiplication, and terms are rebuilt in canonical form at the end. *)
+lorentzCoefficientToken[x_] := With[{power = algebraPowerData[x]},
+  If[power === None, lorentzCoefficientAtom[lorentzCoefficientAtomID[x], 0],
+    lorentzCoefficientAtom[lorentzCoefficientAtomID[ObjectPart[power, 1]], Sign[ObjectPart[power, 2]]]^
+      Abs[ObjectPart[power, 2]]]];
+lorentzCoefficientCollect[terms_List] := DeleteCases[
+  {algebraCoefficientSum[ObjectPart[#, All, 1]], ObjectPart[#, 1, 2]} & /@ GatherBy[terms, Last], {0, _}];
+lorentzCoefficientTimes[left_List, right_List] := lorentzCoefficientCollect[Flatten[Outer[
+  {ObjectPart[#1, 1] ObjectPart[#2, 1], ObjectPart[#1, 2] ObjectPart[#2, 2]} &, left, right, 1], 1]];
+lorentzCoefficientPolynomial[Inactive[Total][terms_List]] :=
+  lorentzCoefficientCollect[Flatten[lorentzCoefficientPolynomial /@ terms, 1]];
+lorentzCoefficientPolynomial[Inactive[Apply][Times, factors_List]] :=
+  Fold[lorentzCoefficientTimes, {{1, 1}}, lorentzCoefficientPolynomial /@ factors];
+lorentzCoefficientPolynomial[x_?ordinaryCoefficientQ] := If[x === 0, {}, {{x, 1}}];
+lorentzCoefficientPolynomial[x_] := {{1, lorentzCoefficientToken[x]}};
+lorentzCoefficientFactors[monomial_] := Flatten[Replace[
+  If[Head[monomial] === Times, List @@ monomial, {monomial}],
+  {1 -> {},
+   lorentzCoefficientAtom[i_, 0]^k_. :> ConstantArray[lorentzCoefficientAtomValue[i], k],
+   lorentzCoefficientAtom[i_, sign_]^k_. :> {canonicalizeIRPower[lorentzCoefficientAtomValue[i], sign k]}},
+  {1}], 1];
+
+lorentzMergeTerms[terms_List] := With[{sum = canonicalizeIRSum[terms]},
+  Which[sum === 0, {}, MatchQ[sum, Inactive[Total][_List]], ObjectPart[sum, 1], True, {sum}]];
+lorentzDistributeTerms[Inactive[Total][terms_List]] :=
+  lorentzMergeTerms[Flatten[lorentzDistributeTerms /@ terms, 1]];
+lorentzDistributeTerms[Inactive[Apply][Times, factors_List]] := Fold[
+  lorentzMergeTerms[Flatten[Outer[canonicalizeIRProduct[{#1, #2}] &, #1, lorentzDistributeTerms[#2], 1], 1]] &,
+  {1}, factors];
+lorentzDistributeTerms[e_] := {e};
+
+lorentzNetworkSplit[term_] := Module[{factors, structural},
+  factors = flattenIRProductFactors[{term}];
+  structural = (algebraIndices[#] =!= {} || lorentzAlgebraRelevantQ[#]) & /@ factors;
+  {lorentzCoefficientPolynomial[Inactive[Apply][Times, Pick[factors, structural, False]]],
+    Sort[Pick[factors, structural, True]]}
+];
+lorentzNetworkCollect[pairs_List] := DeleteCases[
+  {lorentzCoefficientCollect[Flatten[ObjectPart[#, All, 1], 1]], ObjectPart[#, 1, 2]} & /@ GatherBy[pairs, Last],
+  {{}, _}];
+(* The reduced alternatives of one product of factors. Factors sharing no
+   index reduce independently, and the same component recurs across the
+   pairs of one merge, so each component is reduced once per reduction. *)
+lorentzNetworkComponentValue[block_List] := With[{reduced = lorentzReduceMonomial[block]},
+  lorentzNetworkSplit /@ If[MatchQ[reduced, Inactive[Total][_List]], ObjectPart[reduced, 1], {reduced}]];
+lorentzNetworkReduced[factors_List] := Fold[
+  Flatten[Outer[{lorentzCoefficientTimes[ObjectPart[#1, 1], ObjectPart[#2, 1]],
+    Sort[Join[ObjectPart[#1, 2], ObjectPart[#2, 2]]]} &, #1, #2, 1], 1] &,
+  {{{{1, 1}}, {}}},
+  lorentzNetworkComponent[Sort[ObjectPart[factors, #]]] & /@ algebraProductIndexComponents[factors]];
+(* Each alternative of a sum is reduced on its own first, itself as a network,
+   so contractions inside one term are done once and a block of a single sum
+   is complete. *)
+lorentzNetworkNode[factor_] := If[
+  MatchQ[factor, Inactive[Total][_List]] && lorentzAlgebraRelevantQ[factor],
+  lorentzNetworkCollect[Flatten[
+    (lorentzNetworkSplit /@ lorentzDistributeTerms[lorentzReduceExpression[#]]) & /@ ObjectPart[factor, 1], 1]],
+  {lorentzNetworkSplit[factor]}];
+(* Open wires of a node: the alternatives of a sum share their free indices. *)
+lorentzNetworkWires[node_List] := DeleteDuplicates[Flatten[Map[
+  Cases[Tally[algebraIndexKey /@ algebraIndices[ObjectPart[#, 2]]], {key_, 1} :> key] &, node], 1]];
+lorentzNetworkMerge[left_List, right_List] := lorentzNetworkCollect[Flatten[Table[
+  With[{coefficient = lorentzCoefficientTimes[ObjectPart[a, 1], ObjectPart[b, 1]]},
+    {lorentzCoefficientTimes[coefficient, ObjectPart[#, 1]], ObjectPart[#, 2]} & /@
+      lorentzNetworkReduced[Join[ObjectPart[a, 2], ObjectPart[b, 2]]]],
+  {a, left}, {b, right}], 2]];
+(* Contract the cheapest pair of nodes sharing a wire, preferring more shared wires. *)
+lorentzReduceNetwork[block_List] := Module[{nodes, wires, pairs, best},
+  nodes = lorentzNetworkNode /@ block;
+  While[Length[nodes] > 1,
+    wires = lorentzNetworkWires /@ nodes;
+    pairs = Select[Subsets[Range[Length[nodes]], {2}], Intersection @@ ObjectPart[wires, #] =!= {} &];
+    If[pairs === {}, pairs = Subsets[Range[Length[nodes]], {2}]];
+    best = First[SortBy[pairs, {Length[ObjectPart[nodes, ObjectPart[#, 1]]] Length[ObjectPart[nodes, ObjectPart[#, 2]]] &,
+      -Length[Intersection @@ ObjectPart[wires, #]] &}]];
+    nodes = Append[Delete[nodes, List /@ best],
+      lorentzNetworkMerge[ObjectPart[nodes, ObjectPart[best, 1]], ObjectPart[nodes, ObjectPart[best, 2]]]]
+  ];
+  canonicalizeIRSum[Flatten[Function[alternative, canonicalizeIRProduct[Join[{ObjectPart[#, 1]},
+      lorentzCoefficientFactors[ObjectPart[#, 2]], ObjectPart[alternative, 2]]] & /@ ObjectPart[alternative, 1]] /@
+    FirstArgument[nodes], 1]]
 ];
 
 lorentzPrepareExpression[(KeyValuePattern[{"Metric" -> space_, "LeftVector" -> left_, "RightVector" -> right_}]?(RecordQ["ScalarProduct"]))] :=
@@ -585,14 +712,16 @@ lorentzAlgebraRelevantQ[expression_] :=
     ]
   ];
 
-(* Factors that share no index wire reduce independently: only the sums of
-   one connected component are distributed, then the components multiply. *)
+(* Factors that share no index wire reduce independently, then the components
+   multiply. A component with Lorentz sums is contracted as a network. *)
 lorentzReduceExpression[Inactive[Apply][Times, factors_List]] := Module[{flat},
   flat = flattenIRProductFactors[factors];
   canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
-    If[AnyTrue[block, lorentzAlgebraRelevantQ],
-      canonicalizeIRSum[lorentzReduceMonomial /@ algebraProductTermsSelective[block, lorentzAlgebraRelevantQ]],
-      canonicalizeIRProduct[block]]]], algebraProductIndexComponents[flat]]]
+    Which[
+      ! AnyTrue[block, lorentzAlgebraRelevantQ], canonicalizeIRProduct[block],
+      AnyTrue[block, MatchQ[#, Inactive[Total][_List]] && lorentzAlgebraRelevantQ[#] &],
+        lorentzReduceNetwork[block],
+      True, canonicalizeIRSum[{lorentzReduceMonomial[block]}]]]], algebraProductIndexComponents[flat]]]
 ];
 lorentzReduceExpression[Inactive[Total][terms_List]] := canonicalizeIRSum[lorentzReduceExpression /@ terms];
 lorentzReduceExpression[t_?(RecordQ["Tensor"])] /; algebraTensorRole[t] === "Metric" :=
@@ -602,15 +731,21 @@ lorentzReduceExpression[t_?(RecordQ["Tensor"])] /;
   lorentzReduceMonomial[{t}];
 lorentzReduceExpression[e_] := algebraMapChildren[lorentzReduceExpression, e];
 
-(* Identical bilinear products recur in different trace/polarization terms.
+(* Identical bilinear products recur in different trace/polarization terms,
+   and identical index components recur across the pairs of a network merge.
    Memoize only during this one reduction, keeping the full exact arguments
-   as the key. Block restores the uncached definition on success, Failure or
+   as the key; coefficient factors are interned for the same span. Block restores the uncached definition on success, Failure or
    abort; no global memo table, cross-call state or persistent data is kept. *)
-lorentzReducePrepared[expression_] := Block[{lorentzScalarProduct},
+lorentzReducePrepared[expression_] := Block[{lorentzScalarProduct, lorentzNetworkComponent,
+    lorentzCoefficientAtomID, lorentzCoefficientAtomValue},
+  Module[{current=expression,next,atoms=0},
   lorentzScalarProduct[space_, left_, right_] :=
     lorentzScalarProduct[space, left, right] =
       lorentzScalarProductValue[space, left, right];
-  Module[{current=expression,next},
+  lorentzNetworkComponent[block_List] :=
+    lorentzNetworkComponent[block] = lorentzNetworkComponentValue[block];
+  lorentzCoefficientAtomID[x_] := lorentzCoefficientAtomID[x] =
+    With[{id = ++atoms}, lorentzCoefficientAtomValue[id] = x; id];
   While[True,
     next = lorentzReduceExpression[lorentzPrepareExpression[current]];
     next = canonicalizeIR[next];
@@ -619,6 +754,15 @@ lorentzReducePrepared[expression_] := Block[{lorentzScalarProduct},
   ];
   next
   ]
+];
+
+(* Preparation of a scalar expression outside a reduction: its bilinear
+   products recur across terms and are memoized for this call only. *)
+lorentzPrepareScalars[expression_] := Block[{lorentzScalarProduct},
+  lorentzScalarProduct[space_, left_, right_] :=
+    lorentzScalarProduct[space, left, right] =
+      lorentzScalarProductValue[space, left, right];
+  lorentzPrepareExpression[expression]
 ];
 
 ReduceLorentzAlgebraIR[expression_] := Catch[Module[{prepared},

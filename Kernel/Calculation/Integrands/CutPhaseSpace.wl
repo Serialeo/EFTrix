@@ -199,8 +199,15 @@ calculationPhaseSpaceCommonProvenance[records_List] := Module[
 ];
 
 calculationPhaseSpaceAggregateExpression[expressions_List] := Module[{sum, reduced},
-  sum = canonicalizeIR[Inactive[Total][expressions]];
-  reduced = ReduceAlgebraIR[sum];
+  sum = Inactive[Total][expressions];
+  (* Kinematic substitutions may leave bilinear scalar products to normalize.
+     A scalar combination needs that preparation, not an indexed-algebra
+     fixed point, and is canonicalized once after it. Route actual tensor or
+     matrix structures to the reducer. *)
+  reduced = If[algebraIndices[sum] === {} &&
+      !colorAlgebraRelevantQ[sum] && !diracAlgebraRelevantQ[sum] &&
+      !lorentzAlgebraRelevantQ[sum],
+    canonicalizeIR[lorentzPrepareScalars[sum]], ReduceAlgebraIR[sum]];
   If[
     FailureQ[reduced],
     Failure[

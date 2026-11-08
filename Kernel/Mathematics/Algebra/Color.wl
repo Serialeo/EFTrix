@@ -9,7 +9,7 @@ ClearAll[
   colorGeneratorPairStep, colorStructureConstantPairStep,
   colorStructureGeneratorStep, colorGeneratorSandwichStep,
   colorGeneratorTraceStep, colorAlgebraRelevantQ,
-  colorReduceMonomial, colorReduceExpression
+  colorReduceMonomial, colorProductComponents, colorReduceExpression
 ];
 
 $colorTraceValues = <||>;
@@ -128,15 +128,21 @@ colorPrepareExpression[t_?(RecordQ["Tensor"])] := If[
 ];
 colorPrepareExpression[e_] := algebraMapChildren[colorPrepareExpression, e];
 
-colorIdentityStep[factors_List] := Catch[Module[{space, next},
-  Do[If[colorTensorQ[ObjectPart[factors, position]] &&
-      algebraTensorRole[ObjectPart[factors, position]] === "IdentityTensor",
-    space = algebraTensorSpace[ObjectPart[factors, position]];
-    next = algebraContractTwoIndexTensor[factors, position, space,
-      Lookup[algebraSpaceData[space], "Dimension", Missing["NotDeclared"]]];
-    If[! SameQ[next, factors], Throw[next, colorStepTag]]], {position, Length[factors]}];
-  factors
-], colorStepTag];
+(* Contract the identity tensors in position order in one pass. A contraction
+   only moves a wire occurrence onto the factor that carried the other one, so
+   an identity whose wires occur nowhere else stays uncontractible, and the
+   pass need not return to earlier positions after each contraction. *)
+colorIdentityStep[factors_List] := Module[{current = factors, position = 1, factor, space, next},
+  While[position <= Length[current],
+    factor = ObjectPart[current, position];
+    If[colorTensorQ[factor] && algebraTensorRole[factor] === "IdentityTensor",
+      space = algebraTensorSpace[factor];
+      next = algebraContractTwoIndexTensor[current, position, space,
+        Lookup[algebraSpaceData[space], "Dimension", Missing["NotDeclared"]]];
+      If[! SameQ[next, current], current = next; Continue[]]];
+    position++];
+  current
+];
 
 colorGeneratorPairStep[factors_List] := Catch[Module[
   {positions, left, right, casimir, remaining},
@@ -552,14 +558,25 @@ colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator}
   canonicalizeIRProduct[current]
 ];
 
-(* Factors that share no index wire reduce independently: only the sums of
-   one connected component are distributed, then the components multiply. *)
-colorReduceExpression[Inactive[Apply][Times, factors_List]] := Module[{flat},
+(* Color steps act on color wires only. Colorless factors stay outside the
+   color blocks, and color factors that share no color wire reduce
+   independently: only the sums of one block are distributed. *)
+colorProductComponents[factors_List] := Module[{incidences, edges},
+  incidences = Flatten[MapIndexed[Function[{factor, position},
+    ({#, FirstArgument[position]} &) /@ DeleteDuplicates[algebraIndexKey /@
+      Select[algebraIndices[factor], algebraSpaceKind[ObjectPart[#, 2]] === "LieColor" &]]], factors], 1];
+  edges = Flatten[Map[Function[wire, With[{positions = DeleteDuplicates[Last /@ wire]},
+    (UndirectedEdge[FirstArgument[positions], #] &) /@ Rest[positions]]], GatherBy[incidences, FirstArgument]], 1];
+  SortBy[Sort /@ ConnectedComponents[Graph[Range[Length[factors]], edges]], FirstArgument]
+];
+colorReduceExpression[Inactive[Apply][Times, factors_List]] := Module[{flat, relevant, colored},
   flat = flattenIRProductFactors[factors];
-  canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
-    If[AnyTrue[block, colorAlgebraRelevantQ],
-      canonicalizeIRSum[colorReduceMonomial /@ algebraProductTermsSelective[block, colorAlgebraRelevantQ]],
-      canonicalizeIRProduct[block]]]], algebraProductIndexComponents[flat]]]
+  relevant = colorAlgebraRelevantQ /@ flat;
+  colored = Pick[flat, relevant, True];
+  canonicalizeIRProduct[Join[Pick[flat, relevant, False],
+    Map[Function[positions, With[{block = ObjectPart[colored, positions]},
+      canonicalizeIRSum[colorReduceMonomial /@ algebraProductTermsSelective[block, colorAlgebraRelevantQ]]]],
+      colorProductComponents[colored]]]]
 ];
 colorReduceExpression[Inactive[Total][terms_List]] := canonicalizeIRSum[colorReduceExpression /@ terms];
 colorReduceExpression[t_?(RecordQ["Tensor"])] := Which[

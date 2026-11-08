@@ -160,7 +160,13 @@ regionChainTerm[records_List, chain_List, context_Association, decide_] := Modul
 
 (* The integrands that remain from one materialized integrand, and the
    records of every decision. *)
-regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Module[
+regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Block[{lcValue, lcDot, lcRational},
+  (* One region analysis meets the same products and rational values many
+     times: memoize the light-cone conversions for this call only. *)
+  lcValue[sys_Association, e_] := lcValue[sys, e] = lcValueValue[sys, e];
+  lcDot[sys_Association, space_, x_, y_] := lcDot[sys, space, x, y] = lcDotValue[sys, space, x, y];
+  lcRational[value_] := lcRational[value] = lcRationalValue[value];
+  Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
    regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
    leadingRecords = <||>, decisions = <||>, scalingDecisions = <||>, lead, decide, parentModes, parentWeights, parentRules},
@@ -241,4 +247,4 @@ regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPha
   KeyValueMap[Function[{chain, terms}, AppendTo[integrands, <|"IntegrandID" -> {id, "ZeroBin", chain}, "CutPhaseSpaceIntegrand" -> Join[data, <|"Expression" -> canonicalizeIR[Inactive[Total][terms]],
       "ContributionMetadata" -> Append[data["ContributionMetadata"], "ZeroBin" -> chain]|>]|>]], survivors];
   <|"Integrands" -> integrands, "Records" -> records|>
-];
+]];

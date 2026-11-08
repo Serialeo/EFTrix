@@ -173,7 +173,7 @@ physicalParameterAssumptions[source_Association] := Module[
 (* Geometry, constraints, scalar lowering and presentation *)
 (* Assembly ends physical notation here. No family construction or integral
    evaluation occurs in this compiler. Geometry and measures are explicit. *)
-ClearAll[physicalScalarLower,physicalVectorLower,physicalMetricLower,
+ClearAll[physicalScalarLower,physicalScalarLowerValue,physicalVectorLower,physicalMetricLower,
   physicalConstraintLower,physicalMomentumConstraintLower,physicalGeometryData,
   physicalCompileIntegral,physicalParameterData];
 physicalMetricLower[space_?(RecordQ["AlgebraSpace"])] :=
@@ -186,46 +186,48 @@ physicalVectorLower[Inactive[Total][x_List]] := Total[physicalVectorLower/@x];
 physicalVectorLower[Inactive[Apply][Times, x_List]] := Times@@(physicalVectorLower/@x);
 physicalVectorLower[(KeyValuePattern[{"LeftPosition" -> left_, "RightPosition" -> right_}]?(RecordQ["PositionDifference"]))] := physicalVectorLower[left]-physicalVectorLower[right];
 physicalVectorLower[x_] := physicalScalarLower[x];
-physicalScalarLower[Inactive[Total][x_List]] := Total[physicalScalarLower/@x];
-physicalScalarLower[Inactive[Apply][Times, x_List]] := Times@@(physicalScalarLower/@x);
-physicalScalarLower[Inactive[Power][x_, n_]] := physicalScalarLower[x]^physicalScalarLower[n];
-physicalScalarLower[Inactive[Abs][x_]] := Abs[physicalScalarLower[x]];
-physicalScalarLower[Inactive[Exp][x_]] := Exp[physicalScalarLower[x]];
-physicalScalarLower[Inactive[Log][x_]] := Log[physicalScalarLower[x]];
-physicalScalarLower[Inactive[Gamma][x_]] := Gamma[physicalScalarLower[x]];
-physicalScalarLower[Inactive[BesselJ][n_, x_]] := BesselJ[physicalScalarLower[n],physicalScalarLower[x]];
-physicalScalarLower[Inactive[BesselK][n_, x_]] := BesselK[physicalScalarLower[n],physicalScalarLower[x]];
-physicalScalarLower[Inactive[HeavisideTheta][x_]] := HeavisideTheta[physicalScalarLower[x]];
-physicalScalarLower[Inactive[DiracDelta][x_]] := DiracDelta[physicalScalarLower[x]];
-physicalScalarLower[Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference_}, "Properties" -> d_Association}]?(RecordQ["Tensor"]))]] :=
+(* physicalCompileIntegral temporarily memoizes physicalScalarLower over this value. *)
+physicalScalarLower[x_] := physicalScalarLowerValue[x];
+physicalScalarLowerValue[Inactive[Total][x_List]] := Total[physicalScalarLower/@x];
+physicalScalarLowerValue[Inactive[Apply][Times, x_List]] := Times@@(physicalScalarLower/@x);
+physicalScalarLowerValue[Inactive[Power][x_, n_]] := physicalScalarLower[x]^physicalScalarLower[n];
+physicalScalarLowerValue[Inactive[Abs][x_]] := Abs[physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[Exp][x_]] := Exp[physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[Log][x_]] := Log[physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[Gamma][x_]] := Gamma[physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[BesselJ][n_, x_]] := BesselJ[physicalScalarLower[n],physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[BesselK][n_, x_]] := BesselK[physicalScalarLower[n],physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[HeavisideTheta][x_]] := HeavisideTheta[physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[DiracDelta][x_]] := DiracDelta[physicalScalarLower[x]];
+physicalScalarLowerValue[Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference_}, "Properties" -> d_Association}]?(RecordQ["Tensor"]))]] :=
   Inactive[DiracDelta][<|"Vector"->physicalVectorLower[difference],
     "Dimension"->physicalScalarLower[algebraSpaceData[d["MomentumSpace"]]["Dimension"]]|>];
-physicalScalarLower[(KeyValuePattern[{"ParameterID" -> _, "Declaration" -> d_Association}]?(RecordQ["ScalarParameter"]))] := physicalScalarLower[d["Expression"]];
-physicalScalarLower[v:((_?(RecordQ["Momentum"]))|(_?(RecordQ["ExternalVector"])))] := physicalVectorLower[v];
-physicalScalarLower[v_?(RecordQ["PositionDifference"])] := physicalVectorLower[v];
-physicalScalarLower[g_?(RecordQ["AlgebraSpace"])] := physicalMetricLower[g];
-physicalScalarLower[(KeyValuePattern[{"Metric" -> g_, "LeftVector" -> p_, "RightVector" -> q_}]?(RecordQ["ScalarProduct"]))] :=
+physicalScalarLowerValue[(KeyValuePattern[{"ParameterID" -> _, "Declaration" -> d_Association}]?(RecordQ["ScalarParameter"]))] := physicalScalarLower[d["Expression"]];
+physicalScalarLowerValue[v:((_?(RecordQ["Momentum"]))|(_?(RecordQ["ExternalVector"])))] := physicalVectorLower[v];
+physicalScalarLowerValue[v_?(RecordQ["PositionDifference"])] := physicalVectorLower[v];
+physicalScalarLowerValue[g_?(RecordQ["AlgebraSpace"])] := physicalMetricLower[g];
+physicalScalarLowerValue[(KeyValuePattern[{"Metric" -> g_, "LeftVector" -> p_, "RightVector" -> q_}]?(RecordQ["ScalarProduct"]))] :=
   Dot[physicalVectorLower[p],physicalMetricLower[g],physicalVectorLower[q]];
-physicalScalarLower[(KeyValuePattern[{"PositiveEnergyVector" -> p_}]?(RecordQ["PositiveEnergyTheta"]))] := HeavisideTheta[Indexed[physicalVectorLower[p],1]];
-physicalScalarLower[(KeyValuePattern[{"Base" -> b_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["ScalarPropagatorDenominator"]))] :=
+physicalScalarLowerValue[(KeyValuePattern[{"PositiveEnergyVector" -> p_}]?(RecordQ["PositiveEnergyTheta"]))] := HeavisideTheta[Indexed[physicalVectorLower[p],1]];
+physicalScalarLowerValue[(KeyValuePattern[{"Base" -> b_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["ScalarPropagatorDenominator"]))] :=
   BoundaryValuePower[physicalScalarLower[b],-physicalScalarLower[n],s,1];
-physicalScalarLower[(KeyValuePattern[{"Momentum" -> p_, "Mass" -> m_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["PropagatorDenominator"]))] := With[
+physicalScalarLowerValue[(KeyValuePattern[{"Momentum" -> p_, "Mass" -> m_, "Multiplicity" -> n_, "Prescription" -> (KeyValuePattern[{"BoundarySign" -> s_}]?(RecordQ["PolePrescription"]))}]?(RecordQ["PropagatorDenominator"]))] := With[
   {g=FirstArgument@DeleteDuplicates@Cases[p,(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> g_}]?(RecordQ["Momentum"]))|(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> g_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"])):>g,{0,Infinity}]},
   BoundaryValuePower[physicalScalarLower[<|"Metric" -> g, "LeftVector" -> p, "RightVector" -> p|>]-physicalScalarLower[m]^2,-physicalScalarLower[n],s,1]];
-physicalScalarLower[tensor:(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> a_List, "Properties" -> d_Association}]?(RecordQ["Tensor"]))] /;
+physicalScalarLowerValue[tensor:(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> a_List, "Properties" -> d_Association}]?(RecordQ["Tensor"]))] /;
     MemberQ[{"LinearDenominator","ScalarDenominator"},Lookup[tensor["Properties"],"AlgebraRole",None]] :=
   With[{b=If[d["AlgebraRole"]==="LinearDenominator",<|"Metric" -> d["TensorSpace"], "LeftVector" -> ObjectPart[a, 1], "RightVector" -> ObjectPart[a, 2]|>,FirstArgument[a]]},
     BoundaryValuePower[physicalScalarLower[b],1,ObjectPart[Last[a], 1],physicalScalarLower[Lookup[d,"BoundaryWidthWeight",1]]]];
 (* The differential is recorded in Integration.Variables; its 2 Pi factors
    already occur in the scalar density and are preserved there exactly once. *)
-physicalScalarLower[(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> {_}, "Properties" -> KeyValuePattern["AlgebraRole"->"MomentumMeasure"]}]?(RecordQ["Tensor"]))] := 1;
-physicalScalarLower[(KeyValuePattern[{"OnShellMomentum" -> p_, "Mass" -> m_}]?(RecordQ["OnShellDelta"]))] := With[
+physicalScalarLowerValue[(KeyValuePattern[{"Tensor" -> _, "Indices" -> {}, "Arguments" -> {_}, "Properties" -> KeyValuePattern["AlgebraRole"->"MomentumMeasure"]}]?(RecordQ["Tensor"]))] := 1;
+physicalScalarLowerValue[(KeyValuePattern[{"OnShellMomentum" -> p_, "Mass" -> m_}]?(RecordQ["OnShellDelta"]))] := With[
   {g=FirstArgument@DeleteDuplicates@Cases[p,(KeyValuePattern[{"VectorLabel" -> _, "VectorSpace" -> g_}]?(RecordQ["Momentum"]))|(KeyValuePattern[{"ExternalVector" -> _, "VectorSpace" -> g_, "Declaration" -> _Association}]?(RecordQ["ExternalVector"])):>g,{0,Infinity}]},
   DiracDelta[physicalScalarLower[<|"Metric" -> g, "LeftVector" -> p, "RightVector" -> p|>]-physicalScalarLower[m]^2]];
-physicalScalarLower[c_?(RecordQ["CutStateConstraintDelta"])] := physicalConstraintLower[c]["Distribution"];
+physicalScalarLowerValue[c_?(RecordQ["CutStateConstraintDelta"])] := physicalConstraintLower[c]["Distribution"];
 (* A kernel of the current cut: its external points are numbered after the
    internal ones and enter through the invariants of their directions. *)
-physicalScalarLower[(KeyValuePattern[{"CelestialPoints" -> internal_List, "CelestialEdges" -> edges_List,
+physicalScalarLowerValue[(KeyValuePattern[{"CelestialPoints" -> internal_List, "CelestialEdges" -> edges_List,
     "CelestialFourierPoint" -> fourier_, "CelestialFourierScale" -> scale_, "CelestialFourierVector" -> b_,
     "CelestialDirections" -> {n_, nbar_}, "CelestialScaling" -> _}]?(RecordQ["CelestialKernel"]))] := Module[
   {points, external, number, g = physicalMetricLower[ObjectPart[n, 2]], direction, normal, lowered},
@@ -243,11 +245,11 @@ physicalScalarLower[(KeyValuePattern[{"CelestialPoints" -> internal_List, "Celes
     Dot[normal, g, #]/Dot[direction, g, #] & /@ lowered,
     2 Dot[#[[1]], g, #[[2]]]/(Dot[direction, g, #[[1]]] Dot[direction, g, #[[2]]]) & /@ Subsets[lowered, {2}]]
 ];
-physicalScalarLower[(KeyValuePattern[{"CelestialRemainderOf" -> kernel_}]?(RecordQ["CelestialRemainder"]))] :=
+physicalScalarLowerValue[(KeyValuePattern[{"CelestialRemainderOf" -> kernel_}]?(RecordQ["CelestialRemainder"]))] :=
   CelestialFourierRemainder @@ physicalScalarLower[kernel];
-physicalScalarLower[x_?AtomQ] /; !AssociationQ[x] := x;
-physicalScalarLower[x_Association] := Association@KeyValueMap[physicalScalarLower[#1]->physicalScalarLower[#2]&,x];
-physicalScalarLower[x_] := Map[physicalScalarLower,x];
+physicalScalarLowerValue[x_?AtomQ] /; !AssociationQ[x] := x;
+physicalScalarLowerValue[x_Association] := Association@KeyValueMap[physicalScalarLower[#1]->physicalScalarLower[#2]&,x];
+physicalScalarLowerValue[x_] := Map[physicalScalarLower,x];
 
 physicalConstraintLower[(KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"ProjectionDirection" -> n_}]?(RecordQ["CutStateLightConeProjection"])), "Target" -> t_, "Momenta" -> momenta_List}]?(RecordQ["CutStateConstraintDelta"]))] :=
  Module[{v=physicalVectorLower/@momenta,g=physicalMetricLower[ObjectPart[n, 2]],direction=physicalVectorLower[n],a},
@@ -303,7 +305,11 @@ physicalGeometryData[source_Association] := Module[{spaces,vectors,metrics,vecto
     If[ExpressionForm[v]==="ExternalVector",KeyTake[ObjectPart[v, 3],{"Domain"}],<||>]]],vectors];
   <|"Metrics"->metrics,"Vectors"->vectorData,"FutureDirections"->(physicalVectorLower/@directions)|>];
 
-physicalCompileIntegral[data_Association,request_Association] := Module[
+(* The same records recur across the terms of one integrand: lower each once
+   for this integral. Block restores the ordinary definition afterwards. *)
+physicalCompileIntegral[data_Association,request_Association] := Block[{physicalScalarLower},
+  physicalScalarLower[x_] := physicalScalarLower[x] = physicalScalarLowerValue[x];
+  Module[
   {g,p,v,c,e,a,parameters,regulators,identity,residual,momentumConstraints,momentumData},
   g=physicalGeometryData[data];
   parameters={request["Parameters"],request["Regulators"],data["Parameters"]};
@@ -332,7 +338,7 @@ physicalCompileIntegral[data_Association,request_Association] := Module[
     "AnalyticContext"-><|"Parameters"->Keys[p],"Definitions"->{},"Conditions"->analyticConditionList[a],
       "BranchConventions"->{}|>,
     "Origin"-><|"CutGraphSignature"->identity|>|>
-];
+]];
 
 (* Freeze presentation alongside, never inside, mathematical kernels. This is
    the last reader of the model's notation and algebra-space registry. *)
