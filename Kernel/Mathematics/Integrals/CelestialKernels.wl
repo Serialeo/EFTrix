@@ -24,7 +24,7 @@
    Hypergeometric2F1[mu, e0; c; -T U/(V U_f)], whose Euler form leaves the
    projective integral in celestialKernelMoment; its parameters are positive,
    with one Schwinger parameter set to 1 (Cheng-Wu). *)
-ClearAll[CelestialFourierKernel,celestialFarPoints,celestialPlaneWave,celestialCombineEdges,celestialChainReduce,
+ClearAll[CelestialFourierKernel,celestialRemainderParts,celestialFarPoints,celestialPlaneWave,celestialCombineEdges,celestialChainReduce,
   celestialGraphPolynomials,celestialKernelMoment,celestialKernelArguments,celestialMomentVariableCount,celestialLocalLimits,celestialRelabeled,celestialCanonical];
 
 (* The graph with the external points far removed, far from every other
@@ -113,6 +113,12 @@ celestialCanonical[kernel_] := First@Sort[celestialRelabeled[kernel,#]&/@Permuta
 celestialLocalLimits[CelestialFourierKernel[dT_,w_,{1,1},edges_,singles_,_]] := MapIndexed[
   Function[{s,index},With[{graph=celestialFarPoints[edges,Delete[Range[2,Length[singles]+1],First[index]]]},
     {celestialPlaneWave[graph["Edges"][[1,3]],dT,w],s}]],singles];
+
+(* A kernel minus its local limits as its graph minus each limit: the plane
+   wave of the edge left at a single point times the rotational average of
+   the wave at that point, 0F1(dT/2; -w s/4), each continued on its own. *)
+celestialRemainderParts[CelestialFourierRemainder[arguments___]] := With[{kernel=CelestialFourierKernel[arguments]},
+  kernel-Total[#[[1]] Hypergeometric0F1[kernel[[1]]/2,-kernel[[2]] #[[2]]/4]&/@celestialLocalLimits[kernel]]];
 
 (* The value and conditions of the moment with exponent A, at the invariants of the
    kernel, as a function of the supplied variables, Length[variables] =

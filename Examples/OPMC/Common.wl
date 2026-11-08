@@ -300,8 +300,9 @@ OPMCDimensionalEpsilon = <|"ParameterID" -> "OPMC.epsilon", "Declaration" -> <|
 
 (* The ordered limits of the OPMC moments: eta -> 0 at fixed D and generic
    J_L; the principal parts of the J_L poles that reach J_L = 2 - D, at
-   fixed D; the Laurent series in epsilon with D = 4 - 2 epsilon; and
-   J_L -> 2 - D in the remainder of those principal parts. *)
+   fixed D; the Laurent series in epsilon with D = 4 - 2 epsilon; and the
+   Taylor series in J_L about 2 - D of the remainder of those principal
+   parts, through its declared order. *)
 OPMCRequest[requestID_String, order_Integer?NonNegative] := <|"RequestID" -> requestID, "Specification" -> <|
     "LoopOrder" -> order,
     "Goal" -> "OrderedExpansion",
@@ -313,7 +314,7 @@ OPMCRequest[requestID_String, order_Integer?NonNegative] := <|"RequestID" -> req
         "Point" -> (2 - SpacetimeDimension)|>,
       <|"Operation" -> "Laurent", "Parameter" -> "D", "Coordinate" -> OPMCDimensionalEpsilon,
         "Relation" -> (4 - 2 epsilon), "Point" -> 0, "Order" -> 0|>,
-      <|"Operation" -> "Limit", "Parameter" -> "OPMC.JL", "Point" -> (2 - SpacetimeDimension)|>
+      <|"Operation" -> "Laurent", "Parameter" -> "OPMC.JL", "Point" -> (2 - SpacetimeDimension), "Order" -> 1|>
     }
   |>|>;
 

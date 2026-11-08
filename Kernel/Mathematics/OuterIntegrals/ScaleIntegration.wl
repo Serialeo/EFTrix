@@ -21,23 +21,20 @@
    validity conditions must be invariant, and the generating integral must
    apply on the support of each term; otherwise None. *)
 ClearAll[outerKernelArguments,outerTermKernels,outerKernelMoment,outerScalingWeights,outerDifferentialScalingWeights,outerHomogeneousDegree,outerScaleHomogeneousBases,outerScaleSolution,outerGrade,outerGradeProduct,outerGradeSum,outerGradeDegrees,
-  outerScaleCondition,outerHomogeneousQ,outerScalePieces,outerScaleEmptyQ,outerScaleSide,outerScaleIntegral];
+  outerScaleCondition,outerHomogeneousQ,outerScalePieces,outerScaleSide,outerScaleIntegral];
 
 outerKernelArguments[Hypergeometric0F1[_,z_]] := {z};
-outerKernelArguments[kernel:(_CelestialFourierKernel|_CelestialFourierRemainder)] := celestialKernelArguments[kernel];
+outerKernelArguments[kernel_CelestialFourierKernel] := celestialKernelArguments[kernel];
 
 outerTermKernels[term_,variables_List] := DeleteDuplicates@Cases[term,
   (kernel:Hypergeometric0F1[_,z_]/;!FreeQ[z,Alternatives@@variables])|
-    (kernel:(_CelestialFourierKernel|_CelestialFourierRemainder)/;!FreeQ[kernel,Alternatives@@variables]):>kernel,{0,Infinity}];
+    (kernel_CelestialFourierKernel/;!FreeQ[kernel,Alternatives@@variables]):>kernel,{0,Infinity}];
 
-(* The moment of a kernel with exponent a, on the section v -> sigma. A kernel
-   minus its local limits has its pole factor apart (CelestialRemainders.wl). *)
-outerKernelMoment[Hypergeometric0F1[c_,z_],section_Rule,a_,rho_,local_,_,_] :=
+(* The moment of a kernel with exponent a, on the section v -> sigma. *)
+outerKernelMoment[Hypergeometric0F1[c_,z_],section_Rule,a_,rho_,local_,_] :=
   outerGeneratingIntegral[rho^(a-1) Hypergeometric0F1[c,rho Together[z/.section]],rho,{0,Infinity},local];
-outerKernelMoment[kernel_CelestialFourierKernel,section_Rule,a_,_,_,variables_List,_] :=
+outerKernelMoment[kernel_CelestialFourierKernel,section_Rule,a_,_,_,variables_List] :=
   celestialKernelMoment[MapAt[Together[#/.section]&,kernel,{{5,All},{6,All}}],a,variables];
-outerKernelMoment[kernel_CelestialFourierRemainder,section_Rule,a_,_,_,_,limits_List] :=
-  celestialRemainderMoment[MapAt[Together[#/.section]&,kernel,{{5,All},{6,All}}],a,limits];
 
 (* {weights, degree} of each scaling among the identities of a function, at
    the arguments of a reference. *)
@@ -185,10 +182,6 @@ outerHomogeneousQ[e_,data_Association] := With[{g=Catch[outerGradeDegrees[e,data
 outerScalePieces[r_,functions_Association] := With[{value=functions[Head[r]]@@r},
   If[Head[value]===Piecewise,value[[1,All,2]],{True}]];
 
-outerScaleEmptyQ[condition_,facts_] := With[{relevant=And@@Select[Flatten[{facts}/.And->List],
-    IntersectingQ[analyticExpressionScalarSymbols[#],analyticExpressionScalarSymbols[condition]]&]},
-  Quiet[FindInstance[condition && relevant,analyticExpressionScalarSymbols[condition && relevant],Reals]]==={}];
-
 (* The rho integral of the terms with one kernel on side sigma, {value,
    conditions}, or None: the union of the piece conditions of each
    reference of a term is its support, and
@@ -205,21 +198,20 @@ outerScaleSide[terms_List,kernel_,v_,sigma_,data_Association,assumptions_,suppor
   rest=D[rest,marker];
   If[!FreeQ[rest,marker],Return[None]];
   (* an identically vanishing coefficient of the kernel *)
-  If[rest===0,Return[{0,{},1}]];
+  If[rest===0,Return[{0,{}}]];
   degrees=Catch[outerGradeDegrees[rest,data],outerGrade];
   parts=Which[degrees===None,None,Length[degrees]===1,<|First[degrees]->rest|>,
     True,Catch[outerGrade[rest,data],outerGrade]];
   If[parts===None,Return[None]];
   results=KeyValueMap[Function[{m,part},With[{a=Expand[m+Total[Values[KeyDrop[data["Weights"],v]]]+1]},
-    With[{r=outerKernelMoment[kernel,v->sigma,a,rho,local,data["KernelVariables"],data["Limits"]]},
+    With[{r=outerKernelMoment[kernel,v->sigma,a,rho,local,data["KernelVariables"]]},
       If[r===None,Throw[None,outerScaleSide],
-        {(part/.v->sigma) r["Value"],DeleteCases[Simplify[#,local]&/@r["Conditions"],True],Lookup[r,"Factor",1]}]]]],parts];
-  If[Length[DeleteDuplicates[results[[All,3]]]]=!=1,Return[None]];
-  {Total[results[[All,1]]],Join@@results[[All,2]],results[[1,3]]}
+        {(part/.v->sigma) r["Value"],DeleteCases[Simplify[#,local]&/@r["Conditions"],True]}]]]],parts];
+  {Total[results[[All,1]]],Join@@results[[All,2]]}
 ];
 
-outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functions_Association,identities_Association,limits_List] := Module[
-  {factors,terms,kernels,momentVariables,references,solution,data,scaled,candidates,support,invariantValidity,found=None,
+outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functions_Association,identities_Association] := Module[
+  {terms,kernels,momentVariables,references,solution,data,scaled,candidates,support,invariantValidity,found=None,
    invariant={{-Infinity,Infinity},{0,Infinity},{-Infinity,0}}},
   terms=If[Head[f]===Plus,List@@f,{f}];
   kernels=outerTermKernels[#,variables]&/@terms;
@@ -234,7 +226,7 @@ outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functi
   If[solution===None,Return[None]];
   scaled=Select[variables,solution["Weights"][#]=!=0&];
   If[!AllTrue[scaled,MemberQ[invariant,domains[#]]&],Return[None]];
-  data=Join[solution,<|"Scaled"->scaled,"KernelVariables"->momentVariables,"Limits"->limits|>];
+  data=Join[solution,<|"Scaled"->scaled,"KernelVariables"->momentVariables|>];
   invariantValidity=outerScaleCondition[validity,data];
   If[invariantValidity===None,Return[None]];
   support=AssociationMap[Or@@outerScalePieces[#,functions]&,references];
@@ -249,11 +241,8 @@ outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functi
         {invariantValidity/.v->sigma,KeyValueMap[outerScaleSide[#2,#1,v,sigma,data,section,support]&,
           GroupBy[live,kernels[[#]]&,terms[[#]]&]]}]]],sides],outerScaleSide];
     If[results===None || MemberQ[results[[All,2]],None,{2}],Continue[]];
-    factors=DeleteDuplicates[Cases[Flatten[results[[All,2]],1],{Except[0],_,part_}:>part]];
-    If[Length[factors]>1,Continue[]];
     found=<|"Variables"->Join[DeleteCases[variables,v],momentVariables],"Integrand"->Total[Flatten[results[[All,2]],1][[All,1]]],
       "Validity"->And@@results[[All,1]],"Conditions"->DeleteDuplicates[Join@@Flatten[results[[All,2]],1][[All,2]]],
-      "Factor"->If[factors==={},1,First[factors]],
       "Domains"->AssociationThread[momentVariables,ConstantArray[{0,Infinity},Length[momentVariables]]]|>;
     Break[]],
     {v,candidates}];

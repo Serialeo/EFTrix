@@ -1,25 +1,68 @@
 (* An integral over three cut particles of a kernel minus its local limits:
-   no loop is left to reduce. Its ordered expansion follows from its residues
-   and its vanishing at the point of the limit
-   (Kernel/Mathematics/OuterIntegrals/CelestialRemainders.wl). *)
-ClearAll[celestialRemainderPrepare,celestialRemainderEvaluation];
+   no loop is left to reduce. Its exact Gaussian Euler integrals on the
+   half-line are decomposed exactly at the point of the declared ordered
+   limits (Kernel/Mathematics/OuterIntegrals/CelestialRemainders.wl).
+   All sources share one collection of distinct Euler pieces. A piece is
+   computed and recorded once; each source restores its own coefficients.
+   Failed pieces retain their inputs without delaying unrelated sources. *)
+ClearAll[celestialRemainderPrepare,celestialRemainderCollectionPrepare,
+  celestialRemainderCollectionEvaluate,celestialRemainderItemMembers,
+  celestialRemainderAssemblyData,celestialRemainderAssemble];
 
 DefineIntegralReduction["CelestialRemainder",<|
-  "Priority"->-30,"Prepare"->celestialRemainderPrepare,"Evaluate"->celestialRemainderEvaluation|>];
+  "Priority"->-30,"Prepare"->celestialRemainderPrepare,
+  "Collection"-><|"Prepare"->celestialRemainderCollectionPrepare,
+    "Evaluate"->celestialRemainderCollectionEvaluate,
+    "ItemMembers"->celestialRemainderItemMembers,
+    "AssemblyData"->celestialRemainderAssemblyData,"Assemble"->celestialRemainderAssemble|>|>];
 
-celestialRemainderPrepare[input_Association,context_Association] := Module[{records},
+celestialRemainderPrepare[input_Association,context_Association] := Module[{records,kernels,pieces},
   If[FreeQ[input["Expression"],_CelestialFourierRemainder],Return[None]];
+  kernels=DeleteDuplicatesBy[Cases[input["Expression"],_CelestialFourierRemainder,{0,Infinity}],
+    {#[[1]],#[[2]],Sort[#[[4]]]}&];
+  If[Length[kernels]=!=1 || celestialRemainderForm[First[kernels]]===None,Return[None]];
   records=psdRemainderRecords[input];
-  If[!ListQ[records] || !AllTrue[records,#["Contour"]===None && Length[#["Simplices"]]===2 && Length[#["Simplices"][[2]]]===3&],Return[None]];
-  <|"Integral"->input,"Records"->records,"OrderedLimits"->Lookup[context,"OrderedLimits",{}]|>
+  If[!ListQ[records] || records==={} || !AllTrue[records,#["Contour"]===None && Length[#["Simplices"]]===2 && Length[#["Simplices"][[2]]]===3&],Return[None]];
+  pieces=Flatten[celestialRemainderPieces/@Select[records,#["Prefactor"]=!=0&]];
+  If[MemberQ[pieces,None],Return[None]];
+  <|"Pieces"->pieces,"OrderedLimits"->Lookup[context,"OrderedLimits",{}]|>
 ];
 
-(* The pairs differ in their invariants, read from each record. *)
-celestialRemainderEvaluation[data_Association] := Module[
-  {kernels=DeleteDuplicatesBy[Cases[data["Integral"]["Expression"],_CelestialFourierRemainder,{0,Infinity}],{#[[1]],#[[2]],Sort[#[[4]]]}&],value},
-  If[Length[kernels]=!=1,Return[Failure["CelestialRemainderFormRequired",<|"Kernels"->kernels|>]]];
-  value=celestialRemainderValue[data["Records"],First[kernels],data["OrderedLimits"]];
-  If[value===None,Failure["CelestialRemainderFormRequired",<|"Kernels"->kernels|>],
-    IntegralReductionValue[value,<|"BranchConventions"->{<|"Definition"->"CelestialRemainders",
-      "Remainder"->"The Laurent series of the residues are truncated one order beyond the declared one; terms that vanish at the point of the limit and are regular at the poles are omitted."|>}|>]]
+(* Common bound variables expose exact equality across sources. The item
+   includes the ordered limits that define its endpoint finite parts; only
+   the parameter-only overall coefficient belongs to the source. *)
+celestialRemainderCollectionPrepare[prepared_List] := Module[
+  {variables,count,groups,items,index,memberItems},
+  count=Max[0,Length/@Lookup[Flatten[Lookup[prepared,"Pieces"]],"Variables",{}]];
+  (* The coordinate index precedes Unique's session suffix. Its lexical
+     order therefore survives changes of grouping or counter width, as
+     required by the canonical item and polynomial-factor ordering. *)
+  variables=Table[executionSymbol["y"<>IntegerString[i,10,IntegerLength[count]]],{i,count}];
+  groups=Map[Function[source,Map[Function[piece,With[
+      {content=eulerPieceContent[piece,Take[variables,Length[piece["Variables"]]]]},
+      {content[[1]],<|"Piece"->content[[2]],"Steps"->source["OrderedLimits"]|>}]],source["Pieces"]]],prepared];
+  items=DeleteDuplicates[Flatten[groups,1][[All,2]]];
+  index=AssociationThread[items,Range[Length[items]]];
+  memberItems=Map[Function[group,{#[[1]],index[#[[2]]]}&/@group],groups];
+  <|"Inputs"->items,"Context"-><|"MemberItems"->memberItems,
+    "Members"->Lookup[GroupBy[Flatten[MapIndexed[Function[{group,k},
+      {#,First[k]}&/@DeleteDuplicates[group[[All,2]]]],memberItems],1],First->Last],Range[Length[items]],{}]|>|>
 ];
+
+celestialRemainderItemMembers[context_Association] := context["Members"];
+
+celestialRemainderCollectionEvaluate[input_Association] := With[
+  {computed=Reap[eulerCubeIntegrate[input["Piece"],input["Steps"]],eulerConvergence]},
+  Which[FailureQ[First[computed]],First[computed],
+    First[computed]===None,Failure["CelestialRemainderFormRequired",<|"Piece"->input["Piece"]|>],
+    True,<|"Value"->First[computed],"Conditions"->If[Last[computed]==={},{},Join@@First[Last[computed]]]|>]];
+
+celestialRemainderAssemblyData[context_Association,results_Association,members_List] :=
+  Table[With[{terms=context["MemberItems"][[k]]},<|"Members"->{k},"Data"-><|
+    "Value"->Total[#[[1]] results[#[[2]]]["Value"]&/@terms],
+    "Conditions"->DeleteDuplicates[Join@@(results[#]["Conditions"]&/@DeleteDuplicates[terms[[All,2]]])]|>|>],{k,members}];
+
+celestialRemainderAssemble[data_Association,{_Association}] :=
+  IntegralReductionValue[data["Value"],<|"Conditions"->data["Conditions"],
+    "BranchConventions"->{<|"Definition"->"CelestialRemainders",
+      "Remainder"->"Each record is the sum of exact Gaussian Euler integrals of its graph and local terms on the half-line, at the point of the declared ordered limits; all parameters remain symbolic."|>,eulerTruncation}|>];

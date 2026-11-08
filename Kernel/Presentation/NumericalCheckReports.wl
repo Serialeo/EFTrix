@@ -26,7 +26,7 @@ numericalReportHTML[data_Association,links_Association,dataFile_String] := Catch
     StringRiffle[KeyValueMap[If[#2===None,Nothing,"<a href='"<>graphReportEscape[#2]<>"'>"<>#1<>"</a>"]&,links]," &middot; "]<>
     " &middot; <a href='"<>graphReportEscape[dataFile]<>"' download>Stage data</a></p>"<>
     "<p>The original source integrals of stage 02 are evaluated independently with pySecDec. "<>
-    "Each sum uses the source membership of its analytic stage-06 outcome. No analytic value enters the numerical evaluator.</p>"<>
+    "The sum of all groups is compared with the ordered expansion of stage 06. No analytic value enters the numerical evaluator.</p>"<>
     "<p>Point: "<>point<>".</p><p>"<>ToString[summary["Sources"]]<>" sources; "<>
     ToString[summary["CompletedGroups"]]<>" / "<>ToString[summary["Groups"]]<>" groups completed; "<>
     ToString[summary["Passed"]]<>" / "<>ToString[summary["Compared"]]<>" coefficient comparisons passed.</p>"<>

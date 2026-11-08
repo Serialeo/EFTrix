@@ -20,17 +20,35 @@
    letters in {0, ±1}, {0, 1, 2} or {0, 1/2, 1} are written as standard
    constants through harmonic polylogarithms at 1 (mplStandard). Components
    carrying mplGlue[..] are pieces glued along their first variable z,
-   integrated piecewise at their breakpoints (mplGlueStep). *)
+   integrated piecewise at their breakpoints (mplGlueStep).
+
+   A variable declared on the half-line ("HalfLine" in $mplDomains, the
+   unit interval otherwise) is integrated over (0, Infinity). Its letters
+   are the negative roots of polynomials with coefficients of one sign, off
+   the path. The value at infinity is the regularized limit
+     mplG[w, Infinity] = G(w; x) at x -> Infinity with Log[x] -> 0,
+   a multiplicative operation; its expansion there follows from
+   x = 1/s, d/ds G(a, w; 1/s) = (-1/s + 1/(s - 1/a)) G(w; 1/s)
+   (mplSeriesInfinity). Its letters fibrate by the same total differential
+   with no a_0 term, so only differences of letters and the letters
+   themselves enter. The regularized limit at y -> 0 of a value at
+   infinity splits the path at the scales y^k of its letters: on each
+   scale the letters of that order keep their leading coefficient, the
+   smaller ones are 0, and a larger one makes the part vanish
+   (mplRegularLimitInfinity). Numeric values at infinity are values at 1
+   of the inverted word (mplValueInfinity). *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplFactors,mplAlgebraicNormalize,mplRationalValue,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplMappedFinitePart,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
+  mplValueInfinity,mplSeriesInfinity,mplFiniteInfinity,mplShapeValueInfinity,mplRegularLimitInfinity,
   mplPolynomialJet,mplReciprocalJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
-  mplLinearApart,mplPolynomialDivisibleQ,mplNonlinearSimplePoleQ,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplIntegrateStepValue,mplGlueStep,mplWordAt,mplGlue,mplConicMap,mplQuadraticCovers,mplIntegrate01,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
-  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplStandard,mplStandardValue,mplConjugate,mplConjugateCoefficients,$mplIntegrals,$mplCoordinateMaps,$mplFinalIntegration,
+  mplLinearApart,mplPolynomialDivisibleQ,mplNonlinearSimplePoleQ,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplIntegrateStepValue,mplGlueStep,mplWordAt,mplGlue,mplConicMap,mplQuadraticCovers,mplIntegrateVariable,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplStandard,mplStandardValue,mplConjugate,mplConjugateCoefficients,$mplIntegrals,$mplCoordinateMaps,$mplFinalIntegration,$mplDomains,
   mplFibrationCached,$mplFibrationCache,$mplAlgebraicValues,$mplStepResults];
 $mplIntegrals=None;
 $mplAlgebraicValues=None;
 $mplStepResults=None;
 $mplCoordinateMaps=<||>;
 $mplFinalIntegration=False;
+$mplDomains=<||>;
 
 mplG[{},_] := 1;
 
@@ -197,6 +215,41 @@ mplFinite1[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups,map=Lookup[$mplCoordi
     groups]
 ];
 
+(* The regularized value at infinity. Trailing zeros are moved out by the
+   shuffle with {0}, G(0; x) -> 0. With numeric letters and a last letter
+   not 0, G(w; x) = G(w/x; 1), the limit of letters tending to 0
+   (mplRegularLimit); other letters stay a value mplG[w, Infinity]. *)
+mplValueInfinity[{}] := 1;
+mplValueInfinity[w_List] := mplValueInfinity[w] = Which[
+  DeleteDuplicates[w]==={0},0,
+  Last[w]===0,With[{shuffles=mplShuffle[Most[w],{0}]},
+    -Total[mplValueInfinity/@DeleteCases[shuffles,w]]/Count[shuffles,w]],
+  AllTrue[w,NumericQ],With[{s=Unique["mplInverse"]},mplRegularLimit[s #&/@w,s]],
+  True,mplG[w,Infinity]];
+
+(* Expansion of G(w; x) at x -> Infinity to order s^n, s = mplT = 1/x,
+   l = mplL standing for Log[s] = -Log[x]:
+   G(a, w; 1/s) = G(a, w; Infinity) + Integrate[(-1/t + 1/(t - 1/a)) G(w; 1/t), {t, 0, s}],
+   1/(t - 1/a) = -Sum[a^(m+1) t^m], and -1/t alone for a = 0. *)
+mplSeriesInfinity[{},_Integer] := 1;
+mplSeriesInfinity[w_List,n_Integer] := mplSeriesInfinity[w,n] = Module[{inner,terms,a=First[w]},
+  inner=mplSeriesInfinity[Rest[w],n];
+  terms=Select[Flatten[Table[{i,j,Coefficient[Coefficient[inner,mplT,i],mplL,j]},{i,0,n},{j,0,Length[w]}],1],#[[3]]=!=0&];
+  Expand[mplValueInfinity[w]+Total@Map[Function[term,Module[{i=term[[1]],j=term[[2]],c=term[[3]]},
+    -c If[i===0,mplL^(j+1)/(j+1),mplPowerLogIntegral[i,j]]-
+      If[a===0,0,c Total[Table[a^(m+1) mplPowerLogIntegral[i+m+1,j],{m,0,n-i-1}]]]]],terms]]
+];
+
+(* Finite part at x -> Infinity, the cutoff x = 1/s: each word is expanded
+   to the order of the growth of its coefficient, and Log[s] -> 0. *)
+mplFiniteInfinity[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
+  groups=GroupBy[If[Head[f]===Plus,List@@f,{f}],Cases[{#},mplG[w_,x]:>w,{0,Infinity}]&,Total[#]/.mplG[_,x]->1&];
+  Total@KeyValueMap[Function[{words,r},Module[{local=Together[r/.x->1/mplT],order},
+    order=Max[0,-Replace[Series[local,{mplT,0,0}],{s_SeriesData:>s[[4]],_->0}]];
+    SeriesCoefficient[(local If[words==={},1,mplSeriesInfinity[First[words],order]])/.mplL->0,{mplT,0,0}]]],
+    groups]
+];
+
 (* Truncated polynomial Taylor coefficients are formed through sums,
    products and nonnegative powers. Only the required pole order is kept;
    the polynomials in the other variables need not be expanded. *)
@@ -355,9 +408,10 @@ mplBasisExpression[parts_Association] := Total[KeyValueMap[#1 Total[#2]&,
    cover removes a non-square discriminant; already rationalized roots
    stay rational under further covers. All components, letters and the
    measure transform together. Compose maps to retain the original
-   coordinate for endpoint finite parts. *)
-mplIntegrate[components_List,vars_List] := Block[
-  {$mplCoordinateMaps=AssociationThread[vars,vars],$mplStepResults=<||>},
+   coordinate for endpoint finite parts. domains gives "HalfLine" for a
+   variable on (0, Infinity); the others are on (0, 1). *)
+mplIntegrate[components_List,vars_List,domains_Association:<||>] := Block[
+  {$mplCoordinateMaps=AssociationThread[vars,vars],$mplStepResults=<||>,$mplDomains=domains},
   With[{value=mplIntegrateStep[Total[MapIndexed[mplComponent[First[#2]] #1&,components]],vars,False]},
     If[value===None,None,Table[Coefficient[value,mplComponent[i]],{i,Length[components]}]]]
 ];
@@ -371,7 +425,7 @@ mplIntegrateStepValue[e_,vars_List,fibrate_] := Module[{x=First[vars],prepared,v
   If[!FreeQ[e,_mplGlue],Return[mplGlueStep[e,vars,fibrate]]];
   prepared=If[TrueQ[fibrate],mplFibrate[e,x],e];
   If[prepared=!=None,
-    value=Block[{$mplFinalIntegration=Length[vars]===1},mplIntegrate01[prepared,x]];
+    value=Block[{$mplFinalIntegration=Length[vars]===1},mplIntegrateVariable[prepared,x]];
     If[value=!=$Failed,result=mplIntegrateStep[value,Rest[vars],True];If[result=!=None,Return[result]]]];
   (* Component markers are independent linear coefficients. If their joint
      form fails, each component uses the same remaining variable order and
@@ -408,7 +462,7 @@ mplGlueStep[e_,vars_List,fibrate_] := Module[{x=First[vars],marks,cuts,full,valu
   If[TrueQ[fibrate] || !AllTrue[marks,#[[2]]===x&] ||
     !AllTrue[cuts,FreeQ[#,x] && SubsetQ[Rest[vars],Cases[{#},Alternatives@@vars,{0,Infinity}]]&],Return[None]];
   full=e/.{mplGlue["Interface",__]->0,mplGlue["Full",_]->1};
-  value=Block[{$mplFinalIntegration=False},mplIntegrate01[full,x]];
+  value=Block[{$mplFinalIntegration=False},mplIntegrateVariable[full,x]];
   If[value===$Failed,Return[None]];
   Do[primitive=Catch[mplPrimitive[e/.{mplGlue["Full",_]->0,mplGlue["Interface",_,c]->1,mplGlue["Interface",__]->0},x],mplPrimitive];
     If[primitive===$Failed,Return[None,Module]];
@@ -480,7 +534,8 @@ mplQuadraticCovers[e_,x_Symbol,vars_List] := Module[
   If[found==={},{},SortBy[DeleteDuplicates[First[found]],{Length,LeafCount}]]
 ];
 
-(* Integral over (0, 1) of a convergent combination. Keep rational
+(* Integral over the domain of x, (0, 1) or (0, Infinity) ($mplDomains),
+   of a convergent combination. Keep rational
    blocks intact while distributing the logarithm/MPL factors, and move
    factors free of x into their coefficients. Equal blocks share one
    partial-fraction decomposition before their logarithms are normalized;
@@ -491,9 +546,9 @@ mplQuadraticCovers[e_,x_Symbol,vars_List] := Module[
    All resulting kernels are combined before constructing primitives and
    taking finite parts. Parameter coefficients stay outside this work.
    Where $mplIntegrals is an association, each distinct shape is integrated
-   once, shared by all calls and keyed by shape and endpoint coordinate. $Failed when a
+   once, shared by all calls and keyed by shape, domain and endpoint coordinate. $Failed when a
    primitive is not of this form. *)
-mplIntegrate01[e_,x_Symbol] := Block[{$mplAlgebraicValues=<||>},Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,
+mplIntegrateVariable[e_,x_Symbol] := Block[{$mplAlgebraicValues=<||>},Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,
     nonlinearLogQ,logPairs,normalize,coefficientNormalize,normalizationIds=<||>,normalizations=<||>,normalizationCount=0,patt=_mplG|_Log|_mplComponent},
   (* Different words and poles often carry the same rational coefficient.
      Each coefficient is normalized once in this integration; integer ids
@@ -521,7 +576,7 @@ mplIntegrate01[e_,x_Symbol] := Block[{$mplAlgebraicValues=<||>},Catch[Module[{fa
   parts=KeyValueMap[Function[{r,b},{r,If[r===0||b===0,{},basisPairs[b]]}],parts];
   logPairs=Flatten[Map[Function[part,({First[#],First[part] Last[#]}&/@
     Select[Last[part],nonlinearLogQ[First[#]]&])],parts],1];
-  If[AnyTrue[Values[GroupBy[logPairs,First->Last,Total]],normalize[#]=!=0&],Throw[$Failed,mplIntegrate01]];
+  If[AnyTrue[Values[GroupBy[logPairs,First->Last,Total]],normalize[#]=!=0&],Throw[$Failed,mplIntegrateVariable]];
   parts=({First[#],Select[Last[#],!nonlinearLogQ[First[#]]&]}&/@parts);
   (* 非线性有理块保留完整分子，使其有理原函数中的跨项相消先发生；
      已约化的线性极点与多项式仍按原快路拆分并共享积分核。 *)
@@ -555,13 +610,16 @@ mplIntegrate01[e_,x_Symbol] := Block[{$mplAlgebraicValues=<||>},Catch[Module[{fa
   (* 后续变量仍需积分时合并有理系数；最后一步直接合并等值项，
      避免为已经求出的代数常数构造庞大公共分母。 *)
   output=GroupBy[output,First->Last,If[TrueQ[$mplFinalIntegration],Total,normalize[Total[#]]&]];
-  mplBasisExpression[output]],mplIntegrate01]];
+  mplBasisExpression[output]],mplIntegrateVariable]];
 (* The same kernel can have different finite parts in different original
-   coordinates, so the shape key includes its coordinate map. *)
+   coordinates and domains, so the shape key includes its coordinate map
+   and a half-line domain. *)
 mplShapeKey[s_,x_Symbol] := With[{shape=s/.x->mplX,map=Lookup[$mplCoordinateMaps,x,x]},
-  If[map===x,shape,{shape,"CoordinateMap"->(map/.x->mplX)}]];
-mplShapeIntegral[s_,x_Symbol] := With[{key=mplShapeKey[s,x]},
-  If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=mplShapeValue[s,x]],mplShapeValue[s,x]]];
+  Which[Lookup[$mplDomains,x,"Unit"]==="HalfLine",{shape,"HalfLine"},
+    map===x,shape,True,{shape,"CoordinateMap"->(map/.x->mplX)}]];
+mplShapeIntegral[s_,x_Symbol] := With[{key=mplShapeKey[s,x],
+    value=If[Lookup[$mplDomains,x,"Unit"]==="HalfLine",mplShapeValueInfinity,mplShapeValue]},
+  If[AssociationQ[$mplIntegrals],Lookup[$mplIntegrals,Key[key],$mplIntegrals[key]=value[s,x]],value[s,x]]];
 (* Repeated-pole moments I_m(a,w) of a word. For w = {b, tail},
    (m-1) I_m is the integral of G(tail;x)/((x-a)^(m-1)(x-b)),
    minus the finite part of G(w;x)/(x-a)^(m-1) at 1, plus its finite
@@ -643,7 +701,25 @@ mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,l
     ]
   ];
   With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},
-    If[p===$Failed,Throw[$Failed,mplIntegrate01],Expand[mplFinite1[p,x]-mplFinite0[p,x]]]]
+    If[p===$Failed,Throw[$Failed,mplIntegrateVariable],Expand[mplFinite1[p,x]-mplFinite0[p,x]]]]
+];
+
+(* A shape on (0, Infinity): a simple pole prepends its letter to the value
+   at infinity; other kernels take the primitive and its finite parts at
+   both ends. A half-line variable has no cover. *)
+mplShapeValueInfinity[s_,x_Symbol] := Module[{factors,words,w,r,n,d},
+  If[Lookup[$mplCoordinateMaps,x,x]=!=x,Throw[$Failed,mplIntegrateVariable]];
+  factors=If[Head[s]===Times,List@@s,{s}];
+  words=Select[factors,MatchQ[#,mplG[_List,x]]&];
+  If[Length[words]<=1,
+    w=If[words==={},{},First[words][[1]]];
+    r=Together[Times@@Select[factors,!MatchQ[#,mplG[_List,x]]&]];
+    n=Numerator[r];d=Denominator[r];
+    If[FreeQ[w,x] && FreeQ[n,x] && PolynomialQ[d,x] && Exponent[d,x]===1,
+      Return[Expand[Together[n/Coefficient[d,x]] mplValueInfinity[Prepend[mplRationalValue/@w,
+        mplRationalValue[-Coefficient[d,x,0]/Coefficient[d,x]]]]]]]];
+  With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},
+    If[p===$Failed,Throw[$Failed,mplIntegrateVariable],Expand[mplFiniteInfinity[p,x]-mplFinite0[p,x]]]]
 ];
 
 (* A value at 1 with letters 0 and 1 as multiple zeta values, one numeric
@@ -796,16 +872,42 @@ mplRegularLarge[w_List,lead_List,y_Symbol] := Module[{n=Length[w],rate,largest,c
     mplRegularLimit[Drop[a,j],y],{j,0,n}]
 ];
 
-(* G(w(y); 1) as MPLs of y with letters free of y, from the base point 0 by
-   the total differential and the regularized limit there. Combine the
-   dlog ratios of each lower word before testing linear factors: common
-   denominators cancel between the two neighbours and across equal
-   lower words. Throw[None] only for factors of the resulting ratios. *)
-mplFibrateWord[w_List,y_Symbol] := mplFibrationCached[{"Word",w,y},Module[{n=Length[w],start,terms,ratios},
-  If[FreeQ[w,y],Return[mplValue1[w],Module]];
-  start=mplRegularLimit[w,y];
+(* The regularized limit at y -> 0 of G(w(y); Infinity). The letters
+   a_i ~ c_i y^k_i (k_i = Infinity for a letter 0) set the scales of the
+   path; splitting it between consecutive scales, each piece rescaled by
+   its y^k is a value at infinity in which a letter of that order is c_i, a
+   smaller one is 0 and a larger one gives 0, the split points leaving only
+   powers of Log[y]. The outermost letters lie on the largest scale. *)
+mplRegularLimitInfinity[{},_Symbol] := 1;
+mplRegularLimitInfinity[w_List,y_Symbol] := mplFibrationCached[{"RegularLimitInfinity",w,y},Module[{n=Length[w],lead,rates,letter,compositions},
+  lead=If[#===0,{0,Infinity},mplLeading[#,y]]&/@w;
+  rates=Sort[DeleteDuplicates[Select[lead[[All,2]],#=!=Infinity&]]];
+  If[rates==={},Return[0,Module]];
+  (* the letter of a in the piece of scale k, or None when it is larger *)
+  letter[{c_,k_},scale_] := Which[k===Infinity || k>scale,0,k===scale,c,True,None];
+  (* sizes of consecutive blocks, empty ones included, largest scale first *)
+  compositions[m_,1] := {{m}};
+  compositions[m_,parts_] := Join@@Table[Prepend[#,k]&/@compositions[m-k,parts-1],{k,0,m}];
+  Total[Map[Function[sizes,Module[{start=0,value=1,part},
+    Do[part=letter[#,rates[[j]]]&/@lead[[start+1;;start+sizes[[j]]]];
+      start+=sizes[[j]];
+      If[MemberQ[part,None],value=0;Break[]];
+      value*=mplValueInfinity[part],{j,Length[rates]}];
+    value]],compositions[n,Length[rates]]]]
+]];
+
+(* G(w(y); 1), or G(w(y); Infinity) for end Infinity, as MPLs of y with
+   letters free of y, from the base point 0 by the total differential and
+   the regularized limit there; at infinity the differential has no a_0
+   term. Combine the dlog ratios of each lower word before testing linear
+   factors: common denominators cancel between the two neighbours and
+   across equal lower words. Throw[None] only for factors of the resulting
+   ratios. *)
+mplFibrateWord[w_List,y_Symbol,end_:1] := mplFibrationCached[{"Word",w,y,end},Module[{n=Length[w],start,terms,ratios},
+  If[FreeQ[w,y],Return[If[end===Infinity,mplValueInfinity[w],mplValue1[w]],Module]];
+  start=If[end===Infinity,mplRegularLimitInfinity[w,y],mplRegularLimit[w,y]];
   (* {multiplicity, root, lower word}: +dlog(a_(i-1) - a_i) - dlog(a_(i+1) - a_i) *)
-  ratios=Table[With[{left=Together[If[i===1,1,w[[i-1]]]-w[[i]]],
+  ratios=Table[With[{left=If[i===1 && end===Infinity,1,Together[If[i===1,1,w[[i-1]]]-w[[i]]]],
       right=Together[If[i===n,0,w[[i+1]]]-w[[i]]]},
     {Delete[w,i],If[left===0,1,left]/If[right===0,1,right]}],{i,n}];
   terms=Flatten[KeyValueMap[Function[{word,ratio},If[FreeQ[ratio,y],{},
@@ -813,7 +915,7 @@ mplFibrateWord[w_List,y_Symbol] := mplFibrationCached[{"Word",w,y},Module[{n=Len
       If[factors===None,Throw[None,mplFibrateWord]];
       {#[[1]],#[[2]],word}&/@factors]]],GroupBy[ratios,First->Last,Together[Times@@#]&]],1];
   (* Integrate[G(u; t)/(t - r), {t, 0, y}] = G(r, u; y) *)
-  Expand[start+Total[Map[Function[term,With[{lower=mplNormal[mplFibrateWord[term[[3]],y],y]},
+  Expand[start+Total[Map[Function[term,With[{lower=mplNormal[mplFibrateWord[term[[3]],y,end],y]},
     term[[1]] Total[Map[Function[part,With[{u=Cases[{part},mplG[v_,y]:>v,{0,Infinity}]},
       (part/.mplG[_,y]->1) mplG[Prepend[If[u==={},{},First[u]],term[[2]]],y]]],
       If[Head[lower]===Plus,List@@lower,{lower}]]]]],terms]]]
@@ -826,6 +928,8 @@ mplFibrationCached[key_,value_] := If[!AssociationQ[$mplFibrationCache],value,
   If[KeyExistsQ[$mplFibrationCache,key],$mplFibrationCache[key],
     With[{result=value},AssociateTo[$mplFibrationCache,key->result];result]]];
 
-(* Every value at 1 whose letters depend on y as MPLs of y, or None. *)
+(* Every value at 1 or at infinity whose letters depend on y as MPLs of y,
+   or None. *)
 mplFibrate[e_,y_Symbol] := Block[{$mplFibrationCache=<||>,$mplAlgebraicValues=<||>},
-  Catch[e/.mplG[w_,1]/;!FreeQ[w,y]:>mplFibrateWord[w,y],mplFibrateWord]];
+  Catch[e/.{mplG[w_,1]/;!FreeQ[w,y]:>mplFibrateWord[w,y],
+    mplG[w_,Infinity]/;!FreeQ[w,y]:>mplFibrateWord[w,y,Infinity]},mplFibrateWord]];

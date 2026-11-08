@@ -242,12 +242,16 @@ bareOuterIntegralResult[data_?(RecordQ["ReductionStage"]),backend_Association] :
    assembly failed keeps its integral. A group refers to the master functions
    declared once at the stage, so only its items are recorded; a continued
    06 assembles every group again, with the recorded item results offered by
-   identity. When the exact sum of the outcomes has no integral left, the
-   declared ordered limits act on it; an expansion that fails is returned in
-   place of the tree. *)
-ClearAll[bareIntegrateOuterRound,bareOrderedExpansionResult];
+   identity. When the exact sum of the outcomes has no integral left to do,
+   the declared ordered limits act on it, its regular integrals as atoms;
+   the Taylor coefficients of each atom that the expansion needs are one
+   item, integrated by multiple polylogarithms (eulerLeafIntegrate),
+   recorded when done and offered again by identity. An expansion that
+   fails, or that waits for a failed item, is returned in place of the
+   tree. *)
+ClearAll[bareIntegrateOuterRound,bareOrderedExpansionResult,bareLeafIntegration];
 bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_Association,run_Association] := Module[
-  {waitingQ,pending,held,dependencies,inputs,executed,failed},
+  {waitingQ,pending,held,dependencies,inputs,executed,failed,expansion},
   waitingQ[outcome_] := outcome[[2,"Kind"]]==="Remainder" &&
     !IntersectingQ[Lookup[outcome[[2,"Sources"]],"ID"],Lookup[run,"Exclude",{}]];
   pending=Select[data["Outcomes"],waitingQ];
@@ -266,12 +270,15 @@ bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_As
       "ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity],"ItemResults"->Lookup[run,"ItemResults",<||>]|>]];
   If[FailureQ[executed],Return[executed]];
   failed=pending[[Select[executed["FailedIndices"],#<=Length[pending]&]]];
-  <|"Result"->bareOrderedExpansionResult[KeyDrop[data,"ItemResults"],
-      Join[held,failed,Values[executed["Evaluations"]]]],
-    "Failures"->executed["Failures"],"Used"->executed["UsedItemResults"]|>
+  expansion=bareOrderedExpansionResult[KeyDrop[data,"ItemResults"],Join[held,failed,Values[executed["Evaluations"]]],
+    workers,run,Length[executed["Failures"]]];
+  If[FailureQ[expansion],Return[expansion]];
+  <|"Result"->expansion["Result"],"Failures"->Join[executed["Failures"],expansion["Failures"]],
+    "Used"->Join[executed["UsedItemResults"],expansion["Used"]]|>
 ];
 
-bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expression,functions,result},
+bareOrderedExpansionResult[data_Association,outcomes_List,workers_Integer,run_Association,failureOffset_Integer] := Module[
+  {terms,expression,functions,result,leaves=<|"Failures"->{},"Used"->{}|>,tree=None},
   terms=If[#[[2,"Kind"]]==="Value",#[[2,"Expression"]],#[[2,"Integral"]]["Expression"]]&/@outcomes;
   expression=Total[terms];
   functions=integralReferencedFunctions[expression,Lookup[data,"Functions",<||>]];
@@ -281,11 +288,64 @@ bareOrderedExpansionResult[data_Association,outcomes_List] := Module[{terms,expr
     "FunctionDefinitions"->integralRepresentationFunctions[expression],
     "BranchConventions"->Join[data["BranchConventions"],<|
       "OuterIntegrals"->"The value of each integrated outer integral group is the meromorphic continuation from the ConvergenceDomain stated in the BranchConventions of its AnalyticContext.",
-      "OrderedLimits"->"The steps of Request.OrderedLimits act in order. Laurent: the series in its coordinate about its point up to its order, all other parameters fixed. PrincipalParts: the principal parts at the poles in the parameter that coincide with its point when every later Laurent coordinate is at its point. Limit: the parameter at its point in the remainder of its principal parts."|>]|>];
-  (* An integral left in the expression or in a function it reaches leaves the
-     value incomplete; only a complete value is expanded. Its coefficients are
-     written in a manifestly real form under the declared assumptions. *)
-  Append[result,"OrderedExpansion"->If[FreeQ[{expression,Values[functions]},_ScalarIntegral],
-    With[{tree=orderedLimitExpansion[integralExpandFunctions[expression,functions],data["Request"]["OrderedLimits"]]},
-      If[FailureQ[tree],tree,orderedLimitRealForm[tree,data["Assumptions"]]]],None]]
+      "OrderedLimits"->"The steps of Request.OrderedLimits act in order. Laurent: the series in its coordinate about its point up to its order, all other parameters fixed. PrincipalParts: the principal parts at the poles in the parameter that coincide with its point when every later Laurent coordinate is at its point. Limit: the parameter at its point in the remainder of its principal parts. A regular integral RegularFactor[ScalarIntegral[...]] of the outcomes is expanded under the integral sign, and its Taylor coefficients at integer exponents are integrated by multiple polylogarithms.",
+      "Constants"->"Multiple polylogarithms G(a_1..a_n; 1) = Integrate[G(a_2..a_n; t)/(t - a_1), {t, 0, 1}], G(; t) = 1, with a letter a in (0, 1) taken at a - I 0, are written through standard constants and HarmonicPolyLog[w, 1] where their letters lie in {0, ±1}, {0, 1, 2} or {0, 1/2, 1}; any other one remains mplG[{a_1..a_n}, 1]."|>]|>];
+  (* An integral still to be done in the expression or in a function it
+     reaches leaves the value incomplete; only a complete value is expanded.
+     Its coefficients are written in a manifestly real form under the
+     declared assumptions. *)
+  If[!scalarIntegralPendingQ[{expression,Values[functions]}],
+    leaves=bareLeafIntegration[integralExpandFunctions[expression,functions],data["Request"]["OrderedLimits"],
+      Lookup[outcomes[[All,2]],"Sources"],workers,run,failureOffset];
+    If[FailureQ[leaves],Return[leaves]];
+    tree=If[FailureQ[leaves["Tree"]],leaves["Tree"],orderedLimitRealForm[leaves["Tree"],data["Assumptions"]]]];
+  <|"Result"->Append[result,"OrderedExpansion"->tree],"Failures"->leaves["Failures"],"Used"->leaves["Used"]|>
+];
+
+(* The ordered limits of an exact value with its regular integrals as atoms,
+   the needed Taylor coefficients of each atom at each point one item. The
+   tree, or a failure while an item is missing; the item failures, numbered
+   after the round's, and the offered item results used. *)
+bareLeafIntegration[expression_,steps_List,sources_List,workers_Integer,run_Association,failureOffset_Integer] := Module[
+  {atomic,table,tree,needs,inputs,keys,offered=Lookup[run,"ItemResults",<||>],values=<||>,failures={},used={},
+   pending,started=<||>,prepare,accept,worker,queue,store,recorded},
+  {atomic,table}=orderedLimitRegularAtoms[expression,steps];
+  tree=orderedLimitExpansion[atomic,steps];
+  If[FailureQ[tree] || table===<||>,Return[<|"Tree"->tree,"Failures"->{},"Used"->{}|>]];
+  needs=orderedLimitAtomIndices[tree,table];
+  inputs=Flatten[KeyValueMap[Function[{r,byPoint},KeyValueMap[{r,<|"Integral"->table[r]["Integral"],
+      "Parameters"->table[r]["Parameters"],"Point"->#1,"Indices"->#2|>}&,byPoint]],needs],1];
+  keys=integralItemKey["OrderedLeafIntegration",Last[#],{}]&/@inputs;
+  store[i_,value_] := (values[inputs[[i,1]]]=Append[Lookup[values,inputs[[i,1]],<||>],inputs[[i,2,"Point"]]->value]);
+  Do[If[KeyExistsQ[offered,keys[[i]]],
+      store[i,integralItemRestoreResult[inputs[[i,2]],offered[keys[[i]]],{}]];AppendTo[used,keys[[i]]];
+      recorded=integralRecordItem["CollectionItem",keys[[i]],offered[keys[[i]]]];
+      If[FailureQ[recorded],Return[recorded,Module]]],{i,Length[inputs]}];
+  pending=Select[Range[Length[inputs]],!KeyExistsQ[offered,keys[[#]]]&];
+  prepare=Function[{index,i},Module[{event},
+    AssociateTo[started,index->AbsoluteTime[]];
+    event=executionLogEvent["ItemStarted",<|"Round"->"06-outer","Kind"->"LeafIntegration","Item"->i,
+      "Coefficients"->Length[inputs[[i,2,"Indices"]]]|>];
+    If[FailureQ[event],event,<|"Item"->i,"Input"->inputs[[i,2]]|>]]];
+  worker=With[{limit=Lookup[run,"ItemTimeSeconds",Infinity]},Function[packet,
+    <|"Item"->packet["Item"],"Value"->CheckAbort[TimeConstrained[
+      Replace[eulerLeafIntegrate[packet["Input"]["Integral"],packet["Input"]["Parameters"],packet["Input"]["Point"],
+        packet["Input"]["Indices"]],None->Failure["LeafIntegrationUnavailable",<||>]],limit,
+      Failure["ItemTimeExhausted",<|"ItemTimeSeconds"->limit|>]],Failure["LeafIntegrationAborted",<||>]]|>]];
+  accept=Function[{index,response},Module[{i=response["Item"],value=response["Value"],entry,written,event},
+    If[FailureQ[value],
+      entry=<|"Kind"->"CollectionItem","Method"->"OrderedLeafIntegration","Sources"->sources,"Failure"->value,
+        "Input"->inputs[[i,2]]|>;AppendTo[failures,entry];
+      written=integralRecordItem["ItemFailed",failureOffset+Length[failures],entry],
+      store[i,value];
+      written=integralRecordItem["CollectionItem",keys[[i]],integralItemCanonicalResult[inputs[[i,2]],value,{}]]];
+    If[FailureQ[written],Return[written,Module]];
+    event=executionLogEvent[If[FailureQ[value],"ItemFailed","ItemFinished"],<|"Round"->"06-outer","Kind"->"LeafIntegration",
+      "Item"->i,"ElapsedSeconds"->Round[AbsoluteTime[]-started[index],0.01]|>];
+    KeyDropFrom[started,index];event]];
+  queue=If[pending==={},Null,executionRunBoundedQueue[pending,worker,workers,prepare,accept,<|"UseWorkers"->(workers>1)|>]];
+  If[FailureQ[queue],Return[queue]];
+  <|"Tree"->If[failures==={},orderedLimitAtomValues[tree,values],
+      Failure["OrderedLeafIntegrationIncomplete",<|"Failed"->Length[failures],"Items"->Length[inputs]|>]],
+    "Failures"->failures,"Used"->used|>
 ];

@@ -1,7 +1,7 @@
 (* Explicit stage 07: independently integrate the assembled integrals, in groups
    formed from their parametrization alone, then compare the sum of all ordered-
-   expansion coefficients with the sum of the analytic outcomes once, at the
-   declared point. Each numerical group, each analytic outcome and the comparison
+   expansion coefficients with the ordered expansion of stage 06 once, at the
+   declared point. Each numerical group, the analytic tree and the comparison
    are separate items. *)
 ClearAll[bareNumericalInput,bareNumericalKey,bareNumericalKeys,bareNumericalPacket,bareNumericalSummary,
   bareNumericalStart,bareNumericalPublish,CheckBareNumericalResult];
@@ -11,9 +11,8 @@ bareNumericalKey[kind_String,group_Integer] := ToLowerCase[kind]<>"-"<>ToString[
 bareNumericalInput[assembly_Association,analytic_Association,point_List,backend_Association,tolerance_Association] :=
  Module[{tasks=assembly["IntegralTasks"],groups,references},
   groups=<|"Integrals"->#,"Tasks"->tasks[[#]]|>&/@psdIntegralGroups[tasks,assembly["Request"]["OrderedLimits"],point];
-  references=Function[outcome,If[outcome["Outcome"]["Kind"]==="Value",outcome["Outcome"]["Expression"],
-    outcome["Outcome"]["Integral"]["Expression"]]]/@analytic["Outcomes"];
-  Join[KeyTake[assembly,{"Request","Presentation"}],KeyTake[analytic,{"Definitions","Functions"}],
+  references={analytic["OrderedExpansion"]};
+  Join[KeyTake[assembly,{"Request","Presentation"}],KeyTake[analytic,{"Definitions"}],
     <|"NumericalCheck"-><|"Point"->point,"Backend"->backend,"Tolerance"->tolerance|>,
       "Groups"->groups,"References"->references,"Items"-><||>,"Failures"-><||>|>]
 ];
@@ -25,8 +24,7 @@ bareNumericalPacket[data_Association,{kind_String,g_Integer},seconds_] := Module
   input=Switch[kind,
     "Numerical",<|"Tasks"->data["Groups"][[g]]["Tasks"],"Limits"->data["Request"]["OrderedLimits"],
       "Point"->config["Point"],"Backend"->config["Backend"]|>,
-    "Reference",<|"Expression"->data["References"][[g]],"Functions"->data["Functions"],
-      "Definitions"->data["Definitions"],"Limits"->data["Request"]["OrderedLimits"],"Point"->config["Point"],
+    "Reference",<|"Tree"->data["References"][[g]],"Definitions"->data["Definitions"],"Point"->config["Point"],
       "Backend"->config["Backend"]|>,
     "Comparison",<|"Reference"->Lookup[Lookup[items,bareNumericalKeys[data,"Reference"]],"Result"],
       "Numerical"->Lookup[Lookup[items,bareNumericalKeys[data,"Numerical"]],"Result"],"Tolerance"->config["Tolerance"],
@@ -78,6 +76,8 @@ Options[CheckBareNumericalResult]={"StageDirectory"->None,"ParallelWorkers"->2,"
 CheckBareNumericalResult[assembly_?(RecordQ["AssemblyStage"]),analytic_?(RecordQ["ExpansionStage"]),
     point_List,settings_Association,OptionsPattern[]] := Module[{backend,tolerance},
   If[!psdPoint[point],Return[Failure["InvalidPySecDecPoint",<|"Point"->point|>]]];
+  If[analytic["OrderedExpansion"]===None || FailureQ[analytic["OrderedExpansion"]],
+    Return[Failure["CompleteOrderedExpansionRequired",<|"OrderedExpansion"->analytic["OrderedExpansion"]|>]]];
   backend=psdBackend[settings];If[FailureQ[backend],Return[backend]];
   tolerance=<|"RelativeTolerance"->OptionValue["RelativeTolerance"],"AbsoluteTolerance"->OptionValue["AbsoluteTolerance"],
     "ErrorMultiplier"->OptionValue["ErrorMultiplier"]|>;

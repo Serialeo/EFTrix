@@ -57,7 +57,7 @@ BoundaryValuePower::usage = "BoundaryValuePower[base,power,sign,width] denotes (
 
 ClearAll[analyticScalarArgumentQ, analyticScalarStructureQ,
   analyticExpressionStructureQ, analyticExpressionArgumentQ, completedFamilyIntegralExpressionQ,
-  analyticConditionStructureQ];
+  analyticConditionStructureQ, scalarIntegralPendingQ];
 
 (* Unknown functions have no analytic semantics in this grammar. *)
 analyticScalarStructureQ[_Integer | _Rational] := True;
@@ -135,6 +135,11 @@ completedFamilyIntegralExpressionQ[expression_] :=
       _Missing | _Failure | $Failed | $Aborted | Undefined | Indeterminate |
       _DirectedInfinity];
 
+(* An integral is still to be done unless it is a regular integral of an
+   exact decomposition, RegularFactor[ScalarIntegral[...]], whose Taylor
+   coefficients the ordered limits integrate. *)
+scalarIntegralPendingQ[expression_] := !FreeQ[expression/.RegularFactor[_ScalarIntegral]->1,_ScalarIntegral];
+
 (* Free parameters and analytic context *)
 (* Free parameters of native mathematical values and ordered integral binders. *)
 ClearAll[analyticExpressionScalarSymbols,scalarAnalyticContext,mergeAnalyticContexts];
@@ -155,6 +160,15 @@ analyticExpressionScalarSymbols[HoldPattern[Function[body_]]] := analyticExpress
 analyticExpressionScalarSymbols[HoldPattern[Inactive[Limit][body_,variable_Symbol->target_]]] :=
   Union[Complement[analyticExpressionScalarSymbols[body],{variable}],
     analyticExpressionScalarSymbols[target]];
+analyticExpressionScalarSymbols[expression_] /;
+    MemberQ[{Integrate,Sum,Product,Inactive[Integrate],Inactive[Sum],Inactive[Product]},Head[expression]] &&
+      MatchQ[Rest[List@@expression],{{_Symbol,__}..}] := Module[{bound={},free={},iterators=Rest[List@@expression]},
+  Do[free=Union[free,Complement[analyticExpressionScalarSymbols[Rest[iterator]],bound]];
+    AppendTo[bound,First[iterator]],{iterator,iterators}];
+  Union[free,Complement[analyticExpressionScalarSymbols[First[expression]],bound]]
+];
+analyticExpressionScalarSymbols[(ForAll|Exists)[variables_,statements__]] :=
+  Complement[analyticExpressionScalarSymbols[{statements}],Flatten[{variables}]];
 analyticExpressionScalarSymbols[value_Symbol] := If[Context[value] === "System`", {}, {value}];
 analyticExpressionScalarSymbols[value_Association] := Union@@(analyticExpressionScalarSymbols/@Values[value]);
 analyticExpressionScalarSymbols[_?AtomQ] := {};

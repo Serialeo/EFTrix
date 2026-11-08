@@ -64,13 +64,8 @@ numericalCheckWork[packet_Association] := Module[{seconds,value,input=packet["In
   {seconds,value}=AbsoluteTiming[CheckAbort[TimeConstrained[
     Switch[packet["Kind"],
       "Numerical",EvaluatePySecDecIntegral[input["Tasks"],input["Limits"],input["Point"],input["Backend"]],
-      "Reference",Module[{expression,tree,coefficients,words,values},
-        expression=integralExpandFunctions[input["Expression"],input["Functions"]];
-        If[!FreeQ[expression,_ScalarIntegral],Return[None,Module]];
-        expression=(expression//.input["Definitions"])/.input["Point"];
-        tree=orderedLimitExpansion[expression,input["Limits"]];
-        If[FailureQ[tree],Return[tree,Module]];
-        coefficients=numericalExpansionCoefficients[tree,False];
+      "Reference",Module[{coefficients,words,values},
+        coefficients=(numericalExpansionCoefficients[input["Tree"],False]//.input["Definitions"])/.input["Point"];
         words=Union@Cases[Values[coefficients],mplG[w_List,1]:>w,{0,Infinity}];
         values=If[words==={},{},psdGValues[words,input["Backend"]]];
         If[FailureQ[values],Return[values,Module]];

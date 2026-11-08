@@ -39,6 +39,7 @@ outerChamberMonomial[term_,xi_Symbol,assumptions_] := Module[{factors},
 outerChamberMellin[f_,v_Symbol,{l_,u_},assumptions_] := Module[
   {xi=executionSymbol["xi"],interval,h,terms,monomials,groups},
   If[!FreeQ[{l,u},Infinity|DirectedInfinity],Return[None]];
+  If[!outerPowerAlgebraicQ[f,v],Return[None]];
   interval=assumptions&&0<xi<1;
   h=outerPositivePowers[(u-l) (f/.v->l+(u-l) xi),interval];
   terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[h]];

@@ -7,9 +7,99 @@
    exponent is split into powers of factors of fixed sign. An integrand
    outside this form is not of this module's form (None). *)
 ClearAll[outerSupportSplit,outerSupportInterval,outerSupportCellBounds,outerSupportCells,
-  outerSupportBoundary,outerSignOn,outerPowerSplit,outerPositivePowers];
+  outerSupportBoundary,outerSignOn,outerPowerSplit,outerPositivePowers,
+  outerScaleEmptyQ,outerCoefficientsSign,outerPolynomialSign,outerZeroMeasureQ,outerValidityOn,outerPowerAlgebraicQ];
 
-outerSignOn[x_,assumptions_] := Which[TrueQ[Simplify[x>0,assumptions]],1,TrueQ[Simplify[x<0,assumptions]],-1,True,0];
+(* Sums and products of powers of rational expressions, including nested
+   powers whose branches may simplify on a real interval. Functions of the
+   integration variable are a different one-dimensional form. *)
+outerPowerAlgebraicQ[e_,v_] := Which[
+  FreeQ[e,v] || e===v,True,
+  MemberQ[{Plus,Times},Head[e]],AllTrue[List@@e,outerPowerAlgebraicQ[#,v]&],
+  Head[e]===Power && FreeQ[e[[2]],v],outerPowerAlgebraicQ[e[[1]],v],
+  True,False];
+
+(* A polynomial coefficient proof is shared by sign and zero decisions.
+   A rational function has the product of its numerator and denominator
+   signs away from their zeros; otherwise keep the full sign decision. *)
+outerSignOn[x_,assumptions_] := Module[{r,signs,sign},
+  sign[p_] := With[{s=If[NumberQ[p],Sign[p],outerPolynomialSign[p,assumptions,True]]},
+    If[MemberQ[{-1,1},s],s,
+      Which[TrueQ[Simplify[p>0,assumptions]],1,TrueQ[Simplify[p<0,assumptions]],-1,True,0]]];
+  If[!AtomQ[x],
+    r=Together[x];
+    signs=sign/@{Numerator[r],Denominator[r]};
+    If[AllTrue[signs,MemberQ[{-1,1},#]&],Return[Times@@signs]]];
+  Which[TrueQ[Simplify[x>0,assumptions]],1,TrueQ[Simplify[x<0,assumptions]],-1,True,0]
+];
+
+outerScaleEmptyQ[condition_,facts_] := With[{relevant=And@@Select[Flatten[{facts}/.And->List],
+    IntersectingQ[analyticExpressionScalarSymbols[#],analyticExpressionScalarSymbols[condition]]&]},
+  With[{problem=condition && relevant},Which[
+    problem===False,True,problem===True,False,
+    True,Quiet[FindInstance[problem,analyticExpressionScalarSymbols[problem],Reals]]==={}]]];
+
+(* The strict sign of coefficients on a support, or 0 when undecided. Establish the simpler
+   coefficients first. A nonzero polynomial that is a nonnegative linear
+   combination of already established polynomials has their strict sign;
+   that linear feasibility problem needs no support variables. Only the
+   remaining coefficients require a real sign decision on the support. *)
+outerCoefficientsSign[coefficients_List,support_,facts_] := Module[
+  {cs=SortBy[DeleteCases[coefficients,0],LeafCount],variables,polynomials,monomials,vectors=None,known={},sign},
+  If[cs==={},Return[0]];
+  variables=analyticExpressionScalarSymbols[cs];
+  (* An empty real counterexample set proves a sign only for real
+     coefficients. Do not implicitly specialize free complex parameters. *)
+  If[!TrueQ[Refine[And@@(Element[#,Reals]&/@variables),support && facts]],Return[0]];
+  If[!If[variables==={},AllTrue[cs,TrueQ[Element[#,Reals]]&],
+      AllTrue[cs,PolynomialQ[#,variables] &&
+        AllTrue[Last/@CoefficientRules[#,variables],TrueQ[Element[#,Reals]]&]&]] &&
+      !TrueQ[Refine[And@@(Element[#,Reals]&/@cs),support && facts]],Return[0]];
+  sign=Which[outerScaleEmptyQ[First[cs]<=0 && support,facts],1,
+    outerScaleEmptyQ[First[cs]>=0 && support,facts],-1,True,0];
+  If[sign===0,Return[0]];
+  If[variables=!={} && AllTrue[cs,PolynomialQ[#,variables]&],
+    polynomials=Association[CoefficientRules[#,variables]]&/@cs;
+    monomials=Union@@(Keys/@polynomials);
+    vectors=Table[Lookup[p,Key[m],0],{p,polynomials},{m,monomials}]];
+  known={1};
+  Do[If[vectors=!=None && With[{weights=Table[Unique["weight"],Length[known]]},
+      MatchQ[FindInstance[And@@Join[Thread[weights.vectors[[known]]==vectors[[i]]],Thread[weights>=0]],
+        weights,Reals],{{__Rule}..}]],Continue[]];
+    If[!outerScaleEmptyQ[sign cs[[i]]<=0 && support,facts],Return[0,Module]];
+    AppendTo[known,i],{i,2,Length[cs]}];
+  sign
+];
+
+(* A polynomial in independent positive coordinates has one strict sign when
+   every nonzero coefficient is strictly of one sign on the remaining
+   support. This exact sufficient criterion removes those coordinates
+   from the real decision problem. Otherwise return 0. The bounds are read from the mathematical condition,
+   without specializing any parameter. *)
+outerPolynomialSign[p_,condition_,facts_] := Module[{clauses,symbols,positive,support,coefficients},
+  clauses=If[Head[condition]===And,List@@condition,{condition}];
+  symbols=FixedPoint[Function[ss,Union[ss,analyticExpressionScalarSymbols[
+    Select[clauses,IntersectingQ[analyticExpressionScalarSymbols[#],ss]&]]]],analyticExpressionScalarSymbols[p]];
+  clauses=Select[clauses,IntersectingQ[analyticExpressionScalarSymbols[#],symbols]&];
+  positive=Select[analyticExpressionScalarSymbols[p],Function[v,
+    With[{own=Select[clauses,!FreeQ[#,v] && !MatchQ[#,Element[_,Reals]]&]},own=!={} &&
+      AllTrue[own,outerSupportInterval[#,v]==={0,Infinity}&]]]];
+  If[positive==={} || !PolynomialQ[p,positive],Return[0]];
+  support=And@@Select[clauses,FreeQ[#,Alternatives@@positive]&];
+  coefficients=DeleteDuplicates[Last/@CoefficientRules[p,positive]];
+  outerCoefficientsSign[coefficients,support,facts]
+];
+
+(* The zero set of a nonzero polynomial has measure zero. A rational
+   inequation only removes such sets when neither numerator nor denominator
+   can vanish identically at an allowed parameter point. Parameter-only
+   restrictions remain validity conditions. *)
+outerZeroMeasureQ[e_,variables_List,facts_] := With[{r=Together[e]},
+  AllTrue[{Numerator[r],Denominator[r]},Function[p,PolynomialQ[p,variables] &&
+    TrueQ[Simplify[Or@@(#!=0&/@Last/@CoefficientRules[p,variables]),facts]]]]];
+outerValidityOn[condition_,variables_List,facts_] := Simplify[condition/.
+  (HoldPattern[Unequal[a_,b_]]/;!FreeQ[a-b,Alternatives@@variables] &&
+    outerZeroMeasureQ[a-b,variables,facts]):>True,facts];
 
 (* Integrand, support condition and validity condition of an integrand; a
    one-piece Piecewise inside a factor is unfolded too. *)

@@ -4,6 +4,7 @@
   "ObjectPart", "ReplaceObjectPart", "FirstArgument",
   "WithExecutionSession",
   "ScalarIntegral",
+  "RegularFactor",
   "BoundaryValuePower",
   "BuildIBPFamilyInventory",
   "RunKiraReduction",

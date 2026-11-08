@@ -524,31 +524,14 @@ parametricBoundaryCharts[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Inte
       support["Sphere"]===None,pbPointChart[support["Representation"],invariants,conditions],
       True,pbSphereCharts[support["Representation"],support["Sphere"],invariants,conditions]]]];
 
-(* Exact Euler value of a point chart or a positive half-line chart with
-   at most two affine factors. For t > 0, t^(a-1) (A+B t)^p (C+D t)^q
-   integrates to A^p C^q (A/B)^a B(a,-p-q-a)
-     2F1(-q,a;-p-q;1-A D/(B C)), continued meromorphically from
-   Re[a] > 0, Re[-p-q-a] > 0. Keep the oriented positive bases intact. *)
-pbChartValue[chart_Association,conditions_] := Catch[Module[
-  {variables=chart["Variables"],constant=chart["Constant"],v,a=1,affine={},b,c,p,f},
-  If[variables==={},Return[constant Times@@(Power@@#&/@chart["Factors"]),Module]];
-  If[Length[variables]=!=1,Throw[None,pbChartValue]];
-  v=First[variables];
-  Do[{f,p}=factor;
-    If[FreeQ[f,v],constant*=f^p;Continue[]];
-    If[!PolynomialQ[f,v] || Exponent[f,v]=!=1,Throw[None,pbChartValue]];
-    b=Together[f/.v->0];c=Together[Coefficient[f,v]];
-    If[pbSign[c,conditions]=!=1,Throw[None,pbChartValue]];
-    If[b===0,a+=p;constant*=c^p,
-      If[pbSign[b,conditions]=!=1,Throw[None,pbChartValue]];
-      AppendTo[affine,{b,c,p}]],{factor,chart["Factors"]}];
-  Switch[Length[affine],
-    1,With[{u=First[affine]},constant u[[1]]^u[[3]] (u[[1]]/u[[2]])^a Beta[a,-u[[3]]-a]],
-    2,With[{u=affine[[1]],w=affine[[2]]},
-      constant u[[1]]^u[[3]] w[[1]]^w[[3]] (u[[1]]/u[[2]])^a Beta[a,-u[[3]]-w[[3]]-a] *
-        Hypergeometric2F1[-w[[3]],a,-u[[3]]-w[[3]],1-u[[1]] w[[2]]/(u[[2]] w[[1]])]],
-    _,None]
-],pbChartValue];
+(* Point charts and the shared exact positive half-line Euler integral.
+   Boundary values use its meromorphic continuation. *)
+pbChartValue[chart_Association,conditions_] := Module[{variables=chart["Variables"],value},
+  If[variables==={},Return[chart["Constant"] Times@@(Power@@#&/@chart["Factors"])]];
+  If[Length[variables]=!=1,Return[None]];
+  value=affineEulerIntegral[chart["Constant"],chart["Factors"],First[variables],pbSign[#,conditions]&];
+  If[value===None,None,value["Value"]]
+];
 
 pbExponents[f_,vars_List] := First/@CoefficientRules[f,vars];
 
