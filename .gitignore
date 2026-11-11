@@ -4,11 +4,9 @@ Examples/**/*.wxf
 Examples/**/Stages/
 .DS_Store
 .pi
-.mcp/
 .claude/
 .agents/
 .codex/
-.mcp.json
 Diagnostics/
 Tests/
 *.tex

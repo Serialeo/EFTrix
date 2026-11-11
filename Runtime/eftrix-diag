@@ -16,6 +16,9 @@ Usage:
   eftrix-diag wait NAME [INTERVAL_SECONDS]
   eftrix-diag stop NAME
 SIZE and SPAN use systemd syntax, e.g. --memory 24G --time 30min.
+wait is the source for Monitor: a line when the item counts change, a
+heartbeat after 5 intervals without change (5 min by default), then the
+final status.
 The script reads its arguments after "-script file" in $CommandLine and may
 write files under Environment["EFTRIX_DIAGNOSTIC_DIRECTORY"].
 EOF
@@ -134,7 +137,7 @@ wait)
             previous="$counts" unchanged=0
         else
             unchanged=$((unchanged + interval))
-            if ((unchanged % (10 * interval) == 0)); then
+            if ((unchanged % (5 * interval) == 0)); then
                 printf '%(%T)T unchanged for %ss: %s\n' -1 "$unchanged" "$line"
             fi
         fi
