@@ -10,3 +10,15 @@ Examples/**/Stages/
 .codex/
 .mcp.json
 Diagnostics/
+Tests/
+*.tex
+*.pdf
+*.aux
+*.bbl
+*.blg
+*.synctex.gz
+*.log
+__pycache__/
+*.pyc
+*~
+*.swp
