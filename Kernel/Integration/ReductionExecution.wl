@@ -30,8 +30,8 @@ ClearAll[IntegralReductionValue,IntegralReductionRemainder,IntegralReductionMast
   integralReductionFinish,integralReductionSelectRemainder,
   integralReductionRemainderOrigin,integralExecuteReduction];
 
-IntegralReductionValue[expression_,additions_Association:<||>] :=
-  <|"Value"->expression,"AnalyticContextAdditions"->additions|>;
+IntegralReductionValue[expression_,additions_Association:<||>,functions_Association:<||>] :=
+  <|"Value"->expression,"Functions"->functions,"AnalyticContextAdditions"->additions|>;
 IntegralReductionRemainder[integral_,additions_Association:<||>] :=
   <|"RemainingIntegral"->integral,"AnalyticContextAdditions"->additions|>;
 IntegralReductionMasterCombination[combination_?(RecordQ["MasterIntegralCombination"]),additions_Association:<||>] :=
@@ -127,7 +127,7 @@ ClearAll[integralReductionOutcome,integralReductionOutcomePlan,
 
 integralReductionOutcome[result_?(RecordQ["IntegralReductionValue"]),origin_Association,name_String] :=
   <|"Method"->name,"Outcome"->Join[KeyTake[integralReductionAddContext[origin,result["AnalyticContextAdditions"]],
-    {"Sources","AnalyticContext"}],<|"Kind"->"Value","Expression"->result["Value"]|>]|>;
+    {"Sources","AnalyticContext"}],<|"Kind"->"Value","Expression"->result["Value"],"Functions"->result["Functions"]|>]|>;
 integralReductionOutcome[result_?(RecordQ["IntegralReductionRemainder"]),origin_Association,name_] := Module[{updated},
   updated=integralReductionRemainderOrigin[result,origin];
   <|"Method"->name,"Outcome"->Join[updated,<|"Kind"->"Remainder","Integral"->result["RemainingIntegral"]|>]|>

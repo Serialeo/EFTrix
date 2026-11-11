@@ -1,7 +1,9 @@
 ClearAll[
   positiveCutMeasure,
   quarkCutRule,
-  gluonCutRule
+  gluonCutRule,
+  feynmanGluonCutRule,
+  ghostCutRule
 ];
 
 (* Each model supplies its positive-energy cut-measure factors explicitly,
@@ -96,6 +98,57 @@ gluonCutRule[
       }]|>
   |>,positiveCutMeasure[phaseSpaceFactors]]|>;
 
+(* The Feynman-gauge completeness sum -g of a massless gluon counts its two
+   unphysical polarizations as well; the cut ghost and antighost of the same
+   momentum cancel them (the BRST quartet), so a scheme using this rule also
+   cuts ghosts, and a measurement weighs a ghost as the gluon it replaces.
+   The state sums are the numerators of the internal propagators. *)
+feynmanGluonCutRule[ruleID_, mode_, field_, phaseSpaceFactors_List] :=
+  <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
+    "Mode" -> mode,
+    "ParticleField" -> field,
+    "Orientation" -> <|"SourceField" -> field, "TargetField" -> field|>,
+    "CutIndexSignature" -> <|
+      "T" -> $gluonIndexSignature,
+      "AntiT" -> $gluonIndexSignature
+    |>,
+    "StateVariable" -> {ruleID, "PolarizationState"},
+    "StateDomain" -> {"FeynmanPolarizationSum"},
+    "StateKernel" -> <|"StateSum" -> Inactive[Apply][Times, {(-1),
+        metric[<|"ParticleIndex" -> "T", "IndexName" -> 1|>, <|"ParticleIndex" -> "AntiT", "IndexName" -> 1|>],
+        adjointDelta[
+          <|"ParticleIndex" -> "T", "IndexName" -> 2|>,
+          <|"ParticleIndex" -> "AntiT", "IndexName" -> 2|>
+        ]
+      }]|>
+  |>,positiveCutMeasure[phaseSpaceFactors]]|>;
+
+(* A cut ghost line is a Grassmann scalar: as for quarks, the T operator
+   creates the state and the closed-loop sign follows from the explicit
+   Wick order. The state sum is the Wightman function with the AntiT field
+   on the left. T[c cbar] = theta c cbar - theta cbar c reproduces the
+   propagator i/(k^2+i0) only with <c cbar> = +W and <cbar c> = -W: without a
+   slash to absorb it, the antighost ordering carries the sign. *)
+ghostCutRule[ruleID_, mode_, particleField_, antiField_, particleSignature_,
+    antiSignature_, wightmanSign_, phaseSpaceFactors_List] :=
+  <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
+    "Mode" -> mode,
+    "ParticleField" -> particleField,
+    "Orientation" -> <|"SourceField" -> antiField, "TargetField" -> particleField|>,
+    "CutIndexSignature" -> <|
+      "T" -> antiSignature,
+      "AntiT" -> particleSignature
+    |>,
+    "WickContractionOrder" -> {"AntiT", "T"},
+    "StateVariable" -> {ruleID, "GhostState"},
+    "StateDomain" -> {"GhostStateSum"},
+    "StateKernel" -> <|"StateSum" -> Inactive[Apply][Times, {wightmanSign,
+        adjointDelta[
+          <|"ParticleIndex" -> "T", "IndexName" -> 1|>,
+          <|"ParticleIndex" -> "AntiT", "IndexName" -> 1|>
+        ]}]|>
+  |>,positiveCutMeasure[phaseSpaceFactors]]|>;
+
 ClearAll[gaugeModeCutRules];
 gaugeModeCutRules[mode_Association, phaseSpaceFactors_List] := With[
   {id = mode["Mode"], projection = mode["QuarkProjection"]},
@@ -106,22 +159,29 @@ gaugeModeCutRules[mode_Association, phaseSpaceFactors_List] := With[
     quarkCutRule[id <> "AntiQuarkCut", id, projection,
       id <> "AntiQuark", id <> "Quark",
       $antiQuarkIndexSignature, $quarkIndexSignature, phaseSpaceFactors],
-    gluonCutRule[id <> "GluonCut", id, id <> "Gluon", phaseSpaceFactors]
+    gluonCutRule[id <> "GluonCut", id, id <> "Gluon", phaseSpaceFactors],
+    feynmanGluonCutRule[id <> "GluonFeynmanCut", id, id <> "Gluon", phaseSpaceFactors],
+    ghostCutRule[id <> "GhostCut", id, id <> "Ghost", id <> "AntiGhost",
+      $ghostIndexSignature, $antiGhostIndexSignature, 1, phaseSpaceFactors],
+    ghostCutRule[id <> "AntiGhostCut", id, id <> "AntiGhost", id <> "Ghost",
+      $antiGhostIndexSignature, $ghostIndexSignature, -1, phaseSpaceFactors]
   }
 ];
 
 (* The declared cut particles are massless amputated external states. Their
    on-shell self-energies are scaleless in dimensional regularization, so the
-   LSZ residue is one and external-leg insertions are not contributions.  A
-   virtual subgraph attached only to one source point carries no external
-   scale (massless fields, light-like Wilson lines) and likewise vanishes. *)
+   LSZ residue is one and external-leg insertions are not contributions.
+   Whether a virtual subgraph attached only to one source point vanishes is a
+   property of the source and is declared: it is scaleless for massless
+   fields and light-like Wilson lines at a point, but a local source of fixed
+   timelike momentum gives it the scale of that momentum. *)
 ClearAll[PhysicalCutScheme];
-PhysicalCutScheme[id_, ruleIDs_List] := <|"SchemeID" -> id, "Prescription" -> <|
+PhysicalCutScheme[id_, ruleIDs_List, vanishingSourceSubgraphs_?BooleanQ] := <|"SchemeID" -> id, "Prescription" -> <|
   "CutRuleIDs" -> ruleIDs,
   "MomentumSpace" -> LorentzSpace,
   "RequireConnectedBranches" -> True,
   "AmputatedCutLegs" -> True,
-  "VanishingSourceSubgraphs" -> True
+  "VanishingSourceSubgraphs" -> vanishingSourceSubgraphs
 |>|>;
 
 (* Update the physical cut-state projectors from one global declared reference.

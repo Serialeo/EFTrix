@@ -1,7 +1,7 @@
 (* Scalar-product coordinates of a fully defined vector integral. The input
    is mathematical data from assembly; no physical notation is accepted here. *)
 ClearAll[ibpNativeCoordinates,ibpNativeToCoordinates,ibpNativeKernelPositions,ibpNativeProjectWeights,
-  ibpNativeConeSign,ibpNativeFixedSignBoundaries,ibpNativeCausalBoundaries,ibpNativeShells,ibpNativeBoundaryDirection,ibpNativeDenominators,ibpNativeFactors,ibpNativeSummands,ibpNativeComponents,ibpNativeOuterSum,
+  ibpNativeConeSign,ibpNativeFixedSignBoundaries,ibpNativeCausalBoundaries,ibpNativeShells,ibpNativeBoundaryDirection,ibpNativeDenominators,ibpNativeFactors,ibpNativeFactorExponents,ibpNativeComponents,ibpNativeOuterSum,
   ibpNativeProjection,ibpNativeProjectionWith,ibpNativeParameterDimensions];
 
 (* On a massless shell the sign of any declared future causal projection
@@ -9,10 +9,9 @@ ClearAll[ibpNativeCoordinates,ibpNativeToCoordinates,ibpNativeKernelPositions,ib
    may express that sheet as theta(v.p); consume every common factor with
    the selected orientation, leaving opposite-sheet factors explicit. *)
 ibpNativeShells[expression_,loops_List] := Module[
-  {shells,terms,records={},p,g,positive,negative,support,components,directions,energy,normalize,supports,arguments},
+  {shells,records={},p,g,positive,negative,support,components,directions,energy,normalize,supports,arguments},
   shells=DeleteDuplicates@Cases[expression,
     delta:DiracDelta[b_]/;vectorIntegralContainsQ[b,loops]:>delta,{0,Infinity}];
-  terms=ibpNativeFactors/@ibpNativeSummands[expression];
   (* Component extraction is linear: an expanded p0-q0 and (p-q)0
      specify the same energy sheet. Retain the actual common theta factor
      so that consuming it also works in the original density. *)
@@ -20,12 +19,12 @@ ibpNativeShells[expression_,loops_List] := Module[
     If[pieces===None,Indexed[v,1],Total[(#[[1]] Indexed[#[[2]],1]&)/@pieces]]];
   normalize[x_] := Expand[vectorIntegralNormalize[x/.Indexed[v_,1|{1}]:>energy[v]]];
   supports=Select[DeleteDuplicates@Cases[expression,HeavisideTheta[_],{0,Infinity}],
-    Function[candidate,AllTrue[terms,MemberQ[#,candidate]&]]];
+    ibpNativeFactorExponents[expression,#]==={1,1}&];
   arguments=normalize[First[#]]&/@supports;
   directions=Lookup[$vectorGeometry,"FutureDirections",{}];
   If[directions=!={},directions=DeleteDuplicates[Append[directions,Total[directions]]]];
   Do[
-    If[!AllTrue[terms,MemberQ[#,delta]&],Return[None,Module]];
+    If[ibpNativeFactorExponents[expression,delta]=!={1,1},Return[None,Module]];
     If[!MatchQ[delta,DiracDelta[Dot[p_,g_,p_]]],
       AppendTo[records,<|"Distribution"->delta,"Base"->delta[[1]],
         "Momentum"->0,"Support"->{}|>];Continue[]];
@@ -172,7 +171,7 @@ ibpNativeBoundaryDirection[pole:(_BoundaryValuePower|Power[_,_Integer?Negative])
    projection is expressed in existing coordinates using its exact affine
    relation on the quadratic delta constraints. The scalar products of
    non-integer powers are projected first. The argument of a kernel (Abs,
-   HeavisideTheta, Hypergeometric0F1, CelestialFourierKernel) is projected as a whole: its scalar products are
+   HeavisideTheta, Hypergeometric0F1, Hypergeometric2F1, CelestialFourierKernel) is projected as a whole: its scalar products are
    projected only as far as needed to make the numerator of the argument
    affine in the scalar-product coordinates, the scalar product occurring in
    the most nonlinear monomials first.
@@ -189,6 +188,7 @@ ibpNativeBoundaryDirection[pole:(_BoundaryValuePower|Power[_,_Integer?Negative])
    product d of its base enters as d^s through a marker, resolved per family
    by ibpFamilySymbolicLines. *)
 ibpNativeKernelPositions[kernel_Hypergeometric0F1] := {{2}};
+ibpNativeKernelPositions[kernel_Hypergeometric2F1] := {{4}};
 ibpNativeKernelPositions[kernel:(CelestialFourierKernel|CelestialFourierRemainder)[_,_,_,_,singles_,pairs_]] :=
   Join[{5,#}&/@Range[Length[singles]],{6,#}&/@Range[Length[pairs]]];
 ibpNativeKernelPositions[_] := {{1}};
@@ -270,7 +270,7 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
       shellBase=affinize[shell["Base"]];If[shellBase===None,Return[None,Module]]];
     AppendTo[shellCuts,<|"Base"->shellBase,"CutMomentum"->(shellMomentum//.rules)|>],{shell,shells}];
   poleRecords[] := Module[{rational=body/.{
-      Power[_,p_]/;!IntegerQ[p]:>1,(_Abs|_HeavisideTheta|_Hypergeometric0F1|_CelestialFourierKernel|_CelestialFourierRemainder):>1}},
+      Power[_,p_]/;!IntegerQ[p]:>1,(_Abs|_HeavisideTheta|_Hypergeometric0F1|_Hypergeometric2F1|_CelestialFourierKernel|_CelestialFourierRemainder):>1}},
     DeleteDuplicates@Join[
       Cases[rational,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}],
       Cases[rational,p:Power[b_,n_Integer?Negative]/;vectorIntegralContainsQ[b,loops]:>p,{0,Infinity}]]];
@@ -354,7 +354,7 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
   regulated=If[regulator===None,{},Select[weights,
     !FreeQ[#[[2]],regulator["Parameter"]] && Together[#[[2]]/.regulator["Parameter"]->regulator["Point"]]===0&]];
   weights=Select[weights,!MemberQ[regulated,#]&];
-  kernels=DeleteDuplicates@Cases[body,w:(Abs|HeavisideTheta|Hypergeometric0F1|CelestialFourierKernel|CelestialFourierRemainder)[__]/;vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
+  kernels=DeleteDuplicates@Cases[body,w:(Abs|HeavisideTheta|Hypergeometric0F1|Hypergeometric2F1|CelestialFourierKernel|CelestialFourierRemainder)[__]/;vectorIntegralContainsQ[w,loops]:>w,{0,Infinity}];
   candidates=DeleteDuplicates@Cases[weights,d_Dot/;vectorIntegralContainsQ[d,loops]:>d,{0,Infinity}];
   poles=DeleteDuplicates@Cases[body,p_BoundaryValuePower/;vectorIntegralContainsQ[p,loops]:>p,{0,Infinity}];
   groups=GatherBy[ibpNativeBoundaryDirection[#,coordinates]&/@poles,#["Polynomial"]&];
@@ -435,12 +435,18 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
       "Properties"-><|"ConvergenceConditions"->{}|>|>],
     "ParameterDimensions"->AssociationThread[variables,dimensions],"Assumptions"->(Element[#,Reals]&/@variables)|>
 ];
-(* Finite linearity only at Plus/Times nodes. Analytic powers and functions
-   remain intact; common support is checked term by term even in a product
-   containing a parenthesized sum. *)
-ibpNativeSummands[e_Plus] := Flatten[ibpNativeSummands/@(List@@e),1];
-ibpNativeSummands[e_Times] := Times@@@Tuples[ibpNativeSummands/@(List@@e)];
-ibpNativeSummands[e_] := {e};
+(* The least and greatest exponent of the factor f over the terms of e
+   under finite linearity at Plus/Times nodes, without distributing them: a
+   sum takes the extremes of its summands, a product adds those of its
+   factors, any other expression is one factor (analytic powers and
+   functions remain intact). f is a factor of every term, also in a product
+   containing a parenthesized sum, exactly when both are 1. *)
+ibpNativeFactorExponents[e_,f_] := Which[
+  e===f,{1,1},
+  Head[e]===Power && e[[1]]===f,If[NumericQ[e[[2]]],{e[[2]],e[[2]]},{-Infinity,Infinity}],
+  Head[e]===Plus,With[{r=ibpNativeFactorExponents[#,f]&/@List@@e},{Min[r[[All,1]]],Max[r[[All,2]]]}],
+  Head[e]===Times,Total[ibpNativeFactorExponents[#,f]&/@List@@e],
+  True,{0,0}];
 ibpNativeFactors[e_Times] := List@@e;
 ibpNativeFactors[e_] := {e};
 (* A marker stands for a symbolic power of a loop-dependent base; its value

@@ -202,6 +202,8 @@ physicalScalarLowerValue[Inactive[DiracDelta][x_]] := DiracDelta[physicalScalarL
 physicalScalarLowerValue[Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "MomentumConstraint", "Indices" -> {}, "Arguments" -> {difference_}, "Properties" -> d_Association}]?(RecordQ["Tensor"]))]] :=
   Inactive[DiracDelta][<|"Vector"->physicalVectorLower[difference],
     "Dimension"->physicalScalarLower[algebraSpaceData[d["MomentumSpace"]]["Dimension"]]|>];
+physicalScalarLowerValue[Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "DirectionDelta", "Indices" -> {}, "Arguments" -> {n_, nbar_, v_}, "Properties" -> d_Association}]?(RecordQ["Tensor"]))]] :=
+  DirectionDelta[physicalVectorLower[n],physicalVectorLower[nbar],physicalVectorLower[v],physicalMetricLower[d["MomentumSpace"]]];
 physicalScalarLowerValue[(KeyValuePattern[{"ParameterID" -> _, "Declaration" -> d_Association}]?(RecordQ["ScalarParameter"]))] := physicalScalarLower[d["Expression"]];
 physicalScalarLowerValue[v:((_?(RecordQ["Momentum"]))|(_?(RecordQ["ExternalVector"])))] := physicalVectorLower[v];
 physicalScalarLowerValue[v_?(RecordQ["PositionDifference"])] := physicalVectorLower[v];

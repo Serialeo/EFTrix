@@ -60,7 +60,7 @@ stageRenameSymbols[value_,name_] := Module[{inert,rules},
   inert=HoldComplete[value]/.Association->stageAssociation;
   rules=Cases[Map[{#,name[#]}&,DeleteCases[executionDistinctSymbols[inert],HoldComplete[stageAssociation]]],
     {symbol_,new_/;new=!=None}:>executionSymbolRule[symbol,new]];
-  If[rules==={},value,First[(inert/.Dispatch[rules])/.stageAssociation->Association]]];
+  If[rules==={},value,First[inert/.Dispatch[Append[rules,stageAssociation->Association]]]]];
 
 stageSymbols[value_,from_String,to_String] := stageRenameSymbols[value,Function[held,Replace[held,
   HoldComplete[s_]:>If[StringStartsQ[Context[Unevaluated[s]],from],
@@ -126,7 +126,14 @@ stageDecode[value_] := With[{epsilon=stageEpsilon},Module[{linearQ,decoded,
 (* A stage file holds exactly the result produced upstream. Reading trusts that
    upstream: no digest, source binding or structural re-validation. Ordinary
    WXF import evaluates the payload as a fresh expression. *)
-stageWriteResult[path_String,result_] := stageWriteFile[path,result,"WXF"];
+stageWriteResult[path_String,result_] := Module[{data=result,items},
+  (* A stage owns the still-offered results it carries. Process-local file
+     references are materialized here, never serialized as file paths. *)
+  If[AssociationQ[data] && KeyExistsQ[data,"ItemResults"],
+    items=bareStageItemPayload/@data["ItemResults"];
+    If[AnyTrue[items,FailureQ],Return[SelectFirst[items,FailureQ]]];
+    data=Append[data,"ItemResults"->items]];
+  stageWriteFile[path,data,"WXF"]];
 
 stageReadResult[path_String,tag_String] := Module[{result},
   result=Quiet@Check[Import[path,"WXF"],$Failed];

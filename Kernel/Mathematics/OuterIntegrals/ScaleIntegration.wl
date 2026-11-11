@@ -71,7 +71,21 @@ outerDifferentialScalingWeights[g_Symbol,functions_Association,identities_Associ
 (* Conditions under which a rational expression is weighted homogeneous for
    the weights omega, and its degree; None for another expression. *)
 outerHomogeneousDegree[e_,variables_List,omega_List] := Module[{p=Together[e],degrees},
-  If[p===0 || !PolynomialQ[Numerator[p],variables] || !PolynomialQ[Denominator[p],variables],Return[None]];
+  If[p===0,Return[None]];
+  If[!PolynomialQ[Numerator[p],variables] || !PolynomialQ[Denominator[p],variables],
+    (* Algebraic cell boundaries, such as a square root of a homogeneous
+       discriminant, scale by a positive real factor on the same branch. *)
+    Which[
+      MemberQ[{Plus,Times},Head[e]],
+        degrees=outerHomogeneousDegree[#,variables,omega]&/@List@@e;
+        If[MemberQ[degrees,None],Return[None]];
+        Return[{Join[Flatten[degrees[[All,1]]],If[Head[e]===Plus,
+          Rest[degrees[[All,2]]]-First[degrees[[All,2]]],{}]],
+          If[Head[e]===Plus,First[degrees[[All,2]]],Total[degrees[[All,2]]]]}],
+      Head[e]===Power && FreeQ[e[[2]],Alternatives@@variables],
+        degrees=outerHomogeneousDegree[e[[1]],variables,omega];
+        Return[If[degrees===None,None,{degrees[[1]],e[[2]] degrees[[2]]}]],
+      True,Return[None]]];
   degrees=Map[Function[q,(#.omega&)/@Keys[CoefficientRules[q,variables]]],{Numerator[p],Denominator[p]}];
   {Flatten[(Rest[#]-First[#])&/@degrees],First[degrees[[1]]]-First[degrees[[2]]]}
 ];
@@ -191,7 +205,9 @@ outerScalePieces[r_,functions_Association] := With[{value=functions[Head[r]]@@r}
 outerScaleSide[terms_List,kernel_,v_,sigma_,data_Association,assumptions_,support_Association] := Module[
   {rho=executionSymbol["rho"],local,marker,rest,degrees,parts,results},
   local=assumptions && rho>0 && (Or@@DeleteDuplicates[Map[Function[term,
-    And@@Lookup[support,Select[Keys[support],!FreeQ[term,#]&]]],terms]]/.v->sigma);
+    And@@Join[Lookup[support,Select[Keys[support],!FreeQ[term,#]&]],
+      Cases[If[Head[term]===Times,List@@term,{term}],Boole[c_]:>c]]],terms]]/.v->sigma);
+  If[local===False,Return[{0,{}}]];
   rest=Total[terms]/.kernel->marker;
   (* linear in the kernel: no part free of it, a coefficient free of it *)
   If[(rest/.marker->0)=!=0,Return[None]];
@@ -235,6 +251,7 @@ outerScaleIntegral[f_,variables_List,domains_Association,validity_,facts_,functi
     sides=Select[{1,-1},If[#===1,domains[v][[2]]===Infinity,domains[v][[1]]===-Infinity]&];
     results=Catch[Map[Function[sigma,Module[{vanishing,live,
         section=(facts && invariantValidity && And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables))/.v->sigma},
+      If[section===False,Return[Nothing,Module]];
       vanishing=Select[references,Function[r,AllTrue[outerScalePieces[r,functions],outerScaleEmptyQ[#/.v->sigma,section]&]]];
       live=Select[Range[Length[terms]],FreeQ[terms[[#]],Alternatives@@vanishing]&];
       If[live==={},Nothing,

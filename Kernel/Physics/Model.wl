@@ -55,12 +55,13 @@ gaugeBranchConjugation[fields_List] := <|"MapID" -> "BulkTToAntiT", "Adjoint" ->
     |>]
   |>|>;
 
-(* Both models use sector-local LP fields. In SCET I these are the fields
-   after the BPS redefinition: ultrasoft interactions with the current are
-   declared through its Wilson lines, using SemiInfiniteWilsonEmissionRule.
+(* Every model is built from gauge modes with sector-local fields. In SCET I
+   these are the fields after the BPS redefinition: ultrasoft interactions
+   with the current are declared through its Wilson lines, using
+   SemiInfiniteWilsonEmissionRule. QCD is the single unexpanded mode.
    Shared rules contain no model-ID, process or loop-order dispatch. *)
-ClearAll[scetModel];
-scetModel[id_, presentation_Association, modes_List, zeroBins_Association,
+ClearAll[gaugeModeModel];
+gaugeModeModel[id_, presentation_Association, modes_List, zeroBins_Association,
     rapidity_Association] := Module[{fields},
   fields = Flatten[gaugeModeFields /@ modes, 1];
   <|"ModelID" -> id, "Definition" -> <|
@@ -90,7 +91,7 @@ scetModel[id_, presentation_Association, modes_List, zeroBins_Association,
     "BulkBranchOverrides" -> {},
     "AlgebraSpaces" -> $algebraSpaces,
     "OperatorIndexFlows" -> $operatorIndexFlows,
-    "PowerCounting" -> scetPowerCounting[modes, fields, zeroBins],
+    "PowerCounting" -> gaugeModePowerCounting[modes, fields, zeroBins],
     "LightConeBasis" -> LightConeBasis,
     "RapidityRegulatorPrescriptions" -> rapidity["Prescriptions"],
     "DefaultRapidityRegulatorBinding" -> rapidity["Binding"],
@@ -99,7 +100,7 @@ scetModel[id_, presentation_Association, modes_List, zeroBins_Association,
   |>|>
 ];
 
-SCET1Model = scetModel[
+SCET1Model = gaugeModeModel[
   "SCET1",
   <|"Name" -> "SCET I", "TeX" -> "\\mathrm{SCET}_{\\mathrm{I}}",
     "Description" -> "Leading-power ultrasoft and collinear gauge theory after the BPS field redefinition; ultrasoft Wilson lines belong to the declared source operators."|>,
@@ -109,7 +110,7 @@ SCET1Model = scetModel[
     "Prescriptions" -> {}, "Binding" -> None|>
 ];
 
-SCET2Model = scetModel[
+SCET2Model = gaugeModeModel[
   "SCET2",
   <|"Name" -> "SCET II", "TeX" -> "\\mathrm{SCET}_{\\mathrm{II}}",
     "Description" -> "Leading-power soft and collinear gauge theory with sector-local bulk rules and the Becher-Bell analytic real-cut rapidity prescription."|>,
@@ -126,4 +127,14 @@ SCET2Model = scetModel[
     "CutPhaseSpaceFactors" -> {$becherBellCutPhaseSpaceFactor},
     "Prescriptions" -> {BecherBellAnalyticPrescription},
     "Binding" -> BecherBellAnalyticBinding|>
+];
+
+QCDModel = gaugeModeModel[
+  "QCD",
+  <|"Name" -> "QCD", "TeX" -> "\\mathrm{QCD}",
+    "Description" -> "Massless QCD in Feynman gauge with a single unexpanded mode and no rapidity regulator."|>,
+  $qcdModes,
+  <||>,
+  <|"Parameters" -> <||>, "CutPhaseSpaceFactors" -> {},
+    "Prescriptions" -> {}, "Binding" -> None|>
 ];

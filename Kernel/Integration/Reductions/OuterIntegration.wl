@@ -32,16 +32,24 @@
    integrals are. Every item is recorded and resumed by itself. *)
 ClearAll[outerIntegrationFacts,outerVectorComponents,outerIntegrationPrepare,outerIntegrationCollectionPrepare,
   outerIntegrationNormal,outerNormalIntegrand,outerGroupNormal,outerIntegrationEvaluateScalar,outerIntegrationEvaluate,outerIntegrationAdvance,
-  outerIntegrationOutcome,outerIntegrationItemMembers,outerIntegrationAssemblyData,outerIntegrationAssemble];
+  outerIntegrationOutcome,outerIntegrationItemMembers,outerIntegrationAssemblyData,outerIntegrationAssemble,outerIntegrationResumeItem];
 
 DefineIntegralReduction["OuterIntegration",<|
   "Input"->"OuterIntegration",
   "Prepare"->outerIntegrationPrepare,
   "Collection"-><|"Prepare"->outerIntegrationCollectionPrepare,
     "Evaluate"->outerIntegrationEvaluate,"Advance"->outerIntegrationAdvance,
+    "ResumeItem"->outerIntegrationResumeItem,
     "ItemMembers"->outerIntegrationItemMembers,
     "AssemblyData"->outerIntegrationAssemblyData,"Assemble"->outerIntegrationAssemble,
     "FailedItems"->"Route"|>|>];
+
+(* An unchanged scalar integral is still the pending mathematical input.
+   A later continuation may now accept its form. Completed transformations,
+   including parents with Euler subitems, are reused without recomputation.
+   This is the same no-progress completion decision used at group assembly. *)
+outerIntegrationResumeItem[input_Association,result_Association] :=
+  input["Phase"]=!="Integral" || KeyExistsQ[result,"Pending"] || result["Value"]=!=input["Integral"];
 
 (* The facts include the positive time component of every declared future
    direction in the realization whose time direction their sum fixes. *)
@@ -115,7 +123,7 @@ outerIntegrationNormal[backend_Association,expression_] := Catch[Block[{$outerRa
 outerNormalIntegrand[ConditionalExpression[e_,c_],functions_Association] :=
   ConditionalExpression[outerNormalIntegrand[e,functions],c];
 outerNormalIntegrand[e_,functions_Association] := Module[{atoms,markers,rows},
-  atoms=DeleteDuplicates@Cases[e,(g_Symbol[___]/;KeyExistsQ[functions,g])|_Hypergeometric0F1|_CelestialFourierKernel|_CelestialFourierRemainder|_DiracDelta|_HeavisideTheta,{0,Infinity}];
+  atoms=DeleteDuplicates@Cases[e,(g_Symbol[___]/;KeyExistsQ[functions,g])|_Hypergeometric0F1|_Hypergeometric2F1|_CelestialFourierKernel|_CelestialFourierRemainder|_DiracDelta|_HeavisideTheta,{0,Infinity}];
   markers=Table[executionSymbol["atom"],Length[atoms]];
   rows=Catch[eulerPolynomialCoefficients[e/.Thread[atoms->markers],markers],eulerMellinIntegrate];
   If[rows===None,Return[e]];
@@ -131,10 +139,10 @@ outerGroupNormal[integral_Association,backend_Association] := Module[{functions=
 outerIntegrationEvaluateScalar[input_Association] := outerIntegrationNormal[input["IBPBackend"],
   With[{computed=Reap[
     outerIntegrateScalar[input["Integral"],input["Facts"],input["Functions"],input["FunctionIdentities"],
-      input["OrderedLimits"]],eulerConvergence]},
-    AssociationThread[{"Value","Conditions","Truncation"},
-      ReplacePart[First[computed],2->Join[First[computed][[2]],
-        If[Last[computed]==={},{},Join@@First[Last[computed]]]]]]]];
+      input["OrderedLimits"]],{eulerConvergence,scalarFunctionDefinitions}]},
+    Append[AssociationThread[{"Value","Conditions","Truncation"},
+      ReplacePart[First[computed],2->Join[First[computed][[2]],Join@@Flatten[computed[[2,1]],1]]]],
+      "Functions"->Join[input["Functions"],Sequence@@Flatten[computed[[2,2]],1]]]]];
 
 (* An integral item returns its result with the plans of its Euler
    integrals (Pending); a cube, the next cubes of a group and the sum of a
@@ -144,12 +152,14 @@ outerIntegrationEvaluate[input_Association] := Switch[input["Phase"],
     If[FailureQ[First[reaped]] || Last[reaped]==={},First[reaped],Append[First[reaped],"Pending"->First[Last[reaped]]]]],
   "Cube",With[{terms=outerIntegrationNormal[input["IBPBackend"],outerCubeNormalTerms[input["Piece"]["Cube"]]]},
     If[Head[terms]===Failure,terms,
-      With[{computed=Reap[eulerCubeIntegrate[<|input["Piece"],"Terms"->terms|>,input["Steps"]],eulerConvergence]},
-        <|"Value"->First[computed],"Conditions"->If[Last[computed]==={},{},Join@@First[Last[computed]]]|>]]],
+      With[{computed=eulerCubeIntegrate[<|input["Piece"],"Terms"->terms|>,input["Steps"]]},
+        If[computed===None,<|"Value"->None,"Functions"-><||>,"Conditions"->{}|>,computed]]]],
   "Pieces",With[{pieces=outerIntegrationNormal[input["IBPBackend"],
       outerEulerCandidatePieces[input["Chamber"],input["Candidate"],input["Regulator"],input["Facts"]]]},
     If[Head[pieces]===Failure,pieces,<|"Value"->pieces|>]],
-  "Sum",<|"Value"->outerEulerValue[input["Values"],input["Delta"]],"Conditions"->Lookup[input,"Conditions",{}]|>];
+  "Sum",Block[{$scalarFunctions=input["Functions"]},With[{value=outerEulerValue[input["Values"],input["Delta"]]},
+    <|"Value"->value,"Functions"->integralReferencedFunctions[value,$scalarFunctions],
+      "Conditions"->input["Conditions"]|>]]];
 
 (* The final outcome of an item: Missing while it or its Euler integrals are
    pending. *)
@@ -189,6 +199,7 @@ outerIntegrationAdvance[context0_Association,results_Association] := Module[
     If[KeyExistsQ[plan,"Sum"],
       If[FailureQ[results[plan["Sum"]]],context[["Outcomes",Key[i]]]=results[plan["Sum"]];Return[True,Module]];
       context[["Pending",Key[i],"Plans",r,"Value"]]=results[plan["Sum"]]["Value"];
+      context[["Pending",Key[i],"Plans",r,"Functions"]]=results[plan["Sum"]]["Functions"];
       context[["Pending",Key[i],"Plans",r,"Conditions"]]=Lookup[results[plan["Sum"]],"Conditions",{}];Return[True,Module]];
     Do[With[{group=context["Pending"][i]["Plans"][[r]]["Groups"][[g]]},Switch[group["Wait"],
       "Ranking",If[AllTrue[Values[group["Items"]],KeyExistsQ[results,#]&],
@@ -207,11 +218,13 @@ outerIntegrationAdvance[context0_Association,results_Association] := Module[
           AnyTrue[values,FailureQ],context[["Outcomes",Key[i]]]=SelectFirst[values,FailureQ];Return[True,Module],
           MemberQ[#["Value"]&/@values,None],next[i,r,g,group["Queue"]],
           True,context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Done","Value"->Total[#["Value"]&/@values],
+            "Functions"->Join[<||>,Sequence@@(#["Functions"]&/@values)],
             "Conditions"->Join@@Lookup[values,"Conditions",{}]|>]]]],
       {g,Length[plan["Groups"]]}];
     plan=context["Pending"][i]["Plans"][[r]];
     If[!KeyExistsQ[plan,"Value"] && AllTrue[plan["Groups"],#["Wait"]==="Done"&],done=True;
-      context[["Pending",Key[i],"Plans",r,"Sum"]]=add[<|"Phase"->"Sum","Values"->Lookup[plan["Groups"],"Value"],
+      context[["Pending",Key[i],"Plans",r,"Sum"]]=add[<|"Phase"->"Sum","Values"->(#["Value"]&/@plan["Groups"]),
+        "Functions"->Join[<||>,Sequence@@(#["Functions"]&/@plan["Groups"])],
         "Conditions"->Join@@Lookup[plan["Groups"],"Conditions",{}],"Delta"->plan["Plan"]["Delta"]|>,i]];
     done];
   (* the result of item i with the values or failure results of its plans *)
@@ -220,6 +233,7 @@ outerIntegrationAdvance[context0_Association,results_Association] := Module[
     chosen=Map[If[#["Value"]===None,#["Record"]["Fallback"],
       {#["Value"],Join[#["Record"]["Success"][[1]],Lookup[#,"Conditions",{}]],#["Record"]["Success"][[2]]}]&,pending["Plans"]];
     context[["Outcomes",Key[i]]]=<|"Value"->(result["Value"]/.Thread[Lookup[pending["Plans"][[All,"Record"]],"Id"]->chosen[[All,1]]]),
+      "Functions"->Join[result["Functions"],Sequence@@Lookup[pending["Plans"],"Functions",<||>]],
       "Conditions"->Join[result["Conditions"],Join@@chosen[[All,2]]],
       "Truncation"->DeleteDuplicates[Join[result["Truncation"],Join@@chosen[[All,3]]]]|>];
   Do[If[!KeyExistsQ[context["Seen"],i],
@@ -254,13 +268,17 @@ outerIntegrationAssemblyData[context_Association,results_Association,members_Lis
 
 (* A group none of whose integrals changed keeps its integral. *)
 outerIntegrationAssemble[data_Association,{prepared_Association}] := Module[
-  {integral=prepared["Integral"],integrals=Lookup[prepared["Items"],"Integral"],values,result,continuation},
+  {integral=prepared["Integral"],integrals=Lookup[prepared["Items"],"Integral"],values,result,continuation,functions},
   values=MapThread[If[FailureQ[#2],{#1,{},{}},Lookup[#2,{"Value","Conditions","Truncation"}]]&,
     {integrals,data["Results"]}];
-  If[values[[All,1]]===integrals,Return[IntegralReductionRemainder[integral]]];
+  functions=Join[<||>,Sequence@@Lookup[prepared["Items"],"Functions",<||>],
+    Sequence@@Lookup[Select[data["Results"],AssociationQ],"Functions",<||>]];
+  If[values[[All,1]]===integrals,Return[IntegralReductionRemainder[
+    Append[integral,"Functions"->integralReferencedFunctions[integral["Expression"],functions]]]]];
   result=outerSubstituteIntegrals[prepared["Expression"],integrals,values,prepared["Facts"]];
+  functions=integralReferencedFunctions[result["Expression"],functions];
   continuation=<|"BranchConventions"->Join[{<|"Definition"->"MeromorphicContinuationOfTheOuterIntegrals",
     "ConvergenceDomain"->And@@result["Conditions"]|>},result["Truncation"]]|>;
-  If[result["Complete"],IntegralReductionValue[result["Expression"],continuation],
-    IntegralReductionRemainder[Append[integral,"Expression"->result["Expression"]],continuation]]
+  If[result["Complete"],IntegralReductionValue[result["Expression"],continuation,functions],
+    IntegralReductionRemainder[Join[integral,<|"Expression"->result["Expression"],"Functions"->functions|>],continuation]]
 ];

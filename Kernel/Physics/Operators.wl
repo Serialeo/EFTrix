@@ -155,3 +155,50 @@ TransverseGaugeSourceFactor[factorID_, ruleID_, gaugeField_, direction_,
     "RightEndpoints" -> {<|"EndpointChannel" -> "FundamentalColor","EndpointIndex" -> right|>}|>|>;
   <|"Factor" -> factor,"EmissionRules" -> {rule}|>
 ];
+
+(* Local color-singlet source c F^a_{mu nu} F^{a mu nu}. In the model convention
+   iD=iPartial-g0 A, F^a_{mu nu}=Partial_mu A^a_nu-Partial_nu A^a_mu-g0 f^{abc}A^b_mu A^c_nu
+   and A(x)=Integral exp(-ip.x) A(p), so Partial -> -ip with every ray momentum
+   incoming. Each rule is the unsymmetrized coefficient of one ordered field
+   word; assembly sums the assignments of gauge rays to its slots. Since
+   c F^2=-4c L with L=-F^2/4, the symmetrized cubic and quartic words are
+   4 i c times the model's bulk three- and four-gluon vertices. *)
+ClearAll[FieldStrengthSquaredSourceFactor];
+FieldStrengthSquaredSourceFactor[factorID_, ruleID_, gaugeField_, coefficient_] := Module[
+  {slot, mu, a, p, dot, dummyUp, dummyDown, rule, words},
+  mu[k_] := <|"IndexLabel" -> {factorID, "EmissionLorentz", k}, "IndexSpace" -> LorentzSpace,
+    "Variance" -> "Up", "Scope" -> <|"LocalScope" -> {"SourceFactor", factorID}|>|>;
+  a[k_] := <|"IndexLabel" -> {factorID, "EmissionAdjoint", k}, "IndexSpace" -> ColorAdjointSpace,
+    "Variance" -> "Up", "Scope" -> <|"LocalScope" -> {"SourceFactor", factorID}|>|>;
+  slot[k_] := <|"SlotID" -> {factorID, "GaugeEmission", k}, "Field" -> gaugeField,
+    "Slot" -> <|"Orientation" -> "Outgoing", "Indices" -> {mu[k], a[k]}|>|>;
+  p[k_] := <|"Ray" -> {factorID, "GaugeEmission", k}|>;
+  dot[x_, y_] := <|"Metric" -> LorentzSpace, "LeftVector" -> x, "RightVector" -> y|>;
+  dummyUp = <|"IndexLabel" -> {factorID, "AdjointDummy", "Left"}, "IndexSpace" -> ColorAdjointSpace,
+    "Variance" -> "Up", "Scope" -> <|"LocalScope" -> {"SourceFactor", factorID}|>|>;
+  dummyDown = <|"IndexLabel" -> {factorID, "AdjointDummy", "Right"}, "IndexSpace" -> ColorAdjointSpace,
+    "Variance" -> "Down", "Scope" -> <|"LocalScope" -> {"SourceFactor", factorID}|>|>;
+  rule[extra_Integer, kernel_, bindings_List] := <|"RuleID" -> {ruleID, extra + 2}, "Emission" -> <|
+    "LineID" -> factorID, "Multiplicity" -> extra, "PerturbativeOrderName" -> "StrongCoupling",
+    "PerturbativeOrderPerEmission" -> 1, "RaySlots" -> (slot /@ Range[extra + 2]), "Kernel" -> kernel,
+    "IndexBindings" -> bindings, "PerturbativeOrder" -> <|"StrongCoupling" -> extra|>,
+    "EFTPowerShift" -> 0|>|>;
+  (* c F F: -2c [p1.p2 A1.A2 - p1.A2 p2.A1];  2c F_lin F_quad: 4c i g0 f p1.A2 A1.A3;
+     c F_quad F_quad: c g0^2 f^{a1 a2 e} f^{a3 a4 e} A1.A3 A2.A4. *)
+  words = {
+    rule[0, Inactive[Apply][Times, {-2 coefficient, adjointDelta[a[1], a[2]],
+      Inactive[Total][{
+        Inactive[Apply][Times, {dot[p[1], p[2]], metric[mu[1], mu[2]]}],
+        Inactive[Apply][Times, {-1, momentumVector[p[1], mu[2]], momentumVector[p[2], mu[1]]}]}]}], {}],
+    rule[1, Inactive[Apply][Times, {4 I coefficient StrongCoupling,
+      colorStructureConstant[a[1], a[2], a[3]],
+      momentumVector[p[1], mu[2]], metric[mu[1], mu[3]]}], {}],
+    rule[2, Inactive[Apply][Times, {coefficient StrongCoupling^2,
+      colorStructureConstant[a[1], a[2], dummyUp], colorStructureConstant[a[3], a[4], dummyDown],
+      metric[mu[1], mu[3]], metric[mu[2], mu[4]]}],
+      {<|"FromIndex" -> dummyUp, "ToIndex" -> dummyDown|>}]};
+  <|"Factor" -> <|"FactorID" -> factorID, "SourceFactor" -> <|
+      "EmissionRuleIDs" -> (First /@ words), "Indices" -> <||>, "IndexBindings" -> {},
+      "LeftEndpoints" -> {}, "RightEndpoints" -> {}|>|>,
+    "EmissionRules" -> words|>
+];

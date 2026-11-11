@@ -27,5 +27,5 @@ OPMCGluonDGLAPProblem[request_] := OPMCProblem[
   request, OPMCGluonDGLAPDetector, OPMCDGLAPPresentation["gluon", "g"]
 ];
 
-OPMCRunExample[OPMCGluonDGLAPProblem, OPMCGluonDGLAPRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "GluonDGLAP"}]];
+RunExample[OPMCGluonDGLAPProblem, OPMCGluonDGLAPRequest,
+  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "GluonDGLAP"}], OPMCNumericalPoint];

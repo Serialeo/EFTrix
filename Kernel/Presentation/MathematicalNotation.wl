@@ -305,6 +305,11 @@ reportTeX[PolyGamma[0,x_]] := reportFunction["\\psi",{x}];
 (* A master function declared in Functions is shown by a local name M_k. *)
 reportTeX[x:(f_Symbol[__])] /; StringMatchQ[SymbolName[f],"master$"~~DigitCharacter..] :=
   reportFunction[reportLocalName[f,"M"],ExpressionArguments[x]];
+(* A shared scalar function declared in Functions is shown by a local name
+   F_k; its definition, ordinary arithmetic of its arguments, is in the
+   stage data. *)
+reportTeX[x:(f_Symbol[___])] /; Context[f]==="EFTrix`ScalarFunctions`" :=
+  reportFunction[reportLocalName[f,"F"],ExpressionArguments[x]];
 reportTeX[PolyGamma[n_,x_]] := reportFunction["\\psi^{("<>reportTeX[n]<>")}",{x}];
 reportTeX[ScalarIntegral[variables_List,domains_List,integrand_,_Association]] :=
  Block[{$reportLocalNames=$reportLocalNames,$reportLocalCounts=$reportLocalCounts},Module[{measure},
@@ -323,6 +328,9 @@ reportTeX[BoundaryValuePower[b_,p_,s_,w_]] := "\\left("<>reportTeX[b]<>
   If[s===0,"",If[s===1,"+","-"]<>If[w===1,"",reportTeX[w]]<>"i0"]<>"\\right)^{"<>reportTeX[p]<>"}";
 reportTeX[Inactive[DiracDelta][(KeyValuePattern[{"Vector"->v_,"Dimension"->d_}]?(RecordQ["VectorDelta"]))]] :=
   "\\delta^{("<>reportTeX[d]<>")}"<>"\\!\\left("<>reportTeX[v]<>"\\right)";
+reportTeX[(Inactive[DiracDelta][(KeyValuePattern[{"Tensor" -> "DirectionDelta", "Indices" -> {}, "Arguments" -> {n_, _, v_}, "Properties" -> _Association}]?(RecordQ["Tensor"]))])|
+    DirectionDelta[n_,_,v_,_]] :=
+  "\\delta_{\\Omega}\\!\\left(\\widehat{"<>reportVectorFactor[v]<>"}-\\widehat{"<>reportVectorFactor[n]<>"}\\right)";
 reportTeX[Inactive[IdentityMatrix][d_]] := "\\mathbf{1}_{"<>reportTeX[d]<>"}";
 reportTeX[Inactive[TensorProduct][a_,b_]] := reportVectorFactor[a]<>"\\otimes "<>reportVectorFactor[b];
 reportTeX[x_] := Throw[Failure["UnsupportedReportMathematics",<|"ExpressionHead"->Head[x]|>],reportTag];

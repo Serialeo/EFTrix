@@ -10,33 +10,39 @@
    momentum domains are equal or closed; a group is combined into one input. *)
 ClearAll[integralLinearCombine,integralLinearKeys,integralLinearGroups,
   integralMergeData,integralLinearJoin,integralLinearRenameInput,integralLinearTopIntegrals,
-  integralExpandFunctions,integralFunctionIndex,integralFunctionReferences,integralIndexReferences,integralFunctionDependencies,
+  integralFunctionIndex,integralIndexReferences,integralFunctionDependencies,
   integralReferencedFunctions];
 
-(* Master functions: an expression refers to f[arguments] for a function
+(* Declared functions, including master functions and shared arithmetic:
+   an expression refers to f[arguments] for a function
    f -> Function[...] declared once (field Functions, the identities it
-   satisfies in FunctionIdentities); a function may refer to others. Expanding substitutes
-   them; the functions an expression refers to are those it reaches through
-   the definitions. The direct references of every definition can be built
-   once and passed to each closure of the same functions. *)
-integralExpandFunctions[expression_,functions_Association] :=
-  If[functions===<||>,expression,expression//.Normal[functions]];
+   satisfies in FunctionIdentities); a function may refer to others.
+   The functions an expression refers to are those it reaches through
+   the definitions. The name index and direct references of every definition
+   are built once and passed together to each closure of the same functions. *)
 integralFunctionIndex[functions_Association] := With[{names=Keys[functions]},
   <|"Symbols"->Association[(HoldComplete[#]->#)&/@Select[names,Head[#]===Symbol&]],
     "Other"->Select[names,Head[#]=!=Symbol&]|>];
-integralFunctionReferences[expression_,functions_Association] :=
-  integralIndexReferences[expression,integralFunctionIndex[functions]];
 integralIndexReferences[expression_,index_Association] := Join[
   DeleteDuplicates@Lookup[index["Symbols"],
     Cases[expression,s_Symbol:>HoldComplete[s],{0,Infinity},Heads->True],Nothing],
   Select[index["Other"],!FreeQ[expression,#]&]];
 integralFunctionDependencies[functions_Association] := With[{index=integralFunctionIndex[functions]},
-  Association@KeyValueMap[#1->integralIndexReferences[#2,index]&,functions]];
-integralReferencedFunctions[expression_,functions_Association] :=
-  integralReferencedFunctions[expression,functions,integralFunctionDependencies[functions]];
-integralReferencedFunctions[expression_,functions_Association,dependencies_Association] := Module[
-  {reached=<||>,next},
-  next=integralFunctionReferences[expression,functions];
+  <|"Index"->index,"Dependencies"->Association@KeyValueMap[#1->integralIndexReferences[#2,index]&,functions]|>];
+(* A single closure visits only reached definitions. In particular a
+   completed scalar coefficient with no function calls does not rebuild
+   the dependency graph of the entire upstream declaration table. *)
+integralReferencedFunctions[expression_,functions_Association] := Module[
+  {index=integralFunctionIndex[functions],reached=<||>,next},
+  next=integralIndexReferences[expression,index];
+  While[next=!={},
+    Scan[(reached[#]=True)&,next];
+    next=Select[DeleteDuplicates[Flatten[integralIndexReferences[functions[#],index]&/@next,1]],
+      !KeyExistsQ[reached,#]&]];
+  KeyTake[functions,Sort[Keys[reached]]]];
+integralReferencedFunctions[expression_,functions_Association,prepared_Association] := Module[
+  {reached=<||>,next,dependencies=prepared["Dependencies"]},
+  next=integralIndexReferences[expression,prepared["Index"]];
   While[next=!={},
     Scan[(reached[#]=True)&,next];
     next=Select[DeleteDuplicates[Flatten[dependencies[#]&/@next,1]],!KeyExistsQ[reached,#]&]];

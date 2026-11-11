@@ -5,6 +5,7 @@
    continuation: its latest stage file and the items of later rounds form the
    current stage result, the collection item results offered by identity. *)
 ClearAll[bareStageItemLabel,bareStageItemWrite,bareStageItemRecorder,bareStageAssemblyRecorder,
+  stageItemReference,bareStageItemReference,bareStageItemPayload,bareStageRecordCollection,
   bareStageRank,bareStageItemsRank,bareStageLatest,bareStageRead,bareStageReadItems,bareStageFold,
   bareStageOfferResults,bareStageCoverage,bareStageCompleteCollection,
   ReadBareCalculationStages];
@@ -20,6 +21,39 @@ bareStageItemWrite[path_String,value_] := Module[{written},
   written=stageWriteFile[path,value,"WXF"];
   If[FailureQ[written],Failure["StageItemRecordFailed",<|"Path"->path,"Cause"->written|>],Null]];
 
+(* A continuation indexes each collection item's identity without importing
+   its mathematical payload. The writer's uncompressed WXF record starts
+   with <|"Key" -> identity, "Result" -> ...|>; the identity's WXF string
+   length starts at byte 11. These references live only in the continuing process.
+   A requested item is decoded once, when its input is ready to consume it. *)
+bareStageItemReference[path_String] := Module[{stream,bytes,length=0,shift=0,byte},
+  stream=Quiet@Check[OpenRead[path,BinaryFormat->True],$Failed];
+  If[stream===$Failed,Return[Failure["StageItemReadFailed",<|"Path"->path|>]]];
+  bytes=WithCleanup[Quiet@Check[SetStreamPosition[stream,11];
+      While[IntegerQ[byte=BinaryRead[stream,"Byte"]],
+        length+=BitShiftLeft[BitAnd[byte,127],shift];
+        If[byte<128,Break[]];shift+=7];
+      If[!IntegerQ[byte],$Failed,BinaryReadList[stream,"Byte",length]],$Failed],Close[stream]];
+  If[!ListQ[bytes] || Length[bytes]=!=length,
+    Failure["StageItemReadFailed",<|"Path"->path|>],
+    FromCharacterCode[bytes]->stageItemReference[ExpandFileName[path]]]
+];
+
+bareStageItemPayload[stageItemReference[path_String]] :=
+  With[{record=stageReadResult[path,"StageItem"]},If[FailureQ[record],record,record["Result"]]];
+bareStageItemPayload[value_] := value;
+
+integralItemRestoreResult[input_,stageItemReference[path_String],rules_List] :=
+  With[{canonical=bareStageItemPayload[stageItemReference[path]]},
+    If[FailureQ[canonical],canonical,integralItemRestoreResult[input,canonical,rules]]];
+
+bareStageRecordCollection[path_String,key_String,result_] :=
+  bareStageItemWrite[path,<|"Key"->key,"Result"->result|>];
+bareStageRecordCollection[path_String,key_String,stageItemReference[source_String]] :=
+  If[ExpandFileName[path]===source,Null,
+    With[{record=stageReadResult[source,"StageItem"]},
+      If[FailureQ[record],record,bareStageItemWrite[path,record]]]];
+
 
 (* The recorder of one round. Completed sources are named by their
    integrals, collection item results by their identity. Failures of this
@@ -28,8 +62,8 @@ bareStageItemRecorder[directory_String,failures_String,labels_Association,round_
   "Label"->Function[sources,bareStageItemLabel[labels,sources]],
   "SourceCompleted"->Function[{sources,value},bareStageItemWrite[
     FileNameJoin[{directory,bareStageItemLabel[labels,sources]<>".wxf"}],<|"Replaces"->sources,"Value"->value|>]],
-  "CollectionItem"->Function[{key,result},bareStageItemWrite[
-    FileNameJoin[{directory,"result-"<>StringTake[key,UpTo[32]]<>".wxf"}],<|"Key"->key,"Result"->result|>]],
+  "CollectionItem"->Function[{key,result},bareStageRecordCollection[
+    FileNameJoin[{directory,"result-"<>StringTake[key,UpTo[32]]<>".wxf"}],key,result]],
   "ItemFailed"->Function[{n,entry},If[!DirectoryQ[failures] && !StringQ[Quiet@Check[CreateDirectory[failures],$Failed]],
     Failure["StageItemRecordFailed",<|"Path"->failures|>],
     bareStageItemWrite[FileNameJoin[{failures,round<>"-"<>ToString[n]<>".wxf"}],
@@ -81,10 +115,10 @@ bareStageReadItems[directory_String] := Module[{items,results,cuts},
   If[AnyTrue[cuts,FailureQ],Return[SelectFirst[cuts,FailureQ]]];
   items=stageReadResult[#,"StageItem"]&/@FileNames["I*.wxf",directory];
   If[AnyTrue[items,FailureQ],Return[SelectFirst[items,FailureQ]]];
-  results=stageReadResult[#,"StageItem"]&/@FileNames["result-*.wxf",directory];
+  results=bareStageItemReference/@FileNames["result-*.wxf",directory];
   If[AnyTrue[results,FailureQ],Return[SelectFirst[results,FailureQ]]];
   <|"Cuts"->Association[(#["CutIndex"]->KeyTake[#,{"Tasks","Regions"}])&/@cuts],
-    "Items"->items,"ItemResults"->Association[(#["Key"]->#["Result"])&/@results]|>
+    "Items"->items,"ItemResults"->Association[results]|>
 ];
 
 (* Collection item results are offered to the continuing invocation. *)
@@ -163,7 +197,9 @@ bareStageFold[data_?(RecordQ["FamilyStage"]),read_Association] := Module[
    identity; its groups are assembled again. *)
 bareStageFold[data_?(RecordQ["OuterStage"]),read_Association] := bareStageOfferResults[data,read];
 bareStageFold[data_?(RecordQ["NumericalCheckStage"]),read_Association] :=
-  Append[data,"Items"->Join[data["Items"],read["ItemResults"]]];
+  With[{items=bareStageItemPayload/@read["ItemResults"]},
+    If[AnyTrue[items,FailureQ],SelectFirst[items,FailureQ],
+      Append[data,"Items"->Join[data["Items"],items]]]];
 bareStageFold[result_,_Association] := result;
 
 ReadBareCalculationStages[directory_String] := Module[{latest,result,rank,rounds,read},
@@ -173,14 +209,13 @@ ReadBareCalculationStages[directory_String] := Module[{latest,result,rank,rounds
   rank=bareStageRank[latest];
   latest=FileNameJoin[{directory,latest<>".wxf"}];
   result=bareStageRead[latest];If[FailureQ[result],Return[result]];
-  (* A partial 06 is a report of the remaining expression, not a completed
-     ordered expansion. Continue its scalar items against their original
-     05 groups; the retained item records supply every completed value. *)
+  (* A partial 06 contains the current mathematical remainder and every
+     completed group. Continue that remainder, keeping the scalar item
+     records available for any interrupted Euler plans or leaf integrals. *)
   If[ExpressionForm[result]==="ExpansionStage" &&
       (result["OrderedExpansion"]===None || FailureQ[result["OrderedExpansion"]]),
-    latest=FileNameJoin[{directory,"05-masters.wxf"}];
-    result=ReadBareOuterIntegralResult[latest];If[FailureQ[result],Return[result]];
-    rank=bareStageRank[FileBaseName[latest]]];
+    result=KeyDrop[result,"OrderedExpansion"];
+    rank=bareStageRank["05-masters"]];
   rounds=SortBy[Select[FileNames["*-items",directory],DirectoryQ[#] &&
       With[{r=bareStageItemsRank[FileNameTake[#]]},r=!=None && Order[rank,r]===1]&],
     bareStageItemsRank[FileNameTake[#]]&];

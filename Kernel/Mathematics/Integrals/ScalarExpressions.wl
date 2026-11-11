@@ -187,7 +187,7 @@ mergeAnalyticContexts[contexts_List] := Module[{merged,condition},
    bounds but not their own endpoints. Both the in-process integral collector
    and isolated master runner load this same implementation. Local binders
    are renamed when they would capture a free symbol in a replacement. *)
-ClearAll[integralRenameBound,integralRenameDeclared,integralFreeRules,integralBinderRules];
+ClearAll[integralRenameBound,integralRenameDeclared,integralFreeRules,integralBinderRules,integralCanonicalBound];
 integralFreeRules[rules_List,bound_List] :=
   Select[rules,FreeQ[First[#],Alternatives@@bound]&];
 integralBinderRules[rules_List,bound_List] := Module[{local,conflicts,renames},
@@ -271,4 +271,17 @@ integralRenameDeclared[integral_ScalarIntegral,variables_List] := Module[
     AppendTo[rules,integral[[1,i]]->variables[[i]]],{i,Length[variables]}];
   ScalarIntegral[variables,domains,integralRenameBound[integral[[3]],rules],
     Map[integralRenameBound[#,rules]&,integral[[4]]]]
+];
+
+(* Alpha identity of ordered integrals. Rename one binder at a time using
+   the same capture-avoiding substitution as mathematical input handling;
+   a nested binder may shadow an outer one and retains its own scope. *)
+integralCanonicalBound[e_] := Module[{go,free=analyticExpressionScalarSymbols[e],coordinate},
+ WithCleanup[
+  coordinate[n_] := Select[Table[Symbol["EFTrix`IntegralCoordinates`x"<>ToString[k]],
+    {k,n+Length[free]}],!MemberQ[free,#]&][[n]];
+  go[q_ScalarIntegral,n_] := With[{renamed=integralRenameDeclared[q,coordinate/@Range[n+1,n+Length[q[[1]]]]]},
+    ReplacePart[renamed,3->go[renamed[[3]],n+Length[q[[1]]]]]];
+  go[q_,n_] := If[AtomQ[q],q,Map[go[#,n]&,q]];
+  go[e,0],Clear[go,coordinate]]
 ];

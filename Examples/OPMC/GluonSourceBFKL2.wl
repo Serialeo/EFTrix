@@ -4,5 +4,5 @@ ClearAll[OPMCGSourceBFKLRequest,OPMCGSourceBFKLProblem];
 OPMCGSourceBFKLRequest[order_] := OPMCRequest["OPMC.GluonSource.BFKL2.Bare",order];
 OPMCGSourceBFKLProblem[request_] := OPMCGluonProblem[request,
   OPMCBFKL2Detector,OPMCGluonSourcePresentation["BFKL2"]];
-OPMCRunExample[OPMCGSourceBFKLProblem,OPMCGSourceBFKLRequest,
-  $InputFileName,FileNameJoin[{DirectoryName[$InputFileName],"GluonSource","BFKL2"}]];
+RunExample[OPMCGSourceBFKLProblem,OPMCGSourceBFKLRequest,
+  $InputFileName,FileNameJoin[{DirectoryName[$InputFileName],"GluonSource","BFKL2"}], OPMCNumericalPoint];

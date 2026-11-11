@@ -2,7 +2,9 @@
    variable first. The integrand is integrated by linearity in classes of
    terms with the same Dirac distributions, each class as a whole.
    In a class, a Dirac distribution with an argument linear in one variable
-   and a nonzero coefficient is integrated at its root; the variable along
+   and a nonzero coefficient is integrated at its root; a Gauss function of
+   the variables becomes Euler's integral over one more variable
+   (GaussEulerDensity.wl); the variable along
    the orbits of a scaling is integrated next (ScaleIntegration.wl). Master
    functions with an integral or another function in their definition then
    stay references. Under declared ordered limits the whole class is a sum
@@ -28,7 +30,7 @@
 ClearAll[$outerEulerPending,outerEulerPending,outerOneDimensional,outerDiracDelta,outerIntegrateCell,outerTermClasses,outerElementaryFunctions,
   outerIntegrateSupport,outerIntegrateClass,outerIntegrateScalar,
   outerGammaOffset,outerGammaCanonical,outerScalarIntegrals,outerScalarClasses,outerSubstituteIntegrals,outerDecisionFacts,
-  $outerOneDimensionalForms];
+  outerExactContinuation,$outerOneDimensionalForms];
 $outerOneDimensionalForms={outerGeneratingIntegral,outerChamberMellin,outerHalfLineEuler,outerFiniteEulerSeries};
 $outerEulerPending=False;
 
@@ -125,10 +127,25 @@ outerElementaryFunctions[f_,functions_Association] := Module[{elementary},
 (* {value, conditions} of an integrand over its support; a support that is
    not of cell form leaves the integral. *)
 outerIntegrateSupport[inner_,validity_,variables_List,domains_Association,properties_,facts_] := Module[
-  {split,support,cells,results,cube},
+  {split,support,cells,results,cube,ellipsoid,simplex},
   split=outerSupportSplit[ConditionalExpression[inner,validity],variables];
   If[split===None,Return[{ScalarIntegral[variables,Lookup[domains,variables],
     ConditionalExpression[inner,validity],properties],{}}]];
+  ellipsoid=outerEllipsoidReduce[Append[split,"Support"->(split["Support"] &&
+    And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables))],variables,facts];
+  If[ellipsoid=!=None,
+    If[ellipsoid["Integrand"]===0,Return[{0,ellipsoid["Conditions"]}]];
+    results=outerIntegrateSupport[ellipsoid["Integrand"] Boole[ellipsoid["Support"]],True,
+      ellipsoid["Variables"],domains,properties,facts];
+    Return[{results[[1]],Join[ellipsoid["Conditions"],results[[2]]]}]];
+  (* A Liouville fiber of a linear form leaves its form coordinate
+     (SimplexFibers.wl). *)
+  simplex=outerSimplexReduce[Append[split,"Support"->(split["Support"] &&
+    And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables))],variables,facts];
+  If[simplex=!=None,
+    results=outerIntegrateSupport[simplex["Integrand"] Boole[simplex["Support"]],True,
+      simplex["Variables"],Join[domains,simplex["Domains"]],properties,facts];
+    Return[{results[[1]],Join[simplex["Conditions"],results[[2]]]}]];
   (* Cell construction can only help a form which accepts some coordinate.
      Test the boundary-power shape before resolving its phase on a cell. *)
   If[NoneTrue[variables,outerOneDimensionalQ[
@@ -152,16 +169,26 @@ outerIntegrateSupport[inner_,validity_,variables_List,domains_Association,proper
   {Total[results[[All,1]]],Join@@results[[All,2]]}
 ];
 
-outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties_,facts_,
+outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,properties_,facts_,
     functions_Association,identities_Association,limits_List] := Module[
-  {variables=variables0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts,
-   residuals,continued,combined,kernelGroups},
+  {variables=variables0,domains=domains0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts,
+   residuals,continued,combined,kernelGroups,moment=None},
   While[True,
     delta=None;
     Do[delta=outerDiracDelta[inner,v,domains[v],facts];If[delta=!=None,Break[]],{v,variables}];
     If[delta===None,Break[]];
     inner=delta["Value"];validity=validity/.delta["Point"];
     variables=DeleteCases[variables,delta["Point"][[1]]]];
+  (* A Gauss function of the variables is its Euler integral over one more
+     variable (GaussEulerDensity.wl); by linearity its terms and the others
+     are separate integrals. *)
+  With[{gauss=outerGaussEulerSplit[inner,variables,domains,validity,facts,functions]},
+    If[gauss=!=None,
+      parts={If[gauss["Without"]===0,{0,{},{}},
+          outerIntegrateClass[gauss["Without"],variables,domains,validity,properties,facts,functions,identities,limits]],
+        outerIntegrateClass[gauss["With"],Append[variables,gauss["Variable"]],Append[domains,gauss["Variable"]->{0,1}],
+          validity,properties,facts,functions,identities,limits]};
+      Return[{Total[parts[[All,1]]],Join@@parts[[All,2]],DeleteDuplicates[Join@@parts[[All,3]]]}]]];
   (* Distinct generating kernels can require different scaling orbits.
      Linearity separates their sums before imposing one set of weights;
      each group keeps the same measure, domains and ordered limits. *)
@@ -179,6 +206,13 @@ outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties
     variables=scaled["Variables"];conditions=scaled["Conditions"]];
   If[inner===0,Return[{0,{},{}}]];
   If[variables==={},Return[{If[TrueQ[Simplify[validity,facts]],inner,ConditionalExpression[inner,validity]],conditions,{}}]];
+  If[!FreeQ[inner,Inactive[Sum]] && TrueQ[outerValidityOn[validity,variables,facts &&
+      And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables)]],
+    moment=outerMomentSeriesReduce[inner,variables,domains,outerDecisionFacts[facts,conditions]];
+    If[moment=!=None,
+      inner=moment["Integrand"];variables=moment["Variables"];domains=moment["Domains"];
+      conditions=Join[conditions,moment["Conditions"]];
+      If[inner===0,Return[{0,conditions,{}}]]]];
   remaining=KeyDrop[functions,Select[Keys[functions],FreeQ[functions[#][[2]],ScalarIntegral|Inactive|Alternatives@@Keys[functions]]&]];
   references=DeleteDuplicates@Cases[inner,g_Symbol[___]/;KeyExistsQ[remaining,g],{0,Infinity}];
   (* Euler integrals through the declared ordered limits; validity holds
@@ -198,6 +232,13 @@ outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties
     True,With[{computed=Reap[outerEulerIntegral[g,variables,domains,outerDecisionFacts[facts,conditions],functions,identities,limits],eulerConvergence]},
       If[First[computed]===None,None,{First[computed],Join[conditions,
         If[Last[computed]==={},{},Join@@First[Last[computed]]]],{eulerTruncation}}]]];
+  (* The moment sum has become an algebraic Euler density by exact fiber
+     integration. Pass its cubes to the ordinary item scheduler directly;
+     integrating the new Gauss Euler coordinate first would merely restore
+     a different discrete moment representation of the same function. *)
+  If[moment=!=None,
+    With[{fallback={ScalarIntegral[variables,Lookup[domains,variables],inner,properties],conditions,{}}},
+      value=euler[inner,fallback];Return[If[value===None,fallback,value]]]];
   If[references=!={},
     With[{fallback=If[AllTrue[variables,!FreeQ[references,#]&],
         {ScalarIntegral[variables,Lookup[domains,variables],ConditionalExpression[inner,validity],properties],conditions,{}},None]},
@@ -228,7 +269,7 @@ outerIntegrateClass[f_,variables0_List,domains_Association,validity0_,properties
 ];
 
 outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,properties_],facts_,
-    functions_Association,identities_Association,limits_List] := Module[{domains,inner=body,validity=True,results},
+    functions_Association,identities_Association,limits_List] := Module[{domains,inner=body,validity=True,results,continuations},
   If[!MatchQ[domains0,{{_,_}..}],Return[{integral,{},{}}]];
   domains=AssociationThread[variables,domains0];
   If[Head[inner]===ConditionalExpression,validity=inner[[2]];inner=inner[[1]]];
@@ -238,9 +279,9 @@ outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,
   inner=inner/.kernel:(_CelestialFourierKernel|_CelestialFourierRemainder):>celestialCanonical[kernel];
   If[!FreeQ[inner,_CelestialFourierRemainder],
     inner=Expand[inner/.r_CelestialFourierRemainder:>celestialRemainderParts[r],_CelestialFourierKernel|_Hypergeometric0F1]];
-  results=outerIntegrateClass[#,variables,domains,validity,properties,facts,functions,identities,limits]&/@
-    outerTermClasses[inner,variables];
-  {Total[results[[All,1]]],Join@@results[[All,2]],DeleteDuplicates[Join@@results[[All,3]]]}
+  {results,continuations}=Reap[outerIntegrateClass[#,variables,domains,validity,properties,facts,functions,identities,limits]&/@
+    outerTermClasses[inner,variables],outerExactContinuation];
+  {Total[results[[All,1]]],Join@@results[[All,2]],DeleteDuplicates[Join[Join@@results[[All,3]],Flatten[continuations,1]]]}
 ];
 
 (* Gamma functions whose arguments differ by integers are written through the

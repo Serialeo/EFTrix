@@ -4,5 +4,5 @@ ClearAll[OPMCGSourceGluonRequest,OPMCGSourceGluonProblem];
 OPMCGSourceGluonRequest[order_] := OPMCRequest["OPMC.GluonSource.GluonDGLAP.Bare",order];
 OPMCGSourceGluonProblem[request_] := OPMCGluonProblem[request,
   OPMCGluonDGLAPDetector,OPMCGluonSourcePresentation["gluon DGLAP"]];
-OPMCRunExample[OPMCGSourceGluonProblem,OPMCGSourceGluonRequest,
-  $InputFileName,FileNameJoin[{DirectoryName[$InputFileName],"GluonSource","GluonDGLAP"}]];
+RunExample[OPMCGSourceGluonProblem,OPMCGSourceGluonRequest,
+  $InputFileName,FileNameJoin[{DirectoryName[$InputFileName],"GluonSource","GluonDGLAP"}], OPMCNumericalPoint];

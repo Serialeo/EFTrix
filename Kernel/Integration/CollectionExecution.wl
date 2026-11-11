@@ -40,8 +40,10 @@ $integralItemRecorder=None;
    failures are real errors: they are never isolated as item failures. *)
 integralRecordItem[event_String,arguments___] := If[AssociationQ[$integralItemRecorder] &&
     KeyExistsQ[$integralItemRecorder,event],$integralItemRecorder[event][arguments],Null];
+integralExecutionRecordFailureQ[Failure["ParallelExecutionIncomplete",details_Association]] :=
+  integralExecutionRecordFailureQ[Lookup[details,"Cause",None]];
 integralExecutionRecordFailureQ[value_] :=
-  MatchQ[value,Failure["StageItemRecordFailed"|"ProgressLogOpenFailed"|"ProgressLogWriteFailed",_]];
+  MatchQ[value,Failure["StageItemRecordFailed"|"StageItemReadFailed"|"ProgressLogOpenFailed"|"ProgressLogWriteFailed",_]];
 
 (* A collection that routes failed items receives an item's failure as its
    result and completes every member that does not depend on it. Otherwise
@@ -85,10 +87,13 @@ integralExecutionSourcesOf[state_Association,indices_List] :=
    (name$n) numbered by first occurrence; association keys are included. A
    result is recorded in the numbering of its input, the result's own
    generated symbols following, and is renamed into the symbols of the
-   current input when used. *)
+   current input when used. The key is taken on a copy of the item: hashing
+   an expression leaves a hash value with each of its subexpressions, and
+   the items of a round share their integrals and functions with the data
+   the controller holds, which would grow by as much again. *)
 integralItemForm[expr_,rules_List] := (HoldComplete[expr]/.rules)/.Association->Inactive[Association];
-integralItemKey[method_String,input_,rules_List] := IntegerString[Hash[
-  executionCanonicalForm[integralItemForm[{method,input},rules]],"SHA256"],16,64];
+integralItemKey[method_String,input_,rules_List] := IntegerString[
+  executionCanonicalHash[BinaryDeserialize[BinarySerialize[integralItemForm[{method,input},rules]]]],16,64];
 integralItemCanonicalResult[input_,result_,rules_List] := Module[{inSymbols,held},
   inSymbols=executionGeneratedSymbols[integralItemForm[input,rules]];
   held=integralItemForm[result,rules];
@@ -256,20 +261,22 @@ integralExecutionAdvanceCollection[state_,id_Integer] := integralWithEvaluationS
    every other item is dispatched. Identities are formed only when results
    are recorded or recorded results are offered. *)
 integralExecutionItemPackets[state_,id_Integer,items_List,advance_:True] := Module[
-  {group=state[["ActiveCollections",Key[id]]],keys=<||>,packets={},key,recorded,ready,operations,dependencies},
+  {group=state[["ActiveCollections",Key[id]]],keys=<||>,packets={},key,recorded,ready,operations,dependencies,restored},
+  operations=$integralReductionModules[group["Method"]]["Collection"];
   If[AssociationQ[$integralItemRecorder] || state["ItemResults"]=!=<||>,
     Do[key=integralItemKey[group["Method"],group["Inputs"][[i]],state["RuntimeRules"]];
       AssociateTo[keys,i->key];
       If[KeyExistsQ[state["ItemResults"],key],
-        AssociateTo[group[["Results"]],i->integralItemRestoreResult[group["Inputs"][[i]],
-          state["ItemResults"][key],state["RuntimeRules"]]];
+        restored=integralItemRestoreResult[group["Inputs"][[i]],state["ItemResults"][key],state["RuntimeRules"]];
+        If[FailureQ[restored],Return[restored,Module]];
         AssociateTo[state[["UsedItemResults"]],key->True];
-        recorded=integralRecordItem["CollectionItem",key,state["ItemResults"][key]];
-        If[FailureQ[recorded],Return[recorded,Module]]],
+        If[!KeyExistsQ[operations,"ResumeItem"] || TrueQ[operations["ResumeItem"][group["Inputs"][[i]],restored]],
+          AssociateTo[group[["Results"]],i->restored];
+          recorded=integralRecordItem["CollectionItem",key,state["ItemResults"][key]];
+          If[FailureQ[recorded],Return[recorded,Module]]]],
       {i,items}]];
   group=Append[group,"ItemKeys"->Join[Lookup[group,"ItemKeys",<||>],keys]];
   AssociateTo[state[["ActiveCollections"]],id->group];
-  operations=$integralReductionModules[group["Method"]]["Collection"];
   dependencies=If[KeyExistsQ[operations,"ItemMembers"],operations["ItemMembers"][group["Context"]],None];
   packets=Table[<|"Kind"->"CollectionEvaluate","SourceIndices"->If[dependencies===None,group["SourceIndices"],
         Flatten[group["SourceGroups"][[dependencies[[i]]]],1]],

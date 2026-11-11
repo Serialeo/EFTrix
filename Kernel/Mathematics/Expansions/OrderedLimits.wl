@@ -37,9 +37,13 @@
    markers. Nodes are associations with an "Operation" key; everything else
    is a leaf. *)
 ClearAll[RegularFactor,$orderedLimitSeriesCache,orderedLimitSubstitutions,orderedLimitMonomialParts,
+  orderedLimitJet,orderedLimitJetProduct,orderedLimitJetSum,orderedLimitCoefficientSeries,
   orderedLimitPowerSeries,orderedLimitIntegralSeries,orderedLimitFactorSeries,orderedLimitProductSeries,orderedLimitSeries,orderedLimitLaurent,orderedLimitPoles,orderedLimitPrincipal,
-  orderedLimitApply,orderedLimitExpansion,orderedLimitRegularVariable,orderedLimitRegularAtom,orderedLimitRegularAtoms,orderedLimitAtomIndices,orderedLimitAtomValues,
-  orderedLimitRealLog,orderedLimitRealForm];
+  orderedLimitDenominatorPolynomial,orderedLimitGammaSeries,orderedLimitAtomSeries,orderedLimitPolynomialFormQ,orderedLimitPoleTerms,
+  orderedLimitRationalFormQ,orderedLimitPoleFilter,orderedLimitPrincipalPart,
+  orderedLimitApply,orderedLimitSplitPrincipalQ,orderedLimitSubtractParts,orderedLimitMovingData,orderedLimitMovingAssemble,
+  orderedLimitExpansion,orderedLimitRegularAtom,orderedLimitRegularAtoms,orderedLimitAtomIndices,orderedLimitAtomValues,
+  orderedLimitLeafMap,orderedLimitTreeSum,orderedLimitLinearSummands,orderedLimitRealLog,orderedLimitRealForm];
 
 RegularFactor::usage = "RegularFactor[f] is f, declared holomorphic near the point of the ordered limits in every parameter and regulator. RegularFactor[ScalarIntegral[...]] is a regular integral: the iterated endpoint finite part at that point, in which at each end of each integration variable the terms whose exponent is exactly -1 there, with any power of the logarithm, are dropped and every other power is continued. Ordered limits find no poles in a regular factor and expand it by its Taylor series.";
 (* It is the identity, so a derivative through it is the derivative of f. *)
@@ -56,9 +60,11 @@ orderedLimitSubstitutions[steps_List] := Map[Function[step,
    expanding the factors free of reg: only sums and products that hold reg
    are distributed. *)
 orderedLimitMonomialParts[e_,reg_,space_] := Module[{go,multiply},
+ WithCleanup[
  multiply[a_,b_] := Merge[Flatten[Outer[Function[{p,q},First[p] First[q]->Last[p] Last[q]],Normal[a],Normal[b],1]],Total];
- go[q_] := Which[
+ go[q_] := go[q]=Which[
   FreeQ[q,reg],<|1->q|>,
+  scalarFunctionQ[q],go[scalarFunctionBody[q]],
   Head[q]===Times,Fold[multiply,<|1->1|>,go/@(List@@q)],
   FreeQ[q,space],Merge[Map[Function[t,With[{fs=If[Head[t]===Times,List@@t,{t}]},
       Times@@Select[fs,!FreeQ[#,reg]&]->Times@@Select[fs,FreeQ[#,reg]&]]],
@@ -66,7 +72,7 @@ orderedLimitMonomialParts[e_,reg_,space_] := Module[{go,multiply},
   Head[q]===Plus,Merge[go/@(List@@q),Total],
   Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
   True,<|1->q|>];
- Normal[Select[go[e],#=!=0&]]
+ Normal[Select[go[e],#=!=0&]],Clear[go,multiply]]
 ];
 
 
@@ -79,45 +85,63 @@ orderedLimitMonomialParts[e_,reg_,space_] := Module[{go,multiply},
    largest over its places. Kinds: 1 free of x, 2 sum, 3 product,
    4 nonnegative integer power, 5 power b^(e0 + x e1), 6 other. None when a
    factor has no Laurent series. *)
-orderedLimitPowerSeries[e_,x_,n_Integer] := Catch[Module[{low=<||>,need=<||>,done=<||>,kind,lower,require,series,product},
-  product[q_,m_] := With[{s=orderedLimitProductSeries[q,x,m]},If[s===None,Throw[None,orderedLimitPowerSeries],s]];
-  kind[q_] := Which[FreeQ[q,x],1,Head[q]===Plus,2,Head[q]===Times,3,
-    Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>=0,4,
-    Head[q]===Power && FreeQ[q[[1]],x] && PolynomialQ[q[[2]],x] && Exponent[q[[2]],x]===1,5,
-    True,6];
-  (* the order of an other factor is that of its series *)
-  lower[q_] := Lookup[low,Key[q],low[q]=Switch[kind[q],
-    1,If[q===0,Infinity,0],
-    2,Min[lower/@List@@q],
-    3,Total[lower/@List@@q],
-    4,q[[2]] lower[q[[1]]],
-    5,0,
-    6,Module[{m=n,s},
-      While[True,s=product[q,m];If[s[[3]]=!={},Break[]];If[m>n+12,Throw[None,orderedLimitPowerSeries]];m+=4];
-      s[[4]]/s[[6]]]]];
-  require[q_,r_] := If[kind[q]=!=1 && r>Lookup[need,Key[q],-Infinity],need[q]=r;
-    Switch[kind[q],
-      2,Scan[require[#,r]&,List@@q],
-      3,With[{fs=List@@q},With[{ls=lower/@fs},If[FreeQ[ls,Infinity],
-        MapThread[require[#1,r-(Total[ls]-#2)]&,{fs,ls}]]]],
-      4,If[q[[2]]>0 && lower[q[[1]]]=!=Infinity,require[q[[1]],r-(q[[2]]-1) lower[q[[1]]]]],
-      _,Null]];
-  (* a sum collects the coefficients of each power once *)
-  series[q_] := If[kind[q]===1,q,Lookup[done,Key[q],done[q]=With[{r=Lookup[need,Key[q],n]},Switch[kind[q],
-    2,Module[{parts=GroupBy[Join@@Map[If[Head[#]===SeriesData,
-          Select[MapIndexed[Function[{c,i},{#[[4]]+First[i]-1,c}],#[[3]]],#[[1]]<=r && #[[2]]=!=0&],
-          If[r>=0,{{0,#}},{}]]&,series/@List@@q],First->Last,Plus@@#&]},
-      If[parts===<||>,SeriesData[x,0,{},r+1,r+1,1],
-        With[{l=Min[Keys[parts]]},SeriesData[x,0,Table[Lookup[parts,k,0],{k,l,r}],l,r+1,1]]]],
-    3,If[lower[q]===Infinity,0,Times@@(series/@List@@q)],
-    4,series[q[[1]]]^q[[2]],
-    5,With[{l=Coefficient[q[[2]],x] Log[q[[1]]]},
-      q[[1]]^(q[[2]]/.x->0) (1+Sum[(x l)^j/j!,{j,1,Max[r,0]}])+SeriesData[x,0,{},r+1,r+1,1]],
-    6,product[q,r]]]]];
-  If[lower[e]===Infinity,Return[SeriesData[x,0,{},n+1,n+1,1],Module]];
-  require[e,n];
-  With[{s=series[e]},If[Head[s]===SeriesData,s,SeriesData[x,0,{s},0,n+1,1]]]
-],orderedLimitPowerSeries];
+(* Coefficients are combined as finite jets. Multiplication is a truncated
+   convolution and addition collects equal powers once, without repeatedly
+   sending the growing symbolic coefficients through SeriesData's rational
+   normalization. Each shared expression is evaluated at its greatest
+   required order. SeriesData is used only at a special-function boundary
+   and when the caller requests a series representation. *)
+orderedLimitJet[l_,h_,cs_List]/;cs=!={} && First[cs]===0 := Module[{position=FirstPosition[cs,q_/;q=!=0,None,{1},Heads->False]},
+ If[position===None,orderedLimitJet[h,h,{}],orderedLimitJet[l+First[position]-1,h,Drop[cs,First[position]-1]]]];
+orderedLimitJetProduct[jets_List,n_Integer] := Module[{low,high,degree,coefficients={1},a},
+ If[jets==={},Return[orderedLimitJet[0,n+1,{1}]]];
+ If[AnyTrue[jets,#[[1]]===Infinity&],Return[orderedLimitJet[n+1,n+1,{}]]];
+ low=Total[#[[1]]&/@jets];high=Min[n+1,Min[(#[[2]]+low-#[[1]])&/@jets]];
+ If[low>=high || AnyTrue[jets,#[[3]]==={}&],Return[orderedLimitJet[high,high,{}]]];
+ degree=high-low-1;
+ Do[a=s[[3]];
+ coefficients=Table[Total[Table[coefficients[[j+1]] a[[k-j+1]],
+ {j,Max[0,k-Length[a]+1],Min[k,Length[coefficients]-1]}]],
+ {k,0,Min[degree,Length[coefficients]+Length[a]-2]}],{s,jets}];
+ orderedLimitJet[low,high,coefficients]
+];
+orderedLimitJetSum[jets_List,n_Integer] := Module[{high,parts,low},
+ high=Min[n+1,Min[#[[2]]&/@jets]];
+ parts=GroupBy[Select[Join@@Map[Function[s,MapIndexed[{s[[1]]+First[#2]-1,#1}&,s[[3]]]],jets],
+ First[#]<high && Last[#]=!=0&],First->Last,Total];
+ If[parts===<||>,orderedLimitJet[high,high,{}],low=Min[Keys[parts]];orderedLimitJet[low,high,Table[Lookup[parts,k,0],{k,low,high-1}]]]
+];
+orderedLimitCoefficientSeries[e_,x_,n_Integer] := Catch[Module[{low=<||>,need=<||>,done=<||>,kind,lower,require,series,product},
+ WithCleanup[
+ product[q_,m_] := With[{s=orderedLimitProductSeries[q,x,m]},
+ If[Head[s]=!=SeriesData || s[[6]]=!=1,Throw[None,orderedLimitCoefficientSeries],orderedLimitJet[s[[4]],s[[5]],s[[3]]]]];
+ kind[q_] := Which[FreeQ[q,x],1,scalarFunctionQ[q],7,Head[q]===Plus,2,Head[q]===Times,3,
+ Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>=0,4,
+ Head[q]===Power && FreeQ[q[[1]],x] && PolynomialQ[q[[2]],x] && Exponent[q[[2]],x]===1,5,True,6];
+ lower[q_] := Lookup[low,Key[q],low[q]=Switch[kind[q],
+ 1,If[q===0,Infinity,0],2,Min[lower/@List@@q],3,Total[lower/@List@@q],
+ 4,q[[2]] lower[q[[1]]],5,0,7,lower[scalarFunctionBody[q]],
+ 6,Module[{m=n,s},While[True,s=product[q,m];If[s[[3]]=!={},Break[]];
+ If[m>n+12,Throw[None,orderedLimitCoefficientSeries]];m+=4];s[[1]]]]];
+ require[q_,r_] := If[kind[q]=!=1 && r>Lookup[need,Key[q],-Infinity],need[q]=r;
+ Switch[kind[q],2,Scan[require[#,r]&,List@@q],
+ 3,With[{fs=List@@q},With[{ls=lower/@fs},If[FreeQ[ls,Infinity],MapThread[require[#1,r-(Total[ls]-#2)]&,{fs,ls}]]]],
+ 4,If[q[[2]]>0 && lower[q[[1]]]=!=Infinity,require[q[[1]],r-(q[[2]]-1) lower[q[[1]]]]],
+ 7,require[scalarFunctionBody[q],r],_,Null]];
+ series[q_] := If[kind[q]===1,If[q===0,orderedLimitJet[Infinity,Infinity,{}],orderedLimitJet[0,Infinity,{q}]],
+ Lookup[done,Key[q],done[q]=With[{r=Lookup[need,Key[q],n]},With[{jet=Switch[kind[q],
+ 2,orderedLimitJetSum[series/@List@@q,r],
+ 3,If[lower[q]===Infinity,orderedLimitJet[r+1,r+1,{}],orderedLimitJetProduct[series/@List@@q,r]],
+ 4,orderedLimitJetProduct[ConstantArray[series[q[[1]]],q[[2]]],r],
+ 5,If[r<0,orderedLimitJet[r+1,r+1,{}],With[{l=Coefficient[q[[2]],x] Log[q[[1]]]},
+ orderedLimitJet[0,r+1,Table[q[[1]]^(q[[2]]/.x->0) l^j/j!,{j,0,r}]]]],
+ 6,product[q,r],
+ 7,series[scalarFunctionBody[q]]]},ReplacePart[jet,3->(scalarFunctionDefine/@jet[[3]])]]]]];
+ If[lower[e]===Infinity,Return[orderedLimitJet[n+1,n+1,{}],Module]];
+ require[e,n];With[{s=series[e]},orderedLimitJetSum[{s},n]],Clear[kind,lower,require,series,product,low,need,done]]
+],orderedLimitCoefficientSeries];
+orderedLimitPowerSeries[e_,x_,n_Integer] := With[{s=orderedLimitCoefficientSeries[e,x,n]},
+  If[s===None,None,SeriesData[x,0,s[[3]],s[[1]],s[[2]],1]]];
 
 (* The Taylor series of a regular integral about v = 0 through v^m, under
    the integral sign: the coefficients of its innermost integrand, each
@@ -128,11 +152,45 @@ orderedLimitIntegralSeries[ScalarIntegral[x_,d_,b_,o_],v_,m_] := With[{s=If[Head
 
 (* The series of one factor about v = 0 through v^m. A regular factor has
    regular Taylor coefficients. *)
-orderedLimitFactorSeries[RegularFactor[f_],v_,m_] := With[{s=If[Head[f]===ScalarIntegral,
-    orderedLimitIntegralSeries[f,v,m],orderedLimitSeries[f,{v,0,m}]]},
+(* A regular integral atom and its derivatives are declared holomorphic.
+   With polynomial arguments, successive ordinary derivatives supply its
+   Taylor jet directly; generic Series would rediscover that same regular
+   function form for every distinct integral label. *)
+orderedLimitAtomSeries[f_,v_,m_Integer] := If[m<0,SeriesData[v,0,{},m+1,m+1,1],
+  SeriesData[v,0,MapIndexed[(#1/.v->0)/(First[#2]-1)!&,NestList[D[#,v]&,f,m]],0,m+1,1]];
+orderedLimitFactorSeries[RegularFactor[f_],v_,m_] := With[{s=Which[
+    Head[f]===ScalarIntegral,orderedLimitIntegralSeries[f,v,m],
+    MatchQ[Head[f],_orderedLimitRegularAtom|Derivative[__Integer][_orderedLimitRegularAtom]] &&
+      AllTrue[List@@f,PolynomialQ[#,v]&],orderedLimitAtomSeries[f,v,m],
+    True,orderedLimitSeries[f,{v,0,m}]]},
   If[Head[s]===SeriesData,ReplacePart[s,3->Map[RegularFactor,s[[3]]]],s]];
 orderedLimitFactorSeries[Power[f_RegularFactor,n_Integer?Positive],v_,m_] := orderedLimitFactorSeries[f,v,m]^n;
-orderedLimitFactorSeries[f_,v_,m_] := If[Head[f]===Plus,orderedLimitSeries[f,{v,0,m}],Series[f,{v,0,m}]];
+orderedLimitFactorSeries[f_?scalarFunctionQ,v_,m_] := orderedLimitPowerSeries[scalarFunctionBody[f],v,m];
+(* Gamma at an affine argument has a logarithmic Taylor jet whose
+   coefficients are PolyGamma. At a nonpositive integer, shift to 1
+   first and retain the finite recurrence product, so poles and reciprocal
+   zeros keep their exact orders. Integer powers have no branch choice. *)
+orderedLimitGammaSeries[f_,v_,m_Integer] := Module[{a,k,z,b,coefficients},
+  {a,k}=Replace[f,{Gamma[q_]:>{q,1},Power[Gamma[q_],n_Integer]:>{q,n},_:>{None,0}}];
+  If[a===None,Return[None]];
+  a=scalarFunctionEvaluate[a];
+  If[!PolynomialQ[a,v] || Exponent[a,v]=!=1,Return[None]];
+  z=Expand[a/.v->0];b=Coefficient[a,v];
+  If[IntegerQ[z] && z<=0,
+    Return[orderedLimitProductSeries[Gamma[1+b v]^k Times@@Table[(z+j+b v)^(-k),{j,0,-z}],v,m]]];
+  If[m<0,Return[SeriesData[v,0,{},m+1,m+1,1]]];
+  coefficients={1};
+  Do[AppendTo[coefficients,Sum[k b^j PolyGamma[j-1,z] coefficients[[n-j+1]]/(j-1)!,{j,1,n}]/n],{n,1,m}];
+  Gamma[z]^k SeriesData[v,0,coefficients,0,m+1,1]
+];
+orderedLimitFactorSeries[f:(_Gamma|Power[_Gamma,_Integer]),v_,m_] :=
+  Replace[orderedLimitGammaSeries[f,v,m],None:>Series[scalarFunctionEvaluate[f],{v,0,m}]];
+(* A nonlinear scalar factor handed to Series must expose its declared
+   functions: an inverse whose defined base vanishes has a pole, rather
+   than the Taylor series of an unknown function with a nonzero value.
+   Only this factor is instantiated; polynomial sums use the shared jets. *)
+orderedLimitFactorSeries[f_,v_,m_] := If[Head[f]===Plus,orderedLimitSeries[f,{v,0,m}],
+  Series[scalarFunctionEvaluate[f],{v,0,m}]];
 
 (* Laurent expansion of a product without passing its large polynomial
    factors to Series. If their lowest orders sum to p, the remaining
@@ -140,11 +198,21 @@ orderedLimitFactorSeries[f_,v_,m_] := If[Head[f]===Plus,orderedLimitSeries[f,{v,
    starts at q, a polynomial of order l is needed only through n-q-p+l.
    A zero polynomial factor already proves the product has no requested
    terms. None when the meromorphic factors have no Laurent series. *)
+(* Route the visibly polynomial factors by their arithmetic structure.
+   PolynomialQ may combine rational sums before answering; for a large
+   meromorphic factor that work belongs to its series, not classification.
+   A rational form with a removable denominator follows that series route. *)
+orderedLimitPolynomialFormQ[e_,v_] := Which[
+  e===v || FreeQ[e,v],True,
+  MemberQ[{Plus,Times},Head[e]],AllTrue[List@@e,orderedLimitPolynomialFormQ[#,v]&],
+  Head[e]===Power && IntegerQ[e[[2]]] && e[[2]]>=0,orderedLimitPolynomialFormQ[e[[1]],v],
+  True,False];
+
 orderedLimitProductSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,indices,orders,p,s,q,pieces},
   If[e===0,Return[SeriesData[v,0,{},n+1,n+1,1]]];
   fs=If[Head[e]===Times,List@@e,{e}];
   free=Times@@Select[fs,FreeQ[#,v]&];dep=Select[fs,!FreeQ[#,v]&];
-  groups=GroupBy[dep,PolynomialQ[#,v]&];
+  groups=GroupBy[dep,orderedLimitPolynomialFormQ[#,v]&];
   (* Extract only the regulator monomials. The coefficients may be large
      polynomials in the integration variables and stay in product form. *)
   coeffs=Map[Function[poly,With[{terms=orderedLimitMonomialParts[poly,v,Except[v]]},
@@ -187,7 +255,7 @@ orderedLimitProductSeries[e_,v_,n_Integer] := Module[{fs,free,dep,groups,coeffs,
    of each power once: SeriesData arithmetic normalizes the coefficients at
    every addition. *)
 orderedLimitSeries[e_,{c_,c0_,n_}] := Module[{shifted=If[c0===0,e,e/.c->c0+c],series,data,plain,high,parts},
-  series=Map[Function[t,With[{s=orderedLimitProductSeries[t,c,n]},If[s===None,Series[t,{c,0,n}],s]]],
+  series=Map[Function[t,With[{s=orderedLimitProductSeries[t,c,n]},If[s===None,Series[scalarFunctionEvaluate[t],{c,0,n}],s]]],
     If[Head[shifted]===Plus,List@@shifted,{shifted}]];
   data=Select[series,Head[#]===SeriesData&];plain=Select[series,Head[#]=!=SeriesData&];
   If[data==={} || !FreeQ[plain,c] || AnyTrue[data,#[[6]]=!=1&],Return[Total[series]]];
@@ -201,6 +269,9 @@ orderedLimitSeries[e_,{c_,c0_,n_}] := Module[{shifted=If[c0===0,e,e/.c->c0+c],se
 
 orderedLimitLaurent[e_,step_Association] := Module[{c=Lookup[step,"Coordinate",step["Parameter"]],value,series,lowest},
   value=If[KeyExistsQ[step,"Relation"],e/.step["Parameter"]->step["Relation"],e];
+  series=orderedLimitCoefficientSeries[value/.c->c+step["Point"],c,step["Order"]];
+  If[series=!=None,Return[<|"Operation"->"Laurent","Variable"->c,"Point"->step["Point"],"Order"->step["Order"],
+    "Coefficients"->Association@DeleteCases[MapIndexed[(series[[1]]+First[#2]-1)->#1&,series[[3]]],_->0]|>]];
   series=orderedLimitSeries[value,{c,step["Point"],step["Order"]}];
   If[Head[series]=!=SeriesData,
     Return[If[FreeQ[series,_SeriesData],<|"Operation"->"Laurent","Variable"->c,"Point"->step["Point"],
@@ -211,37 +282,200 @@ orderedLimitLaurent[e_,step_Association] := Module[{c=Lookup[step,"Coordinate",s
     "Coefficients"->Association@DeleteCases[MapIndexed[(lowest+First[#2]-1)->#1&,series[[3]]],_->0]|>
 ];
 
+(* The zero polynomial of a denominator that is a rational function times
+   Gamma factors. First express integer-shifted Gamma functions through the
+   lowest member of their class. A sum such as Gamma[z]+2 Gamma[z+1] is
+   then Gamma[z](1+2z). Gamma has no zeros; only the rational numerator
+   supplies zero locations. Its Gamma poles are still considered by the
+   ordinary argument scan, and the Laurent series removes canceled poles.
+   A sum of genuinely different Gamma monomials has another zero problem. *)
+orderedLimitDenominatorPolynomial[b_,p_Symbol] := Module[
+ {arguments,offset,classes,rules,gammas,markers,numerator,coefficients,polynomial},
+ offset[a_] := Floor[Total[Cases[If[Head[a]===Plus,List@@a,{a}],_Integer|_Rational]]];
+ arguments=DeleteDuplicates@Cases[b,Gamma[a_]:>Expand[a],{0,Infinity}];
+ classes=GatherBy[arguments,#-offset[#]&];
+ rules=Flatten[Map[Function[class,With[{base=First@MinimalBy[class,offset]},
+   Map[Function[a,With[{n=Expand[a-base]},Gamma[a]->Gamma[base]Times@@Table[base+j,{j,0,n-1}]]],class]]],classes],1];
+ polynomial=b/.Gamma[a_]:>Gamma[Expand[a]]/.rules;
+ gammas=DeleteDuplicates@Cases[polynomial,_Gamma,{0,Infinity}];
+ markers=Table[Unique["gamma"],Length[gammas]];
+ numerator=Numerator[Together[polynomial/.Thread[gammas->markers]]];
+ If[markers=!={},
+   If[!PolynomialQ[numerator,markers],Return[None]];
+   coefficients=CoefficientRules[numerator,markers];
+   If[Length[coefficients]=!=1,Return[None]];
+   numerator=coefficients[[1,2]]];
+ If[PolynomialQ[numerator,p],numerator,None]
+];
+
 (* Pole locations of e in p coinciding with point when the substitutions
    hold. Regular factors have none. *)
 orderedLimitPoles[e_,p_Symbol,point_,later_List] := Module[{target=point/.later,singular=e/._RegularFactor->1,
-    arguments,linear,locations={},offending,denominators},
-  offending=Cases[singular,f_[args__]/;!FreeQ[{args},p] && !MemberQ[{Plus,Times,Power,Gamma,PolyGamma,Log,Exp},f]:>f,{0,Infinity}];
+    arguments,linear,locations={},offending,denominators,polynomial},
+  offending=Head/@scalarFunctionCollect[singular,q:f_[args__]/;!FreeQ[{args},p] &&
+    !scalarFunctionQ[q] && !MemberQ[{Plus,Times,Power,Gamma,PolyGamma,Log,Exp},f]];
   If[offending=!={},Return[Failure["OrderedLimitPolesUndetermined",<|"Functions"->DeleteDuplicates[offending]|>]]];
-  If[!FreeQ[singular,Power[b_,k_]/;!FreeQ[b,p] && !IntegerQ[k]],
+  If[scalarFunctionCollect[singular,Power[b_,k_]/;!FreeQ[b,p] && !IntegerQ[k]]=!={},
     Return[Failure["OrderedLimitPolesUndetermined",<|"BranchPoint"->p|>]]];
   (* Each distinct argument and denominator is solved once. *)
-  arguments=DeleteDuplicates@Join[Cases[singular,Gamma[a_]/;!FreeQ[a,p]:>a,{0,Infinity}],
-    Cases[singular,PolyGamma[_,a_]/;!FreeQ[a,p]:>a,{0,Infinity}]];
+  arguments=DeleteDuplicates[scalarFunctionEvaluate[Last[#]]&/@
+    scalarFunctionCollect[singular,(Gamma[a_]|PolyGamma[_,a_])/;!FreeQ[a,p]]];
   Do[If[!PolynomialQ[a,p] || Exponent[a,p]=!=1,Return[Failure["OrderedLimitPolesUndetermined",<|"Argument"->a|>],Module]];
     linear=Together[(a/.p->target)/.later];
     If[IntegerQ[linear] && linear<=0,AppendTo[locations,Together[(linear-(a/.p->0))/Coefficient[a,p]]]],{a,arguments}];
   (* 1/Gamma is entire: a reciprocal Gamma function has no pole *)
-  denominators=DeleteDuplicates@Cases[singular,Power[b_,k_Integer?Negative]/;!FreeQ[b,p] && Head[b]=!=Gamma:>b,{0,Infinity}];
-  Do[If[!PolynomialQ[b,p],Return[Failure["OrderedLimitPolesUndetermined",<|"Denominator"->b|>],Module]];
-    Do[If[Together[(r/.later)-target]===0,AppendTo[locations,Together[r]]],{r,p/.Solve[b==0,p]}],{b,denominators}];
+  denominators=DeleteDuplicates[scalarFunctionEvaluate[First[#]]&/@
+    scalarFunctionCollect[singular,Power[b_,k_Integer?Negative]/;!FreeQ[b,p] && Head[b]=!=Gamma]];
+  Do[polynomial=orderedLimitDenominatorPolynomial[b,p];
+    If[polynomial===None,Return[Failure["OrderedLimitPolesUndetermined",<|"Denominator"->b|>],Module]];
+    Do[If[Together[(r/.later)-target]===0,AppendTo[locations,Together[r]]],{r,p/.Solve[polynomial==0,p]}],{b,denominators}];
   DeleteDuplicatesBy[locations,Together]
 ];
 
-orderedLimitPrincipal[e_,step_Association,later_List] := Module[{p=step["Parameter"],poles,t,parts,principal},
-  poles=orderedLimitPoles[e,p,step["Point"],later];
-  If[FailureQ[poles],Return[poles]];
-  parts=Map[Function[location,Module[{series},
-    series=orderedLimitSeries[e/.p->location+t,{t,0,-1}];
-    If[Head[series]=!=SeriesData,Return[{},Module]];
-    MapIndexed[<|"Location"->location,"Order"->-(series[[4]]+First[#2]-1),"Residue"->#1|>&,series[[3]]]]],poles];
-  parts=Select[Flatten[parts,1],#["Residue"]=!=0 && #["Order"]>0&];
+(* A principal part is linear. Assign each summand only to the candidate
+   poles of its factors; sums and products inherit their factors' pole
+   sets, including apparent poles that cancel. The residue series performs
+   those cancellations. Each shared factor's pole set is found once.
+   Regular factors are skipped structurally, so distinct regular atoms
+   cannot spuriously cancel when the singular support is collected. *)
+orderedLimitPoleTerms[e_,p_Symbol,point_,later_List] := Module[{memo=<||>,go,join,pairs},
+ WithCleanup[
+  join[sets_List] := If[AnyTrue[sets,FailureQ],SelectFirst[sets,FailureQ],DeleteDuplicates[Flatten[sets,1]]];
+  go[q_] := Lookup[memo,Key[q],memo[q]=Which[
+    FreeQ[q,p] || Head[q]===RegularFactor,{},
+    scalarFunctionQ[q],go[scalarFunctionBody[q]],
+    MemberQ[{Plus,Times},Head[q]],join[go/@List@@q],
+    True,orderedLimitPoles[q,p,point,later]]];
+  pairs=Map[Function[term,With[{locations=go[term]},
+    If[FailureQ[locations],locations,{#,term}&/@locations]]],If[Head[e]===Plus,List@@e,{e}]];
+  If[AnyTrue[pairs,FailureQ],SelectFirst[pairs,FailureQ],GroupBy[Flatten[pairs,1],First->Last,Total]],
+  Clear[go,join,memo]]
+];
+
+(* A rational expression's order is exact. A regular factor supplies the
+   lower bound zero; sums take the minimum and products add the bounds.
+   Affine Gamma factors and their reciprocals supply exact pole/zero orders.
+   Thus a summand with a nonnegative lower bound has no principal part.
+   A form without such a bound remains in the ordinary Laurent calculation. *)
+orderedLimitRationalFormQ[q_] := Which[AtomQ[q] || Head[q]===Rational,True,
+  MemberQ[{Plus,Times},Head[q]],AllTrue[List@@q,orderedLimitRationalFormQ],
+  Head[q]===Power && IntegerQ[q[[2]]],orderedLimitRationalFormQ[q[[1]]],True,False];
+orderedLimitPoleFilter[terms_Association,p_Symbol] := Module[{go,affineGamma,rationalOrder,combine,memo=<||>,t},
+ WithCleanup[
+  combine[orders_List,operation_] := If[MemberQ[orders,None],None,operation[orders]];
+  rationalOrder[q_,location_] := Module[{r=scalarFunctionEvaluate[q],shifted,n,d},
+    If[!orderedLimitRationalFormQ[r] || !orderedLimitRationalFormQ[location],Return[None]];
+    shifted=Together[r/.p->location+t];If[shifted===0,Return[Infinity]];
+    n=Expand[Numerator[shifted]];d=Expand[Denominator[shifted]];
+    Exponent[n,t,Min]-Exponent[d,t,Min]];
+  affineGamma[a_,location_] := Module[{q=scalarFunctionEvaluate[a],z},
+    If[!orderedLimitRationalFormQ[q] || !orderedLimitRationalFormQ[location] ||
+      !orderedLimitPolynomialFormQ[q,p] || Exponent[q,p]=!=1,Return[None]];
+    z=Together[q/.p->location];If[IntegerQ[z] && z<=0,-1,0]];
+  go[q_,location_] := Which[q===0,Infinity,FreeQ[q,p] || Head[q]===RegularFactor,0,
+    True,Lookup[memo,Key[{q,location}],memo[{q,location}]=Which[
+      scalarFunctionQ[q],go[scalarFunctionBody[q],location],
+      Head[q]===Plus,combine[go[#,location]&/@List@@q,Min],
+      Head[q]===Times,combine[go[#,location]&/@List@@q,Total],
+      Head[q]===Gamma,affineGamma[q[[1]],location],
+      Head[q]===PolyGamma && IntegerQ[q[[1]]] && q[[1]]>=0,
+        Replace[affineGamma[q[[2]],location],n_Integer:>(q[[1]]+1)n],
+      Head[q]===Power && IntegerQ[q[[2]]] && Head[q[[1]]]===Gamma,
+        Replace[affineGamma[q[[1,1]],location],n_Integer:>q[[2]]n],
+      Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,
+        Replace[go[q[[1]],location],n_ /; n=!=None:>q[[2]]n],
+      Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]<0,
+        Replace[rationalOrder[q[[1]],location],n_ /; n=!=None:>q[[2]]n],
+      Head[q]===Power && FreeQ[q[[1]],p] && orderedLimitPolynomialFormQ[q[[2]],p],0,
+      Head[q]===Exp && orderedLimitPolynomialFormQ[q[[1]],p],0,
+      True,rationalOrder[q,location]]]];
+  Select[Association@KeyValueMap[Function[{location,value},location->Total[Select[
+    If[Head[value]===Plus,List@@value,{value}],With[{order=go[#,location]},order===None || order<0]&]]],terms],#=!=0&],
+  Clear[go,affineGamma,rationalOrder,combine,memo]]
+];
+
+(* The principal part at one pole. The parameter itself is a dummy local
+   displacement during the series; all returned residues are free of it. *)
+orderedLimitPrincipalPart[input_Association] := Module[
+  {p=input["Parameter"],location=input["Location"],series},
+  series=orderedLimitSeries[input["Expression"]/.p->location+p,{p,0,-1}];
+  If[Head[series]=!=SeriesData,Return[{}]];
+  Select[MapIndexed[<|"Location"->location,"Order"->-(series[[4]]+First[#2]-1),"Residue"->#1|>&,series[[3]]],
+    #["Residue"]=!=0 && #["Order"]>0&]
+];
+
+orderedLimitPrincipal[e_,step_Association,later_List] := Module[
+  {p=step["Parameter"],terms,inputs,parts,principal},
+  terms=orderedLimitPoleTerms[e,p,step["Point"],later];
+  If[FailureQ[terms],Return[terms]];
+  terms=orderedLimitPoleFilter[terms,p];
+  inputs=KeyValueMap[<|"Expression"->#2,"Parameter"->p,"Location"->#1|>&,terms];
+  parts=Flatten[orderedLimitPrincipalPart/@inputs,1];
   principal=Total[(#["Residue"] (p-#["Location"])^-#["Order"])&/@parts];
   <|"Operation"->"PrincipalParts","Parameter"->p,"Point"->step["Point"],"Poles"->parts,"Remainder"->e-principal|>
+];
+
+(* With p fixed and generic, a pole denominator p - location(c) is regular
+   and nonzero in c when location is polynomial in c. Thus the residues
+   through order n suffice for the principal part through n. Expand E and
+   the residues once and obtain the remainder from E - P, instead of
+   expanding those same residues again inside the stored remainder. *)
+orderedLimitSplitPrincipalQ[node_Association,step_Association] := Module[
+  {p=node["Parameter"],c=Lookup[step,"Coordinate",step["Parameter"]],relation},
+  relation=Lookup[step,"Relation",step["Parameter"]];
+  step["Operation"]==="Laurent" && p=!=step["Parameter"] && p=!=c &&
+    FreeQ[{relation,step["Point"]},p] && !AssociationQ[node["Remainder"]] &&
+    AllTrue[node["Poles"],!AssociationQ[#["Residue"]] && FreeQ[#["Location"],p] &&
+      orderedLimitPolynomialFormQ[#["Location"]/.step["Parameter"]->relation,c]&]
+];
+
+orderedLimitSubtractParts[original_Association,poles_List,p_,step_Association] := Module[
+  {c=original["Variable"],point=original["Point"],n=original["Order"],parts,coefficients,location,rs,gs,low},
+  parts=Map[Function[pole,
+    rs=pole["Residue"]["Coefficients"];
+    If[rs===<||>,<||>,
+      low=Min[Keys[rs]];
+      location=pole["Location"]/.step["Parameter"]->Lookup[step,"Relation",step["Parameter"]];
+      gs=orderedLimitLaurent[(p-location)^(-pole["Order"]),
+        <|"Parameter"->c,"Point"->point,"Order"->n-low|>];
+      If[FailureQ[gs],gs,
+        gs=gs["Coefficients"];
+        Merge[Flatten[KeyValueMap[Function[{j,r},KeyValueMap[If[j+#1<=n,j+#1->r #2,Nothing]&,gs]],rs]],Total]]]],poles];
+  If[AnyTrue[parts,FailureQ],Return[SelectFirst[parts,FailureQ]]];
+  coefficients=Select[Merge[Prepend[Map[-#&,parts,{2}],original["Coefficients"]],Total],#=!=0&];
+  Append[original,"Coefficients"->KeySort[coefficients]]
+];
+
+(* A moving-point Laurent series has independent fixed-point series, one
+   for each coefficient of its parent. Their requested orders follow from
+   the lowest order of the point displacement; only the final binomial
+   combination couples them. *)
+orderedLimitMovingData[node_Association,step_Association] := Module[
+  {c=node["Variable"],c0=node["Point"],nc=node["Order"],x=Lookup[step,"Coordinate",step["Parameter"]],
+    nx=step["Order"],p0,delta,q},
+  p0=Together[step["Point"]/.c->c0];delta=Together[step["Point"]-p0];
+  q=orderedLimitSeries[delta,{c,c0,12}];
+  If[Head[q]=!=SeriesData || q[[3]]==={},Return[Failure["OrderedLimitLaurentUndetermined",<|"Step"->step|>]]];
+  q=q[[4]];
+  <|"Powers"->Keys[node["Coefficients"]],"Delta"->delta,
+    "Inputs"->KeyValueMap[Function[{k,value},<|
+      "Expression"->If[KeyExistsQ[step,"Relation"],value/.step["Parameter"]->step["Relation"],value],
+      "Step"-><|"Operation"->"Laurent","Parameter"->x,"Point"->p0,"Order"->nx+Floor[(nc-k)/q]|>|>],node["Coefficients"]]|>
+];
+orderedLimitMovingAssemble[node_Association,step_Association,frame_Association,values_List] := Module[
+  {c=node["Variable"],c0=node["Point"],nc=node["Order"],x=Lookup[step,"Coordinate",step["Parameter"]],
+    nx=step["Order"],delta=frame["Delta"],rows,parts},
+  rows=Flatten[MapThread[Function[{k,value},KeyValueMap[{k,#1,#2}&,value["Coefficients"]]],
+    {frame["Powers"],values}],1];
+  parts=Merge[Flatten[Table[Map[Function[row,Module[{k=row[[1]],m=row[[2]],ser},
+      ser=orderedLimitSeries[(c-c0)^k delta^(m-j),{c,c0,nc}];
+      If[Head[ser]=!=SeriesData,{},MapIndexed[{j,ser[[4]]+First[#2]-1}->row[[3]] Binomial[m,j] #1&,ser[[3]]]]]],rows],
+    {j,0,nx}]],Total];
+  parts=Select[parts,#=!=0&];
+  Append[node,"Coefficients"->If[parts===<||>,<||>,Association@Map[Function[b,b-><|
+      "Operation"->"Laurent","Variable"->x,"Point"->step["Point"],"Order"->nx,
+      "Coefficients"->Association@SortBy[Normal@KeySelect[parts,#[[2]]===b&]/.Rule[{j_,_},v_]:>Rule[j,v],First]|>],
+    Union[Keys[parts][[All,2]]]]]]
 ];
 
 (* One step on a node; later steps give the coincidence points. *)
@@ -250,7 +484,9 @@ orderedLimitApply[node_,step_Association,later_List] := Which[
     Switch[step["Operation"],
       "Laurent",orderedLimitLaurent[node,step],
       "PrincipalParts",orderedLimitPrincipal[node,step,later],
-      "Limit",With[{p=step["Parameter"],point=step["Point"]},Limit[node,p->point]]],
+      "Limit",With[{p=step["Parameter"],point=step["Point"]},
+        With[{series=If[FreeQ[node,_RegularFactor],None,orderedLimitSeries[node,{p,point,0}]]},
+          Limit[If[Head[series]===SeriesData,Normal[series],scalarFunctionEvaluate[node]],p->point]]]],
   node["Operation"]==="Laurent" && step["Operation"]==="Limit" && !FreeQ[step["Point"],node["Variable"]],
     Module[{c=node["Variable"],total},
       total=Total[KeyValueMap[(c-node["Point"])^#1 (#2/.step["Parameter"]->step["Point"])&,node["Coefficients"]]];
@@ -264,32 +500,23 @@ orderedLimitApply[node_,step_Association,later_List] := Which[
      the sum of the coefficients about P, each of its coefficients expanded
      in c, without forming the sum. *)
   node["Operation"]==="Laurent" && step["Operation"]==="Laurent" && !FreeQ[step["Point"],node["Variable"]],
-    Module[{c=node["Variable"],c0=node["Point"],nc=node["Order"],x=Lookup[step,"Coordinate",step["Parameter"]],nx=step["Order"],
-        point=step["Point"],p0,delta,q,rows={},parts},
-      p0=Together[point/.c->c0];delta=Together[point-p0];
-      q=orderedLimitSeries[delta,{c,c0,12}];
-      q=If[Head[q]===SeriesData && q[[3]]=!={},q[[4]],Return[Failure["OrderedLimitLaurentUndetermined",<|"Step"->step|>],Module]];
-      Do[With[{s=orderedLimitSeries[If[KeyExistsQ[step,"Relation"],node["Coefficients"][k]/.step["Parameter"]->step["Relation"],
-            node["Coefficients"][k]],{x,p0,nx+Floor[(nc-k)/q]}]},
-          If[Head[s]=!=SeriesData,Return[Failure["OrderedLimitLaurentUndetermined",<|"Step"->step|>],Module]];
-          Do[If[s[[3,i]]=!=0,AppendTo[rows,{k,s[[4]]+i-1,s[[3,i]]}]],{i,Length[s[[3]]]}]],
-        {k,Keys[node["Coefficients"]]}];
-      parts=Merge[Flatten[Table[Map[Function[row,Module[{k=row[[1]],m=row[[2]],ser},
-          ser=orderedLimitSeries[(c-c0)^k delta^(m-j),{c,c0,nc}];
-          If[Head[ser]=!=SeriesData,{},MapIndexed[{j,ser[[4]]+First[#2]-1}->row[[3]] Binomial[m,j] #1&,ser[[3]]]]]],rows],
-        {j,0,nx}]],Total];
-      parts=Select[parts,#=!=0&];
-      Append[node,"Coefficients"->Association@Map[Function[b,b-><|"Operation"->"Laurent","Variable"->x,"Point"->point,
-          "Order"->nx,"Coefficients"->Association@SortBy[Normal@KeySelect[parts,#[[2]]===b&]/.Rule[{j_,_},v_]:>Rule[j,v],First]|>],
-        Union[Keys[parts][[All,2]]]]]],
+    Module[{plan=orderedLimitMovingData[node,step],values},
+      If[FailureQ[plan],Return[plan,Module]];
+      values=Map[orderedLimitApply[#["Expression"],#["Step"],{}]&,plan["Inputs"]];
+      If[AnyTrue[values,FailureQ],Return[SelectFirst[values,FailureQ],Module]];
+      orderedLimitMovingAssemble[KeyDrop[node,"Coefficients"],step,KeyTake[plan,{"Powers","Delta"}],values]],
   node["Operation"]==="Laurent",
     Module[{children=Map[orderedLimitApply[#,step,later]&,node["Coefficients"]]},
       If[AnyTrue[children,FailureQ],SelectFirst[Values[children],FailureQ],Append[node,"Coefficients"->children]]],
   node["Operation"]==="PrincipalParts",
-    Module[{poles,remainder},
+    Module[{poles,remainder,original},
       poles=If[MemberQ[{"Limit","Laurent"},step["Operation"]] && step["Parameter"]===node["Parameter"],node["Poles"],
         Map[Append[#,"Residue"->orderedLimitApply[#["Residue"],step,later]]&,node["Poles"]]];
-      remainder=orderedLimitApply[node["Remainder"],step,later];
+      remainder=If[orderedLimitSplitPrincipalQ[node,step],
+        original=node["Remainder"]+Total[(#["Residue"]/(node["Parameter"]-#["Location"])^#["Order"])&/@node["Poles"]];
+        original=orderedLimitApply[original,step,later];
+        If[FailureQ[original],original,orderedLimitSubtractParts[original,poles,node["Parameter"],step]],
+        orderedLimitApply[node["Remainder"],step,later]];
       Which[AnyTrue[poles,FailureQ[#["Residue"]]&],SelectFirst[Lookup[poles,"Residue"],FailureQ],
         FailureQ[remainder],remainder,
         True,Join[node,<|"Poles"->poles,"Remainder"->remainder|>]]],
@@ -314,14 +541,18 @@ orderedLimitExpansion[value_,steps_List] := Block[{$orderedLimitSeriesCache=<||>
    The atoms are numbered in the order the integrals occur, so the same value
    gives the same expansion. *)
 orderedLimitRegularAtoms[e_,steps_List] := Module[{parameters=DeleteDuplicates[Lookup[steps,"Parameter"]],atoms=<||>,table=<||>,rules},
-  rules=Map[Function[s,Module[{variables=Flatten[Cases[s,ScalarIntegral[x_List,___]:>x,{0,Infinity}]],canonical,args},
-      canonical=s/.Thread[variables->Array[orderedLimitRegularVariable,Length[variables]]];
+  rules=Map[Function[s,Module[{canonical,args},
+      canonical=integralCanonicalBound[s];
       args=Select[parameters,!FreeQ[s,#]&];
       If[!KeyExistsQ[atoms,canonical],With[{r=orderedLimitRegularAtom[Length[atoms]+1]},
         atoms[canonical]=r;table[r]=<|"Integral"->canonical,"Parameters"->args|>]];
       RegularFactor[s]->RegularFactor[atoms[canonical]@@args]]],
     DeleteDuplicates@Cases[e,RegularFactor[s_ScalarIntegral]:>s,{0,Infinity}]];
-  {e/.Dispatch[rules],table}];
+  (* The integrals are exact expression keys. Compiling thousands of large
+     nested integrals as separate pattern rules is needlessly expensive;
+     one structural rule looks up the already numbered expression. *)
+  rules=Association[rules];
+  {e/.s:RegularFactor[_ScalarIntegral]:>Lookup[rules,Key[s]],table}];
 
 (* The Taylor coefficients of each atom a finished tree needs:
    <|r -> <|point -> {multi-index, ...}|>|>. *)
@@ -336,8 +567,41 @@ orderedLimitAtomIndices[tree_,table_Association] := Module[{needs=<||>,add},
 (* The tree with the Taylor coefficients values[r][point][index] of its
    atoms: a derivative of order n is n! times the coefficient. *)
 orderedLimitAtomValues[tree_,values_Association] := tree/.{
-  Derivative[n__][r_orderedLimitRegularAtom/;KeyExistsQ[values,r]][pt___]:>(Times@@Factorial[{n}]) values[r][{pt}][{n}],
-  (r_orderedLimitRegularAtom/;KeyExistsQ[values,r])[pt___]:>values[r][{pt}][ConstantArray[0,Length[{pt}]]]};
+  Derivative[n__][r_orderedLimitRegularAtom/;KeyExistsQ[values,r]][pt___]:>
+    With[{value=(Times@@Factorial[{n}]) values[r][{pt}][{n}]},value/;True],
+  (r_orderedLimitRegularAtom/;KeyExistsQ[values,r])[pt___]:>
+    With[{value=values[r][{pt}][ConstantArray[0,Length[{pt}]]]},value/;True]};
+
+(* A function on the leaves of a tree. *)
+orderedLimitLeafMap[f_,node_] := Which[
+  AssociationQ[node] && node["Operation"]==="Laurent",Append[node,"Coefficients"->Map[orderedLimitLeafMap[f,#]&,node["Coefficients"]]],
+  AssociationQ[node] && node["Operation"]==="PrincipalParts",
+    Join[node,<|"Poles"->Map[Append[#,"Residue"->orderedLimitLeafMap[f,#["Residue"]]]&,node["Poles"]],
+      "Remainder"->orderedLimitLeafMap[f,node["Remainder"]]|>],
+  True,f[node]];
+
+(* The summands of e as a linear combination: a sum is its terms, and a
+   product in which one sum holds more than half of the leaves is that sum
+   with the other factors on each term. No other product is distributed. *)
+orderedLimitLinearSummands[e_] := Which[
+  Head[e]===Plus,Join@@(orderedLimitLinearSummands/@List@@e),
+  Head[e]===Times,With[{sums=Select[List@@e,Head[#]===Plus&]},
+    If[sums==={},{e},With[{sum=First[MaximalBy[sums,LeafCount]]},
+      If[2 LeafCount[sum]<=LeafCount[e],{e},
+        With[{rest=DeleteCases[e,sum,{1},1]},Join@@(orderedLimitLinearSummands[rest #]&/@List@@sum)]]]]],
+  True,{e}];
+
+(* The tree of a sum from the trees of its summands under the same steps:
+   every step is linear, so equal Laurent powers add, the residues of equal
+   poles add, the remainders add, and leaves add. *)
+orderedLimitTreeSum[trees_List] := Which[
+  AllTrue[trees,AssociationQ[#] && #["Operation"]==="Laurent"&],
+    Append[First[trees],"Coefficients"->KeySort[Merge[Lookup[trees,"Coefficients"],orderedLimitTreeSum]]],
+  AllTrue[trees,AssociationQ[#] && #["Operation"]==="PrincipalParts"&],
+    Join[First[trees],<|"Poles"->KeyValueMap[<|"Location"->#1[[1]],"Order"->#1[[2]],"Residue"->orderedLimitTreeSum[#2]|>&,
+        GroupBy[Join@@Lookup[trees,"Poles"],({Together[#["Location"]],#["Order"]}&)->(#["Residue"]&)]],
+      "Remainder"->orderedLimitTreeSum[Lookup[trees,"Remainder"]]|>],
+  True,Total[trees]];
 
 (* The logarithm of a real x whose factors have signs known under the facts,
    on the principal branch: the logarithms of the absolute values of its
@@ -356,21 +620,29 @@ orderedLimitRealLog[x_,facts_] := Module[{r=Together[x],factors,content,signs},
 
 (* The leaves of a tree in a manifestly real form under the facts: their
    logarithms of real arguments are taken apart on the principal branch
-   (orderedLimitRealLog), and each leaf is collected in its logarithms,
-   polylogarithmic, zeta and PolyGamma constants, EulerGamma and Sqrt[Pi],
-   every coefficient over a common denominator. Imaginary parts that cancel
-   do not appear. *)
-orderedLimitRealForm[tree_,facts_] := Module[{logs=<||>,log,leaf,map,constant,root},
+   (orderedLimitRealLog), and each leaf is collected in the Taylor
+   coefficients of its regular atoms, its logarithms, polylogarithmic, zeta
+   and PolyGamma constants, EulerGamma and Sqrt[Pi], every coefficient over a
+   common denominator. Imaginary parts that cancel do not appear. A declared
+   scalar function at its arguments is its definition in this form, taken
+   once with the functions it calls already in this form: the shared
+   coefficients of an expansion are never written out before they combine. *)
+orderedLimitRealForm[tree_,facts_] := Module[{logs=<||>,values=<||>,log,real,value,taylor,constant,root},
   log[x_] := Lookup[logs,Key[x],logs[x]=orderedLimitRealLog[x,facts]];
-  leaf[e_] := Module[{f=e/.Log[x_]:>log[x],atoms,symbols},
-    atoms=DeleteDuplicates@Cases[f,_Log|_PolyLog|_Zeta|_PolyGamma|EulerGamma,{0,Infinity}];
-    symbols=Array[constant,Length[atoms]];
-    f=f/.Thread[atoms->symbols]/.Power[Pi,p_]:>root^(2 p)/.Pi->root^2;
-    Collect[f,Append[symbols,root],Together]/.root->Sqrt[Pi]/.Thread[symbols->atoms]];
-  map[node_] := Which[
-    AssociationQ[node] && node["Operation"]==="Laurent",Append[node,"Coefficients"->Map[map,node["Coefficients"]]],
-    AssociationQ[node] && node["Operation"]==="PrincipalParts",
-      Join[node,<|"Poles"->Map[Append[#,"Residue"->map[#["Residue"]]]&,node["Poles"]],"Remainder"->map[node["Remainder"]]|>],
-    True,leaf[node]];
-  map[tree]
+  real[e_] := Module[{f=e/.Log[x_]:>log[x],atoms,constants,rules},
+    atoms=DeleteDuplicates@Cases[f,Derivative[__][_orderedLimitRegularAtom][___]|_orderedLimitRegularAtom[___],{0,Infinity}];
+    constants=DeleteDuplicates@Cases[f,_Log|_PolyLog|_Zeta|_PolyGamma|EulerGamma,{0,Infinity}];
+    rules=Join[Thread[atoms->Array[taylor,Length[atoms]]],Thread[constants->Array[constant,Length[constants]]]];
+    f=f/.Dispatch[rules]/.Power[Pi,p_]:>root^(2 p)/.Pi->root^2;
+    (* a leaf can hold thousands of Taylor coefficients, and collecting in
+       them one after another nests as deep: their monomials are grouped in
+       one pass over the terms, and each coefficient is collected in the
+       few other constants *)
+    f=Expand[f,_taylor];
+    f=GroupBy[Map[Function[term,With[{factors=If[Head[term]===Times,List@@term,{term}]},
+        Times@@Select[factors,!FreeQ[#,_taylor]&]->Times@@Select[factors,FreeQ[#,_taylor]&]]],
+      If[Head[f]===Plus,List@@f,{f}]],First->Last,Collect[Total[#],Append[Array[constant,Length[constants]],root],Together]&];
+    Total[KeyValueMap[#1 #2&,f]]/.root->Sqrt[Pi]/.Dispatch[Reverse/@rules]];
+  value[q_] := Lookup[values,Key[q],values[q]=real[scalarFunctionBody[q]/.c_?scalarFunctionQ:>value[c]]];
+  orderedLimitLeafMap[real[#/.c_?scalarFunctionQ:>value[c]]&,tree]
 ];

@@ -39,7 +39,7 @@
    of the inverted word (mplValueInfinity). *)
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplFactors,mplAlgebraicNormalize,mplRationalValue,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplMappedFinitePart,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
   mplValueInfinity,mplSeriesInfinity,mplFiniteInfinity,mplShapeValueInfinity,mplRegularLimitInfinity,
-  mplPolynomialJet,mplReciprocalJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
+  mplPolynomialJet,mplPolynomialExpandedQ,mplPolynomialPoleJet,mplReciprocalJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
   mplLinearApart,mplPolynomialDivisibleQ,mplNonlinearSimplePoleQ,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplIntegrateStepValue,mplGlueStep,mplWordAt,mplGlue,mplConicMap,mplQuadraticCovers,mplIntegrateVariable,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplStandard,mplStandardValue,mplConjugate,mplConjugateCoefficients,$mplIntegrals,$mplCoordinateMaps,$mplFinalIntegration,$mplDomains,
   mplFibrationCached,$mplFibrationCache,$mplAlgebraicValues,$mplStepResults];
@@ -57,8 +57,11 @@ mplG[{},_] := 1;
    is a constant times a polynomial square splits by the quadratic formula.
    Retain that square from the discriminant factorization: sending the whole
    polynomial back to FactorList over its new constant root repeats an
-   already solved factorization as a much larger algebraic-extension problem. *)
+   already solved factorization as a much larger algebraic-extension problem.
+   Local helper definitions are explicitly released when a call ends: their
+   DownValues otherwise retain the generated symbols and captured data. *)
 mplFactors[p_] := Module[{polynomial=p,extensions,field,factors,factor,split},
+ WithCleanup[
   factor[q_,field_] := With[{result=FactorList[q,Extension->field]},
     If[MatchQ[result,_FactorList|$Failed|_Failure],
       Throw[Failure["PolynomialFactorizationFailed",<|"Input"->q,"Result"->result|>],mplFactors]];result];
@@ -70,7 +73,7 @@ mplFactors[p_] := Module[{polynomial=p,extensions,field,factors,factor,split},
   If[extensions=!={},field=ToNumberField[extensions];
     polynomial=polynomial/.Thread[extensions->field];
     extensions=DeleteDuplicates@Cases[field,AlgebraicNumber[root_,_]:>root,{0,Infinity}]];
-  split[q_] := Module[{variables=Variables[q],df,odd,constant,square,cs,linear,content,left,right,normalize},
+  split[q_] := Module[{variables=Variables[q],df,odd,constant,square,cs,linear,content,left,right,normalize},WithCleanup[
     If[Length[variables]<=1,Return[factor[q,All]]];
     normalize[r_] := Total[Map[Function[cr,RootReduce[Last[cr]] Times@@MapThread[Power,{variables,First[cr]}]],
       CoefficientRules[Expand[r],variables]]];
@@ -83,10 +86,10 @@ mplFactors[p_] := Module[{polynomial=p,extensions,field,factors,factor,split},
         content=PolynomialGCD@@CoefficientList[linear,v];
         left=normalize[Together[linear/content]];right=normalize[Together[PolynomialQuotient[q,left,v]]];
         Return[{{left,1},{right,1}},Module]]],{v,variables}];
-    {{q,1}}];
+    {{q,1}},Clear[normalize]]];
   factors=Flatten[Map[Function[pe,{First[#],Last[#] Last[pe]}&/@split[First[pe]]],
     factor[polynomial,extensions]],1];
-  List@@@Normal[GroupBy[factors,First->Last,Total]]
+  List@@@Normal[GroupBy[factors,First->Last,Total]],Clear[factor,split]]
 ];
 
 (* Exact algebraic numbers have a common representation before comparing
@@ -254,40 +257,62 @@ mplFiniteInfinity[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    products and nonnegative powers. Only the required pole order is kept;
    the polynomials in the other variables need not be expanded. *)
 mplPolynomialJet[e_,x_,a_,m_Integer] := Module[{go,multiply,power,unit=PadRight[{1},m+1]},
+ WithCleanup[
  multiply[u_,v_] := Table[Sum[u[[j+1]] v[[k-j+1]],{j,0,k}],{k,0,m}];
  power[u_,n_] := Module[{r=unit,b=u,k=n},While[k>0,If[OddQ[k],r=multiply[r,b]];k=Quotient[k,2];If[k>0,b=multiply[b,b]]];r];
  go[q_] := Which[FreeQ[q,x],PadRight[{q},m+1],q===x,PadRight[Take[{a,1},UpTo[m+1]],m+1],
   Head[q]===Plus,Total[go/@(List@@q)],Head[q]===Times,Fold[multiply,unit,go/@(List@@q)],
   Head[q]===Power&&IntegerQ[q[[2]]]&&q[[2]]>=0,power[Together/@go[q[[1]]],q[[2]]],True,Throw[None,mplLinearParts]];
- go[e]
+ go[e],Clear[go,multiply,power]]
 ];
 mplReciprocalJet[h_List] := Module[{inverse=ConstantArray[0,Length[h]]},
  inverse[[1]]=1/First[h];
  Do[inverse[[k+1]]=-Sum[h[[j+1]] inverse[[k-j+1]],{j,1,k}]/First[h],{k,1,Length[h]-1}];inverse
 ];
 mplReversePolynomial[e_,x_,t_] := Module[{go},
+ WithCleanup[
  go[q_] := Which[FreeQ[q,x],{0,q},q===x,{1,1},
   Head[q]===Times,With[{ps=go/@(List@@q)},{Total[First/@ps],Times@@(Last/@ps)}],
   Head[q]===Plus,With[{ps=go/@(List@@q)},With[{d=Max[First/@ps]},{d,Total[t^(d-First[#]) Last[#]&/@ps]}]],
   Head[q]===Power&&IntegerQ[q[[2]]]&&q[[2]]>=0,With[{p=go[q[[1]]]},{q[[2]] First[p],Last[p]^q[[2]]}],
   True,Throw[None,mplLinearParts]];
- go[e]
+ go[e],Clear[go]]
 ];
+(* An expanded polynomial in x needs no expansion of its coefficient field.
+   Sparse coefficients are shared by all poles of this rational term. *)
+mplPolynomialExpandedQ[e_,x_] := AllTrue[If[Head[e]===Plus,List@@e,{e}],
+ Function[t,AllTrue[If[Head[t]===Times,List@@t,{t}],
+   FreeQ[#,x] || #===x || Head[#]===Power && #[[1]]===x &&
+     IntegerQ[#[[2]]] && #[[2]]>=0&]]];
+
+(* Homogeneous sparse Horner evaluation at a=P/Q. Each Taylor coefficient
+   has one denominator Q^degree; monomials do not separately expand at the
+   rational pole and then repeatedly combine their denominators. *)
+mplPolynomialPoleJet[coefficients_List,point_,order_Integer] := Module[{p=Numerator[point],q=Denominator[point],terms,degree,previous,h},
+ Table[terms=Select[coefficients,First[First[#]]>=j&];
+ If[terms==={},0,
+ terms=({First[First[#]]-j,Binomial[First[First[#]],j]Last[#]}&/@terms);
+ terms=Reverse@SortBy[terms,First];degree=terms[[1,1]];previous=degree;h=terms[[1,2]];
+ Do[h=h p^(previous-term[[1]])+term[[2]]q^(degree-term[[1]]);previous=term[[1]],{term,Rest[terms]}];
+ Together[mplAlgebraicNormalize[If[previous===0,h,h p^previous]/q^degree]]],{j,0,order}]];
+
 (* At a pole a of order m, d(x)=(x-a)^m h(x). The Taylor coefficients
    of h are coefficients m through 2m-1 of the original denominator at a.
    Inverting this jet avoids products of differences with every other
    algebraic root, and stays in the field of a and the input coefficients.
    The polynomial part uses the original denominator's jet at infinity. *)
-mplLinearParts[r_,x_] := Catch[Module[{terms=If[Head[r]===Plus,List@@r,{r}],reaped,n,d,fl,poles,bases,powers,roots,orders,cs,co,m,a,rev,denrev,k,v},
+mplLinearParts[r_,x_] := Catch[Module[{terms=If[Head[r]===Plus,List@@r,{r}],reaped,n,d,fl,poles,bases,powers,roots,orders,cs,co,m,a,rev,denrev,k,v,coefficients},
  reaped=Reap[Do[
   n=Numerator[t];d=Denominator[t];If[!PolynomialQ[d,x],Throw[None,mplLinearParts]];
+  coefficients=If[mplPolynomialExpandedQ[n,x],CoefficientRules[n,{x}],None];
   fl=mplFactors[d];poles=Select[fl,!FreeQ[First[#],x]&];
   If[!AllTrue[poles,Exponent[First[#],x]===1&],Throw[None,mplLinearParts]];
   bases=First/@poles;powers=Last/@poles;
   roots=mplRationalValue[-Coefficient[#,x,0]/Coefficient[#,x]]&/@bases;
   orders=Merge[MapThread[Rule,{roots,powers}],Total];roots=Keys[orders];powers=Values[orders];
   Do[
-   m=powers[[i]];a=roots[[i]];cs=mplRationalNormalize[mplPolynomialJet[n,x,a,m-1]];
+   m=powers[[i]];a=roots[[i]];cs=If[coefficients===None,mplRationalNormalize[mplPolynomialJet[n,x,a,m-1]],
+     mplPolynomialPoleJet[coefficients,a,m-1]];
    co=mplReciprocalJet[mplRationalNormalize[Drop[mplPolynomialJet[d,x,a,2m-1],m]]];
    cs=Table[Sum[cs[[l+1]] co[[j-l+1]],{l,0,j}],{j,0,m-1}];
    Do[Sow[{{"pole",a,m-j},cs[[j+1]]}],{j,0,m-1}],{i,Length[roots]}];
@@ -303,6 +328,7 @@ mplLinearParts[r_,x_] := Catch[Module[{terms=If[Head[r]===Plus,List@@r,{r}],reap
 (* Repeated subexpressions share a normalized value under an integer id.
    Normalize sums, preserving products until their common factors cancel. *)
 mplRationalNormalize[expressions_List] := Module[{ids=<||>,values=<||>,count=0,norm},
+ WithCleanup[
  norm[q_] := Module[{id,value,product,part},
   If[AtomQ[q] || !MemberQ[{Plus,Times,Power},Head[q]] || Head[q]===Power && !IntegerQ[q[[2]]],Return[q]];
   id=Lookup[ids,Key[q],0];If[id>0,Return[values[id]]];id=++count;ids[q]=id;
@@ -311,7 +337,7 @@ mplRationalNormalize[expressions_List] := Module[{ids=<||>,values=<||>,count=0,n
     Times,product=1;Do[part=norm[f];If[part===0,product=0;Break[]];product*=part,{f,List@@q}];product,
     Power,norm[q[[1]]]^q[[2]]];
   values[id]=value;value];
- Together[norm[mplAlgebraicNormalize[#]]]&/@expressions
+ Together[norm[mplAlgebraicNormalize[#]]]&/@expressions,Clear[norm,ids,values,count]]
 ];
 
 mplPoleScale[key_] := If[First[key]==="pole",Denominator[key[[2]]]^key[[3]],1];
@@ -388,6 +414,7 @@ mplPrimitive[e_,x_Symbol] := Module[{f=mplNormal[e,x],groups},
    parameter and spatial polynomials are not expanded just to normalize
    a logarithm or shuffle a word. *)
 mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log|_mplComponent},
+ WithCleanup[
  multiply[a_,b_] := Merge[Flatten[Outer[Function[{p,q},First[p] First[q]->Last[p] Last[q]],Normal[a],Normal[b],1]],Total];
  go[q_] := Which[
   FreeQ[q,patt],<|1->q|>,
@@ -396,7 +423,7 @@ mplBasisParts[e_] := Module[{go,multiply,patt=_mplG|_Log|_mplComponent},
   Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,
    With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
   True,Association[q->1]];
- Select[go[e],#=!=0&]
+ Select[go[e],#=!=0&],Clear[go,multiply]]
 ];
 
 (* Equal scalar coefficients remain shared by their basis elements. *)
@@ -550,6 +577,7 @@ mplQuadraticCovers[e_,x_Symbol,vars_List] := Module[
    primitive is not of this form. *)
 mplIntegrateVariable[e_,x_Symbol] := Block[{$mplAlgebraicValues=<||>},Catch[Module[{factors,parts,groups,kernelPairs,kernels,monomials,output,multiply,go,splitRat,basisPairs,emit,unresolved,pieces,
     nonlinearLogQ,logPairs,normalize,coefficientNormalize,normalizationIds=<||>,normalizations=<||>,normalizationCount=0,patt=_mplG|_Log|_mplComponent},
+ WithCleanup[
   (* Different words and poles often carry the same rational coefficient.
      Each coefficient is normalized once in this integration; integer ids
      address its value, and both tables are released with the call. *)
@@ -610,7 +638,8 @@ mplIntegrateVariable[e_,x_Symbol] := Block[{$mplAlgebraicValues=<||>},Catch[Modu
   (* 后续变量仍需积分时合并有理系数；最后一步直接合并等值项，
      避免为已经求出的代数常数构造庞大公共分母。 *)
   output=GroupBy[output,First->Last,If[TrueQ[$mplFinalIntegration],Total,normalize[Total[#]]&]];
-  mplBasisExpression[output]],mplIntegrateVariable]];
+  mplBasisExpression[output],Clear[factors,monomials,multiply,go,splitRat,basisPairs,emit,
+    nonlinearLogQ,normalize,coefficientNormalize,normalizationIds,normalizations,normalizationCount]]],mplIntegrateVariable]];
 (* The same kernel can have different finite parts in different original
    coordinates and domains, so the shape key includes its coordinate map
    and a half-line domain. *)
@@ -628,21 +657,22 @@ mplShapeIntegral[s_,x_Symbol] := With[{key=mplShapeKey[s,x],
    lower pole orders, or the same pole order when the next letter equals a.
    At a = 0 or 1 the boundary term is the non-logarithmic Taylor coefficient
    of G, taken from its regularized endpoint series. Cache only the pole
-   order and suffix index; no primitive or full endpoint product is built. *)
-mplPoleMoment[a_,w_List,m_Integer] := Module[{n=Length[w],suffixes,differences,cache=<||>,ends=<||>,endpoint,moment},
+   order and suffix index; no primitive or full endpoint product is built.
+   On a half-line, the upper boundary vanishes for a repeated pole, since
+   G grows only logarithmically. The lower boundary is zero for a nonempty
+   word unless a=0, where its Taylor coefficient supplies the finite part. *)
+mplPoleMoment[a_,w_List,m_Integer,domain_] := Module[{n=Length[w],half=domain==="HalfLine",suffixes,differences,cache=<||>,ends=<||>,endpoint,moment,atEnd},
+ WithCleanup[
  suffixes=Table[Drop[w,k-1],{k,Length[w]+1}];differences=mplRationalValue[a-#]&/@w;
- endpoint[k_] := Lookup[ends,k,ends[k]=If[a===0,mplSeries0[suffixes[[k]],m-1]/.mplL->0,
-   mplSeries1[suffixes[[k]],m-1]/.mplM->0]];
+ atEnd[word_] := If[half,mplValueInfinity[word],mplValue1[word]];
+ endpoint[k_] := Lookup[ends,k,ends[k]=If[a===0,mplSeries0[suffixes[[k]],m-1]/.mplL->0,mplSeries1[suffixes[[k]],m-1]/.mplM->0]];
  moment[j_,k_] := Lookup[cache,Key[{j,k}],cache[{j,k}]=Which[
-   j===1,mplValue1[Prepend[suffixes[[k]],a]],
-   k>n,Which[a===0,-1/(j-1),a===1,(-1)^(j+1)/(j-1),True,((-a)^(1-j)-(1-a)^(1-j))/(j-1)],
-   True,With[{v=mplValue1[suffixes[[k]]],ab=differences[[k]]},
-     (If[ab===0,moment[j,k+1],(-1)^(j-1) v/ab^(j-1)+
-       Sum[(-1)^(j-1-l) moment[l,k+1]/ab^(j-l),{l,1,j-1}]]-
-      Which[a===0,v-Coefficient[endpoint[k],mplT,j-1],
-        a===1,(-1)^(j-1) Coefficient[endpoint[k],mplS,j-1],True,(1-a)^(1-j) v])/(j-1)]]];
- moment[m,1]
-];
+ j===1,atEnd[Prepend[suffixes[[k]],a]],
+ k>n,If[half,If[a===0,0,(-a)^(1-j)/(j-1)],Which[a===0,-1/(j-1),a===1,(-1)^(j+1)/(j-1),True,((-a)^(1-j)-(1-a)^(1-j))/(j-1)]],
+ True,With[{v=atEnd[suffixes[[k]]],ab=differences[[k]]},
+ (If[ab===0,moment[j,k+1],(-1)^(j-1)v/ab^(j-1)+Sum[(-1)^(j-1-l)moment[l,k+1]/ab^(j-l),{l,1,j-1}]]-
+ If[half,If[a===0,-Coefficient[endpoint[k],mplT,j-1],0],Which[a===0,v-Coefficient[endpoint[k],mplT,j-1],a===1,(-1)^(j-1)Coefficient[endpoint[k],mplS,j-1],True,(1-a)^(1-j)v]])/(j-1)]]];
+ moment[m,1],Clear[atEnd,endpoint,moment,cache,ends,suffixes,differences]]];
 
 (* Only singular endpoint terms can change a finite part under a cover.
    Integrate their Laurent-log series locally and transport the cutoff at
@@ -696,7 +726,7 @@ mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,l
         If[Length[poles]===1&&Exponent[poles[[1,1]],x]===1&&poles[[1,2]]>1,
           {linear,m}=First[poles];a=mplRationalValue[-Coefficient[linear,x,0]/Coefficient[linear,x]];
           c=Together[n/(Coefficient[linear,x]^m (Times@@(First[#]^Last[#]&/@Select[factors,FreeQ[First[#],x]&])))];
-          Return[Expand[c mplPoleMoment[a,w,m]]]]
+          Return[Expand[c mplPoleMoment[a,w,m,"Unit"]]]]
       ]
     ]
   ];
@@ -705,22 +735,22 @@ mplShapeValue[s_,x_Symbol] := Module[{factors,words,w,r,n,d,c,values,a,v,poles,l
 ];
 
 (* A shape on (0, Infinity): a simple pole prepends its letter to the value
-   at infinity; other kernels take the primitive and its finite parts at
-   both ends. A half-line variable has no cover. *)
-mplShapeValueInfinity[s_,x_Symbol] := Module[{factors,words,w,r,n,d},
-  If[Lookup[$mplCoordinateMaps,x,x]=!=x,Throw[$Failed,mplIntegrateVariable]];
-  factors=If[Head[s]===Times,List@@s,{s}];
-  words=Select[factors,MatchQ[#,mplG[_List,x]]&];
-  If[Length[words]<=1,
-    w=If[words==={},{},First[words][[1]]];
-    r=Together[Times@@Select[factors,!MatchQ[#,mplG[_List,x]]&]];
-    n=Numerator[r];d=Denominator[r];
-    If[FreeQ[w,x] && FreeQ[n,x] && PolynomialQ[d,x] && Exponent[d,x]===1,
-      Return[Expand[Together[n/Coefficient[d,x]] mplValueInfinity[Prepend[mplRationalValue/@w,
-        mplRationalValue[-Coefficient[d,x,0]/Coefficient[d,x]]]]]]]];
-  With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},
-    If[p===$Failed,Throw[$Failed,mplIntegrateVariable],Expand[mplFiniteInfinity[p,x]-mplFinite0[p,x]]]]
-];
+   at infinity; a repeated linear pole uses the endpoint recurrence above.
+   Other kernels use the primitive and its finite parts at both ends.
+   A half-line variable has no cover. *)
+mplShapeValueInfinity[s_,x_Symbol] := Module[{factors,words,w,r,n,d,poles,linear,m,a,c},
+ If[Lookup[$mplCoordinateMaps,x,x]=!=x,Throw[$Failed,mplIntegrateVariable]];
+ factors=If[Head[s]===Times,List@@s,{s}];words=Select[factors,MatchQ[#,mplG[_List,x]]&];
+ If[Length[words]<=1,w=If[words==={},{},First[words][[1]]];
+ r=Together[Times@@Select[factors,!MatchQ[#,mplG[_List,x]]&]];n=Numerator[r];d=Denominator[r];
+ If[FreeQ[w,x]&&FreeQ[n,x]&&PolynomialQ[d,x],
+ If[Exponent[d,x]===1,Return[Expand[Together[n/Coefficient[d,x]]mplValueInfinity[Prepend[mplRationalValue/@w,mplRationalValue[-Coefficient[d,x,0]/Coefficient[d,x]]]]]]];
+ factors=mplFactors[d];poles=Select[factors,!FreeQ[First[#],x]&];
+ If[Length[poles]===1&&Exponent[poles[[1,1]],x]===1&&poles[[1,2]]>1,
+ {linear,m}=First[poles];a=mplRationalValue[-Coefficient[linear,x,0]/Coefficient[linear,x]];
+ c=Together[n/(Coefficient[linear,x]^m(Times@@(First[#]^Last[#]&/@Select[factors,FreeQ[First[#],x]&])))];
+ Return[Expand[c mplPoleMoment[a,mplRationalValue/@w,m,"HalfLine"]]]]]];
+ With[{p=Catch[mplPrimitive[s,x],mplPrimitive]},If[p===$Failed,Throw[$Failed,mplIntegrateVariable],Expand[mplFiniteInfinity[p,x]-mplFinite0[p,x]]]]];
 
 (* A value at 1 with letters 0 and 1 as multiple zeta values, one numeric
    letter as a logarithm; any other value stays mplG[w, 1]. *)

@@ -84,7 +84,8 @@ orderedExpansionReportLead[data_Association,dataFile_String] := Catch[Module[{ex
     ", the sum of the outcomes below. Every outer integral group of the masters stage is a sum of scalar integrals, "<>
     "one for each term class of its outermost integrals, each integrated as one item; the value of a group is the meromorphic continuation from the convergence domain stated in its analytic context. "<>
     "Import the companion WXF for the exact outcomes, whose sum is the value, the OrderedExpansion tree, the Parameters, "<>
-    "Assumptions, Definitions and BranchConventions; no physical model is needed to interpret them.</p>"<>
+    "Assumptions, Definitions and BranchConventions; no physical model is needed to interpret them. "<>
+    "A shared subexpression is shown as F_k of its arguments; Functions in the WXF defines each one once.</p>"<>
     "<p><a href='"<>graphReportEscape[dataFile]<>"' download>Download the exact value and its ordered expansion</a>.</p>"<>
     "<section id='ordered-expansion'><h2>Ordered expansion</h2><ol>"<>
     StringJoin[("<li>"<>orderedExpansionReportStep[#]<>"</li>")&/@data["Request"]["OrderedLimits"]]<>"</ol>"<>

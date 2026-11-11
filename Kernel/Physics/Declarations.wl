@@ -236,7 +236,7 @@ $gluonQuantumNumbers = <|
 |>;
 
 (* Faddeev--Popov ghosts are Grassmann-odd Lorentz scalars, not spinors.
-   No physical CutRule is supplied for them. *)
+   Their cut rules belong to Feynman-gauge cut schemes only (Cuts.wl). *)
 $ghostStatistics = <|"Kind" -> "Ghost", "GrassmannParity" -> 1, "QGRAFSign" -> "-"|>;
 $ghostIndexSignature = {
   <|"Name" -> "AdjointColor", "Space" -> ColorAdjointSpace, "Variance" -> "Up"|>
@@ -326,10 +326,17 @@ $scet2Modes = Prepend[$scetCollinearModes,
     "Momentum" -> <|"NDot" -> 1, "NBarDot" -> 1, "Transverse" -> 1|>,
     "QuarkProjection" -> None|>];
 
+(* Full QCD is the single unexpanded mode: every momentum component has the
+   same scaling, so no propagator or vertex is expanded. *)
+$qcdModes = {
+  <|"Mode" -> "Hard", "Name" -> "Hard", "TeXSuffix" -> "h",
+    "Momentum" -> <|"NDot" -> 0, "NBarDot" -> 0, "Transverse" -> 0|>,
+    "QuarkProjection" -> None|>};
+
 (* Power counting is built from the same modes and fields as the rules.
    Overlap targets are explicit model input, independent of loop order. *)
-ClearAll[scetPowerCounting];
-scetPowerCounting[modes_List, fields_List, zeroBins_Association] := <|
+ClearAll[gaugeModePowerCounting];
+gaugeModePowerCounting[modes_List, fields_List, zeroBins_Association] := <|
   "LeadingPower" -> 0,
   "MomentumComponentConvention" -> <|
     "NDot" -> NVector,

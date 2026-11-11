@@ -17,7 +17,9 @@ outerGeneratingIntegral[f_,v_Symbol,{l_,u_},assumptions_] := Module[
   {c,z}=List@@First[kernels];
   If[!FreeQ[c,v] || !PolynomialQ[z,v] || Exponent[z,v]=!=1 || (z/.v->0)=!=0,Return[None]];
   beta=Together[-Coefficient[z,v]];
-  If[outerSignOn[beta,assumptions]=!=1 && !TrueQ[Simplify[beta>=0,assumptions]],Return[None]];
+  If[outerSignOn[beta,assumptions]=!=1 && !TrueQ[Simplify[beta>=0,assumptions]] &&
+      !(TrueQ[Refine[Element[beta,Reals],assumptions && Denominator[beta]!=0]] &&
+        outerScaleEmptyQ[beta<0,assumptions]),Return[None]];
   rest=Times@@Delete[factors,FirstPosition[factors,First[kernels],{1}]];
   a=Simplify[Together[v D[rest,v]/rest],positive]+1;
   If[!FreeQ[a,v],Return[None]];

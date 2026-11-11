@@ -4,5 +4,5 @@ ClearAll[OPMCGSourceQuarkRequest,OPMCGSourceQuarkProblem];
 OPMCGSourceQuarkRequest[order_] := OPMCRequest["OPMC.GluonSource.QuarkDGLAP.Bare",order];
 OPMCGSourceQuarkProblem[request_] := OPMCGluonProblem[request,
   OPMCQuarkDGLAPDetector,OPMCGluonSourcePresentation["quark DGLAP"]];
-OPMCRunExample[OPMCGSourceQuarkProblem,OPMCGSourceQuarkRequest,
-  $InputFileName,FileNameJoin[{DirectoryName[$InputFileName],"GluonSource","QuarkDGLAP"}]];
+RunExample[OPMCGSourceQuarkProblem,OPMCGSourceQuarkRequest,
+  $InputFileName,FileNameJoin[{DirectoryName[$InputFileName],"GluonSource","QuarkDGLAP"}], OPMCNumericalPoint];

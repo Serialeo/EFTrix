@@ -38,21 +38,29 @@ coefficientDomainRationalQ[ordinary_, declarations_List] := Module[
 ];
 
 (* Identical zero *)
-(* Exact test whether an expression vanishes identically. Every symbol is given a
-   fixed distinct integer, so rational functions, integer powers, symbolic
-   powers and Gamma functions evaluate to one exact rational number. A finite
-   nonzero exact value proves that the expression does not vanish identically.
-   Only a zero value, a pole, or a value that is not an exact number is decided
-   by the canonical rational form. The point is fixed, so the decision and its
-   cost are reproducible. *)
+(* Exact test whether an expression vanishes identically: whether its
+   canonical rational form is zero. That form treats a function of symbols,
+   such as Gamma[d/2], Log[x] or a scalar product, as an atom of its own. The
+   nonzero certificate evaluates the same rational function at a fixed point:
+   each such atom gets a distinct integer, and every symbol a distinct
+   multiple of the denominators of the rational numbers in its symbolic
+   exponents, so that exponents such as d/2 are integers there and sums,
+   products and powers evaluate to one exact rational number. A finite
+   nonzero exact value proves that the form is not zero. Only a zero value, a
+   pole, or a value that is not an exact rational number is decided by the
+   canonical rational form itself. The point is fixed, so the decision and
+   its cost are reproducible. *)
 ClearAll[identicallyZeroEvaluationPoint,identicallyZeroQ];
 
-identicallyZeroEvaluationPoint[variables_List] :=
-  Thread[variables->Table[Prime[40+3 k],{k,Length[variables]}]];
+identicallyZeroEvaluationPoint[variables_List,scale_Integer] :=
+  Thread[variables->scale Table[Prime[40+3 k],{k,Length[variables]}]];
 
-identicallyZeroQ[expression_] := Module[{variables,value},
-  variables=DeleteDuplicates@Cases[expression,s_Symbol/;!NumericQ[s],{0,Infinity}];
-  value=Quiet[expression/.identicallyZeroEvaluationPoint[variables]];
+identicallyZeroQ[expression_] := Module[{atoms=<||>,atomic,variables,value},
+  atomic=expression/.x_/;!AtomQ[x] && !MemberQ[{Plus,Times,Power},Head[x]] && !FreeQ[x,s_Symbol/;!NumericQ[s]]:>
+    Lookup[atoms,Key[x],atoms[x]=Prime[400+3 Length[atoms]]];
+  variables=DeleteDuplicates@Cases[atomic,s_Symbol/;!NumericQ[s],{0,Infinity}];
+  value=Quiet[atomic/.identicallyZeroEvaluationPoint[variables,LCM@@Prepend[Denominator[DeleteDuplicates@Cases[
+    Cases[atomic,Power[_,e_]/;!FreeQ[e,s_Symbol/;!NumericQ[s]]:>e,{0,Infinity}],_Rational,{0,Infinity}]],1]]];
   If[NumberQ[value] && Precision[value]===Infinity && value=!=0,Return[False]];
   TrueQ@Quiet@Check[Cancel[Together[expression]]===0,False]
 ];

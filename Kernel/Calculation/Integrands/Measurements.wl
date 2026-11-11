@@ -12,7 +12,7 @@ ClearAll[
   measurementBind,
   measurementCompileExpression,
   measurementReduce,measurementValidateDeclaration,measurementCompileForCut,
-  measurementColorInsertion,measurementDirectionWeight,measurementCelestialFarQ,measurementDot,
+  measurementColorInsertion,measurementDirectionDelta,measurementDirectionWeight,measurementCelestialFarQ,measurementDot,
   measurementCelestialSquare,measurementCelestialDistance,measurementCelestialConstants,
   measurementCelestialReduced,measurementCelestialKernel,measurementCelestialRemainder,$measurementDirectionWeights
 ];
@@ -173,11 +173,21 @@ measurementResolveProperties[
     measurementPropertyValue[particle, "Indices", routing],
   (KeyValuePattern[{"ColorCharges" -> charges_List}]?(RecordQ["ParticleColorCharges"])) :>
     measurementColorInsertion[charges, routing],
+  (KeyValuePattern[{"DirectionDelta" -> data_Association}]?(RecordQ["MeasurementDirectionDelta"])) :>
+    measurementDirectionDelta[data],
   (KeyValuePattern[{"ParticleOrdinal" -> particle_?(RecordQ["MeasurementParticle"])}]?(RecordQ["ParticleOrdinal"])) :>
     measurementPropertyValue[particle, "Ordinal", routing],
   (KeyValuePattern[{"Particle" -> particle_?(RecordQ["MeasurementParticle"]), "Property" -> property_}]?(RecordQ["ParticleProperty"])) :>
     measurementPropertyValue[particle, property, routing]
 };
+
+(* <|"DirectionDelta" -> <|"Direction" -> n, "ConjugateDirection" -> nbar,
+   "Vector" -> k|>|>, n.nbar = 2: the delta on the unit sphere of the frame
+   (n + nbar)/2 between the direction of n and that of the massless momentum
+   k, which integrates to 1 over the direction of n (DirectionDelta). *)
+measurementDirectionDelta[data_Association] := Inactive[DiracDelta][<|"Tensor" -> "DirectionDelta", "Indices" -> {},
+  "Arguments" -> {data["Direction"], data["ConjugateDirection"], data["Vector"]},
+  "Properties" -> <|"MomentumSpace" -> data["Direction"]["VectorSpace"]|>|>];
 
 (* Charges on one line keep their declared order; lines commute. *)
 measurementColorInsertion[charges_List, routing_] := <|"ColorInsertionLines" -> Map[Function[line,

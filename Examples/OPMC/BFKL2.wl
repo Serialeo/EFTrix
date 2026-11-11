@@ -89,5 +89,5 @@ OPMCBFKL2Presentation = <|
 
 OPMCBFKL2Problem[request_] := OPMCProblem[request, OPMCBFKL2Detector, OPMCBFKL2Presentation];
 
-OPMCRunExample[OPMCBFKL2Problem, OPMCBFKL2Request,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "BFKL2"}]];
+RunExample[OPMCBFKL2Problem, OPMCBFKL2Request,
+  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "BFKL2"}], OPMCNumericalPoint];

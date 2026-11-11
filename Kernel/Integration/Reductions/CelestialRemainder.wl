@@ -53,10 +53,8 @@ celestialRemainderCollectionPrepare[prepared_List] := Module[
 celestialRemainderItemMembers[context_Association] := context["Members"];
 
 celestialRemainderCollectionEvaluate[input_Association] := With[
-  {computed=Reap[eulerCubeIntegrate[input["Piece"],input["Steps"]],eulerConvergence]},
-  Which[FailureQ[First[computed]],First[computed],
-    First[computed]===None,Failure["CelestialRemainderFormRequired",<|"Piece"->input["Piece"]|>],
-    True,<|"Value"->First[computed],"Conditions"->If[Last[computed]==={},{},Join@@First[Last[computed]]]|>]];
+  {computed=eulerCubeIntegrate[input["Piece"],input["Steps"]]},
+  If[computed===None,Failure["CelestialRemainderFormRequired",<|"Piece"->input["Piece"]|>],computed]];
 
 (* Members that need the same items are one outcome, the sum of their
    values: they complete or fail together in any case. Each item enters
@@ -65,10 +63,13 @@ celestialRemainderCollectionEvaluate[input_Association] := With[
 celestialRemainderAssemblyData[context_Association,results_Association,members_List] :=
   Map[Function[group,With[{terms=Join@@context["MemberItems"][[group]]},<|"Members"->group,"Data"-><|
     "Value"->Total[KeyValueMap[#2 results[#1]["Value"]&,GroupBy[terms,Last->First,Total]]],
+    "Functions"->Join[<||>,Sequence@@(results[#]["Functions"]&/@DeleteDuplicates[terms[[All,2]]])],
     "Conditions"->DeleteDuplicates[Join@@(results[#]["Conditions"]&/@DeleteDuplicates[terms[[All,2]]])]|>|>]],
     GatherBy[members,Union[context["MemberItems"][[#,All,2]]]&]];
 
 celestialRemainderAssemble[data_Association,{__Association}] :=
-  IntegralReductionValue[eulerCollectRegular[data["Value"]],<|"Conditions"->data["Conditions"],
+ Block[{$scalarFunctions=data["Functions"]},With[{value=eulerCollectRegular[data["Value"]]},
+  IntegralReductionValue[value,<|"Conditions"->data["Conditions"],
     "BranchConventions"->{<|"Definition"->"CelestialRemainders",
-      "Remainder"->"Each record is the sum of exact Gaussian Euler integrals of its graph and local terms on the half-line, at the point of the declared ordered limits; all parameters remain symbolic."|>,eulerTruncation}|>];
+      "Remainder"->"Each record is the sum of exact Gaussian Euler integrals of its graph and local terms on the half-line, at the point of the declared ordered limits; all parameters remain symbolic."|>,eulerTruncation}|>,
+    integralReferencedFunctions[value,$scalarFunctions]]]];

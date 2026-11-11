@@ -41,10 +41,13 @@ outerChamberMellin[f_,v_Symbol,{l_,u_},assumptions_] := Module[
   If[!FreeQ[{l,u},Infinity|DirectedInfinity],Return[None]];
   If[!outerPowerAlgebraicQ[f,v],Return[None]];
   interval=assumptions&&0<xi<1;
-  h=outerPositivePowers[(u-l) (f/.v->l+(u-l) xi),interval];
-  terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[h]];
-  monomials=outerChamberMonomial[#,xi,interval]&/@terms;
-  If[MemberQ[monomials,None],Return[None]];
+  (* Resolve the branches on the original chamber before inserting its
+     possibly algebraic endpoints into every power base. *)
+  h=(u-l) (outerPositivePowers[f,assumptions]/.v->l+(u-l) xi);
+  terms=If[Head[#]===Plus,List@@#,{#}]&[Expand[h,xi]];
+  (* One term outside this form decides the route for the whole sum. *)
+  monomials=Map[Function[term,With[{monomial=outerChamberMonomial[term,xi,interval]},
+    If[monomial===None,Return[None,Module],monomial]]],terms];
   groups=GatherBy[monomials,{Expand[#[[2]]],Expand[#[[3]]]}&];
   <|"Value"->Total[Map[Total[#[[All,1]]] Gamma[#[[1,2]]+1] Gamma[#[[1,3]]+1]/Gamma[#[[1,2]]+#[[1,3]]+2]&,groups]],
     "Conditions"->Flatten[{Re[#[[1,2]]]>-1,Re[#[[1,3]]]>-1}&/@groups]|>

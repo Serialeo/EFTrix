@@ -42,5 +42,5 @@ OPMCEnergyFlowProblem[request_] := OPMCMeasuredProblem[
   request, OPMCEnergyFlowDetector, OPMCEnergyFlowPresentation
 ];
 
-OPMCRunExample[OPMCEnergyFlowProblem, OPMCEnergyFlowRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "EnergyFlow"}]];
+RunExample[OPMCEnergyFlowProblem, OPMCEnergyFlowRequest,
+  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "EnergyFlow"}], OPMCNumericalPoint];

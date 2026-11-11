@@ -6,6 +6,7 @@
   "ScalarIntegral",
   "RegularFactor",
   "BoundaryValuePower",
+  "DirectionDelta",
   "BuildIBPFamilyInventory",
   "RunKiraReduction",
   "EvaluatePySecDecIntegral",

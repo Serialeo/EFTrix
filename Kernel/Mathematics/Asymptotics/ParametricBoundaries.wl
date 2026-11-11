@@ -94,7 +94,10 @@ pbLinear[expression_,vectors_List,loops_List,scalarRules_List] := Catch[Total[Ma
 
 (* Order coordinates in real decisions by polynomial degree so that affine
    coordinates are eliminated before high-degree ones; generated symbol
-   names must not dictate this expensive real-algebraic decision. *)
+   names must not dictate this expensive real-algebraic decision.
+   Without variables the conditions are a closed statement: the empty
+   instance satisfies them unless they are False. *)
+pbRealInstance[conditions_,{}] := If[conditions===False,{},{{}}];
 pbRealInstance[conditions_,variables_List] := Module[{differences,polynomials,order},
   differences=Flatten@Cases[conditions,
     c:(_Greater|_Less|_GreaterEqual|_LessEqual|_Unequal|_Equal) :>

@@ -28,5 +28,5 @@ OPMCQuarkDGLAPProblem[request_] := OPMCProblem[
   request, OPMCQuarkDGLAPDetector, OPMCDGLAPPresentation["quark", "q"]
 ];
 
-OPMCRunExample[OPMCQuarkDGLAPProblem, OPMCQuarkDGLAPRequest,
-  $InputFileName, DirectoryName[$InputFileName]];
+RunExample[OPMCQuarkDGLAPProblem, OPMCQuarkDGLAPRequest,
+  $InputFileName, DirectoryName[$InputFileName], OPMCNumericalPoint];

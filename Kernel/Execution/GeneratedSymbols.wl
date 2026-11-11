@@ -23,7 +23,8 @@ executionSymbol[base_String,attributes_List] := Unique[executionSymbolContext[]<
    Renaming is one dispatched traversal with literal left-hand sides, which
    Dispatch hashes; a symbol with an own value is matched verbatim. *)
 ClearAll[executionDistinctSymbols,executionSymbolRule,executionGeneratedSymbols,
-  executionCanonicalRename,executionCanonicalForm];
+  executionCanonicalRename,executionCanonicalForm,executionHeldChildren,
+  executionHeldAtomQ,executionExpressionHash,executionCanonicalHash];
 executionDistinctSymbols[held_HoldComplete] :=
   Cases[DeleteDuplicates[Level[held,{-1},HoldComplete,Heads->True]],s_Symbol:>HoldComplete[s]];
 executionSymbolRule[HoldComplete[s_],new_] := If[OwnValues[s]==={},Rule@@HoldComplete[s,new],HoldPattern[s]->new];
@@ -33,3 +34,22 @@ executionCanonicalRename[held_HoldComplete,symbols_List] :=
   held/.Dispatch[MapIndexed[executionSymbolRule[#1,Indexed["GeneratedSymbol",#2]]&,symbols]];
 executionCanonicalForm[held_HoldComplete] := With[{form=held/.Association->Inactive[Association]},
   executionCanonicalRename[form,executionGeneratedSymbols[form]]];
+
+(* Hash the canonical expression graph, naming each distinct subtree once.
+   Hash's cryptographic form otherwise constructs a textual representation
+   of the whole expanded tree. A graph node is either a held atom or the
+   ordered indices of its head and arguments; these alternatives have
+   separate tags. Postorder indices depend only on the expression, not on
+   whether the kernel happens to share its storage. Holding every node
+   preserves own values, bound symbols, compound heads and association keys. *)
+executionHeldChildren[HoldComplete[t_]] := Cases[Unevaluated[t],q_:>HoldComplete[q],{1},Heads->True];
+executionHeldAtomQ[HoldComplete[t_]] := AtomQ[Unevaluated[t]];
+executionExpressionHash[held_HoldComplete] := Module[
+  {indices=<||>,nodes=Internal`Bag[],next=0,go,root},
+ WithCleanup[
+  go[q_HoldComplete] := Lookup[indices,Key[q],Module[{node,id},
+    node=If[executionHeldAtomQ[q],{0,q},{1,go/@executionHeldChildren[q]}];
+    id=++next;Internal`StuffBag[nodes,node];indices[q]=id;id]];
+  root=go[held];Hash[{root,Internal`BagPart[nodes,All]},"SHA256"],Clear[go,indices,nodes]]
+];
+executionCanonicalHash[held_HoldComplete] := executionExpressionHash[executionCanonicalForm[held]];

@@ -119,7 +119,7 @@ ibpSourceEvaluationContextAdditions[
 (* A source with an integral left, in its expression or in a master
    function it refers to, is an integral whose master functions are declared
    in its field Functions and their identities in FunctionIdentities; otherwise
-   it is a value with the functions substituted. *)
+   it is a value with its reachable functions declared beside it. *)
 ibpFinishSourceEvaluation[projection_?(RecordQ["IntegralFamilyProjection"]),masterResults_List,remainingData_Association] :=
  Module[{source,expression,additions,remaining,functions},
   source=ibpSourceEvaluationData[projection,projection[[2,"Components"]],Flatten[masterResults,1]];
@@ -130,7 +130,7 @@ ibpFinishSourceEvaluation[projection_?(RecordQ["IntegralFamilyProjection"]),mast
   expression=remaining["Expression"];
   functions=integralReferencedFunctions[expression,source["Functions"]];
   If[FreeQ[{expression,Values[functions]},_ScalarIntegral]&&remaining["Integration"]["Variables"]==={}&&remaining["Constraints"]==={},
-    IntegralReductionValue[integralExpandFunctions[expression,functions],additions],
+    IntegralReductionValue[expression,additions,functions],
     IntegralReductionRemainder[If[functions===<||>,remaining,Join[remaining,<|"Functions"->functions,
       "FunctionIdentities"->KeyTake[source["FunctionIdentities"],Keys[functions]]|>]],additions]]
 ];

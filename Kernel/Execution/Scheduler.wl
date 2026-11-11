@@ -8,6 +8,8 @@ ClearAll[
   executionWorkerCount, executionWorkerValue,
   executionWorkerPacket, executionWorkerPacketValue,
   executionInitializeWorker, executionSendWork, executionCleanupWorkers,
+  executionWorkerResident, executionWorkerSpentQ, executionSendStage, executionLaunchReplacement,
+  $executionWorkerProcess, $executionWorkerFresh,
   executionRunBoundedQueue, executionQueueInSession, executionQueueWork,
   $executionQueueRunning
 ];
@@ -48,8 +50,20 @@ executionInitializeWorker[kernel_, threads_] :=
         If[threadCount=!=Automatic && !AllTrue[{"MKLThreadNumber","ParallelThreadNumber"},
             (# /.("ParallelOptions"/.SystemOptions["ParallelOptions"]))===threadCount&],
           Failure["ParallelThreadControlUnavailable",<|"KernelID"->$KernelID|>],
+          EFTrix`Private`$executionWorkerProcess=First[SystemProcesses["PID"->$ProcessID]];
+          EFTrix`Private`$executionWorkerFresh=EFTrix`Private`executionWorkerResident[];
           {"Initialized",$KernelID}]]
     ]]]];
+
+(* The resident memory of this worker's process in megabytes. System
+   polynomial factorization does not give back all of its working memory:
+   over many items a worker's resident memory grows without bound while its
+   expressions use a small part of it, and neither clearing caches nor the
+   allocator returns it. A worker is spent when the resident memory its
+   expressions do not use exceeds what a fresh worker occupies; the
+   controller then replaces it by a fresh one. *)
+executionWorkerResident[] := QuantityMagnitude[$executionWorkerProcess["Memory"],"Megabytes"];
+executionWorkerSpentQ[] := TrueQ[executionWorkerResident[]-MemoryInUse[]/10.^6>$executionWorkerFresh];
 
 (* WSTP transfers expressions, not symbol attributes. Carry only the
    Temporary attributes of symbols actually present in the returned value;
@@ -76,11 +90,34 @@ executionWorkerPacketValue[value_] := value;
 executionSendWork[kernel_, item_] := With[
   {packet=executionWorkerPacket[item]},
   Parallel`Developer`Send[kernel,
-    EFTrix`Private`executionWorkerPacket[EFTrix`Private`executionWorkerValue[
-      EFTrix`Private`$EFTrixWorkerFunction,
-      EFTrix`Private`executionWorkerPacketValue[packet]]]
+    (* Symbolic system caches retain expressions in each item's generated
+       coordinates after its result has been returned. Their lifetime is
+       one item on an owned worker, including the transport packet. Keep
+       numeric caches and the caller's kernel untouched. *)
+    {"Work",WithCleanup[
+      EFTrix`Private`executionWorkerPacket[EFTrix`Private`executionWorkerValue[
+        EFTrix`Private`$EFTrixWorkerFunction,
+        EFTrix`Private`executionWorkerPacketValue[packet]]],
+      ClearSystemCache["Symbolic"]],EFTrix`Private`executionWorkerSpentQ[]}
   ]
 ];
+
+executionSendStage[kernel_,stage_] := Parallel`Developer`Send[kernel,
+  EFTrix`Private`$EFTrixWorkerFunction=EFTrix`Private`executionWorkerPacketValue[stage];
+  {"StageReady",$KernelID}];
+
+(* A fresh kernel in the place of a spent one in the session, its
+   initialization sent; the queue installs the stage when it answers. *)
+executionLaunchReplacement[kernel_] := Module[{existing,launched,new},
+  Quiet[CloseKernels[kernel]];
+  existing=Kernels[];
+  launched=TimeConstrained[Check[LaunchKernels[1,ProgressReporting->False],$Failed],
+    $executionSession["InitializationTimeSeconds"],$Failed];
+  new=Complement[Kernels[],existing];
+  AssociateTo[$executionSession,"Kernels"->Join[DeleteCases[$executionSession["Kernels"],kernel],new]];
+  If[launched===$Failed || Length[new]=!=1 ||
+      executionInitializeWorker[First[new],$executionSession["WorkerThreads"]]===$Failed,
+    Failure["ParallelWorkerReplacementFailed",<||>],First[new]]];
 
 (* LinkInterrupt[...,3] sends an abort signal without discarding the worker's
    return packet. This lets backend CheckAbort/WithCleanup run and exposes a
@@ -107,7 +144,7 @@ executionCleanupWorkers[owned_List, active_List, seconds_] := Module[
           "ExternalResourceCleanup" -> "Unconfirmed"|>]; False,
         value = Parallel`Developer`ReceiveIfReady[entry["Kernel"]];
         If[value === Parallel`Developer`$NotReady || value === $Failed, True,
-          value=executionWorkerPacketValue[value];
+          value=executionWorkerPacketValue[Replace[value,{"Work",packet_,_}:>packet]];
           AppendTo[cancellations, <|"Work" -> KeyDrop[entry, "Kernel"], "Result" -> value|>];
           cleanupFailures = Cases[value, failure : Failure[
             "BackendCleanupFailed" | "BackendAbortCleanupFailed" | "BackendResultCleanupFailed" |
@@ -176,7 +213,7 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     prepare_Function,accept_Function,limits_Association] := Module[
   {count=Length[items],queue=AssociationThread[Range[Length[items]],items],pending=Range[Length[items]],enqueue,
    finish,additions,newIndices,acceptWork=accept,workers,useWorkers,
-   owned={},available={},unconfirmed=<||>,peak=0,
+   owned={},available={},preparing={},stage,spent,fresh,unconfirmed=<||>,peak=0,
    outcome,packet,sent,response,value,index,kernel,position,stop,run,poll,progress,
    stageResult,cleanup=True},
   workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
@@ -212,8 +249,9 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
   run[] := Catch[
     If[useWorkers,
       stageResult=executionWorkerStage[owned,function];
-      If[FailureQ[stageResult],stop[stageResult]];available=owned];
-    While[pending=!={} || $executionActiveWorkers=!={},
+      If[FailureQ[stageResult],stop[stageResult]];available=owned;
+      stage=executionWorkerPacket[function]];
+    While[pending=!={} || $executionActiveWorkers=!={} || preparing=!={},
       If[!useWorkers,
         index=First[pending];pending=Rest[pending];
         packet=prepare[index,queue[index]];
@@ -233,13 +271,28 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           sent=executionSendWork[kernel,packet];
           If[sent===$Failed,stop[Failure["ParallelWorkerSendFailed",<|"Index"->index|>]]];
           packet=.;AssociateTo[unconfirmed,index->True]];
+        (* a replacement answers its initialization, then the stage *)
+        preparing=Select[preparing,Function[k,
+          response=Parallel`Developer`ReceiveIfReady[k];
+          Which[response===Parallel`Developer`$NotReady,True,
+            MatchQ[response,{"Initialized",_Integer}],
+              If[executionSendStage[k,stage]===$Failed,stop[Failure["ParallelWorkerReplacementFailed",<||>]]];True,
+            MatchQ[response,{"StageReady",_Integer}],AppendTo[available,k];False,
+            True,stop[Failure["ParallelWorkerReplacementFailed",<|"Cause"->response|>]]]]];
         position=None;
         Do[response=poll[$executionActiveWorkers[[j,"Kernel"]]];
           If[response=!=Parallel`Developer`$NotReady,position=j;Break[]],{j,Length[$executionActiveWorkers]}];
         If[position===None,Pause[0.01],
           kernel=$executionActiveWorkers[[position,"Kernel"]];index=$executionActiveWorkers[[position,"Index"]];
-          If[!MatchQ[response,{"Returned",_}],stop[Failure["ParallelWorkerReceiveFailed",<|"Index"->index|>]]];
-          $executionActiveWorkers=Delete[$executionActiveWorkers,position];AppendTo[available,kernel];response=executionWorkerPacketValue[response[[2]]];
+          If[!MatchQ[response,{"Returned",{"Work",_,_}}],stop[Failure["ParallelWorkerReceiveFailed",<|"Index"->index|>]]];
+          $executionActiveWorkers=Delete[$executionActiveWorkers,position];
+          spent=response[[2,3]];response=executionWorkerPacketValue[response[[2,2]]];
+          If[TrueQ[spent] && (pending=!={} || enqueue=!=None),
+            fresh=executionLaunchReplacement[kernel];
+            If[FailureQ[fresh],stop[fresh]];
+            owned=Replace[owned,kernel->fresh,{1}];AppendTo[preparing,fresh];
+            fresh=executionLogEvent["WorkerReplaced",<||>];If[FailureQ[fresh],stop[fresh]],
+            AppendTo[available,kernel]];
           value=response;response=.;If[FailureQ[value],stop[value]];
           finish[index,value];value=.]]];
     <|"EnumeratedCount"->count,"PeakInFlight"->peak|>,executionQueueTag];
@@ -258,7 +311,7 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     (* Mutation callbacks can keep the local association symbol reachable.
        Transfer the completed value first, then release its private owner;
        this never clears a result or an input still held by the caller. *)
-    Clear[queue,unconfirmed,packet,response,value,
+    Clear[queue,unconfirmed,packet,response,value,stage,
       run,finish,progress,poll,stop,acceptWork,enqueue];
     result]
 ];

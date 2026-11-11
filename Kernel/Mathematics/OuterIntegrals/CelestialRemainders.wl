@@ -85,7 +85,7 @@ celestialGaussianFactors[pairs_List,vars_List] := Module[{coef=1,num=1,out={}},
               1,AppendTo[out,{Expand[b],k p}],
               -1,AppendTo[out,{Expand[-b],k p}];constant*=(-1)^k,
               _,If[IntegerQ[k p] && k p>0,num*=b^(k p),Throw[None,celestialGaussianPiece]]]]],{item,list}];
-      If[!TrueQ[constant>0] && !IntegerQ[p],Throw[None,celestialGaussianPiece]];
+      If[!TrueQ[Positive[constant]] && !IntegerQ[p],Throw[None,celestialGaussianPiece]];
       coef*=constant^p],{pair,pairs}];
   {coef,Expand[num],DeleteCases[KeyValueMap[{#1,#2}&,GroupBy[out,First->Last,Total]],{_,0}]}];
 

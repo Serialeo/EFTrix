@@ -420,7 +420,7 @@ eulerRename[t_Association,x_List,y_List] := With[{r=Thread[x->y]},
     "High"->AssociationThread[y,Lookup[t["High"],x]],"Units"->(t["Units"]/.r)|>];
 
 ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerNonzeroQ,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerEndpointJet,eulerExpand,eulerExpandSubtraction,eulerExpandTerms,eulerUnsubtracted,
-  eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerFubiniReduction,eulerOrderSearch,eulerProductSeries,eulerCoefficient0,eulerBetaValue,eulerBetaCoordinates,eulerLeafOrder,eulerRegularLeaves,eulerCollectRegular,eulerGlueForm,eulerLeafIntegrate,eulerClasses,eulerLimitPoint,eulerTruncation,
+  eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerFubiniReduction,eulerOrderSearch,eulerProductSeries,eulerCoefficient0,eulerBetaValue,eulerBetaCoordinates,eulerLeafOrder,eulerSingularParts,eulerScalelessQ,eulerRegularLeaves,eulerCollectRegular,eulerGlueForm,eulerLeafIntegrate,eulerClasses,eulerLimitPoint,eulerTruncation,
   eulerClassGroups,eulerClass,eulerExactPowerValue,eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -885,20 +885,69 @@ eulerProductIntegrate[components_List,x_List] := Module[{values={},leaves,value}
   values
 ];
 
+(* h as a linear combination Sum[G_j h_j] in the objects of h that are free
+   of the variables and can be singular in the parameters: Gamma and
+   PolyGamma functions, and powers whose exponent is not a positive integer,
+   with their sums and products where these are free of the variables. They
+   can stand as factors of terms of a sum inside h, as the numerators of
+   merged terms do. <|G_j -> h_j|>: sums, products and positive integer
+   powers that hold such an object are distributed, through the scalar
+   functions that name them, and nothing else is. *)
+eulerSingularParts[h_,variables_List] := Module[{go,multiply,singular,holds,free,memo=<||>},
+ WithCleanup[
+  free=FreeQ[#,Alternatives@@variables]&;
+  singular=(g:(_Gamma|_PolyGamma|Power[_,e_/;!(IntegerQ[e]&&e>0)]))/;free[g];
+  holds[q_] := Lookup[memo,Key[q],memo[q]=scalarFunctionCollect[q,singular]=!={}];
+  multiply[a_,b_] := Merge[Flatten[Outer[Function[{u,v},First[u] First[v]->Last[u] Last[v]],Normal[a],Normal[b],1]],Total];
+  go[q_] := Which[
+    !holds[q],<|1->q|>,
+    free[q],<|q->1|>,
+    scalarFunctionQ[q],go[scalarFunctionBody[q]],
+    Head[q]===Times,Fold[multiply,<|1->1|>,go/@(List@@q)],
+    Head[q]===Plus,Merge[go/@(List@@q),Total],
+    Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
+    True,<|1->q|>];
+  Select[go[h],#=!=0&],Clear[go,multiply,holds,free,memo]]
+];
+
+(* h is homogeneous in the variable v: as a product, through the scalar
+   functions that name a product, each factor that depends on v is a power
+   of v, or a polynomial in v whose terms all have the same degree. The
+   iterated endpoint finite part over v on the half-line of such an h, and
+   of each coefficient of its expansion in the parameters (powers of Log[v]
+   times the same power of v), is zero. *)
+eulerScalelessQ[h_,v_] := Module[{factors,homogeneous},
+  factors[q_] := With[{t=If[scalarFunctionQ[q],scalarFunctionBody[q],q]},
+    If[Head[t]===Times,Join@@(factors/@List@@t),{q}]];
+  homogeneous[q_] := MatchQ[q,v|Power[v,_]] || With[{t=scalarFunctionEvaluate[q]},
+    MatchQ[t,v|Power[v,_]] || (PolynomialQ[t,v] && Exponent[t,v]===Exponent[t,v,Min])];
+  AllTrue[Select[factors[h],!FreeQ[#,v]&],homogeneous]];
+
 (* The leaves of a cube as an exact decomposition: c_i times the regular
    integral of h_i over the leaf variables, flat when the variable order is
    free, nested in the given order otherwise, its first variable innermost.
    Separable flat leaves have their exact Gamma value; a Mellin node is a
    finite part in a prescribed order whose endpoint poles belong to its
    descendants, so Gamma continuation there would count them twice. A
-   zero-dimensional leaf is exact. *)
-eulerRegularLeaves[pairs_List,leaf_List,order_,domains_Association] := Module[{bounds,integral,exact={},rest={}},
+   zero-dimensional leaf is exact. A regular factor cannot carry a pole at
+   the point: the objects of h_i that are free of the leaf variables and can
+   be singular (Gamma factors of the inner integrals, also inside the sum of
+   a merged numerator) multiply c_i (eulerSingularParts), as do the other
+   factors of h_i free of the leaf variables. A regular integral whose
+   integrand is homogeneous in a half-line variable is zero and is left out
+   (eulerScalelessQ). *)
+eulerRegularLeaves[pairs_List,leaf_List,order_,domains_Association] := Module[{bounds,integral,split,half,exact={},rest={}},
   If[leaf==={},Return[Total[Times@@@pairs]]];
   bounds[v_] := If[Lookup[domains,v,"Unit"]==="HalfLine",{0,Infinity},{0,1}];
   integral[h_] := RegularFactor[If[order===Automatic,ScalarIntegral[leaf,bounds/@leaf,h,<||>],
     Fold[ScalarIntegral[{#2},{bounds[#2]},#1,<||>]&,h,order]]];
+  split[{c_,h_}] := With[{fs=If[Head[h]===Times,List@@h,{h}]},
+    {c Times@@Select[fs,FreeQ[#,Alternatives@@leaf]&],Times@@Select[fs,!FreeQ[#,Alternatives@@leaf]&]}];
   Do[With[{beta=If[order===Automatic,eulerBetaValue[pair[[2]],leaf],None]},
-    If[beta=!=None,AppendTo[exact,pair[[1]] beta],AppendTo[rest,pair]]],{pair,pairs}];
+    If[beta=!=None,AppendTo[exact,pair[[1]] beta],
+      rest=Join[rest,KeyValueMap[split[{pair[[1]] #1,#2}]&,eulerSingularParts[pair[[2]],leaf]]]]],{pair,pairs}];
+  half=Select[leaf,Lookup[domains,#,"Unit"]==="HalfLine"&];
+  rest=Select[rest,Function[pair,NoneTrue[half,eulerScalelessQ[pair[[2]],#]&]]];
   Total[exact]+Total[KeyValueMap[Total[#2] integral[#1]&,GroupBy[rest,Last->First]]]];
 
 (* A linear combination of regular integrals with each distinct integral
@@ -907,22 +956,30 @@ eulerRegularLeaves[pairs_List,leaf_List,order_,domains_Association] := Module[{b
    every other term stays as it is. Plus adds only numeric coefficients, so
    without this the same integral recurs under symbolic coefficients from
    different Mellin nodes, cubes or summands. *)
-eulerCollectRegular[e_] := Module[{go,reaped},
+eulerCollectRegular[e_] := Module[{go,reaped,renamed,integrals,shared=scalarFunctionShare[e]},
+  (* Collect and rename the compact integrands, so repeated polynomial
+     bodies are not traversed again at every integral binder. *)
+  integrals=DeleteDuplicates@Cases[shared,_RegularFactor,{0,Infinity}];
+  renamed=shared/.Dispatch[(#->integralCanonicalBound[#])&/@integrals];
+  integrals=Cases[renamed,_RegularFactor,{0,Infinity}];
+  (* Without repetitions there is nothing to collect: in particular a
+     common coefficient times a sum must keep that coefficient once. *)
+  If[DuplicateFreeQ[integrals],Return[renamed]];
   go[x_,c_] := Which[
     FreeQ[x,RegularFactor],Sow[c x,"Rest"],
     Head[x]===Plus,Scan[go[#,c]&,List@@x],
     Head[x]===RegularFactor,Sow[{x,c},eulerCollectRegular],
     Head[x]===Times,With[{split=GroupBy[List@@x,FreeQ[#,RegularFactor]&]},
-      If[Length[split[False]]===1,go[First[split[False]],c Times@@Lookup[split,True,{}]],Sow[c x,"Rest"]]],
+      If[Length[split[False]]===1,go[First[split[False]],c Times@@(scalarFunctionDefine/@Lookup[split,True,{}])],Sow[c x,"Rest"]]],
     True,Sow[c x,"Rest"]];
-  reaped=Last[Reap[go[e,1],{eulerCollectRegular,"Rest"}]];
-  Total[Join@@reaped[[2]]]+Total[KeyValueMap[Total[#2] #1&,GroupBy[Join@@reaped[[1]],First->Last]]]];
+  reaped=Last[Reap[go[renamed,1],{eulerCollectRegular,"Rest"}]];
+  Total[Join@@reaped[[2]]]+Total[KeyValueMap[scalarFunctionDefine[Total[#2]] #1&,GroupBy[Join@@reaped[[1]],First->Last]]]];
 
 (* A glued leaf Sum[R_k Boole[c_(k-1) < z < c_k]] in the form the
    polylogarithms integrate piecewise along z (eulerGlueLeaves), or h
    itself. *)
 eulerGlueForm[h_] := Module[{pieces,z,m},
-  pieces=Cases[If[Head[h]===Plus,List@@h,{h}],r_. Boole[Less[lo_,v_,hi_]]:>{{lo,hi,v},r}];
+  pieces=Cases[If[Head[h]===Plus,List@@h,{h}],r_.*Boole[Less[lo_,v_,hi_]]:>{{lo,hi,v},r}];
   If[pieces==={},Return[h]];
   pieces=SortBy[KeyValueMap[{#1,Total[#2]}&,GroupBy[pieces,First->Last]],#[[1,1]]&];
   z=pieces[[1,1,3]];m=Length[pieces];
@@ -940,8 +997,8 @@ eulerGlueForm[h_] := Module[{pieces,z,m},
    coordinate endpoint poles also use exact principal-part subtraction and
    coupled product charts. <|n -> value|>, or None when none of these forms
    integrates. *)
-eulerLeafIntegrate[s_ScalarIntegral,params_List,point_List,indices_List] := Block[
-  {$mplIntegrals=<||>,$eulerSigns=<||>,$eulerZeros=<||>,$orderedLimitSeriesCache=<||>},Catch[Module[
+eulerLeafIntegrate[s_ScalarIntegral,params_List,point_List,indices_List,functions_Association] := Block[
+  {$scalarFunctions=functions,$mplIntegrals=<||>,$eulerSigns=<||>,$eulerZeros=<||>,$orderedLimitSeriesCache=<||>},Catch[Module[
   {lambda,dv=Table[Unique["dv"],{Length[params]}],levels={},body=s,vars,order,domains,h,series,parts,
    wanted,spaces,integrated,values},
   While[Head[body]===ScalarIntegral,AppendTo[levels,body[[{1,2}]]];body=body[[3]]];
@@ -955,16 +1012,44 @@ eulerLeafIntegrate[s_ScalarIntegral,params_List,point_List,indices_List] := Bloc
   If[series===None,Throw[None,eulerLeafIntegrate]];
   parts=Association@Table[d->Association[orderedLimitMonomialParts[SeriesCoefficient[series,d],
       Alternatives@@dv,Alternatives@@vars]],{d,Union[Total/@indices]}];
-  wanted=AssociationMap[Lookup[parts[Total[#]],Times@@(dv^#),0]&,indices];
+  (* Only the requested coefficients reach rational/MPL integration, after
+     the parameter point and Taylor indices have removed unused terms.
+     Normalize each shared arithmetic node once at these integer exponents. *)
+  wanted=Map[scalarFunctionEvaluate[#,{},Function[q,If[MemberQ[{Plus,Times,Power},Head[q]],Factor[Together[q]],q]]]&,
+    AssociationMap[Lookup[parts[Total[#]],Times@@(dv^#),0]&,indices]];
   spaces=DeleteCases[DeleteDuplicates[Values[wanted]],0];
   integrated=If[spaces==={},{},If[order===Automatic,
-    eulerLeafOrder[h,vars,mplIntegrate[spaces,#,domains]&,Function[eulerProductIntegrate[spaces,vars]]],
+    eulerLeafOrder[Total[spaces],vars,mplIntegrate[spaces,#,domains]&,Function[eulerProductIntegrate[spaces,vars]]],
     With[{v=mplIntegrate[spaces,order,domains]},
       If[v===None && !MemberQ[domains,"HalfLine"],eulerProductIntegrate[spaces,vars],v]]]];
   If[integrated===None || FailureQ[integrated],Throw[integrated,eulerLeafIntegrate]];
   values=AssociationThread[spaces,integrated];
   mplStandard/@Map[If[#===0,0,values[#]]&,wanted]
 ],eulerLeafIntegrate]];
+
+(* The finished ordered expansion of summands that share regular integrals,
+   these integrals as atoms: <|"Expression", "Atoms" -> <|r -> <|"Integral",
+   "Parameters"|>|>, "Steps", "Assumptions", "Functions"|>. The expansion names its scalar coefficients
+   only within a summand; the tree in real form has one coefficient for each
+   Taylor coefficient of an atom at a leaf, and the item's tree holds the
+   integrated values. *)
+ClearAll[eulerOrderedExpansion];
+eulerOrderedExpansion[input_Association] := Module[
+  {facts=input["Assumptions"],atoms=input["Atoms"],trees,tree,needs,values},
+  (* every step is linear: each summand is expanded with its own scalar
+     definitions, which end with its tree in real form *)
+  trees=Map[Function[summand,Block[{$scalarFunctions=input["Functions"]},
+      With[{expanded=orderedLimitExpansion[summand,input["Steps"]]},
+        If[FailureQ[expanded],Return[expanded,Module],orderedLimitRealForm[expanded,facts]]]]],
+    orderedLimitLinearSummands[input["Expression"]]];
+  tree=If[Length[trees]===1,First[trees],orderedLimitRealForm[orderedLimitTreeSum[trees],facts]];
+  needs=orderedLimitAtomIndices[tree,atoms];
+  values=Association@KeyValueMap[Function[{r,byPoint},r->Association@KeyValueMap[Function[{point,indices},
+      point->Replace[eulerLeafIntegrate[atoms[r]["Integral"],atoms[r]["Parameters"],point,indices,input["Functions"]],
+        None->Failure["LeafIntegrationUnavailable",<||>]]],byPoint]],needs];
+  With[{failed=SelectFirst[Join@@(Values/@Values[values]),FailureQ]},If[FailureQ[failed],Return[failed,Module]]];
+  orderedLimitRealForm[orderedLimitAtomValues[tree,values],facts]
+];
 
 ClearAll[eulerDensity,eulerRationalParts,eulerRawTerms,eulerPolynomialCoefficients,eulerMergeTerms,
   eulerInvertTerm,eulerRadialTerms,eulerFaceRays,eulerMellinRayOrder,eulerMellinShift,eulerUnregulatedFace,eulerMellinNodes,eulerMellinIntegrate];
@@ -1150,9 +1235,16 @@ eulerRadialTerms[t0_Association,at0_List,w_List,pivot_Integer,val0_] := eulerEnd
   alpha=Expand[alpha+numeratorDegree];k=-val0[alpha];
   If[!IntegerQ[k] || k<0,Return[{}]];
   multiply[a_,b_] := Table[Total[Table[a[[i+1]] b[[j-i+1]],{i,0,j}]],{j,0,k}];
-  powerJet[b_,p_] := Module[{out=ConstantArray[0,k+1]},
-    out[[1]]=b[[1]]^Expand[p];
-    Do[out[[m+1]]=Total[Table[((p+1) i-m) b[[i+1]] out[[m-i+1]],{i,1,m}]]/(m b[[1]]),{m,1,k}];out];
+  (* [r^m] (b_0 + Sum[b_i r^i])^p, summed over the partitions of m into
+     parts i with b_i nonzero, n parts of which n_i equal i:
+       p (p - 1) ... (p - n + 1)/Prod[n_i!] b_0^(p - n) Prod[b_i^n_i].
+     Miller's recurrence gives the same coefficients, but each of them
+     nests all lower ones, so its expression tree doubles with every order. *)
+  powerJet[b_,p_] := With[{parts=Select[Range[k],b[[#+1]]=!=0&]},
+    Prepend[Table[Total[Map[Function[partition,With[{n=Length[partition],tally=Tally[partition]},
+        Product[Expand[p-i],{i,0,n-1}]/Times@@(Last[#]!&/@tally) b[[1]]^Expand[p-n]*
+          Times@@(b[[First[#]+1]]^Last[#]&/@tally)]],IntegerPartitions[m,All,parts]]],{m,1,k}],
+      b[[1]]^Expand[p]]];
   jets=MapThread[Function[{p,d,exponent},With[{jet=eulerEndpointJet[p,r,0,d+k]},
     If[jet===None,Throw[None,eulerMellinIntegrate]];
     powerJet[Take[jet,{d+1,d+k+1}],exponent]]],
@@ -1372,10 +1464,12 @@ eulerPieceContent[piece_Association,y_List] := Module[
       "Factors"->SortBy[t["Factors"]/.rules,First]|>],terms]|>}
 ];
 
-eulerCubeIntegrate[piece_Association,steps_List] := With[{result=Reap[eulerIntegrate[{piece},steps],eulerConvergence]},
-  If[First[result]===None,None,
-    If[Last[result]=!={},Sow[Join@@First[Last[result]],eulerConvergence]];
-    First[result]]];
+eulerCubeIntegrate[piece_Association,steps_List] := Block[{$scalarFunctions=<||>},
+  With[{result=Reap[eulerIntegrate[{piece},steps],eulerConvergence]},
+    If[First[result]===None || FailureQ[First[result]],First[result],
+      With[{value=scalarFunctionShare[First[result]]},
+        <|"Value"->value,"Functions"->integralReferencedFunctions[value,$scalarFunctions],
+          "Conditions"->If[Last[result]==={},{},Join@@First[Last[result]]]|>]]]];
 
 
 (* The point of the ordered limits: the value of every parameter there. *)

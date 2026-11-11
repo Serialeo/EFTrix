@@ -99,5 +99,5 @@ OPMCBFKL4DPProblem[request_] := OPMCProblem[request,
     CalculationParameter[request, #] & /@ {"OPMC.j12", "OPMC.j34"}]],
   OPMCBFKL4DPPresentation];
 
-OPMCRunExample[OPMCBFKL4DPProblem, OPMCBFKL4DPRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "BFKL4DP"}]];
+RunExample[OPMCBFKL4DPProblem, OPMCBFKL4DPRequest,
+  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "BFKL4DP"}], OPMCNumericalPoint];

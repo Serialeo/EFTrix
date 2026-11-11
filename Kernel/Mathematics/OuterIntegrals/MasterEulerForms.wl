@@ -235,20 +235,29 @@ outerRationalPowers[q_] := Map[If[Head[#]===Power && IntegerQ[#[[2]]],List@@#,{#
    A sum first takes out the common powers of its explicit factors; only
    the remaining sum needs a common numerator and denominator. Factoring
    these before restoring the common factors cancels factors across the
-   product as well. Nonrational subexpressions stay atoms, as in the
-   rational backend. Shared subexpressions are normalized once per call. *)
-outerRationalFactors[expressions_List] := Module[{normal,factors,factored},
+   product as well. When the remaining sum has no denominator and its
+   normal form cancels no factor of the common denominator, the sum as
+   given and its expanded, factored numerator are the same fraction over the
+   same denominator; the smaller is kept. A sum of products of polynomials
+   that cancels nothing thus stays a product form, while a sum that cancels
+   is expanded. Nonrational subexpressions stay atoms, as in the rational
+   backend. Shared subexpressions are normalized once per call. *)
+outerRationalFactors[expressions_List] := Module[{normal,factors,factored,symbolic},
   factors[q_] := Association[Rule@@@outerRationalPowers[q]];
   factored[q_] := (Times@@Power@@@FactorList[Numerator[q]])/
     (Times@@Power@@@FactorList[Denominator[q]]);
+  symbolic[q_] := Sort@Select[outerRationalPowers[Denominator[q]],!NumericQ[First[#]]&];
   normal[q_] := normal[q]=Which[
     Head[q]===Times,Times@@(normal/@List@@q),
     Head[q]===Power && IntegerQ[q[[2]]],normal[q[[1]]]^q[[2]],
-    Head[q]===Plus,Module[{terms=List@@q,fs,bases,common,r},
+    Head[q]===Plus,Module[{terms=List@@q,fs,bases,common,rest,r,whole,numerator},
       fs=factors/@terms;bases=Union@@(Keys/@fs);
       common=Times@@Map[Function[b,b^Min[Lookup[#,Key[b],0]&/@fs]],bases];
-      r=First@$outerRationalNormal[{Total[terms/common]}];
-      normal[common] factored[r]],
+      rest=Total[terms/common];
+      r=First@$outerRationalNormal[{rest}];
+      whole=normal[common];numerator=factored[r];
+      If[NumericQ[Denominator[r]] && symbolic[whole numerator]===symbolic[whole] &&
+          LeafCount[rest]<LeafCount[numerator],whole rest,whole numerator]],
     True,q];
   normal/@expressions
 ];
@@ -531,15 +540,18 @@ outerEulerValue[values_List,delta_] := With[{value=Total[values]},
 
 (* The Euler integrals of a plan evaluated in place, or None. *)
 outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
- Module[{plan=outerEulerPlan[f,variables,domains,facts,functions,identities,limits],values},
+ Block[{$scalarFunctions=functions},Module[{plan=outerEulerPlan[f,variables,domains,facts,functions,identities,limits],values,value},
   If[plan===None,Return[None]];
-  values=Map[Function[group,Module[{chamber=group["Chamber"],queue,pieces,cubes,captured},
+  values=Map[Function[group,Module[{chamber=group["Chamber"],queue,pieces,cubes},
     queue=outerEulerRanking[Map[{#,outerEulerCandidatePieces[chamber,#,plan["Regulator"],plan["Facts"]]}&,
       Select[Range[Length[chamber["Candidates"]]],chamber["Candidates"][[#,3]]=!=None&]],Length[chamber["Candidates"]]];
     Do[pieces=If[MissingQ[candidate[[2]]],outerEulerCandidatePieces[chamber,candidate[[1]],plan["Regulator"],plan["Facts"]],candidate[[2]]];
       If[pieces===None,Continue[]];
-      captured=Reap[eulerCubeIntegrate[<|#,"Terms"->outerCubeNormalTerms[#["Cube"]]|>,plan["Steps"]]&/@pieces,eulerConvergence];
-      cubes=First[captured];
-      If[!MemberQ[cubes,None],Return[{Total[cubes],If[Last[captured]==={},{},Join@@First[Last[captured]]]},Module]],{candidate,queue}];
+      cubes=eulerCubeIntegrate[<|#,"Terms"->outerCubeNormalTerms[#["Cube"]]|>,plan["Steps"]]&/@pieces;
+      If[!MemberQ[cubes,None],
+        $scalarFunctions=Join[$scalarFunctions,Sequence@@(#["Functions"]&/@cubes)];
+        Return[{Total[#["Value"]&/@cubes],Join@@(#["Conditions"]&/@cubes)},Module]],{candidate,queue}];
     None]],plan["Chambers"]];
-  If[MemberQ[values,None],None,Sow[Join@@values[[All,2]],eulerConvergence];outerEulerValue[values[[All,1]],plan["Delta"]]]];
+  If[MemberQ[values,None],None,Sow[Join@@values[[All,2]],eulerConvergence];
+    value=outerEulerValue[values[[All,1]],plan["Delta"]];
+    Sow[integralReferencedFunctions[value,$scalarFunctions],scalarFunctionDefinitions];value]]];

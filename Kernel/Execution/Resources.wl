@@ -27,9 +27,7 @@ executionWorkerExchange[kernels_List,send_Function,label_String,seconds_] := Mod
 
 executionWorkerStage[kernels_List,work_Function] :=
   With[{stage=executionWorkerPacket[work]},executionWorkerExchange[kernels,
-    Function[k,Parallel`Developer`Send[k,
-      EFTrix`Private`$EFTrixWorkerFunction=EFTrix`Private`executionWorkerPacketValue[stage];
-      {"StageReady",$KernelID}]],"StageReady",$executionSession["InitializationTimeSeconds"]]];
+    Function[k,executionSendStage[k,stage]],"StageReady",$executionSession["InitializationTimeSeconds"]]];
 
 executionReleaseWorkerStage[kernels_List] := executionWorkerExchange[kernels,
   Function[k,Parallel`Developer`Send[k,
@@ -73,10 +71,12 @@ WithExecutionSession[settings_Association,body_] := Module[
         initialized=executionWorkerExchange[owned,
           Function[k,executionInitializeWorker[k,workerThreads]],"Initialized",initSeconds];
         If[FailureQ[initialized],fail[initialized]]];
-      $executionSession=<|"ParallelWorkers"->workers,"Kernels"->owned,"Failed"->False,
+      $executionSession=<|"ParallelWorkers"->workers,"Kernels"->owned,"WorkerThreads"->workerThreads,"Failed"->False,
         "CleanupTimeSeconds"->cleanupSeconds,"InitializationTimeSeconds"->initSeconds|>;
       body,tag],Failure["ExecutionSessionAborted",<||>]],
       If[launchAttempted && !launchComplete,owned=Union[owned,Complement[Kernels[],existing]]];
+      (* the queue replaces spent workers in the session *)
+      If[AssociationQ[$executionSession],owned=$executionSession["Kernels"]];
       cleanup=executionCleanupWorkers[owned,$executionActiveWorkers,cleanupSeconds];
       If[saved=!=None,restored=Check[SetSystemOptions[saved];SystemOptions["ParallelOptions"]===saved,False]]];
     If[FailureQ[cleanup] || !TrueQ[restored],Failure["ExecutionSessionCleanupFailed",<|
