@@ -42,14 +42,14 @@ stageWriteFile[path_String,value_,format_String] := Module[
    Data`; association keys take part in the renaming. Generated symbols
    retain their names and relative contexts: shortening them can reorder
    commutative expressions and change the identity of a completed item.
-   Reading prefixes their original contexts with one file-owned context,
-   so files read into one process never share a generated symbol. Reading restores
-   the in-memory objects up to these names; it does not check them.
+   Reading restores them by the same names, so a generated symbol written to
+   several files of a calculation is one symbol again when they are read:
+   its context names the process that made it, and no other symbol has its
+   name. Reading restores the in-memory objects; it does not check them.
    Each rename is decided once per distinct symbol and applied in one
-   dispatched traversal (stageRenameSymbols); reading maps a data symbol
-   directly to its final name. *)
+   dispatched traversal (stageRenameSymbols). *)
 ClearAll[stageEpsilon,stageStandardForm,stageAssumptions,stageEncode,stageDecode,stageWrapLimits,stageBoundaryValue,
-  stageAssociation,stageRenameSymbols,stageSymbols,stageReadName,stageIntegrals];
+  stageAssociation,stageRenameSymbols,stageSymbols,stageIntegrals];
 stageEpsilon=Symbol["EFTrix`Generated`boundaryEpsilon"];
 
 (* The value with each distinct symbol s renamed to name[s], s held; None
@@ -66,11 +66,6 @@ stageSymbols[value_,from_String,to_String] := stageRenameSymbols[value,Function[
   HoldComplete[s_]:>If[StringStartsQ[Context[Unevaluated[s]],from],
     Symbol[to<>StringDrop[Context[Unevaluated[s]]<>SymbolName[Unevaluated[s]],StringLength[from]]],None]]]];
 
-(* A data symbol read into context EFTrix`: a generated one, name$n, also
-   under the file-owned context. *)
-stageReadName[HoldComplete[s_],context_String] := If[!StringStartsQ[Context[Unevaluated[s]],"Data`"],None,
-  With[{relative=StringDrop[Context[Unevaluated[s]],StringLength["Data`"]],name=SymbolName[Unevaluated[s]]},
-    Symbol[If[StringMatchQ[name,__~~"$"~~DigitCharacter..],context,"EFTrix`"]<>relative<>name]]];
 
 (* Inactive integrals as ScalarIntegral, the nested ones inside the same
    traversal. *)
@@ -113,11 +108,10 @@ stageBoundaryValue[sum_Plus,power_] := Module[{terms=ExpressionArguments[sum],li
     Abs[FirstArgument[factors]] Times@@Rest[factors]]
 ];
 
-stageDecode[value_] := With[{epsilon=stageEpsilon},Module[{linearQ,decoded,
-    context="EFTrix`Generated`R"<>StringDelete[CreateUUID[],"-"]<>"`"},
+stageDecode[value_] := With[{epsilon=stageEpsilon},Module[{linearQ,decoded},
   linearQ[sum_] := Head[sum]===Plus && With[{linear=Select[ExpressionArguments[sum],!FreeQ[#,epsilon]&]},
     Length[linear]===1 && FreeQ[FirstArgument[linear]/epsilon,epsilon]];
-  decoded=stageRenameSymbols[value,stageReadName[#,context]&]/.Inactive[Limit][body_,epsilon->0,Direction->"FromAbove"]:>With[{result=body/.{
+  decoded=stageSymbols[value,"Data`","EFTrix`"]/.Inactive[Limit][body_,epsilon->0,Direction->"FromAbove"]:>With[{result=body/.{
       Power[base_,power_]/;linearQ[base]:>With[{boundary=stageBoundaryValue[base,power]},boundary/;True],
       sum_Plus/;linearQ[sum]:>With[{boundary=stageBoundaryValue[sum,1]},boundary/;True]}},result/;True];
   stageIntegrals[decoded]

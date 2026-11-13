@@ -127,6 +127,9 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
        expression alone does not contain the completed Euler subitems. *)
     If[!(stage==="06-outer" && (value["OrderedExpansion"]===None ||
         FailureQ[value["OrderedExpansion"]] || itemFailures=!={})),
+      (* offered results still referring to the item files are read before the files go *)
+      If[openItems=!={},offered=bareStageItemPayload/@offered;
+        If[AnyTrue[offered,FailureQ],Return[SelectFirst[offered,FailureQ],Module]]];
       removed=SelectFirst[bareStageRemoveDirectory/@openItems,FailureQ,Null];
       If[FailureQ[removed],Return[removed,Module]];
       openItems={}];
