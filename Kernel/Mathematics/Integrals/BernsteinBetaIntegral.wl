@@ -2,7 +2,8 @@
    exponents. A polynomial positive on the closed cube is written in its
    nonnegative Bernstein basis as C (1 - Sum w_r B_r). Expanding its power
    gives multinomial coefficients and shifts of the endpoint exponents.
-   Every coordinate is then integrated by the same Beta moment. No ordering
+   Every coordinate is then integrated by the same Beta moment, written
+   through Gamma functions, where ordered limits find its poles. No ordering
    of the exponents, regulator expansion, or parameter sampling is needed.
 
    Nonnegative Bernstein coefficients with positive corner coefficients
@@ -39,7 +40,8 @@ bernsteinBetaIntegral[x_List,low_List,high_List,numerator_,factors_List] := Modu
       coefficient*=weight^n/Factorial[n];lo+=m n;hi+=(data["Degree"]-m)n;
       AppendTo[iterators,{n,0,Infinity}]],{i,Length[indices]}],{factor,factors}];
   rows=CoefficientRules[numerator,x];
-  value=coefficient Total[Map[Function[row,Last[row] Times@@MapThread[Beta[1+#1+#3,1+#2]&,
+  value=coefficient Total[Map[Function[row,Last[row] Times@@MapThread[
+    Gamma[1+#1+#3] Gamma[1+#2]/Gamma[Expand[2+#1+#2+#3]]&,
     {lo,hi,First[row]}]],rows]];
   conditions=DeleteCases[DeleteDuplicates[Join[Thread[Re[low]>-1],Thread[Re[high]>-1]]],True];
   If[MemberQ[conditions,False],Return[None]];

@@ -13,7 +13,11 @@
      the poles of a leaf in p that coincide with P when every later Laurent
      coordinate is at its point; at each such pole p_j the principal part
      sum_m r_m (p-p_j)^-m is taken with the other parameters fixed. The leaf
-     becomes the list of these parts and the remainder.
+     becomes the list of these parts and the remainder. A later Laurent step
+     in another coordinate expands the residues further than its order when
+     the pole lies a distance of positive order in that coordinate from the
+     point of a later step in p (orderedLimitResidueStep), so that the
+     series of the part about that point holds through the order.
    Limit  <|"Parameter"->p,"Point"->P|>
      the limit p -> P of the remainder of the principal parts in p (the
      parts keep p), including removable singularities of the remainder.
@@ -41,7 +45,7 @@ ClearAll[RegularFactor,$orderedLimitSeriesCache,orderedLimitSubstitutions,ordere
   orderedLimitPowerSeries,orderedLimitIntegralSeries,orderedLimitFactorSeries,orderedLimitProductSeries,orderedLimitSeries,orderedLimitLaurent,orderedLimitPoles,orderedLimitPrincipal,
   orderedLimitDenominatorPolynomial,orderedLimitGammaSeries,orderedLimitAtomSeries,orderedLimitPolynomialFormQ,orderedLimitPoleTerms,
   orderedLimitRationalFormQ,orderedLimitPoleFilter,orderedLimitPrincipalPart,
-  orderedLimitApply,orderedLimitSplitPrincipalQ,orderedLimitSubtractParts,orderedLimitMovingData,orderedLimitMovingAssemble,
+  orderedLimitApply,orderedLimitResidueStep,orderedLimitSplitPrincipalQ,orderedLimitSubtractParts,orderedLimitMovingData,orderedLimitMovingAssemble,
   orderedLimitExpansion,orderedLimitRegularAtom,orderedLimitRegularAtoms,orderedLimitAtomIndices,orderedLimitAtomValues,
   orderedLimitLeafMap,orderedLimitTreeSum,orderedLimitLinearSummands,orderedLimitRealLog,orderedLimitRealForm];
 
@@ -406,13 +410,30 @@ orderedLimitPrincipalPart[input_Association] := Module[
 
 orderedLimitPrincipal[e_,step_Association,later_List] := Module[
   {p=step["Parameter"],terms,inputs,parts,principal},
-  terms=orderedLimitPoleTerms[e,p,step["Point"],later];
+  terms=orderedLimitPoleTerms[e,p,step["Point"],orderedLimitSubstitutions[later]];
   If[FailureQ[terms],Return[terms]];
   terms=orderedLimitPoleFilter[terms,p];
   inputs=KeyValueMap[<|"Expression"->#2,"Parameter"->p,"Location"->#1|>&,terms];
   parts=Flatten[orderedLimitPrincipalPart/@inputs,1];
   principal=Total[(#["Residue"] (p-#["Location"])^-#["Order"])&/@parts];
   <|"Operation"->"PrincipalParts","Parameter"->p,"Point"->step["Point"],"Poles"->parts,"Remainder"->e-principal|>
+];
+
+(* The step that expands the residues of a pole of order k of a principal
+   parts node in p. With the first later step in p at the point P, of order
+   m (0 for a limit), and delta = P - location of lowest order q > 0 in the
+   coordinate c of a Laurent step of order n, the part is
+   r Sum[Binomial[-k, j] (p - P)^j delta^(-k-j)] about P: its coefficients
+   through (p - P)^m hold through order n when r holds through n + q (k + m). *)
+orderedLimitResidueStep[node_Association,pole_Association,step_Association,later_List] := Module[
+  {c=Lookup[step,"Coordinate",step["Parameter"]],next,delta,q},
+  next=SelectFirst[later,#["Parameter"]===node["Parameter"] && MemberQ[{"Laurent","Limit"},#["Operation"]]&,None];
+  If[step["Operation"]=!="Laurent" || next===None,Return[step]];
+  delta=Together[(next["Point"]-pole["Location"])/.step["Parameter"]->Lookup[step,"Relation",step["Parameter"]]];
+  If[FreeQ[delta,c],Return[step]];
+  q=orderedLimitSeries[delta,{c,step["Point"],12}];
+  If[Head[q]=!=SeriesData || q[[3]]==={} || q[[4]]<=0,Return[step]];
+  Append[step,"Order"->step["Order"]+Ceiling[q[[4]]/q[[6]] (pole["Order"]+Lookup[next,"Order",0])]]
 ];
 
 (* With p fixed and generic, a pole denominator p - location(c) is regular
@@ -478,7 +499,8 @@ orderedLimitMovingAssemble[node_Association,step_Association,frame_Association,v
     Union[Keys[parts][[All,2]]]]]]
 ];
 
-(* One step on a node; later steps give the coincidence points. *)
+(* One step on a node; the later steps give the coincidence points and the
+   orders the residues need. *)
 orderedLimitApply[node_,step_Association,later_List] := Which[
   !AssociationQ[node] || !KeyExistsQ[node,"Operation"],
     Switch[step["Operation"],
@@ -511,7 +533,7 @@ orderedLimitApply[node_,step_Association,later_List] := Which[
   node["Operation"]==="PrincipalParts",
     Module[{poles,remainder,original},
       poles=If[MemberQ[{"Limit","Laurent"},step["Operation"]] && step["Parameter"]===node["Parameter"],node["Poles"],
-        Map[Append[#,"Residue"->orderedLimitApply[#["Residue"],step,later]]&,node["Poles"]]];
+        Map[Append[#,"Residue"->orderedLimitApply[#["Residue"],orderedLimitResidueStep[node,#,step,later],later]]&,node["Poles"]]];
       remainder=If[orderedLimitSplitPrincipalQ[node,step],
         original=node["Remainder"]+Total[(#["Residue"]/(node["Parameter"]-#["Location"])^#["Order"])&/@node["Poles"]];
         original=orderedLimitApply[original,step,later];
@@ -527,7 +549,7 @@ orderedLimitApply[node_,step_Association,later_List] := Which[
    relation also rewrites the points of the steps after it. *)
 orderedLimitExpansion[value_,steps_List] := Block[{$orderedLimitSeriesCache=<||>},Module[{tree=value,list=steps,current},
   Do[current=list[[i]];
-    tree=orderedLimitApply[tree,current,orderedLimitSubstitutions[Drop[list,i]]];
+    tree=orderedLimitApply[tree,current,Drop[list,i]];
     If[FailureQ[tree],Return[tree,Module]];
     If[current["Operation"]==="Laurent" && KeyExistsQ[current,"Relation"],
       Do[list[[j]]=Append[list[[j]],"Point"->(list[[j]]["Point"]/.current["Parameter"]->current["Relation"])],
