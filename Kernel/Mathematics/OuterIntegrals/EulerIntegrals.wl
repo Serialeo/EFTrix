@@ -17,7 +17,9 @@
    of the defined integration orders, indexed by eliminated variable sets.
    Integrate the original cube in a linearly reducible order as
    an iterated finite part, and add the resonant radial Taylor coefficients
-   on every boundary ray. The pivot is the last supported coordinate in
+   on every boundary ray: the coordinate rays and, at each face where units
+   vanish, the facet normals of their Newton polyhedron in its local
+   coordinates. The pivot is the last supported coordinate in
    that order. Its other coordinates range over the entire positive
    orthant, compactified to a cube; only the prefix before the pivot is
    continued recursively. This supplies endpoint and overlapping-face
@@ -226,17 +228,10 @@ eulerSupportResolutionRays[supports_List,n_Integer] := Module[{go,strip,zero},
    product) + R_+^n at the origin of the n coordinates, with the
    coordinate rays: the rays of its normal fan, on whose cones the scaling
    degree of every polynomial is linear. The polynomials have coefficients
-   of one sign, so no initial form vanishes in the open orthant. Candidate
-   normals come from the convex hull of the minimal points of the support
-   and of points far along each coordinate: exact edge and face normals of
-   its polygon or polyhedron in two and three dimensions, and the
-   inequalities of its implicit form beyond; each, of either sign, is made
-   a primitive integer vector and kept when it is nonnegative and the
-   points on its face and the recession directions it is orthogonal to
-   span a hyperplane exactly. The fan depends only on the minimal points
-   of the product's support, a set in canonical order: within one
-   integration ($eulerNewtonRays) equal minimal points take the fan
-   computed once. *)
+   of one sign, so no initial form vanishes in the open orthant. The fan
+   depends only on the minimal points of the product's support, a set in
+   canonical order: within one integration ($eulerNewtonRays) equal
+   minimal points take the fan computed once. *)
 eulerNewtonRays[supports_List,n_Integer] := If[n===1,{{1}},With[{minimal=eulerNewtonMinimal[supports,n]},
   If[AssociationQ[$eulerNewtonRays],
     Lookup[$eulerNewtonRays,Key[{n,minimal}],$eulerNewtonRays[{n,minimal}]=eulerNewtonRaysValue[minimal,n]],
@@ -251,25 +246,33 @@ eulerNewtonMinimal[supports_List,n_Integer] := Module[{pareto},
     If[AnyTrue[front,And@@Thread[#<=p]&],front,Append[front,p]]],
     {},SortBy[DeleteDuplicates[points],Total]];
   Fold[pareto[Flatten[Outer[Plus,#1,#2,1],1]]&,{ConstantArray[0,n]},pareto/@supports]];
-eulerNewtonRaysValue[minimal_List,n_Integer] := Module[{far,m,region,coordinates,normals,primitive,face},
-  m=2 Max[minimal]+1;
-  far=Join[minimal,Flatten[Table[p+m UnitVector[n,i],{p,minimal},{i,n}],1]];
-  region=ConvexHullRegion[far];
-  primitive[w_] := With[{scaled=Rationalize[w/Max[Abs[w]],10^-9]},With[{v=Round[scaled LCM@@Denominator[scaled]]},v/GCD@@v]];
-  normals=Switch[Head[region],
-    Polygon,With[{c=region[[1]]},Map[{-#[[2]],#[[1]]}&,Subtract@@@Transpose[{RotateLeft[c],c}]]],
-    Polyhedron,With[{c=region[[1]]},Map[Cross[c[[#[[2]]]]-c[[#[[1]]]],c[[#[[3]]]]-c[[#[[1]]]]]&,region[[2]]]],
-    ImplicitRegion,
-      coordinates=SortBy[DeleteDuplicates[Cases[region,Indexed[_,{_Integer}],Infinity]],#[[2,1]]&];
-      If[Length[coordinates]=!=n,Throw[None,eulerIntegrate]];
-      Map[Function[lhs,Coefficient[lhs,#]&/@coordinates],Cases[region,HoldPattern[LessEqual[lhs_,0]]:>lhs,{0,Infinity}]],
-    _,Throw[None,eulerIntegrate]];
-  normals=Select[primitive/@Join[normals,-normals],AllTrue[#,NonNegative] && AnyTrue[#,Positive]&];
-  normals=Select[DeleteDuplicates[normals],Function[w,
-    face=Select[minimal,#.w===Min[minimal.w]&];
-    With[{directions=Join[(#-First[face])&/@Rest[face],UnitVector[n,#]&/@Flatten[Position[w,0]]]},
-      If[directions==={},0,MatrixRank[directions]]===n-1]]];
-  DeleteDuplicates[Join[normals,IdentityMatrix[n]]]
+(* The inequalities w.x >= t that hold on conv(A) + R_+^n with t >= 0 are
+   the points of the cone
+     C = {(w, t): w >= 0, t >= 0, a.w - t >= 0 for every a in A};
+   its extreme rays with t > 0 are the facets of the polyhedron, those with
+   t = 0 coordinate rays. They are enumerated by the double description
+   method (Fukuda and Prodon, Double description method revisited, 1996):
+   from the orthant of (w, t) the inequalities of the points are added one
+   at a time, in canonical order. A ray on the wrong side of the new
+   hyperplane is dropped, and each adjacent pair of rays on its two sides
+   gives the ray of their plane on it. Every ray carries the set of the
+   inequalities tight on it (a bit each), and two extreme rays are adjacent
+   precisely when no third one is tight on all the inequalities tight on
+   both; this is the complete list of extreme rays at every step. All
+   arithmetic is on integers: products, differences and division by the
+   greatest common divisor. The rays are returned as primitive integer
+   vectors in canonical order. *)
+eulerNewtonRaysValue[minimal_List,n_Integer] := Module[{rays=IdentityMatrix[n+1],tight,values,next,common},
+  tight=Table[BitXor[2^(n+1)-1,2^(i-1)],{i,n+1}];
+  MapIndexed[Function[{a,k},With[{bit=2^(n+First[k])},
+    values=rays.Append[a,-1];
+    next=Association[MapThread[If[#3<0,Nothing,#1->If[#3===0,BitOr[#2,bit],#2]]&,{rays,tight,values}]];
+    Do[common=BitAnd[tight[[i]],tight[[j]]];
+      If[Count[tight,_?(BitAnd[#,common]===common&)]===2,
+        next[#/(GCD@@#)&[values[[i]] rays[[j]]-values[[j]] rays[[i]]]]=BitOr[common,bit]],
+      {i,Flatten[Position[values,_?Positive,{1}]]},{j,Flatten[Position[values,_?Negative,{1}]]}];
+    rays=Keys[next];tight=Values[next]]],Sort[minimal]];
+  Union[IdentityMatrix[n],#/(GCD@@#)&/@rays[[All,;;n]]]
 ];
 
 (* The exponent |w| + d_w of a term along w at the face x = v: the
@@ -420,7 +423,7 @@ eulerRename[t_Association,x_List,y_List] := With[{r=Thread[x->y]},
     "High"->AssociationThread[y,Lookup[t["High"],x]],"Units"->(t["Units"]/.r)|>];
 
 ClearAll[eulerPowers,eulerExpression,eulerEndpointPolynomials,eulerNonzeroQ,eulerEndpointLeading,eulerEndpointRegularValue,eulerEndpointValue,eulerEndpointJet,eulerExpand,eulerExpandSubtraction,eulerExpandTerms,eulerUnsubtracted,
-  eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerFubiniReduction,eulerOrderSearch,eulerProductSeries,eulerCoefficient0,eulerBetaValue,eulerBetaCoordinates,eulerLeafOrder,eulerSingularParts,eulerScalelessQ,eulerRegularLeaves,eulerCollectRegular,eulerGlueForm,eulerLeafIntegrate,eulerClasses,eulerLimitPoint,eulerTruncation,
+  eulerPieceTerms,eulerPieceCount,eulerPieceRename,eulerChainTransport,eulerGlueLeaves,eulerIrreducible,eulerReduce,eulerFubiniReduction,eulerOrderSearch,eulerProductSeries,eulerCoefficient0,eulerBetaValue,eulerBetaCoordinates,eulerLeafOrder,eulerSingularParts,eulerScalelessQ,eulerFreeContent,eulerRegularLeaves,eulerCollectRegular,eulerGlueForm,eulerLeafIntegrate,eulerClasses,eulerLimitPoint,eulerTruncation,
   eulerClassGroups,eulerClass,eulerExactPowerValue,eulerIntegrate];
 
 (* Exponents in expanded form, so that a power whose exponent vanishes is 1. *)
@@ -475,9 +478,12 @@ eulerEndpointPolynomials[use_] := Module[
     or below that order. Infinity then means none in the requested range,
     without constructing an irrelevant higher leading coefficient. A
     coefficient is nonzero when its exact value at an integer point is a
-    nonzero rational (eulerNonzeroQ); only otherwise does Cancel decide.
-    Without coefficient (False) only the order is returned, and the leading
-    coefficient is not normalized. *)
+    nonzero rational (eulerNonzeroQ); only otherwise is it decided exactly,
+    over a common denominator: the jets are sums of products that are not
+    distributed, and one that vanishes identically need not be the literal
+    zero. An order taken too low gives a wrong radial exponent, and a
+    resonant residue is lost. Without coefficient (False) only the order is
+    returned, and the leading coefficient is not normalized. *)
  leading[e_,v_,at_,bound_:Infinity,coefficientQ_:True] := (Lookup[cache,Key[{e,v,at,bound,coefficientQ}],cache[{e,v,at,bound,coefficientQ}]=Block[{id,m,c,upper,raw,coefficients},
   id=build[e,v,at];If[nodes[id][[3]]===Infinity,Return[{Infinity,<||>}]];
   m=nodes[id][[3]];upper=Min[bound,nodes[id][[4]]];
@@ -486,7 +492,7 @@ eulerEndpointPolynomials[use_] := Module[
      otherwise after a vanishing lowest coefficient *)
   coefficients=If[bound===Infinity,None,jet[id,upper]];
   While[m<=upper && (raw=If[coefficients===None,Last[jet[id,m]],coefficients[[m+1]]];c=None;
-      !eulerNonzeroQ[raw] && (c=Cancel[raw];c===0)),
+      !eulerNonzeroQ[raw] && (c=Cancel[raw];c===0 || Together[c]===0)),
     m++;If[coefficients===None,coefficients=jet[id,upper]]];
   Which[m>upper,{Infinity,<||>},!coefficientQ,{m,<||>},True,{m,<|m->If[c===None,Cancel[raw],c]|>}]]]);
  use[leading,jet[build[#1,#2,#3],#4]&],Clear[build,multiply,jet,leading,cache,ids,nodes,jets]]
@@ -910,18 +916,63 @@ eulerSingularParts[h_,variables_List] := Module[{go,multiply,singular,holds,free
   Select[go[h],#=!=0&],Clear[go,multiply,holds,free,memo]]
 ];
 
-(* h is homogeneous in the variable v: as a product, through the scalar
-   functions that name a product, each factor that depends on v is a power
-   of v, or a polynomial in v whose terms all have the same degree. The
+(* h is homogeneous in the variable v, h(t v) = t^d h(v): the degree is
+   additive over products, multiplied by an exponent free of v, shared by
+   the terms of a sum, and followed through the scalar functions by their
+   bodies, each visited once; any other dependence on v has none. The
    iterated endpoint finite part over v on the half-line of such an h, and
    of each coefficient of its expansion in the parameters (powers of Log[v]
    times the same power of v), is zero. *)
-eulerScalelessQ[h_,v_] := Module[{factors,homogeneous},
-  factors[q_] := With[{t=If[scalarFunctionQ[q],scalarFunctionBody[q],q]},
-    If[Head[t]===Times,Join@@(factors/@List@@t),{q}]];
-  homogeneous[q_] := MatchQ[q,v|Power[v,_]] || With[{t=scalarFunctionEvaluate[q]},
-    MatchQ[t,v|Power[v,_]] || (PolynomialQ[t,v] && Exponent[t,v]===Exponent[t,v,Min])];
-  AllTrue[Select[factors[h],!FreeQ[#,v]&],homogeneous]];
+eulerScalelessQ[h_,v_] := Module[{degree,memo=<||>},
+  degree[q_] := Lookup[memo,Key[q],memo[q]=Which[
+    FreeQ[q,v],0,
+    q===v,1,
+    scalarFunctionQ[q],degree[scalarFunctionBody[q]],
+    Head[q]===Times,With[{d=degree/@(List@@q)},If[MemberQ[d,None],None,Total[d]]],
+    Head[q]===Power && FreeQ[q[[2]],v],With[{d=degree[q[[1]]]},If[d===None,None,d q[[2]]]],
+    Head[q]===Plus,With[{d=degree/@(List@@q)},
+      If[!MemberQ[d,None] && AllTrue[Rest[d],Expand[#-First[d]]===0&],First[d],None]],
+    True,None]];
+  degree[h]=!=None];
+
+(* h = g h' with g free of the variables: the factors of a product free of
+   them, and of a sum the factors all its terms hold, each base to its
+   lowest power, with the rational content and the sign of the first term;
+   through products, positive integer powers and sums, each part visited
+   once and nothing expanded. A factor is a rational number and powers of
+   bases, a sum as a base with the sign that makes its first term positive,
+   so that 4 - D and D - 4 are one base; a quotient is taken on these
+   powers, never as a ratio of expressions. Merged numerators carry the
+   cleared denominators of their coefficient ratios as such common factors,
+   zeros at the point of the ordered limits against poles of the
+   coefficient: left inside a regular integral they hide its first Taylor
+   orders, and the expansion has to go as many orders deeper. *)
+eulerFreeContent[h_,variables_List] := Module[{free,factor,product,common,quotient,value,go,memo=<||>},
+ WithCleanup[
+  free=FreeQ[#,Alternatives@@variables]&;
+  (* {rational number, <|base -> integer power|>} *)
+  factor[f_] := Which[
+    MatchQ[f,_Integer|_Rational],{f,<||>},
+    Head[f]===Times,product[factor/@(List@@f)],
+    Head[f]===Power && IntegerQ[f[[2]]],With[{t=factor[f[[1]]]},{t[[1]]^f[[2]],f[[2]] #&/@t[[2]]}],
+    Head[f]===Plus && MatchQ[First[f],_?Negative|Times[_?Negative,___]],{-1,<|-f->1|>},
+    True,{1,<|f->1|>}];
+  product[ts_List] := {Times@@ts[[All,1]],Select[Merge[ts[[All,2]],Total],#=!=0&]};
+  common[ts_List] := {Sign[ts[[1,1]]] GCD@@ts[[All,1]],
+    Select[Merge[ts[[All,2]],If[Length[#]===Length[ts],Min[#],0]&],#=!=0&]};
+  quotient[t_,g_] := {t[[1]]/g[[1]],Select[Merge[{t[[2]],-#&/@g[[2]]},Total],#=!=0&]};
+  value[t_] := t[[1]] Times@@KeyValueMap[Power,t[[2]]];
+  go[q_] := Lookup[memo,Key[q],memo[q]=Which[
+    free[q],{factor[q],1},
+    Head[q]===Times,With[{parts=go/@(List@@q)},{product[parts[[All,1]]],Times@@parts[[All,2]]}],
+    Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,With[{part=go[q[[1]]]},
+      {{part[[1,1]]^q[[2]],q[[2]] #&/@part[[1,2]]},part[[2]]^q[[2]]}],
+    Head[q]===Plus,With[{parts=go/@(List@@q)},With[{g=common[parts[[All,1]]]},
+      {g,Total[MapThread[value[quotient[#1,g]] #2&,{parts[[All,1]],parts[[All,2]]}]]}]],
+    True,{{1,<||>},q}]];
+  With[{part=go[h]},{value[part[[1]]],part[[2]]}],
+  Clear[free,factor,product,common,quotient,value,go,memo]]
+];
 
 (* The leaves of a cube as an exact decomposition: c_i times the regular
    integral of h_i over the leaf variables, flat when the variable order is
@@ -933,22 +984,24 @@ eulerScalelessQ[h_,v_] := Module[{factors,homogeneous},
    the point: the objects of h_i that are free of the leaf variables and can
    be singular (Gamma factors of the inner integrals, also inside the sum of
    a merged numerator) multiply c_i (eulerSingularParts), as do the other
-   factors of h_i free of the leaf variables. A regular integral whose
-   integrand is homogeneous in a half-line variable is zero and is left out
+   factors of h_i free of the leaf variables, those common to the terms of
+   its sums included (eulerFreeContent): integrands that differ by such a
+   factor are one regular integral. A regular integral whose integrand is
+   homogeneous in a half-line variable is zero and is left out
    (eulerScalelessQ). *)
 eulerRegularLeaves[pairs_List,leaf_List,order_,domains_Association] := Module[{bounds,integral,split,half,exact={},rest={}},
   If[leaf==={},Return[Total[Times@@@pairs]]];
   bounds[v_] := If[Lookup[domains,v,"Unit"]==="HalfLine",{0,Infinity},{0,1}];
   integral[h_] := RegularFactor[If[order===Automatic,ScalarIntegral[leaf,bounds/@leaf,h,<||>],
     Fold[ScalarIntegral[{#2},{bounds[#2]},#1,<||>]&,h,order]]];
-  split[{c_,h_}] := With[{fs=If[Head[h]===Times,List@@h,{h}]},
-    {c Times@@Select[fs,FreeQ[#,Alternatives@@leaf]&],Times@@Select[fs,!FreeQ[#,Alternatives@@leaf]&]}];
+  split[{c_,h_}] := With[{part=eulerFreeContent[h,leaf]},{c part[[1]],part[[2]]}];
   Do[With[{beta=If[order===Automatic,eulerBetaValue[pair[[2]],leaf],None]},
     If[beta=!=None,AppendTo[exact,pair[[1]] beta],
       rest=Join[rest,KeyValueMap[split[{pair[[1]] #1,#2}]&,eulerSingularParts[pair[[2]],leaf]]]]],{pair,pairs}];
   half=Select[leaf,Lookup[domains,#,"Unit"]==="HalfLine"&];
   rest=Select[rest,Function[pair,NoneTrue[half,eulerScalelessQ[pair[[2]],#]&]]];
   Total[exact]+Total[KeyValueMap[Total[#2] integral[#1]&,GroupBy[rest,Last->First]]]];
+
 
 (* A linear combination of regular integrals with each distinct integral
    once: the coefficients of equal integrals are added. Sums and products
@@ -1302,9 +1355,11 @@ eulerMellinShift[terms_List,active_List,{at_List,w_List},val0_] := Module[
 
 (* Restrict the complete boundary fan to the active prefix. Rays whose
    support is a proper subface are included once at their actual face. The
-   units here have coefficients of one sign, so the normal fan of their
-   Newton polyhedron linearizes every degree at a face as well; a face whose
-   resolution does not end within its depth takes that fan. Only the faces
+   units here have Bernstein coefficients of one sign, so at every face, at
+   0, 1 or Infinity, the rays are the facet normals of the Newton
+   polyhedron of the units vanishing there in its local coordinates
+   (eulerNewtonRays): its normal fan linearizes every degree, and it does
+   not depend on the order of the factors. Only the faces
    of active coordinates are formed (the strata of eulerStrata within the
    active prefix, in its order). At a face whose coordinates are at 0 or
    Infinity distinct monomials stay distinct (eulerLocal maps exponents
@@ -1331,15 +1386,11 @@ eulerFaceRays[terms_List,x_List,active_List] := Module[{units,strata,faces,rays,
       With[{vanishes=Table[vanishQ[k,S,vs,v],{k,Length[units]}]},If[Or@@vanishes,{{{S,v},vanishes}},{}]]],
     {S,Select[Subsets[positions],Length[#]>=2&]},
     {vs,Tuples[If[MemberQ[half,x[[#]]],{0,Infinity},{0,1}]&/@S]}],2];
-  (* at a face with a coordinate at Infinity the rays are the facet normals
-     of the local Newton polyhedron *)
   faces=Map[Function[f,With[{s=f[[1,1]],at=f[[1,2]]},
     {f[[1]],Select[ReplacePart[ConstantArray[0,n],Thread[s->#]]&/@
-      With[{ls=Map[If[!MemberQ[at,1],DeleteDuplicates[local[#,at][[All,s]]],
-          CoefficientRules[Expand[eulerLocal[units[[#]],x,at]],x[[s]]][[All,1]]]&,Flatten[Position[f[[2]],True]]]},
-        If[FreeQ[at,Infinity],
-          Catch[eulerSupportResolutionRays[ls,Length[s]],eulerIntegrate,eulerNewtonRays[ls,Length[s]]&],
-          eulerNewtonRays[ls,Length[s]]]],Count[#,_?Positive]>1&]}]],strata];
+      eulerNewtonRays[Map[If[!MemberQ[at,1],DeleteDuplicates[local[#,at][[All,s]]],
+          CoefficientRules[Expand[eulerLocal[units[[#]],x,at]],x[[s]]][[All,1]]]&,Flatten[Position[f[[2]],True]]],Length[s]],
+      Count[#,_?Positive]>1&]}]],strata];
   rays=DeleteDuplicates[Flatten[Map[Function[f,Map[Function[w,With[{s=Flatten[Position[w,_?Positive]]},
     {ReplacePart[ConstantArray[0,Length[x]],Thread[s->f[[1,2,s]]]],w}]],f[[2]]]],faces],1]];
   coordinates=Flatten[Table[With[{i=First[FirstPosition[x,v]]},
@@ -1417,7 +1468,10 @@ eulerMellinIntegrate[terms_List,x_List,val0_] := Catch[Module[{beta,half},
   eulerFubiniReduction[Join[eulerUnits[terms],x,1-Complement[x,half]],x,Function[reduce,Module[{attempt},
   attempt[order_] := Catch[Total[Map[eulerRegularLeaves[{#["Coefficient"],eulerDensity[#]}&/@#[[1]],#[[2]],#[[2]],
       Lookup[First[#[[1]]],"Domains",<||>]]&,eulerMellinNodes[terms,order,order,val0,reduce]]],eulerMellinIntegrate];
-  eulerOrderSearch[x,{},reduce,attempt]]]]
+  (* Only the reductions preceding the last variable must be linear;
+     its letters are algebraic constants. eulerMellinNodes checks these
+     same prefixes, and the leaf integrator handles the final letters. *)
+  eulerOrderSearch[x,{},Function[prefix,If[Length[prefix]===Length[x],{},reduce[prefix]]],attempt]]]]
 ],eulerIntegrate|eulerMellinIntegrate];
 
 (* Exact cube moments after endpoint resolution. A coefficient operation
