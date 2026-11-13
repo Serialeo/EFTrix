@@ -11,7 +11,9 @@
    another variable y become MPLs of y by the total differential
      dG(a_1..a_n; a_0) = Sum[G(.. a_i omitted ..)(dlog(a_(i-1) - a_i) - dlog(a_(i+1) - a_i))],
    a_0 = 1, a_(n+1) = 0, integrated from y = 0 with the regularized limit
-   there as the constant (mplRegularLimit). Values with letters 0 and 1
+   there as the constant (mplRegularLimit); a difference with a factor of
+   higher degree in y is admitted when its terms cancel in the sum over the
+   words of the expression (mplFibrate). Values with letters 0 and 1
    are multiple zeta values
      zeta(s1,..,sk) = Sum[1/(n1^s1 .. nk^sk), n1 > .. > nk > 0],
    G(0^(s1-1) 1 .. 0^(sk-1) 1; 1) = (-1)^k zeta(s1,..,sk),
@@ -40,7 +42,7 @@
 ClearAll[mplShuffle,mplShufflePositions,mplShuffleWords,mplShufflePower,mplFactors,mplAlgebraicNormalize,mplRationalValue,mplLog,mplNormal,mplSeries0,mplPowerLogIntegral,mplMappedFinitePart,mplFinite0,mplSeries1,mplFinite1,mplEndpointCorrection,mplValue1,
   mplValueInfinity,mplSeriesInfinity,mplFiniteInfinity,mplShapeValueInfinity,mplRegularLimitInfinity,
   mplPolynomialJet,mplPolynomialExpandedQ,mplPolynomialPoleJet,mplReciprocalJet,mplReversePolynomial,mplLinearParts,mplRationalNormalize,mplPoleScale,mplPolynomialPoleValue,mplApartReadyQ,
-  mplLinearApart,mplPolynomialDivisibleQ,mplNonlinearSimplePoleQ,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplIntegrateStepValue,mplGlueStep,mplWordAt,mplGlue,mplConicMap,mplQuadraticCovers,mplIntegrateVariable,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
+  mplLinearApart,mplPolynomialDivisibleQ,mplNonlinearSimplePoleQ,mplPrimitive,mplBasisParts,mplBasisExpression,mplComponent,mplIntegrate,mplIntegrateStep,mplIntegrateStepValue,mplGlueStep,mplWordAt,mplGlue,mplSpurious,mplConicMap,mplQuadraticCovers,mplIntegrateVariable,mplShapeKey,mplShapeIntegral,mplShapeValue,mplPoleMoment,mplLinearFactors,mplLeading,mplRegularLimit,mplRegularShuffle,mplRegularLarge,mplFibrate,mplFibrateWord,mplConstant,
   mplComposition,mplCompositionWord,mplStuffle,mplHoffman,mplMZVTable,mplMZVReduce,mplStandard,mplStandardValue,mplConjugate,mplConjugateCoefficients,$mplIntegrals,$mplCoordinateMaps,$mplFinalIntegration,$mplDomains,
   mplFibrationCached,$mplFibrationCache,$mplAlgebraicValues,$mplStepResults];
 $mplIntegrals=None;
@@ -818,13 +820,15 @@ mplStandardValue[w_List] := mplStandardValue[w] = Module[{n=Length[w],m,b},
         mplStandardValue[Take[b,i]] (-I Pi)^(j-i)/(j-i)! (-1)^(n-j) mplStandardValue[Reverse[-Drop[b,j]]],0],
         {j,0,n},{i,0,j}]]];
 
-(* The dlog of a rational function of y as {multiplicity, root} pairs of its
-   linear factors; None when a factor is not linear in y. *)
-mplLinearFactors[d_,y_Symbol] := Module[{p=Together[d],factors},
+(* The dlog of a rational function of y: {multiplicity, root} pairs of its
+   factors linear in y, and {multiplicity, factor} pairs of its factors of
+   higher degree, each with one sign. *)
+mplLinearFactors[d_,y_Symbol] := Module[{p=Together[d],factors,linearQ},
   factors=Join[mplFactors[Numerator[p]],{#[[1]],-#[[2]]}&/@mplFactors[Denominator[p]]];
   factors=Select[factors,!FreeQ[#[[1]],y]&];
-  If[!AllTrue[factors,PolynomialQ[#[[1]],y] && Exponent[#[[1]],y]===1&],Return[None]];
-  {#[[2]],mplRationalValue[-(#[[1]]/.y->0)/Coefficient[#[[1]],y]]}&/@factors
+  linearQ=Function[f,PolynomialQ[f[[1]],y] && Exponent[f[[1]],y]===1];
+  {{#[[2]],mplRationalValue[-(#[[1]]/.y->0)/Coefficient[#[[1]],y]]}&/@Select[factors,linearQ],
+    {#[[2]],First[Sort[{Expand[#[[1]]],Expand[-#[[1]]]}]]}&/@Select[factors,!linearQ[#]&]}
 ];
 
 (* The leading term {c, k} of a(y) ~ c y^k at y -> 0. *)
@@ -929,26 +933,33 @@ mplRegularLimitInfinity[w_List,y_Symbol] := mplFibrationCached[{"RegularLimitInf
 (* G(w(y); 1), or G(w(y); Infinity) for end Infinity, as MPLs of y with
    letters free of y, from the base point 0 by the total differential and
    the regularized limit there; at infinity the differential has no a_0
-   term. Combine the dlog ratios of each lower word before testing linear
+   term. Combine the dlog ratios of each lower word before taking their
    factors: common denominators cancel between the two neighbours and
-   across equal lower words. Throw[None] only for factors of the resulting
-   ratios. *)
+   across equal lower words. A factor p of a ratio that is not linear in y
+   has no letter free of y: its term, the integral from 0 of dlog p times
+   the value of the lower word, is the word of the one letter
+   mplSpurious[p, lower word, end], and that value is not fibrated. Such a
+   letter is an ordinary letter under products and under the letters put
+   before it; whether it remains is decided on the whole expression
+   (mplFibrate). *)
 mplFibrateWord[w_List,y_Symbol,end_:1] := mplFibrationCached[{"Word",w,y,end},Module[{n=Length[w],start,terms,ratios},
   If[FreeQ[w,y],Return[If[end===Infinity,mplValueInfinity[w],mplValue1[w]],Module]];
   start=If[end===Infinity,mplRegularLimitInfinity[w,y],mplRegularLimit[w,y]];
-  (* {multiplicity, root, lower word}: +dlog(a_(i-1) - a_i) - dlog(a_(i+1) - a_i) *)
+  (* {multiplicity, root, lower word}: +dlog(a_(i-1) - a_i) - dlog(a_(i+1) - a_i);
+     {multiplicity, letter, None} for a factor of higher degree *)
   ratios=Table[With[{left=If[i===1 && end===Infinity,1,Together[If[i===1,1,w[[i-1]]]-w[[i]]]],
       right=Together[If[i===n,0,w[[i+1]]]-w[[i]]]},
     {Delete[w,i],If[left===0,1,left]/If[right===0,1,right]}],{i,n}];
   terms=Flatten[KeyValueMap[Function[{word,ratio},If[FreeQ[ratio,y],{},
     With[{factors=mplLinearFactors[ratio,y]},
-      If[factors===None,Throw[None,mplFibrateWord]];
-      {#[[1]],#[[2]],word}&/@factors]]],GroupBy[ratios,First->Last,Together[Times@@#]&]],1];
+      Join[{#[[1]],#[[2]],word}&/@First[factors],
+        {#[[1]],mplSpurious[#[[2]],word,end],None}&/@Last[factors]]]]],GroupBy[ratios,First->Last,Together[Times@@#]&]],1];
   (* Integrate[G(u; t)/(t - r), {t, 0, y}] = G(r, u; y) *)
-  Expand[start+Total[Map[Function[term,With[{lower=mplNormal[mplFibrateWord[term[[3]],y,end],y]},
-    term[[1]] Total[Map[Function[part,With[{u=Cases[{part},mplG[v_,y]:>v,{0,Infinity}]},
-      (part/.mplG[_,y]->1) mplG[Prepend[If[u==={},{},First[u]],term[[2]]],y]]],
-      If[Head[lower]===Plus,List@@lower,{lower}]]]]],terms]]]
+  Expand[start+Total[Map[Function[term,If[term[[3]]===None,term[[1]] mplG[{term[[2]]},y],
+    With[{lower=mplNormal[mplFibrateWord[term[[3]],y,end],y]},
+      term[[1]] Total[Map[Function[part,With[{u=Cases[{part},mplG[v_,y]:>v,{0,Infinity}]},
+        (part/.mplG[_,y]->1) mplG[Prepend[If[u==={},{},First[u]],term[[2]]],y]]],
+        If[Head[lower]===Plus,List@@lower,{lower}]]]]]],terms]]]
 ]];
 
 (* Values of words in the variable of one fibration are shared within that
@@ -959,7 +970,26 @@ mplFibrationCached[key_,value_] := If[!AssociationQ[$mplFibrationCache],value,
     With[{result=value},AssociateTo[$mplFibrationCache,key->result];result]]];
 
 (* Every value at 1 or at infinity whose letters depend on y as MPLs of y,
-   or None. *)
+   or None. The compatibility of two polynomials is a letter of single
+   words in one order of integration without being a singularity of the
+   integral (the Fubini reduction of EulerIntegrals.wl intersects the
+   orders): a factor of higher degree in y then cancels only in the sum
+   over the words. The terms holding a letter mplSpurious are therefore
+   written as single words of y, products as shuffles and everything free
+   of these words kept as a coefficient, and the coefficients of each word
+   are added over a common denominator. When every one vanishes
+   identically the terms are zero and are left out; None when one
+   remains. *)
 mplFibrate[e_,y_Symbol] := Block[{$mplFibrationCache=<||>,$mplAlgebraicValues=<||>},
-  Catch[e/.{mplG[w_,1]/;!FreeQ[w,y]:>mplFibrateWord[w,y],
-    mplG[w_,Infinity]/;!FreeQ[w,y]:>mplFibrateWord[w,y,Infinity]},mplFibrateWord]];
+  Catch[Module[{value,spurious,words},
+    value=e/.{mplG[w_,1]/;!FreeQ[w,y]:>mplFibrateWord[w,y],
+      mplG[w_,Infinity]/;!FreeQ[w,y]:>mplFibrateWord[w,y,Infinity]};
+    If[FreeQ[value,_mplSpurious],Return[value,Module]];
+    words=Function[q,FixedPoint[Expand[#/.{
+        Power[mplG[u_,y],k_Integer/;k>1]:>Total[KeyValueMap[#2 mplG[#1,y]&,mplShufflePower[u,k]]],
+        mplG[u_,y] mplG[v_,y]:>Total[mplG[#,y]&/@mplShuffle[u,v]]},mplG[_,y]]&,Expand[q,mplG[_,y]]]];
+    spurious=With[{expanded=Expand[value,mplG[_,y]]},
+      words[Total[Select[If[Head[expanded]===Plus,List@@expanded,{expanded}],!FreeQ[#,_mplSpurious]&]]]];
+    spurious=GroupBy[Select[If[Head[spurious]===Plus,List@@spurious,{spurious}],!FreeQ[#,_mplSpurious]&],
+      (FirstCase[#,mplG[_,y],None,{0,Infinity}]&)->(#/.mplG[_,y]->1&),Together[Total[#]]&];
+    If[AllTrue[spurious,#===0&],value/.mplG[w_,y]/;!FreeQ[w,_mplSpurious]->0,None]],mplFibrateWord]];
