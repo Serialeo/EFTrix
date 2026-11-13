@@ -8,30 +8,46 @@
    Delta vanishes identically at h = 0, where Omega localizes on its two
    points.
 
-   The value integrates the three particles and the internal point z of
-   the kernel as one Gaussian, the x-centre at the origin. Schwinger
-   parameters go on the kernel edges (z, r), (z, s) (exponent e), on Y_rs
-   (with the kernel's -e), on each propagator Y_rt, Y_st and on S
-   (exponent m), which adds sigma x_i x_j to the pair edges. The plane wave
-   at z leaves, with L the Laplacian of the n points other than z grounded
-   at z, U = det L and Phi = x.adj(L).x (its 2-forests, charges sums of
-   x_i):
-     J = Pi^(n d/2) Gamma[n d/2 - nu]/Prod Gamma[nu_E] (w/4)^(nu - n d/2)
-       Integrate[Prod alpha^(nu_E - 1) U^((n - 1) d/2 - nu) Phi^(nu - n d/2), sigma = 1],
-   n = 3, d = dT. A local term K w_r has no kernel edges, Y_rs with its own
-   power, and L grounded at r (n = 2); the same at s. A numerator Y_ij^k is
-   (-d/d beta)^k at beta = 0 of U^(-d/2) Exp[-t Phi/U], t = w/4, before the
-   scale integral; each power t^j of the result, homogeneous of degree
-   delta in the parameters, gives Gamma[n d/2 - nu - delta] and the powers
-   U^(-d/2 - nu - delta + n d/2) Phi^(nu + delta - n d/2). At Y_rs = 1 by
-   the radial moment this is Pi^(d/2)/Gamma[d/2] times the integral over
-   y_t of the side-length chart. With x = (1, u, v)/(1 + u + v) and the
-   propagator parameters scaled by (1 + u + v)^-2, U and Phi are
-   polynomials with positive coefficients, and every integral is an Euler
-   integral on the half-line (EulerIntegrals.wl), its exact decomposition
-   continued from the point of the declared ordered limits. *)
-ClearAll[CelestialFourierRemainder,celestialRemainderForm,celestialTriangleTerms,celestialGaussianFactors,celestialGaussianPiece,
-  celestialRemainderPieces,celestialGaussianPolynomials];
+   The scale of the three particles is integrated first (the radial moment
+   of the record, exponent a = (Power + 1)/2 in rho = lambda^2). The moment
+   of the plane wave of Omega about the x-centre O = Sum[x_i y_i] is a power:
+     Integrate[rho^(a-1) Delta] = 1/2 Gamma[c] (w/4)^-e0 {Gamma[e0]/Gamma[c-e0] *
+         Integrate[|z-O|^(-2 e0) |z-r|^(-2 e) |z-s|^(-2 e) Y_rs^e, z]
+       - K (w/4)^h Gamma[a]/Gamma[c-a] ((y_r-O)^2)^-a - (the same at s)},
+   e0 = a + h. What is left is an integral at Y_rs = 1 over the weights
+   x_t, z = x_r/(x_r + x_s) and the spectator v = y_t - (z y_r + (1-z) y_s),
+   with the measure of v the constant chart below. With u = x_t v = O every
+   point lies on the axis of the pair: r at 1 - z, s at -z, and
+     D1 = Y_tr = (u - x_t (1-z))^2/x_t^2, D2 = Y_ts = (u + x_t z)^2/x_t^2,
+     D3 = S/(1 - x_t) = (u^2 + x_t z (1-z))/x_t,
+     D3 = x_t z D1 + x_t (1-z) D2 + (1 - x_t) z (1-z).
+   By this relation at most two of the three stay in a denominator
+   (celestialSpectatorLines); a numerator is a polynomial in D3 and the
+   component of v along the axis. Every term is then one Gaussian integral
+   over u and the kernel point z of a graph on the axis: its lines from u
+   (to x_t (1-z), to -x_t z, to 0 with the mass x_t z (1-z)), the edge (z, u)
+   of exponent e0 and the edges (z, r), (z, s) of exponent e; a local term
+   has the edge (u, r) or (u, s) of exponent a in place of the kernel. With
+   L the Laplacian of the internal points, J_i = Sum[w_E p_E] over the edges
+   of i to the axis and C = Sum[w_E (p_E^2 + m_E^2)]:
+     U = det L, F = U C - J.adj(L).J,
+     Integrate = Pi^(n c) Gamma[nu - n c]/Prod Gamma[nu_E] *
+       Integrate[Prod w_E^(nu_E - 1) U^(nu - (n+1) c) F^(n c - nu)]  (projective),
+   n the number of internal points. The component of u along the axis has
+   the mean (adj(L).J)_u/U and the variance (adj L)_uu F/(2 U^2 (nu - n c - 1))
+   (celestialAxisGraph). The terms with the same lines share U and F and
+   differ by integer exponents: they are one Euler integral on one cube
+   (EulerIntegrals.wl), in one of two charts of the projective integral:
+     "Unit": x_t, z on the unit square, the parameters of the lines summing
+       to 1 (one more unit variable for two lines), the kernel edges on
+       the half-line;
+     "HalfLine": x = (1, pu, pv)/(1 + pu + pv), every line with its own
+       parameter and one kernel edge (or the local edge) set to 1.
+   Its exact decomposition is continued from the point of the declared
+   ordered limits. *)
+ClearAll[CelestialFourierRemainder,celestialRemainderForm,celestialTriangleTerms,celestialGaussianFactors,
+  celestialSpectatorLines,celestialAxisGraph,celestialCubeTerm,celestialRemainderEntries,celestialRemainderMerge,
+  celestialRemainderCube];
 
 (* The kernel of the pair: one internal point, the Fourier point, and two
    external points, unchanged when the external points are exchanged (the
@@ -84,100 +100,161 @@ celestialGaussianFactors[pairs_List,vars_List] := Module[{coef=1,num=1,out={}},
             Switch[eulerBernsteinSign[b,vars,vars],
               1,AppendTo[out,{Expand[b],k p}],
               -1,AppendTo[out,{Expand[-b],k p}];constant*=(-1)^k,
-              _,If[IntegerQ[k p] && k p>0,num*=b^(k p),Throw[None,celestialGaussianPiece]]]]],{item,list}];
-      If[!TrueQ[Positive[constant]] && !IntegerQ[p],Throw[None,celestialGaussianPiece]];
+              _,If[IntegerQ[k p] && k p>0,num*=b^(k p),Throw[None,celestialRemainderCube]]]]],{item,list}];
+      If[!TrueQ[Positive[constant]] && !IntegerQ[p],Throw[None,celestialRemainderCube]];
       coef*=constant^p],{pair,pairs}];
   {coef,Expand[num],DeleteCases[KeyValueMap[{#1,#2}&,GroupBy[out,First->Last,Total]],{_,0}]}];
 
-(* The grounded Laplacian of the points of a graph other than its Fourier
-   point f: an edge {A, B, w} adds w between A and B, an edge at f only on
-   the diagonal of the other point. With the charges of the points (0 for
-   one not given), {U, Phi} = {det L, c.adj(L).c}. *)
-celestialGaussianPolynomials[points_List,fourier_,edges_List,charges_Association] := Module[
-  {free=DeleteCases[points,fourier],index,n,laplacian,c},
-  n=Length[free];index=AssociationThread[free,Range[n]];laplacian=ConstantArray[0,{n,n}];
-  Do[With[{a=Lookup[index,edge[[1]],0],b=Lookup[index,edge[[2]],0],x=edge[[3]]},
-    If[a>0,laplacian[[a,a]]+=x];If[b>0,laplacian[[b,b]]+=x];
-    If[a>0 && b>0,laplacian[[a,b]]-=x;laplacian[[b,a]]-=x]],{edge,edges}];
-  c=Lookup[charges,free,0];
-  {Det[laplacian],Together[c.(Det[laplacian] Inverse[laplacian]).c]}];
+(* D1^-a D2^-b D3^-c by the relation of the three: <|{{n1, n2, n3}, k} ->
+   coefficient|>, the lines i with exponents n_i > 0 and the power k of the
+   component of v along the axis. A numerator is expanded in D3 and that
+   component; without a denominator the integral over v is scaleless. None
+   when a numerator stands over one massless line alone. *)
+celestialSpectatorLines[a0_Integer,b0_Integer,c0_Integer,{xt_,z_}] := Catch[Module[{f,cache=<||>,comb,kappa=(1-xt) z (1-z)},
+  comb[list___] := Merge[Map[Function[item,# item[[2]]&/@item[[1]]],{list}],Together[Total[#]]&];
+  f[a_,b_,c_] := Lookup[cache,Key[{a,b,c}],cache[{a,b,c}]=Which[
+    c<0,Throw[None,celestialSpectatorLines],
+    a>0 && b>0 && c>0,comb[{f[a,b,c-1],1/kappa},{f[a-1,b,c],-xt z/kappa},{f[a,b-1,c],-xt (1-z)/kappa}],
+    a<0 && b>0 && c>0,comb[{f[a+1,b,c-1],1/(xt z)},{f[a+1,b,c],-kappa/(xt z)},{f[a+1,b-1,c],-(1-z)/z}],
+    b<0 && a>0 && c>0,comb[{f[a,b+1,c-1],1/(xt (1-z))},{f[a,b+1,c],-kappa/(xt (1-z))},{f[a-1,b+1,c],-z/(1-z)}],
+    a<=0 && b<=0,If[c===0,<||>,Module[{d3,s,v2,poly},
+      v2=(d3-z (1-z))/xt;
+      poly=Expand[(v2-2 (1-z) s+(1-z)^2)^(-a) (v2+2 z s+z^2)^(-b)];
+      Merge[Map[Function[rule,With[{j=rule[[1,1]],k=rule[[1,2]]},
+        If[c-j<=0,<||>,<|{{0,0,c-j},k}->rule[[2]]|>]]],CoefficientRules[poly,{d3,s}]],Together[Total[#]]&]]],
+    c===0 && (a<0 || b<0),Throw[None,celestialSpectatorLines],
+    True,<|{{a,b,c},0}->1|>]];
+  Select[f[a0,b0,c0],#=!=0&]
+],celestialSpectatorLines];
 
-(* The Euler piece on the half-line of one term of F for a graph on the
-   particles r, s, t (term["Pair"]) and internal points: its points, its
-   Fourier point and its edges {A, B, e}, factors ((y_A - y_B)^2)^(-e), with
-   the given coefficient. An edge between particles joins the power of its
-   pair in F; an edge at an internal point is a propagator. *)
-celestialGaussianPiece[term_Association,graph_Association,d_,w_,coefficient_] := Catch[Module[
-  {order=term["Pair"],xs0=term["Variables"],particles={"r","s","t"},pairs={"rs","rt","st"},
-   slot,p,inner,brs,brt,bst,sigma,u,v,t,lambda,xr,xs,xt,rl,b,exponent,props,numerators,ws,n,withS,fixed,
-   absent,U,P,U0,P0,nus,nu,ratio,parts,vars,hat,scale,sub,base,units,pairOf},
-  {brs,brt,bst,sigma,u,v,t,lambda,xr,xs,xt}=Table[executionSymbol["y"],11];
-  slot[i_,j_] := Sort[{order[[i]],order[[j]]}]/.{{1,2}->1,{1,3}->2,{2,3}->3};
-  p=<|"rs"->term["Y"][[slot[1,2]]],"rt"->term["Y"][[slot[1,3]]],"st"->term["Y"][[slot[2,3]]]|>;
-  rl=Thread[xs0[[order]]->{xr,xs,xt}];
-  b=<|"rs"->brs,"rt"->brt,"st"->bst|>;
-  pairOf[edge_] := StringJoin@@Sort[Most[edge]];
-  inner=Select[graph["Edges"],!SubsetQ[particles,Most[#]]&];
-  exponent=AssociationMap[Function[k,-p[k]+Total[Select[graph["Edges"],
-    Function[edge,SubsetQ[particles,Most[edge]] && pairOf[edge]===k]][[All,3]]]],pairs];
-  (* a propagator unless a nonpositive integer: 0 is absent, below a numerator *)
-  props=Join[{executionSymbol["y"],#[[3]]}&/@inner,
-    Select[{b[#],exponent[#]}&/@pairs,!(IntegerQ[#[[2]]] && #[[2]]<=0)&]];
-  numerators=Select[{b[#],-exponent[#]}&/@pairs,IntegerQ[#[[2]]] && #[[2]]>0&];
-  (* S^-M with its parameter sigma; without S (M = 0) no sigma *)
-  withS=term["M"]=!=0;
-  ws=<|"rs"->brs+If[withS,sigma xr xs,0],"rt"->brt+If[withS,sigma xr xt,0],"st"->bst+If[withS,sigma xs xt,0]|>;
-  absent=Thread[Complement[{brs,brt,bst},props[[All,1]],numerators[[All,1]]]->0];
-  {U,P}=celestialGaussianPolynomials[graph["Points"],graph["Fourier"],
-    Join[MapThread[{#1[[1]],#1[[2]],#2[[1]]}&,{inner,Take[props,Length[inner]]}],
-      {{"r","s",ws["rs"]},{"r","t",ws["rt"]},{"s","t",ws["st"]}}],
-    <|"r"->xr,"s"->xs,"t"->xt|>];
-  n=Length[graph["Points"]]-1;
-  U=Expand[U/.absent];P=Expand[P/.absent];
-  nus=If[withS,Append[props[[All,2]],term["M"]],props[[All,2]]];nu=Total[nus];
-  U0=U/.Thread[numerators[[All,1]]->0];P0=P/.Thread[numerators[[All,1]]->0];
-  (* the numerators by powers t^j, each with its degree in the parameters *)
-  ratio=If[numerators==={},1,Together[(-1)^Total[numerators[[All,2]]]*
-    (D[U^(-d/2) Exp[-t P/U],Sequence@@numerators]/.Thread[numerators[[All,1]]->0])/(U0^(-d/2) Exp[-t P0/U0])]];
-  parts=DeleteCases[MapIndexed[Function[{c,j},With[{r=Together[c/Denominator[ratio]]},
-    {r,Exponent[Together[(r/.Thread[Append[props[[All,1]],sigma]->lambda Append[props[[All,1]],sigma]])/r],lambda],First[j]-1}]],
-    CoefficientList[Numerator[ratio],t]],{0,_,_}];
-  (* x = (1, u, v)/N, the propagator parameters scaled by N^-2, then the
-     projective chart: sigma = 1, or without S the last parameter = 1 *)
-  fixed=If[withS,sigma,Last[props[[All,1]]]];
-  vars=Join[DeleteCases[props[[All,1]],fixed],{u,v}];
-  hat={xr->1/(1+u+v),xs->u/(1+u+v),xt->v/(1+u+v),fixed->1};
-  scale=Thread[props[[All,1]]->props[[All,1]]/(1+u+v)^2];
-  sub[q_] := Together[q/.scale/.hat];
-  base=Join[{{term["Rational"]/.rl,1}},{#[[1]]/.rl,#[[2]]}&/@term["Powers"],
-    {{1+u+v,-3-2 Length[props]}},{#[[1]],#[[2]]-1}&/@props];
-  <|"Variables"->vars,"Domains"->AssociationThread[vars,"HalfLine"],"Terms"->Map[Function[part,
-    Module[{r=part[[1]],delta=part[[2]],j=part[[3]],power,numerator,f,moved},
-      power=nu+delta-n d/2;
-      numerator=sub[Numerator[r]];
-      f=celestialGaussianFactors[Join[{sub[#[[1]]],#[[2]]}&/@Join[base,{{U0,-d/2-power},{P0,power},{Denominator[r],-1}}],
-        {{Denominator[numerator],-1}}],vars];
-      units=f[[3]][[All,1]];
-      (* factors of the numerator that are units stay factors *)
-      moved=Select[FactorList[Numerator[numerator]],!FreeQ[#[[1]],Alternatives@@vars] && MemberQ[units,Expand[#[[1]]]]&];
-      <|"Coefficient"->coefficient Pi^(n d/2)/Times@@(Gamma/@nus) (w/4)^(j+power) Gamma[n d/2-nu-delta] f[[1]],
-        "Numerator"->Expand[f[[2]] Numerator[numerator]/Times@@(Power@@@moved)],
-        "Factors"->DeleteCases[KeyValueMap[{#1,#2}&,GroupBy[Join[f[[3]],{Expand[#[[1]]],#[[2]]}&/@moved],First->Last,Total]],{_,0}]|>]],
-    parts]|>
-],celestialGaussianPiece];
+(* The Gaussian integral of a graph on an axis: internal points and edges
+   {A, B, w} or {A, B, w, m^2}, A internal, B internal or a position on the
+   axis. <|"U", "F", "Mean", "Variance"|>: the mean of the axial component
+   of internal point i is Mean[[i]]/U, and Variance[[i]] = (adj L)_ii. *)
+celestialAxisGraph[internal_List,edges_List] := Module[{n=Length[internal],index,laplacian,source,constant=0,adjugate,u},
+  index=AssociationThread[internal,Range[n]];laplacian=ConstantArray[0,{n,n}];source=ConstantArray[0,n];
+  Do[With[{a=index[edge[[1]]],b=Lookup[index,Key[edge[[2]]],0],w=edge[[3]]},
+    laplacian[[a,a]]+=w;
+    If[Length[edge]>3,constant+=w edge[[4]]];
+    If[b>0,laplacian[[b,b]]+=w;laplacian[[a,b]]-=w;laplacian[[b,a]]-=w,
+      source[[a]]+=w edge[[2]];constant+=w edge[[2]]^2]],{edge,edges}];
+  u=Det[laplacian];
+  adjugate=If[n===1,{{1}},Table[(-1)^(i+j) Det[Drop[laplacian,{j},{i}]],{i,n},{j,n}]];
+  <|"U"->Expand[u],"F"->Together[u constant-source.adjugate.source],
+    "Mean"->Together/@(adjugate.source),"Variance"->Expand/@Diagonal[adjugate]|>];
 
-(* The pieces of one record: for each term of F the graph of its kernel and
-   each local limit, the plane wave at one particle of the pair
-   (celestialLocalLimits), over the chart of the side lengths at Y_rs = 1
-   (1/2 the pair average); None for another form. *)
-celestialRemainderPieces[record_Association] := Module[{kernel=celestialRemainderForm[record["Kernel"]],
-    terms=celestialTriangleTerms[record],d,w,base,label,graph,locals},
-  If[terms===None || kernel===None,Return[None]];
-  {d,w}={kernel[[1]],kernel[[2]]};
-  base=1/2 Gamma[d/2]/Pi^(d/2) 2 Pi^(1/2-d/2) Gamma[(d-1)/2]/(8 4^((d-3)/2)) record["Prefactor"];
-  label=<|1->"z",2->"r",3->"s"|>;
-  graph=<|"Points"->{"z","r","s","t"},"Fourier"->"z","Edges"->({label[#[[1]]],label[#[[2]]],#[[3]]}&/@kernel[[4]])|>;
-  locals=MapThread[{<|"Points"->{"r","s","t"},"Fourier"->#2,"Edges"->{}|>,-#1[[1]] base}&,
-    {celestialLocalLimits[kernel],{"r","s"}}];
-  Join@@Map[Function[term,Prepend[celestialGaussianPiece[term,#[[1]],d,w,#[[2]]]&/@locals,
-    celestialGaussianPiece[term,graph,d,w,base]]],terms]];
+(* One term of a cube from a coefficient, a rational function of the
+   variables and powers: the constants of its denominator go to the
+   coefficient, its other factors to the powers. *)
+celestialCubeTerm[norm_,rational_,factors_List,vars_List] := Module[{ratio=Together[rational],list,free},
+  list=FactorList[Denominator[ratio]];
+  free=Select[list,FreeQ[#[[1]],Alternatives@@vars]&];
+  <|"Coefficient"->norm/Times@@(Power@@@free),"Numerator"->Expand[Numerator[ratio]],
+    "Factors"->Join[factors,{#[[1]],-#[[2]]}&/@Complement[list,free]]|>];
+
+(* The terms of the records of one integral in the weights (x_t, z):
+   <|"Data" -> <|"d", "w", "e", "a", "Wave"|>, "Coordinates" -> {x_t, z},
+     "Entries" -> {<|"Lines", "Axial", "Weight", "Powers", "Prefactor"|>..}|>,
+   Weight the rational function of the weights with the Jacobian 1 - x_t of
+   x_r = (1 - x_t) z, x_s = (1 - x_t) (1 - z) and S = (1 - x_t) D3; Wave the
+   plane wave K of a local limit. None for another form, or when the
+   records do not share one kernel and one scale exponent. *)
+celestialRemainderEntries[records_List] := Catch[Module[{xt=executionSymbol["y1"],z=executionSymbol["y2"],data,entries},
+  data=DeleteDuplicates@Map[Function[record,Module[{kernel=celestialRemainderForm[record["Kernel"]],e,f},
+    If[kernel===None,Throw[None,celestialRemainderEntries]];
+    e=DeleteDuplicates[Select[kernel[[4]],#[[1]]===1&][[All,3]]];f=Select[kernel[[4]],#[[1]]=!=1&][[All,3]];
+    If[Length[e]=!=1 || Length[f]=!=1 || Expand[First[e]+First[f]]=!=0,Throw[None,celestialRemainderEntries]];
+    <|"d"->kernel[[1]],"w"->kernel[[2]],"e"->First[e],"a"->Together[(record["Power"]+1)/2],
+      "Wave"->celestialLocalLimits[kernel][[1,1]]|>]],records];
+  If[Length[data]=!=1,Throw[None,celestialRemainderEntries]];
+  entries=Join@@Map[Function[record,With[{terms=celestialTriangleTerms[record]},
+    If[terms===None,Throw[None,celestialRemainderEntries]];
+    Join@@Map[Function[term,Module[{order=term["Pair"],xs=term["Variables"],slot,map,lines},
+      slot[i_,j_] := Sort[{order[[i]],order[[j]]}]/.{{1,2}->1,{1,3}->2,{2,3}->3};
+      map={xs[[order[[1]]]]->(1-xt) z,xs[[order[[2]]]]->(1-xt) (1-z),xs[[order[[3]]]]->xt};
+      lines=celestialSpectatorLines[-term["Y"][[slot[1,3]]],-term["Y"][[slot[2,3]]],term["M"],{xt,z}];
+      If[lines===None,Throw[None,celestialRemainderEntries]];
+      KeyValueMap[<|"Lines"->#1[[1]],"Axial"->#1[[2]],
+        "Weight"->(1-xt)^(1-term["M"]) (term["Rational"]/.map) #2,
+        "Powers"->Sort[{#[[1]]/.map,#[[2]]}&/@term["Powers"]],"Prefactor"->record["Prefactor"]|>&,lines]]],terms]]],records];
+  <|"Data"->First[data],"Coordinates"->{xt,z},"Entries"->entries|>
+],celestialRemainderEntries];
+
+(* Entries with the same lines, axial power and powers of the weights are
+   one entry when their prefactors differ by a rational function of the
+   parameters: the sum of their weights times these ratios, with the
+   prefactor of the first. *)
+celestialRemainderMerge[entries_List] := Module[{representatives={},class,rational},
+  rational[q_] := FreeQ[q,Power[_,p_]/;!IntegerQ[p]] &&
+    Cases[q,h_Symbol[___]/;!MemberQ[{Plus,Times,Power,Rational,Complex,Dot},h],{0,Infinity},Heads->True]==={};
+  class[p_] := Module[{found=SelectFirst[representatives,rational[#[[2]][p]]&,None]},
+    If[found===None,AppendTo[representatives,{p,Function[q,Together[Simplify[q/p]]]}];{p,1},{found[[1]],found[[2]][p]}]];
+  Select[KeyValueMap[Function[{key,list},<|"Lines"->key[[1]],"Axial"->key[[2]],"Powers"->key[[3]],"Prefactor"->key[[4]],
+      "Weight"->Together[Total[#[[2]] #[[1]]["Weight"]&/@list]]|>],
+    GroupBy[{#,class[#["Prefactor"]]}&/@entries,
+      Function[pair,{pair[[1]]["Lines"],pair[[1]]["Axial"],pair[[1]]["Powers"],pair[[2,1]]}]->(Function[pair,{pair[[1]],pair[[2,2]]}])]],
+    #["Weight"]=!=0&]
+];
+
+(* The cube of the entries with the same lines for the graph of the kernel
+   (kind "Graph") or a local limit ("LocalR", "LocalS") in a chart:
+   <|"Variables", "Domains", "Terms"|>. None when the chart does not make
+   every factor of one sign. A local term whose U has exponent zero over a
+   single massless line is scaleless and has no term. *)
+celestialRemainderCube[entries_List,data_Association,{xt_,z_},kind_String,chart_String] := Catch[Module[
+  {d=data["d"],w=data["w"],e=data["e"],a=data["a"],c,h,e0,support,positions,masses,particle,base,
+   lineSymbols,kernelSymbols,weights,lineEdges,graph,vars,domains,sub,jacobian,terms,pu,pv,nn},
+  c=d/2;h=c-e;e0=a+h;
+  support=Flatten[Position[First[entries]["Lines"],_?Positive,{1},Heads->False]];
+  positions={xt (1-z),-xt z,0};masses={0,0,xt z (1-z)};
+  particle=Switch[kind,"LocalR",1-z,"LocalS",-z,_,None];
+  (* the measure of v at Y_rs = 1 and the moment of the kernel or of a local limit *)
+  base=2 Pi^(1/2-d/2) Gamma[(d-1)/2]/(8 4^((d-3)/2)) Gamma[c]/2*
+    If[kind==="Graph",(w/4)^-e0 Pi^d/(Gamma[c-e0] Gamma[e]^2),-data["Wave"] (w/4)^-a Pi^c/Gamma[c-a]];
+  If[chart==="Unit",
+    lineSymbols=If[Length[support]===2,{executionSymbol["y3"]},{}];
+    kernelSymbols={executionSymbol["y4"],executionSymbol["y5"],executionSymbol["y6"]};
+    weights=If[Length[support]===2,{First[lineSymbols],1-First[lineSymbols]},{1}];
+    kernelSymbols=If[kind==="Graph",kernelSymbols,Take[kernelSymbols,1]];
+    vars=Join[{xt,z},lineSymbols,kernelSymbols];
+    domains=Join[AssociationThread[Join[{xt,z},lineSymbols],"Unit"],AssociationThread[kernelSymbols,"HalfLine"]];
+    sub={};jacobian=1,
+    {pu,pv}={executionSymbol["y1"],executionSymbol["y2"]};nn=1+pu+pv;
+    lineSymbols=Table[executionSymbol["y"<>ToString[2+i]],{i,Length[support]}];
+    kernelSymbols=If[kind==="Graph",{executionSymbol["y5"],executionSymbol["y6"]},{}];
+    weights=lineSymbols;
+    vars=Join[{pu,pv},lineSymbols,kernelSymbols];
+    domains=AssociationThread[vars,"HalfLine"];
+    sub={xt->pv/nn,z->1/(1+pu)};jacobian=1/((1+pu) nn^2)];
+  lineEdges=MapThread[{"u",positions[[#1]],#2,masses[[#1]]}&,{support,weights}];
+  graph=If[kind==="Graph",
+    celestialAxisGraph[{"u","z"},Join[lineEdges,If[chart==="Unit",
+      {{"u","z",kernelSymbols[[1]]},{"z",1-z,kernelSymbols[[2]]},{"z",-z,kernelSymbols[[3]]}},
+      {{"u","z",kernelSymbols[[1]]},{"z",1-z,1},{"z",-z,kernelSymbols[[2]]}}]]],
+    celestialAxisGraph[{"u"},Append[lineEdges,{"u",particle,If[chart==="Unit",kernelSymbols[[1]],1]}]]];
+  terms=Join@@Map[Function[entry,Module[{n=entry["Lines"],k=entry["Axial"],total,nu,power,lineFactors,norm},
+    total=Total[n];nu=If[kind==="Graph",total+e0+2 e,total+a];
+    (* the exponent n c - nu of F and (n + 1) c - nu of 1/U, n internal points *)
+    power=If[kind==="Graph",d-nu,c-nu];
+    norm=base entry["Prefactor"]/Times@@(Gamma/@n[[support]]);
+    lineFactors=If[chart==="Unit",
+      If[Length[support]===2,{{weights[[1]],n[[support[[1]]]]-1},{weights[[2]],n[[support[[2]]]]-1}},{}],
+      MapThread[{#1,n[[#2]]-1}&,{lineSymbols,support}]];
+    If[kind=!="Graph" && Length[support]===1 && masses[[First[support]]]===0 && Expand[total+a-d-k]===0,{},
+      Table[Module[{axial,factors,rational,xpower=2 n[[1]]+2 n[[2]]+n[[3]]-k-d},
+        axial=Binomial[k,2 j] (2 j-1)!! graph["Mean"][[1]]^(k-2 j) (graph["Variance"][[1]]/2)^j;
+        factors=Join[
+          If[kind==="Graph",
+            If[chart==="Unit",{{kernelSymbols[[1]],e0-1},{kernelSymbols[[2]],e-1},{kernelSymbols[[3]],e-1}},
+              {{kernelSymbols[[1]],e0-1},{kernelSymbols[[2]],e-1}}],
+            If[chart==="Unit",{{kernelSymbols[[1]],a-1}},{}]],
+          {{graph["U"],-power-c-k},{graph["F"],power+j}}];
+        If[chart==="Unit",
+          celestialCubeTerm[norm Gamma[-power-j],entry["Weight"] axial,
+            DeleteCases[Join[entry["Powers"],{{xt,xpower}},lineFactors,{Expand[#[[1]]],#[[2]]}&/@factors],{_,0}],vars],
+          With[{f=celestialGaussianFactors[Join[{{Together[(entry["Weight"] axial/.sub) jacobian],1}},
+              {Together[#[[1]]/.sub],#[[2]]}&/@Join[entry["Powers"],{{xt,xpower}},factors],lineFactors],vars]},
+            <|"Coefficient"->norm Gamma[-power-j] f[[1]],"Numerator"->f[[2]],"Factors"->f[[3]]|>]]],
+        {j,0,Floor[k/2]}]]]],entries];
+  <|"Variables"->vars,"Domains"->domains,"Terms"->terms|>
+],celestialRemainderCube];

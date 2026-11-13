@@ -212,11 +212,13 @@ psdKinematics[dists_List, frame_Association, integral_Association, point_List] :
     If[!FreeQ[{qvec, wave /. bw[_] -> 0}, bw | Dot] || Expand[wave - I qvec . Array[bw, r]] =!= 0 ||
         !MemberQ[First /@ point, Dot[b, metric, b]], Throw[None, psdTag]];
     kernel = <|"Square" -> (Dot[b, metric, b] /. point), "Argument" -> Together[qvec . gw . qvec]|>];
-  (* A kernel depends on the invariants of the angle vectors alone. *)
+  (* A kernel depends on the invariants of the angle vectors alone. Of the
+     point only the values of scalar products enter it: its parameters stay
+     as they are for the rules scalar of psdRecords. *)
   If[celestial =!= {},
     If[Length[celestial] =!= 1 || waves =!= {} || r === 0, Throw[None, psdTag]];
     kernel = <|"Celestial" -> MapAt[Together[# /. Dot[x_, metric, y_] :> decompose[x] . table . decompose[y]] &,
-      First[celestial] /. point, {{5, All}, {6, All}}]|>];
+      First[celestial] /. Select[point, Head[First[#]] === Dot &], {{5, All}, {6, All}}]|>];
   <|"Measure" -> measure, "Simplices" -> Join[simplices, If[ravi === {}, {}, {ravi}]],
     "HalfLines" -> halfLines, "Scale" -> If[r === 0, None, lam], "Kernel" -> kernel, "Dimension" -> dim,
     "Virtual" -> virtual, "LoopComponents" -> lsyms,
