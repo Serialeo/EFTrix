@@ -69,8 +69,10 @@ numericalCheckWork[packet_Association] := Module[{seconds,value,input=packet["In
         words=Union@Cases[Values[coefficients],mplG[w_List,1]:>w,{0,Infinity}];
         values=If[words==={},{},psdGValues[words,input["Backend"]]];
         If[FailureQ[values],Return[values,Module]];
+        (* A coefficient that is zero without being written as 0 never
+           reaches the precision; its value is a zero of its accuracy. *)
         coefficients=Block[{$MaxExtraPrecision=500},
-          N[Expand[#],40]&/@(coefficients/.Thread[(mplG[#,1]&/@words)->values])];
+          Quiet[N[Expand[#],40]&/@(coefficients/.Thread[(mplG[#,1]&/@words)->values]),{N::meprec,General::stop}]];
         If[AllTrue[Values[coefficients],NumberQ],coefficients,
           Failure["NumericalReferenceIncomplete",<|"Coefficients"->coefficients|>]]],
       "Comparison",numericalExpansionComparison[Merge[input["Reference"],Total],

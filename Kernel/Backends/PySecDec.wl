@@ -1250,20 +1250,26 @@ psdExecute[script_String, input_Association, inputName_String, outputName_String
       If[result === $Failed, Failure["PySecDecOutputReadFailed", <|"ProcessResult" -> process|>], result]]]];
 
 (* Numerical values of G(a_1..a_n; 1) with rational letters, by the ginsh of
-   GiNaC installed with pySecDec. Sign -1 is the letter at a - I 0 of mplG. *)
-psdGScript[] := StringRiffle[{
+   GiNaC installed with pySecDec, computed with the given decimal digits.
+   Sign -1 is the letter at a - I 0 of mplG. *)
+psdGScript[digits_Integer] := StringRiffle[{
   "import json, os, subprocess, pySecDecContrib",
   "words = json.load(open('input.json'))['words']",
-  "text = 'Digits=50:\\n' + ''.join('evalf(G({' + ','.join(w) + '},{' + ','.join(['-1'] * len(w)) + '},1));\\n' for w in words)",
+  "text = 'Digits=" <> ToString[digits] <> ":\\n' + ''.join('evalf(G({' + ','.join(w) + '},{' + ','.join(['-1'] * len(w)) + '},1));\\n' for w in words)",
   "ginsh = os.path.join(pySecDecContrib.dirname, 'bin', 'ginsh')",
   "out = subprocess.run([ginsh], input=text, capture_output=True, text=True, check=True).stdout",
   "json.dump(out.split(), open('result.json', 'w'))"
 }, "\n"];
 
-psdGValues[words_List, backend_Association] := With[{
-    result = psdExecute[psdGScript[], <|"words" -> Map[ToString[#, InputForm] &, words, {2}]|>,
-      "input.json", "result.json", backend]},
-  If[FailureQ[result], result, ToExpression[StringReplace[#, "E" -> "*^"]] & /@ result]];
+(* ginsh prints more digits than it computes with, the real and imaginary
+   parts each in full. A value holds the digits it was computed with relative
+   to its modulus, as one accuracy for both parts: noise in a small part is
+   not significant, and values that cancel give a zero of that accuracy. *)
+psdGValues[words_List, backend_Association] := Module[{digits = 50, result},
+  result = psdExecute[psdGScript[digits], <|"words" -> Map[ToString[#, InputForm] &, words, {2}]|>,
+    "input.json", "result.json", backend];
+  If[FailureQ[result], result,
+    Map[If[# == 0, #, SetAccuracy[#, digits - Log10[Abs[#]]]] &, ToExpression[StringReplace[#, "E" -> "*^"]] & /@ result]]];
 
 (* Pole locations of the principal-parts parameter p. A decomposed sector
    variable of exponent c0 + c.r + c_p p + c'.r' (r expanded before, r'
