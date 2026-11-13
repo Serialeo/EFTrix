@@ -25,8 +25,10 @@
    pySecDec decomposes, subtracts, expands in the regulators in the declared
    order and integrates numerically. The principal parts of a declared
    parameter are those of its pole locations read from the exponents of the
-   decomposed sectors; each location is expanded separately. Integrals of
-   other forms return None. *)
+   decomposed sectors; each location is expanded separately, and the
+   remainder's limit or Laurent series at the point of the principal parts
+   comes from the expansions at all of them. Integrals of other forms return
+   None. *)
 ClearAll[psdBackend, psdPoint, psdLinear, psdFrame, psdTermGroups, psdKinematics, psdRest,
   psdMonomials, psdFeynman, psdPositive, psdProduct, psdHomogeneous, psdScale, psdCelestialScale, psdMomentRecord, psdSimplex,
   psdRegularEnd, psdHalfLine, psdSign, psdLinearParameter, psdCubes, psdFanScript, psdTaskRecords, psdIntegralGroups, psdPrimitive, psdMeasure, psdMerge, psdSplit, psdSample, psdParts, psdLoopParts, psdIntegrals, psdSteps, psdSympy, psdAnalyzeScript, psdCompactDerivativeScript, psdRunScript,
@@ -780,15 +782,18 @@ psdRemainderRecords[integral_Association] := Block[{$psdRemainderRecords = True}
 (* The declared ordered limits as pySecDec regulators in their order:
    Laurent steps p -> point (or p -> relation(point + r) of a coordinate),
    one principal-parts step of a parameter p at P with p -> location + u,
-   and the final limit p -> P in the remainder. *)
-psdSteps[limits_List] := Module[{laurent, principal, final, regulators = {}, rules = {}, orders = {}, coordinates = {}},
+   and as the last step the remainder at P: its limit p -> P, or its Laurent
+   series in p about P through order K, the coefficients of u^0..u^K. The
+   point of that series is P with the relations of the coordinates, as the
+   ordered limits write it. *)
+psdSteps[limits_List] := Module[{principal, final = <||>, steps = limits, regulators = {}, rules = {}, orders = {}, coordinates = {}},
   If[!AllTrue[limits, AssociationQ[#] && KeyExistsQ[#, "Operation"] &], Return[None]];
   principal = Select[limits, #["Operation"] === "PrincipalParts" &];
-  final = Select[limits, #["Operation"] === "Limit" &];
-  laurent = Select[limits, #["Operation"] === "Laurent" &];
-  If[Length[principal] > 1 || Length[final] =!= Length[principal] || Length[laurent] + 2 Length[principal] =!= Length[limits] ||
-      (principal =!= {} && (Last[limits] =!= First[final] || final[[1, "Parameter"]] =!= principal[[1, "Parameter"]] ||
-        final[[1, "Point"]] =!= principal[[1, "Point"]])), Return[None]];
+  If[principal =!= {},
+    final = Last[limits]; steps = Most[limits];
+    If[Length[principal] > 1 || !MemberQ[{"Limit", "Laurent"}, final["Operation"]] || KeyExistsQ[final, "Coordinate"] ||
+        final["Parameter"] =!= principal[[1, "Parameter"]] || final["Point"] =!= principal[[1, "Point"]], Return[None]]];
+  If[!AllTrue[steps, MemberQ[{"Laurent", "PrincipalParts"}, #["Operation"]] &], Return[None]];
   Do[Which[
       step["Operation"] === "Laurent",
         With[{reg = psdR[Length[regulators] + 1], c = Lookup[step, "Coordinate", step["Parameter"]]},
@@ -797,13 +802,15 @@ psdSteps[limits_List] := Module[{laurent, principal, final, regulators = {}, rul
             "Parameter" -> step["Parameter"], "Relation" -> Lookup[step, "Relation", c]|>];
           AppendTo[rules, step["Parameter"] -> (Lookup[step, "Relation", c] /. c -> step["Point"] + reg)]],
       step["Operation"] === "PrincipalParts", AppendTo[regulators, psdU]; AppendTo[orders, None]],
-    {step, If[principal === {}, limits, Most[limits]]}];
+    {step, steps}];
   If[principal === {}, Return[<|"Regulators" -> regulators, "Orders" -> orders, "Rules" -> rules,
     "Coordinates" -> coordinates, "Principal" -> None|>]];
   <|"Regulators" -> regulators, "Orders" -> orders, "Rules" -> rules, "Coordinates" -> coordinates,
     "Principal" -> <|"Parameter" -> principal[[1, "Parameter"]], "Point" -> (principal[[1, "Point"]] /. rules),
       "OriginalPoint" -> principal[[1, "Point"]],
-      "Index" -> First@FirstPosition[regulators, psdU]|>|>
+      "Index" -> First@FirstPosition[regulators, psdU],
+      "Final" -> final["Operation"], "Order" -> Lookup[final, "Order", 0],
+      "SeriesPoint" -> Fold[#1 /. #2["Parameter"] -> #2["Relation"] &, final["Point"], coordinates]|>|>
 ];
 
 (* Expressions for sympy: integration variables x1.., regulators by name. *)
@@ -1189,11 +1196,13 @@ psdRunScript[] := StringRiffle[{
   "# integrals, |W| |I|. Each coefficient stops at the relative error times this",
   "# scale, so an exact zero needs no absolute target and a cancelling sum stops",
   "# at the accuracy of its parts. Each coefficient is returned with its scale.",
+  "# The lattice adjustment takes the square of the target and needs it positive:",
+  "# the floor is the root of the least normal double.",
   "import pySecDec.disteval as disteval",
   "eval_source = Path(disteval.__file__).read_text()",
   "eval_source = eval_source[eval_source.index('async def do_eval('):eval_source.index('async def clear_eval(')].replace(",
   "    'amp_maxerr = np.maximum(epsabs, np.maximum(amp_absval, amp_abserr)*epsrel)',",
-  "    'amp_maxerr = np.maximum(np.maximum(np.abs(W) @ np.abs(kern_val), amp_abserr)*epsrel, np.finfo(float).tiny)').replace(",
+  "    'amp_maxerr = np.maximum(np.maximum(np.abs(W) @ np.abs(kern_val), amp_abserr)*epsrel, np.sqrt(np.finfo(float).tiny))').replace(",
   "    'for (a, p), val, var in sorted(zip(ap2coeffs.keys(), amp_val, amp_var))',",
   "    'for (a, p), val, var, scale in sorted(zip(ap2coeffs.keys(), amp_val, amp_var, np.abs(W) @ np.abs(kern_val)))').replace(",
   "    '(np.sqrt(np.real(var)), np.sqrt(np.imag(var)))]\\n                for (a, p), val, var, scale',",
@@ -1285,12 +1294,17 @@ psdLocations[forms_List, steps_Association, p_] := Module[{index = steps["Princi
 
 (* The tree of the ordered limits from the expansions at each location:
    nested Laurent nodes of the earlier regulators, a principal-parts node
-   with each location's residues and the remainder at P,
-     remainder = (expansion at P)_{u^0} - sum_{L != P} sum_m r_{L,m} (P - L)^-m,
-   and Laurent nodes of the later coordinate. A location is written in the
-   parameter of that coordinate's relation. Coefficients are values with
-   absolute error estimates and the scale of their parts: the sum of the
-   absolute values of the sector integrals, carried linearly. *)
+   with each location's residues and the remainder at P, whose coefficients
+   of u^j, j <= K, are
+     (expansion at P)_{u^j} - sum_{L != P} sum_m r_{L,m} Binomial[-m, j] (P - L)^(-m-j),
+   under Laurent nodes of the later coordinate: one leaf after a limit
+   (K = 0), a Laurent node in the parameter about its series point after a
+   Laurent step. With P - L = delta r, a residue at L != P enters through the
+   later order plus m + K, and holds through it as the ordered limits expand
+   it; a residue at P holds through the later order. A location is written
+   in the parameter of that coordinate's relation. Coefficients are values
+   with absolute error estimates and the scale of their parts: the sum of
+   the absolute values of the sector integrals, carried linearly. *)
 psdTree[results_Association, steps_Association] := Module[{coordinates = steps["Coordinates"],
     principal = steps["Principal"], laurent, entry, below, build},
   laurent[c_, data_Association] := <|"Operation" -> "Laurent", "Variable" -> c["Variable"], "Point" -> c["Point"],
@@ -1303,30 +1317,36 @@ psdTree[results_Association, steps_Association] := Module[{coordinates = steps["
       laurent[coordinates[[level]], Association[# -> build[Append[prefix, #], level + 1] & /@
         below[Keys[data], prefix, level, coordinates[[level, "Order"]]]]]];
     build[{}, 1]]]];
-  Module[{index = principal["Index"], earlier, later, r, point, original, combine, keys},
+  Module[{index = principal["Index"], k = principal["Order"], earlier, later, r, point, original, combine, keys},
     earlier = coordinates[[;; index - 1]]; later = coordinates[[index ;;]];
     If[Length[later] =!= 1, Return[Failure["UnsupportedOrderedLimits", <|"Steps" -> steps|>], Module]];
     later = First[later]; r = steps["Regulators"][[index + 1]]; point = Expand[principal["Point"]];
     original[x_] := Simplify[x /. r -> (later["Variable"] - later["Point"]) /.
       First@Solve[later["Parameter"] == later["Relation"], later["Variable"]]];
-    combine[prefix_] := Module[{poles = {}, remainder = <||>, add},
-      add[k_, v_, e_, s_] := (remainder[k] = With[{old = Lookup[remainder, k, {0, 0, 0}]},
+    (* the remainder by {later power, u power} *)
+    combine[prefix_] := Module[{poles = {}, remainder = <||>, add, series},
+      add[key_, v_, e_, s_] := (remainder[key] = With[{old = Lookup[remainder, Key[key], {0, 0, 0}]},
         {old[[1]] + v, Sqrt[old[[2]]^2 + e^2], old[[3]] + s}]);
       KeyValueMap[Function[{location, data}, Module[{rows = Select[Normal[data], Take[#[[1]], index - 1] === prefix &],
           delta = Coefficient[Expand[point - location], r]},
         If[location === point,
-          Do[If[row[[1, index]] === 0, add[row[[1, index + 1]], Sequence @@ row[[2]]]], {row, rows}]];
-        Do[With[{residue = Select[rows, #[[1, index]] === -m &]},
+          Do[If[0 <= row[[1, index]] <= k, add[{row[[1, index + 1]], row[[1, index]]}, Sequence @@ row[[2]]]], {row, rows}]];
+        Do[With[{residue = Select[rows, #[[1, index]] === -m &], order = later["Order"] + If[location === point, 0, m + k]},
             AppendTo[poles, <|"Location" -> original[location], "Order" -> m,
               "Residue" -> laurent[later, Association[#[[1, index + 1]] -> entry[#[[2]]] & /@
-                Select[residue, #[[1, index + 1]] <= later["Order"] &]]]|>];
+                Select[residue, #[[1, index + 1]] <= order &]]]|>];
             If[location =!= point,
-              Do[add[row[[1, index + 1]] - m, -row[[2, 1]] delta^-m, Abs[delta^-m] row[[2, 2]], Abs[delta^-m] row[[2, 3]]],
-                {row, residue}]]],
+              Do[With[{c = Binomial[-m, j] delta^(-m - j)},
+                  Do[add[{row[[1, index + 1]] - m - j, j}, -c row[[2, 1]], Abs[c] row[[2, 2]], Abs[c] row[[2, 3]]],
+                    {row, residue}]],
+                {j, 0, k}]]],
           {m, Union[-Select[rows[[All, 1, index]], Negative]]}]]], results];
+      remainder = KeySelect[remainder, First[#] <= later["Order"] &];
+      series[b_] := If[principal["Final"] === "Limit", entry[Lookup[remainder, Key[{b, 0}]]],
+        <|"Operation" -> "Laurent", "Variable" -> principal["Parameter"], "Point" -> principal["SeriesPoint"], "Order" -> k,
+          "Coefficients" -> KeySort[Association[Last[#1] -> entry[#2] & @@@ Normal[KeySelect[remainder, First[#] === b &]]]]|>];
       <|"Operation" -> "PrincipalParts", "Parameter" -> principal["Parameter"], "Point" -> principal["OriginalPoint"],
-        "Poles" -> poles, "Remainder" -> laurent[later, Association[KeyValueMap[#1 -> entry[#2] &,
-          KeySelect[remainder, # <= later["Order"] &]]]]|>];
+        "Poles" -> poles, "Remainder" -> laurent[later, Association[# -> series[#] & /@ Union[First /@ Keys[remainder]]]]|>];
     keys = Flatten[Keys /@ Values[results], 1];
     build[prefix_, level_] := If[level > Length[earlier], combine[prefix],
       laurent[earlier[[level]], Association[# -> build[Append[prefix, #], level + 1] & /@
@@ -1422,13 +1442,16 @@ psdEvaluateCubes[integrals_List, ids_List, steps_Association, point_List, settin
     locations = psdLocations[Map[Block[{$Context = "psdIn`", $ContextPath = {"System`"}},
         ToExpression[StringReplace[#, "**" -> "^"], InputForm]] /. s_Symbol /; Context[s] === "psdIn`" :>
           Switch[SymbolName[s], "p", p, "u", psdU, _, psdR[ToExpression[StringDrop[SymbolName[s], 1]]]] &, analysis, {3}], steps, p];
-    (* At P the remainder needs the declared orders. Elsewhere only the
-       residues r_m are needed, through the requested later order plus m for their value at
-       P: the expansion starts one order higher and is repeated when a pole of
+    (* At P the remainder needs the declared orders, u through the order K
+       of the last step. Elsewhere only the residues r_m are needed, through
+       the requested later order n plus m + K for their Taylor coefficients at
+       P: the expansion starts at n + K + 1 and is repeated when a pole of
        higher order appears. All locations run in one job. *)
-    Module[{index = steps["Principal"]["Index"], point0 = Expand[steps["Principal"]["Point"]], pending, values, poles},
-      pending = KeyValueMap[{#1, If[#1 === point0, ReplacePart[steps["Orders"], index -> 0],
-        ReplacePart[steps["Orders"], {index -> -1, index + 1 -> steps["Orders"][[index + 1]] + 1}]], #2["Integrals"]} &,
+    Module[{index = steps["Principal"]["Index"], point0 = Expand[steps["Principal"]["Point"]], k = steps["Principal"]["Order"],
+        n, pending, values, poles},
+      n = steps["Orders"][[index + 1]];
+      pending = KeyValueMap[{#1, If[#1 === point0, ReplacePart[steps["Orders"], index -> k],
+        ReplacePart[steps["Orders"], {index -> -1, index + 1 -> n + k + 1}]], #2["Integrals"]} &,
         locations];
       While[pending =!= {},
         values = run[pending];
@@ -1436,10 +1459,10 @@ psdEvaluateCubes[integrals_List, ids_List, steps_Association, point_List, settin
           (* A pole coefficient counts when it stands out of its error, which is
              relative to the scale of its parts; a false pole only costs a pass. *)
           poles = Max[0, -Select[Normal[value], Abs[#[[2, 1]]] > 5 #[[2, 2]] + 10^-30 &][[All, 1, index]]];
-          If[spec[[1]] === point0 || poles <= spec[[2, index + 1]] - steps["Orders"][[index + 1]] ||
-              spec[[2, index + 1]] >= steps["Orders"][[index + 1]] + locations[spec[[1]]]["Order"],
+          If[spec[[1]] === point0 || poles <= spec[[2, index + 1]] - n - k ||
+              spec[[2, index + 1]] >= n + k + locations[spec[[1]]]["Order"],
             results[spec[[1]]] = value; {},
-            {ReplacePart[spec, {2, index + 1} -> steps["Orders"][[index + 1]] + Min[poles, locations[spec[[1]]]["Order"]]]}]], {pending, values}]]]];
+            {ReplacePart[spec, {2, index + 1} -> n + k + Min[poles, locations[spec[[1]]]["Order"]]]}]], {pending, values}]]]];
   <|"Integrals" -> ids, "Point" -> point, "Cubes" -> Length[integrals],
     "Locations" -> If[steps["Principal"] === None, {}, Keys[results]], "Seconds" -> timings,
     "OrderedExpansion" -> psdTree[results, steps]|>
