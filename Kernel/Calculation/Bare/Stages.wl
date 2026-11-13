@@ -282,7 +282,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     summary=writeStageSummary[FileNameJoin[{directory,"05-masters-summary.json"}],final,"05-masters",itemFailures];
     If[FailureQ[summary],AppendTo[failures,<|"Stage"->"05-masters-summary","Cause"->summary|>]];
     previous="05-masters.html"];
-  (* Stage 06: one round of outer integration items, then the ordered expansion. *)
+  (* Stage 06: the outer integration items, repeated while a group advances, then the ordered expansion. *)
   If[ExpressionForm[final]==="OuterStage" && goal==="OrderedExpansion",
     expansion=roundRun["06-outer",final,"Outer"];
     If[FailureQ[expansion],Return[failWithOverview[expansion]]];
