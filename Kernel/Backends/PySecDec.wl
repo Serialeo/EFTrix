@@ -1947,7 +1947,7 @@ psdGScript[digits_Integer] := StringRiffle[{
    parts each in full. A value holds the digits it was computed with relative
    to its modulus, as one accuracy for both parts: noise in a small part is
    not significant, and values that cancel give a zero of that accuracy. *)
-psdGValues[words_List, backend_Association] := Module[{digits = 50, result},
+psdGValues[words_List, backend_Association, digits_Integer : 50] := Module[{result},
   result = psdExecute[psdGScript[digits], <|"words" -> Map[ToString[#, InputForm] &, words, {2}]|>,
     "input.json", "result.json", backend];
   If[FailureQ[result], result,

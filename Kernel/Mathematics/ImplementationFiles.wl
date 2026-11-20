@@ -52,6 +52,7 @@
   {"Mathematics", "OuterIntegrals", "IteratedIntegration.wl"},
   {"Mathematics", "OuterIntegrals", "CelestialRemainders.wl"},
   {"Mathematics", "Expansions", "Polylogarithms.wl"},
+  {"Mathematics", "Expansions", "PolylogarithmConstants.wl"},
   {"Mathematics", "Expansions", "OrderedLimits.wl"},
   {"Mathematics", "Expansions", "NumericalComparison.wl"},
 
