@@ -124,18 +124,20 @@ mplFSUnits[primes_List,k_Integer] := Select[Union[Flatten[Table[sign Times@@(pri
    G(0^(m-2), b, a; 1), letters among the S-units of the primes. *)
 mplFRealizers[primes_List,m_Integer,depth_Integer] := With[{a=mplFSUnits[primes,3]},
   If[depth===1,Append[ConstantArray[0,m-1],#]&/@a,
-    Join@@Table[If[x=!=y && SubsetQ[primes,mplFPrimes[x-y]],{Join[ConstantArray[0,m-2],{y,x}]},{}],{x,a},{y,mplFSUnits[primes,1]}]]];
+    Flatten[Table[If[x=!=y && SubsetQ[primes,mplFPrimes[x-y]],{Join[ConstantArray[0,m-2],{y,x}]},{}],{x,a},{y,mplFSUnits[primes,1]}],2]]];
 
 (* phi of the convergent words reached from words, by increasing weight.
    values[list of words, digits] gives their numerical values (GiNaC);
-   a top coefficient is a rational of denominator at most 10^8 within
-   10^(25 - digits) of the scale of the constant. A Lyndon word needed by a
-   higher weight that the constants of its weight do not fix brings the
-   realizers of its weight (mplFRealizers, depth 1 then 2) and the stages
-   are taken again. Returns <|"Forms" -> word -> phi, "Lyndon" -> Lyndon
-   word -> rho, "Picks" -> Lyndon word -> the constants fixing it,
-   "Realizers" -> words added, "Recognition" -> worst residual and
-   denominator|>, or a Failure. *)
+   a top coefficient is a rational within tau = 10^(25 - digits) of the
+   scale of the constant, of denominator q with q^2 tau <= 10^-10, so that
+   no other rational of such a denominator is that close. A Lyndon word
+   needed by a higher weight that the constants of its weight do not fix
+   brings the realizers of its weight and primes (mplFRealizers, depth 1
+   then 2) and the stages are taken again. Returns <|"Forms" -> word ->
+   phi, "Lyndon" -> Lyndon word -> rho (0 for a word that the constants of
+   its weight leave free, and that no higher weight needs), "Picks" ->
+   Lyndon word -> the constants fixing it, "Realizers" -> words added,
+   "Recognition" -> worst residual and denominator|>, or a Failure. *)
 mplFDecomposition[words_List,values_,digits_Integer:80] := Module[{base,all,numeric=<||>,extra={},tried=<||>,result,word,m,primes,new},
   base=Union@@(Keys[mplFConvergent[#]]&/@words);
   While[True,
@@ -147,12 +149,12 @@ mplFDecomposition[words_List,values_,digits_Integer:80] := Module[{base,all,nume
     If[!(FailureQ[result] && result[[1]]==="LyndonWordNotRealized"),Return[If[FailureQ[result],result,Append[result,"Realizers"->extra]],Module]];
     word=result[[2]]["Word"];m=mplFWeight[word];
     primes=Union[Cases[word,mplFLetter[p_Integer]:>p],{2,3,5}];
-    tried[m]=Lookup[tried,m,0]+1;
-    If[tried[m]>2,Return[result,Module]];
-    extra=Union[extra,mplFRealizers[primes,m,tried[m]]]]];
+    tried[{m,primes}]=Lookup[tried,Key[{m,primes}],0]+1;
+    If[tried[{m,primes}]>2,Return[result,Module]];
+    extra=Union[extra,mplFRealizers[primes,m,tried[{m,primes}]]]]];
 
 mplFStages[all_List,numeric_Association,digits_Integer] := Catch[Module[
-  {forms=<||>,lyndon=<||>,picks=<||>,letterValue,phiWord,top,partial,rho,rhoCache,weight,maxWeight,stats=<|"Residual"->0,"Denominator"->1|>,
+  {forms=<||>,lyndon=<||>,free=<||>,picks=<||>,letterValue,phiWord,top,partial,rho,rhoCache,weight,maxWeight,stats=<|"Residual"->0,"Denominator"->1|>,
    recognize,tolerance=10^(-digits+25)},
   letterValue[mplFLetter[u_]] := N[Log[u],digits+10];
   letterValue[mplFZeta[r_]] := N[Zeta[r],digits+10];
@@ -166,7 +168,7 @@ mplFStages[all_List,numeric_Association,digits_Integer] := Catch[Module[
         mplFScale[top[mplFRightWord[cut[[2]]],r],mplFAppend[left,mplFZeta[r]]]]]],mplFCuts[w,r]],
     {r,Select[Range[Length[w]-1],OddQ]}]];
   recognize[x_,scale_,w_] := With[{q=Rationalize[x,tolerance scale]},
-    If[!MatchQ[q,_Integer|_Rational] || Abs[x-q]>tolerance scale || Denominator[q]>10^8,
+    If[!MatchQ[q,_Integer|_Rational] || Abs[x-q]>tolerance scale || Denominator[q]^2 tolerance>10^-10,
       Throw[Failure["TopCoefficientNotRational",<|"Word"->w,"Value"->x,"Scale"->scale|>],mplFFailure]];
     stats["Residual"]=Max[stats["Residual"],Abs[x-q]/scale];stats["Denominator"]=Max[stats["Denominator"],Denominator[q]];q];
   maxWeight=Max[Length/@all,1];
@@ -197,7 +199,8 @@ mplFStages[all_List,numeric_Association,digits_Integer] := Catch[Module[
       solution=Module[{m=a/@pickRows,cols},
         cols=Flatten[Position[#,1,1,1]&/@Select[RowReduce[m],AnyTrue[#,#=!=0&]&]];
         Thread[unknowns[[cols]]->LinearSolve[m[[All,cols]],Re[known/@pickRows]]]];
-      Scan[(lyndon[First[#[[1]]]]=#[[2]];picks[First[#[[1]]]]=pickRows)&,solution]];
+      Scan[(lyndon[First[#[[1]]]]=#[[2]];picks[First[#[[1]]]]=pickRows)&,solution];
+      Scan[(free[First[#]]=0)&,Complement[unknowns,Keys[solution]]]];
     (* realizations of this weight with a Lyndon word left free are dropped *)
     rhoCache=Select[Expand[rhoCache/.solution],FreeQ[#,_mplFUnknown]&];
     Do[Module[{rest=Expand[known[w]-a[w] . (unknowns/.solution/._mplFUnknown->0)],c0=0,cn=0,
@@ -209,7 +212,7 @@ mplFStages[all_List,numeric_Association,digits_Integer] := Catch[Module[
         If[!MemberQ[pickRows,w],cn=recognize[Re[rest]/N[Zeta[n],digits+10],scale,w]]];
       forms[w]=mplFPlus[parts[w],If[c0===0,<||>,<|{}->c0 mplIPi^n|>],If[cn===0,<||>,<|{mplFZeta[n]}->cn|>]]],{w,ws}]],
     {n,2,maxWeight}];
-  <|"Forms"->forms,"Lyndon"->lyndon,"Picks"->picks,"Recognition"->stats|>],mplFFailure];
+  <|"Forms"->forms,"Lyndon"->Join[free,lyndon],"Picks"->picks,"Recognition"->stats|>],mplFFailure];
 
 (* An expression in the constants of the decomposition, Log of rationals
    and powers of the golden ratio, Zeta, PolyGamma at integers, PolyLog at
