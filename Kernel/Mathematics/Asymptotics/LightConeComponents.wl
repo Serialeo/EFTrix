@@ -11,7 +11,7 @@
    fixed transverse projections are fixed symbols. Each top-level factor of
    an integrand becomes records: a rational value, a denominator with its pole
    prescription, a symbolic power, an exponential, a scalar or transverse
-   delta, a positive-energy theta on its own mass shell,
+   delta, a scalar theta (including positive energy on its mass shell),
    a measure, a constant, or an unknown factor that is kept unchanged. A full
    vector delta becomes two light-cone deltas and one transverse delta, with
    its coordinate Jacobian.
@@ -227,6 +227,10 @@ lcRecord[sys_Association, f_] := Module[{value, base, exponent, combination},
         Inactive[Apply][Times, {(-1), Inactive[Power][ObjectPart[f, 2], (2)]}]}]];
       If[value === $Failed, lcRecord[sys, None, f],
         <|"Kind" -> "Delta", "Rational" -> lcRational[value], "Shell" -> ObjectPart[f, 1], "Source" -> f|>],
+    MatchQ[f, Inactive[HeavisideTheta][_]],
+      value = lcValue[sys, ObjectPart[f, 1]];
+      If[value === $Failed, lcRecord[sys, None, f],
+        <|"Kind" -> "Theta", "Rational" -> lcRational[value], "Source" -> f|>],
     MatchQ[f, (KeyValuePattern[{"PositiveEnergyVector" -> _}]?(RecordQ["PositiveEnergyTheta"]))], <|"Kind" -> "Theta", "Momentum" -> ObjectPart[f, 1], "Source" -> f|>,
     MatchQ[f, (KeyValuePattern[{"Mode" -> _, "Projection" -> (KeyValuePattern[{"ProjectionDirection" -> _}]?(RecordQ["CutStateLightConeProjection"])), "Target" -> _, "Momenta" -> _List}]?(RecordQ["CutStateConstraintDelta"]))],
       value = lcValue[sys, Inactive[Total][Prepend[
@@ -279,7 +283,7 @@ lcRecord[sys_Association, None, f_] :=
 lcRecords[sys_Association, factors_List, parentRules_List] := Module[{records, shells},
   records = Flatten[lcRecord[sys, #] & /@ factors, 1];
   shells = Association@Cases[records, r_ /; KeyExistsQ[r, "Shell"] && MatchQ[r["Source"], (KeyValuePattern[{"OnShellMomentum" -> _, "Mass" -> 0}]?(RecordQ["OnShellDelta"]))] :> (r["Shell"] -> r["Rational"])];
-  Map[Function[record, If[record["Kind"] =!= "Theta", record,
+  Map[Function[record, If[record["Kind"] =!= "Theta" || !KeyExistsQ[record, "Momentum"], record,
     If[KeyExistsQ[shells, record["Momentum"]],
       With[{n = lcDot[sys, sys["Space"], sys["NVector"], record["Momentum"]],
           nb = lcDot[sys, sys["Space"], sys["NBarVector"], record["Momentum"]]},
@@ -366,9 +370,14 @@ lcLeadingRecord[record_Association, rules_, maps_, transverseDimension_] := Modu
         "Fixed" -> If[e === 0, record["Fixed"], <||>]}]},
     "Theta",
       lead = lcLeadingRational[record["Rational"], rules];
-      If[lead === None,
-        Failure["UndecidedRegionTheta", <|"Factor" -> record["Source"]|>],
-        {0, Append[record, "Rational" -> ObjectPart[lead, 2]]}],
+      If[lead === None, Return[Failure["UndecidedRegionTheta", <|"Factor" -> record["Source"]|>]]];
+      (* lambda is positive. Its leading power does not change the sign;
+         a numerical leading argument settles the whole open region. *)
+      With[{argument = ObjectPart[lead, 2, 1]/ObjectPart[lead, 2, 2]},
+        Which[
+          NumberQ[argument] && TrueQ[argument < 0], "Empty",
+          NumberQ[argument] && TrueQ[argument > 0], {0, <|"Kind" -> "Constant", "Source" -> 1|>},
+          True, {0, Append[record, "Rational" -> ObjectPart[lead, 2]]}]],
     "Unknown",
       fixed = AllTrue[record["Momenta"], Function[j, AllTrue[maps, ObjectPart[#, j] === UnitVector[Length[#], j] &]]];
       Which[

@@ -49,6 +49,18 @@ ClearAll[RegularFactor,$orderedLimitSeriesCache,orderedLimitSubstitutions,ordere
   orderedLimitExpansion,orderedLimitRegularAtom,orderedLimitRegularAtoms,orderedLimitAtomIndices,orderedLimitAtomValues,
   orderedLimitLeafMap,orderedLimitTreeSum,orderedLimitLinearSummands,orderedLimitRealLog,orderedLimitRealForm];
 
+(* On the unit interval a plus distribution pairs the kernel with
+   phi(u) - phi(0). Differentiation in a inserts a logarithm, so ordinary
+   Laurent expansion preserves the distribution before any point is set. *)
+ClearAll[EndpointPlusPower];
+EndpointPlusPower::usage = "EndpointPlusPower[u,a,k] is the plus distribution of u^(a-1) Log[u]^k on [0,1], subtracted at u=0. Its pairing is the integral of the kernel times (phi(u)-phi(0)), continued from Re[a]>-1. At a=0 it is the logarithmic plus distribution of order k.";
+EndpointPlusPower /: Derivative[0,n_Integer?Positive,0][EndpointPlusPower] :=
+  Function[{u,a,k},EndpointPlusPower[u,a,k+n]];
+EndpointPlusPower[u_?NumberQ,a_,k_Integer?NonNegative] /; TrueQ[0 < u < 1] := u^(a-1) Log[u]^k;
+EndpointPlusPower[u_?NumberQ,_,_Integer?NonNegative] /; TrueQ[u < 0 || u > 1] := 0;
+analyticExpressionStructureQ[EndpointPlusPower[u_,a_,_Integer?NonNegative]] :=
+  analyticExpressionStructureQ[u] && analyticExpressionStructureQ[a];
+
 RegularFactor::usage = "RegularFactor[f] is f, declared holomorphic near the point of the ordered limits in every parameter and regulator. RegularFactor[ScalarIntegral[...]] is a regular integral: the iterated endpoint finite part at that point, in which at each end of each integration variable the terms whose exponent is exactly -1 there, with any power of the logarithm, are dropped and every other power is continued. Ordered limits find no poles in a regular factor and expand it by its Taylor series.";
 (* It is the identity, so a derivative through it is the derivative of f. *)
 RegularFactor[x_?NumericQ] := x;
@@ -70,11 +82,14 @@ orderedLimitMonomialParts[e_,reg_,space_] := Module[{go,multiply},
   FreeQ[q,reg],<|1->q|>,
   scalarFunctionQ[q],go[scalarFunctionBody[q]],
   Head[q]===Times,Fold[multiply,<|1->1|>,go/@(List@@q)],
+  Head[q]===Plus,Merge[go/@(List@@q),Total],
+  Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
+  (* Traverse arithmetic before expanding a scalar-only expression. A
+     declared function inside such a sum can itself be a polynomial in
+     reg; Expand leaves its call intact, which is not a monomial key. *)
   FreeQ[q,space],Merge[Map[Function[t,With[{fs=If[Head[t]===Times,List@@t,{t}]},
       Times@@Select[fs,!FreeQ[#,reg]&]->Times@@Select[fs,FreeQ[#,reg]&]]],
       If[Head[#]===Plus,List@@#,{#}]&[Expand[q]]],Total],
-  Head[q]===Plus,Merge[go/@(List@@q),Total],
-  Head[q]===Power && IntegerQ[q[[2]]] && q[[2]]>0,With[{a=go[q[[1]]]},Nest[multiply[#,a]&,<|1->1|>,q[[2]]]],
   True,<|1->q|>];
  Normal[Select[go[e],#=!=0&]],Clear[go,multiply]]
 ];
@@ -133,14 +148,19 @@ orderedLimitCoefficientSeries[e_,x_,n_Integer] := Catch[Module[{low=<||>,need=<|
  4,If[q[[2]]>0 && lower[q[[1]]]=!=Infinity,require[q[[1]],r-(q[[2]]-1) lower[q[[1]]]]],
  7,require[scalarFunctionBody[q],r],_,Null]];
  series[q_] := If[kind[q]===1,If[q===0,orderedLimitJet[Infinity,Infinity,{}],orderedLimitJet[0,Infinity,{q}]],
- Lookup[done,Key[q],done[q]=With[{r=Lookup[need,Key[q],n]},With[{jet=Switch[kind[q],
+ Lookup[done,Key[q],done[q]=With[{r=Lookup[need,Key[q],n]},With[{jet=If[lower[q]>r,
+ (* A node already above the requested order contributes zero with that
+    full accuracy. Multiplying independently empty child jets instead
+    adds their artificial lower bounds and can lower the known order of
+    the product, then truncate unrelated pole coefficients in a sum. *)
+ orderedLimitJet[r+1,r+1,{}],Switch[kind[q],
  2,orderedLimitJetSum[series/@List@@q,r],
- 3,If[lower[q]===Infinity,orderedLimitJet[r+1,r+1,{}],orderedLimitJetProduct[series/@List@@q,r]],
+ 3,orderedLimitJetProduct[series/@List@@q,r],
  4,orderedLimitJetProduct[ConstantArray[series[q[[1]]],q[[2]]],r],
  5,If[r<0,orderedLimitJet[r+1,r+1,{}],With[{l=Coefficient[q[[2]],x] Log[q[[1]]]},
  orderedLimitJet[0,r+1,Table[q[[1]]^(q[[2]]/.x->0) l^j/j!,{j,0,r}]]]],
  6,product[q,r],
- 7,series[scalarFunctionBody[q]]]},ReplacePart[jet,3->(scalarFunctionDefine/@jet[[3]])]]]]];
+ 7,series[scalarFunctionBody[q]]]]},ReplacePart[jet,3->(scalarFunctionDefine/@jet[[3]])]]]]];
  If[lower[e]===Infinity,Return[orderedLimitJet[n+1,n+1,{}],Module]];
  require[e,n];With[{s=series[e]},orderedLimitJetSum[{s},n]],Clear[kind,lower,require,series,product,low,need,done]]
 ],orderedLimitCoefficientSeries];

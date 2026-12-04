@@ -11,21 +11,29 @@
    <= q < 1 and the binomial sums converge absolutely and uniformly for
    every polynomial exponent. Re[low_i], Re[high_i] > -1 is a starting
    domain; the result has its meromorphic continuation from that domain. *)
-ClearAll[bernsteinBetaIntegral,bernsteinPolynomialData];
+ClearAll[bernsteinBetaIntegral,bernsteinPolynomialData,bernsteinCubeCoefficients];
 
-bernsteinPolynomialData[p_,x_List] := Module[{degree,z,rows,indices,coefficients,scale,weights},
-  If[!PolynomialQ[p,x],Return[None]];
+(* Sparse tensor Bernstein coefficients. The optional closed-cube condition
+   below distinguishes units from positive polynomials with boundary zeros. *)
+bernsteinCubeCoefficients[p_,x_List] := Module[{degree,z,rows,indices,coefficients},
+  If[p===0 || !PolynomialQ[p,x],Return[None]];
   degree=Exponent[p,#]&/@x;z=Table[Unique["z"],Length[x]];
   rows=Association@CoefficientRules[
     Together[(p/.Thread[x->z/(1+z)]) Times@@MapThread[(1+#1)^#2&,{z,degree}]],z];
   indices=Tuples[Range[0,#]&/@degree];
   coefficients=Map[Lookup[rows,Key[#],0]/Times@@MapThread[Binomial,{degree,#}]&,indices];
-  If[!AllTrue[coefficients,TrueQ[#>=0]&] ||
-      !AllTrue[Pick[coefficients,Map[Function[index,
-        And@@MapThread[Function[{d,k},MemberQ[{0,d},k]],{degree,index}]],indices]],TrueQ[#>0]&],
-    Return[None]];
-  scale=Max[coefficients];
-  weights=MapThread[{#1,(1-#2/scale) Times@@MapThread[Binomial,{degree,#1}]}&,{indices,coefficients}];
+  <|"Degree"->degree,"Rows"->Select[MapThread[{#1,#2}&,{indices,coefficients}],Last[#]=!=0&]|>
+];
+
+bernsteinPolynomialData[p_,x_List,closed_:True] := Module[{data,degree,rows,corners,scale,weights},
+  data=bernsteinCubeCoefficients[p,x];If[data===None,Return[None]];
+  degree=data["Degree"];rows=Association[Rule@@@data["Rows"]];
+  If[!AllTrue[Values[rows],TrueQ[#>0]&],Return[None]];
+  corners=Tuples[DeleteDuplicates[{0,#}]&/@degree];
+  If[TrueQ[closed] && !AllTrue[corners,TrueQ[Lookup[rows,Key[#],0]>0]&],Return[None]];
+  scale=Max[Values[rows]];
+  weights=Map[Function[index,{index,(1-Lookup[rows,Key[index],0]/scale) Times@@MapThread[Binomial,{degree,index}]}],
+    Tuples[Range[0,#]&/@degree]];
   <|"Degree"->degree,"Scale"->scale,"Weights"->Select[weights,Last[#]=!=0&]|>
 ];
 

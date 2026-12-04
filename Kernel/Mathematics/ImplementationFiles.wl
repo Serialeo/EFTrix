@@ -11,6 +11,8 @@
   {"Mathematics", "IBP", "FamilyAlgebra.wl"},
   {"Mathematics", "Integrals", "ScalarExpressions.wl"},
   {"Mathematics", "Integrals", "TangentialPrimitives.wl"},
+  {"Mathematics", "Kinematics", "RadialCut.wl"},
+  {"Mathematics", "Kinematics", "NullTriangleCut.wl"},
   {"Mathematics", "Integrals", "Domains.wl"},
   {"Mathematics", "Integrals", "PolynomialCoordinates.wl"},
   {"Mathematics", "Integrals", "VectorGeometry.wl"},
@@ -38,6 +40,9 @@
 
   (* Outer integrals of evaluated masters (stage 06). *)
   {"Mathematics", "OuterIntegrals", "Support.wl"},
+  {"Mathematics", "OuterIntegrals", "SimplexDiskGeometry.wl"},
+  {"Mathematics", "OuterIntegrals", "SimplexDiskMoments.wl"},
+  {"Mathematics", "OuterIntegrals", "EulerFractionMoments.wl"},
   {"Mathematics", "OuterIntegrals", "GeneratingIntegral.wl"},
   {"Mathematics", "OuterIntegrals", "ChamberMellin.wl"},
   {"Mathematics", "OuterIntegrals", "HalfLineEuler.wl"},

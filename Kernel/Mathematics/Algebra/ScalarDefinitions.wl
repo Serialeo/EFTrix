@@ -65,6 +65,7 @@ scalarFunctionEvaluate[e_,rules_List:{},operation_:Identity] := Module[{go,memo=
   go[q_] := Lookup[memo,Key[q],memo[q]=Which[
     scalarFunctionQ[q],go[scalarFunctionBody[q]],
     AtomQ[q],q,
+    Head[q]===Function,operation[Function@@(go/@(List@@q))],
     True,operation[Map[go,q]]]];
   go[e/.rules],Clear[go,memo]]
 ];
