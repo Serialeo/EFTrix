@@ -1,5 +1,6 @@
 Config/local.env
 Toolchain/
+/Example/**/Stages/
 .DS_Store
 .pi
 .claude/
