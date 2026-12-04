@@ -1,7 +1,5 @@
 Config/local.env
 Toolchain/
-Examples/**/*.wxf
-Examples/**/Stages/
 .DS_Store
 .pi
 .claude/
