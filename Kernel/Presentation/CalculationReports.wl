@@ -1,7 +1,7 @@
 (* Calculation status presentation: stage summaries, failure summaries and the request index. *)
 
 (* Machine-readable stage summaries *)
-(* Compact machine-readable state of a reduction, 05-masters or 06-outer stage: for every source
+(* Compact machine-readable state of a reduction, 05-masters or 06-outer stage: for every
    outcome its integrals I_k, result class, the method that produced it,
    whether no method accepts it, the integrations it retains, its size and
    the form of a remaining integral; pending shared operations; zero
@@ -35,14 +35,14 @@ stageSummaryForm[payload_Association] /; integralPlainQ[payload] := Module[{expr
       (head_Symbol)[___]/;!MemberQ[$stageSummaryArithmeticHeads,head]:>SymbolName[head],{0,Infinity}]|>];
 stageSummaryForm[_] := <||>;
 
-stageSummaryNumbers[index_Association,sources_List] :=
-  Sort@DeleteDuplicates@Lookup[index,integralSourceIDs[sources]];
+stageSummaryNumbers[index_Association,bindings_List] :=
+  Sort@DeleteDuplicates@Lookup[index,integralBindingIDs[bindings]];
 
 stageSummaryOutcome[outcome_?(RecordQ["IntegralReductionOutcome"]),index_Association] := Module[
   {class=reductionReportOutcomeClass[outcome],masters=reductionReportUnevaluatedMasters[outcome],payload,sizePayload},
   payload=If[ObjectPart[outcome, 2, "Kind"]==="Value",ObjectPart[outcome, 2, "Expression"],reductionReportPayload[outcome]];
   sizePayload=If[integralPlainQ[payload],payload["Expression"],payload];
-  Join[<|"Integrals"->stageSummaryNumbers[index,ObjectPart[outcome, 2, "Sources"]],"Class"->class,
+  Join[<|"Integrals"->stageSummaryNumbers[index,ObjectPart[outcome, 2, "IntegralBindings"]],"Class"->class,
       "Method"->If[StringQ[ObjectPart[outcome, 1]],ObjectPart[outcome, 1],"None"],
       "Blocked"->(ObjectPart[outcome, 2, "Kind"]==="Remainder" && ObjectPart[outcome, 1]===None),
       "Retained"->reductionReportDimensions[outcome],
@@ -56,22 +56,22 @@ stageSummaryOutcome[outcome_?(RecordQ["IntegralReductionOutcome"]),index_Associa
 stageSummaryData[result:(_?(RecordQ["ReductionStage"])|_?(RecordQ["OuterStage"])|_?(RecordQ["ExpansionStage"])),stage_String,
     failures_List] := Module[
   {data=result,index,outcomes,collections,numbers,failed,pending},
-  index=AssociationThread[integralSourceIDs[data["SourceBindings"]],Range[Length[data["SourceBindings"]]]];
+  index=AssociationThread[integralBindingIDs[data["IntegralBindings"]],Range[Length[data["IntegralBindings"]]]];
   failed=Flatten[Lookup[failures,"Integrals",{}]];
   outcomes=stageSummaryOutcome[#,index]&/@data["Outcomes"];
   outcomes=If[#["Blocked"] && IntersectingQ[#["Integrals"],failed],Append[#,"Blocked"->False],#]&/@outcomes;
   collections=Lookup[data,"Collections",{}];
   numbers=Join[Flatten[Lookup[outcomes,"Integrals",{}]],
-    Flatten[stageSummaryNumbers[index,#["MemberSources"]]&/@collections]];
-  pending[record_] := Sort@DeleteDuplicates@Lookup[index,bareCollectionSourceIDs[record]];
-  <|"Stage"->stage,"SourceIntegrals"->Length[data["SourceBindings"]],
+    Flatten[stageSummaryNumbers[index,#["MemberIntegralBindings"]]&/@collections]];
+  pending[record_] := Sort@DeleteDuplicates@Lookup[index,bareCollectionIntegralIDs[record]];
+  <|"Stage"->stage,"IntegralCount"->Length[data["IntegralBindings"]],
     "Counts"->Counts[Lookup[outcomes,"Class",{}]],
     "Blocked"->Flatten[Lookup[Select[outcomes,#["Blocked"]&],"Integrals",{}]],
     "Outcomes"->SortBy[outcomes,FirstArgument[#["Integrals"]]&],
     "Pending"->Map[<|"Method"->#["Method"],"Stage"->#["Stage"],
       "CompletedItems"->Length[Lookup[#,"Results",<||>]],"Items"->Length[#["Inputs"]],
       "Integrals"->pending[#]|>&,collections],
-    "Zero"->Complement[Range[Length[data["SourceBindings"]]],numbers],
+    "Zero"->Complement[Range[Length[data["IntegralBindings"]]],numbers],
     "Failures"->failures|>
 ];
 
@@ -90,13 +90,18 @@ calculationFailureChain[failure_Failure] := NestWhileList[
   ObjectPart[#, 2, "Cause"]&,failure,
   AssociationQ[ObjectPart[#, 2]] && MatchQ[Lookup[ObjectPart[#, 2],"Cause",None],_Failure]&];
 
-calculationFailureCut[item_Association] := Module[{cut=item["Cut"]},
+(* A failed cut item, numbered as in the reports: its forward graph in
+   stage-01 order and its cut among that graph's cut graphs. *)
+calculationFailureCut[graphs_?(RecordQ["GraphStage"]),item_Association] := Module[
+  {cutID=ObjectPart[item["Cut"], 1],graphID},
+  graphID=First[cutID];
   <|"CutIndex"->item["CutIndex"],
-    "QGRAFDiagramNumber"->ObjectPart[cut, 1, 1, 2],
-    "CutParticles"->(KeyTake[ObjectPart[#, 2],{"Field","Sector"}]&/@ObjectPart[cut, 2, "CutParticles"])|>
+    "ForwardGraphNumber"->First[FirstPosition[ObjectPart[#, 1]&/@graphs["ForwardGraphs"],graphID,{0},{1}]],
+    "CutNumber"->First[FirstPosition[Select[ObjectPart[#, 1]&/@graphs["CutGraphs"],First[#]===graphID&],cutID,{0},{1}]],
+    "CutParticles"->(KeyTake[ObjectPart[#, 2],{"Field","Sector"}]&/@ObjectPart[item["Cut"], 2, "CutParticles"])|>
 ];
 
-BareCalculationFailureSummary[failure_Failure] := Module[
+BareCalculationFailureSummary[failure_Failure,graphs_?(RecordQ["GraphStage"])] := Module[
   {chain,items,innermost},
   chain=calculationFailureChain[failure];
   items=DeleteDuplicatesBy[Flatten[Cases[failure,
@@ -104,7 +109,7 @@ BareCalculationFailureSummary[failure_Failure] := Module[
       data["Failures"],{0,Infinity}],1],#["CutIndex"]&];
   innermost=Last[chain];
   Join[<|"Chain"->ObjectPart[chain, All, 1],
-      "Cuts"->(calculationFailureCut/@items),
+      "Cuts"->(calculationFailureCut[graphs,#]&/@items),
       "Innermost"->ObjectPart[innermost, 1]|>,
     <|"InnermostData"->ObjectPart[innermost, 2]|>]
 ];
@@ -113,14 +118,17 @@ BareCalculationFailureSummary[___] := Failure["BareCalculationFailureRequired",<
 (* Request report index *)
 (* A single-request entry page. Links are supplied explicitly; linked files are
    neither discovered nor read, and no results from other requests are merged. *)
-ClearAll[calculationReportData,calculationReportLinks,calculationReportHTML,WriteCalculationReport];
+ClearAll[calculationReportData,calculationReportLinks,calculationCount,calculationReportHTML,WriteCalculationReport];
 calculationReportData[result_?(RecordQ["GraphStage"])] := Module[{problem,spec,presentation},
-  problem=graphGenerationCompiledInput[result];spec=ObjectPart[problem, 2, "CalculationSpecification", 2];
+  problem=graphGenerationProblem[result];spec=ObjectPart[problem, 2, "CalculationSpecification", 2];
   presentation=reportDeclarations[problem,result["Measurement"]];
-  <|"LoopOrder"->spec["LoopOrder"],"Presentation"->presentation|>
+  <|"LoopOrder"->spec["LoopOrder"],"Presentation"->presentation,"Graphs"->result|>
 ];
-calculationReportData[result:(_?(RecordQ["AssemblyStage"])|_?(RecordQ["FamilyStage"]))] :=
+calculationReportData[result_?(RecordQ["AssemblyStage"])] :=
   <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"]|>;
+calculationReportData[result_?(RecordQ["FamilyStage"])] :=
+  <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"],
+    "Families"->result|>;
 calculationReportData[result_?(RecordQ["ReductionStage"])] :=
   <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"],
     "Reduction"->result|>;
@@ -130,51 +138,80 @@ calculationReportData[result_?(RecordQ["OuterStage"])] :=
 calculationReportData[result_?(RecordQ["ExpansionStage"])] :=
   <|"LoopOrder"->ObjectPart[result, "Request", "LoopOrder"],"Presentation"->ObjectPart[result, "Presentation"],
     "Expansion"->result|>;
-calculationReportData[result_?(RecordQ["NumericalCheckStage"])] :=
+calculationReportData[result_?(RecordQ["NumericalStage"])] :=
   <|"LoopOrder"->result["Request"]["LoopOrder"],"Presentation"->result["Presentation"],
-    "NumericalCheck"->bareNumericalSummary[result]|>;
+    "Numerical"->bareNumericalSummary[result]|>;
+calculationReportData[result_?(RecordQ["ComparisonStage"])] :=
+  <|"LoopOrder"->result["Request"]["LoopOrder"],"Presentation"->result["Presentation"],
+    "Comparison"->bareComparisonSummary[result]|>;
 calculationReportData[_] := Failure["CalculationStageResultRequired",<||>];
 
 calculationReportLinks[links_List] := If[
   AllTrue[links,AssociationQ[#] && Sort[Keys[#]]==={"Title","URL"} &&
     StringQ[#["Title"]] && StringTrim[#["Title"]]=!="" && reportLinkQ[#["URL"]]&],
   If[links==={},"","<section id='calculation-details'><h2>Calculation details</h2><ol class='report-links'>"<>
-    StringJoin[("<li><a href='"<>graphReportEscape[#["URL"]]<>"'>"<>
-      graphReportEscape[#["Title"]]<>"</a></li>")&/@links]<>"</ol></section>"],
+    StringJoin[("<li><a href='"<>reportEscape[#["URL"]]<>"'>"<>
+      reportEscape[#["Title"]]<>"</a></li>")&/@links]<>"</ol></section>"],
   Failure["ExplicitReportTitlesAndLinksRequired",<||>]];
+calculationCount[n_Integer,singular_String] := calculationCount[n,singular,singular<>"s"];
+calculationCount[n_Integer,singular_String,plural_String] := ToString[n]<>" "<>If[n===1,singular,plural];
 calculationReportHTML[result_,links_List] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
   {data,presentation,source,model,navigation,formula="",description,kinds,catalog},
   data=calculationReportData[result];If[FailureQ[data],Return[data,Module]];
   navigation=calculationReportLinks[links];If[FailureQ[navigation],Return[navigation,Module]];
   presentation=data["Presentation"];source=presentation["Source"];model=presentation["Model"];
-  If[KeyExistsQ[data,"NumericalCheck"],With[{summary=data["NumericalCheck"]},
-    formula="<section id='result'><h2>Numerical verification</h2><p>"<>
-      ToString[summary["Sources"]]<>" sources; "<>ToString[summary["CompletedGroups"]]<>" of "<>
-      ToString[summary["Groups"]]<>" groups completed. "<>ToString[summary["Passed"]]<>" of "<>
-      ToString[summary["Compared"]]<>" coefficient comparisons passed; "<>ToString[summary["RequestedAccuracyMet"]]<>
-      " meet the integration error target. Agreement and numerical accuracy are reported separately.</p></section>"]];
+  If[KeyExistsQ[data,"Graphs"],With[{cuts=data["Graphs"]["CutGraphs"]},
+    formula="<section id='result'><h2>Current stage</h2><p>Graph generation: "<>
+      ToString[Length[data["Graphs"]["ForwardGraphs"]]]<>" forward graphs with "<>ToString[Length[cuts]]<>
+      " cut graphs, "<>ToString[Total[ObjectPart[#, 2, "WeightFactors", "CutOrbitMultiplicity"]&/@cuts]]<>
+      " equivalent cuts.</p></section>"]];
+  If[KeyExistsQ[data,"Families"],With[{families=data["Families"]},
+    kinds=ObjectPart[#, 2, "Kind"]&/@Values[families["Outcomes"]];
+    formula="<section id='result'><h2>Current stage</h2><p>Integral families: "<>
+      calculationCount[Length[families["IntegralBindings"]],"integral"]<>"; "<>
+      calculationCount[Total[Length[Lookup[#["Context"],"Classes",{1}]]&/@families["Collections"]],
+        "family class or shared operation","family classes and shared operations"]<>" for 04; "<>
+      calculationCount[Count[kinds,"Value"],"analytic value"]<>"; "<>
+      calculationCount[Count[kinds,"Remainder"],"remainder"]<>".</p></section>"]];
+  If[KeyExistsQ[data,"Numerical"],With[{summary=data["Numerical"]},
+    formula="<section id='result'><h2>Current stage</h2><p>Numerical integration: "<>
+      calculationCount[summary["Integrals"],"integral"]<>" in "<>calculationCount[summary["Groups"],"numerical group"]<>", "<>
+      ToString[summary["CompletedGroups"]]<>" completed. "<>If[summary["Complete"],
+        "The sum of all groups has "<>calculationCount[summary["Coefficients"],"coefficient"]<>" in the declared ordered limits; "<>
+        ToString[summary["RequestedAccuracyMet"]]<>" have error estimates within the integration target.",
+        "The coefficients follow once every group is complete."]<>"</p></section>"]];
+  If[KeyExistsQ[data,"Comparison"],With[{summary=data["Comparison"]},
+    formula="<section id='result'><h2>Result</h2><p>Numerical and analytic comparison: "<>
+      ToString[summary["Passed"]]<>" of "<>calculationCount[summary["Compared"],"coefficient"]<>
+      " of the ordered expansion of stage 06 agree with the numerical integration of stage 07"<>
+      If[TrueQ[summary["Agreement"]],"; the calculation closes.",
+        ". The coefficients that disagree are listed in the comparison report."]<>"</p></section>"]];
   If[KeyExistsQ[data,"Outer"],
     kinds=ObjectPart[#, 2, "Kind"]&/@data["Outer"]["Outcomes"];
-    formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>
-      " is the sum of "<>ToString[Count[kinds,"Remainder"]]<>" outer integral groups of evaluated masters and "<>
-      ToString[Count[kinds,"Value"]]<>" analytic values; the outer integrations are not performed.</p></section>"];
+    formula="<section id='result'><h2>Current stage</h2><p>Master integrals and outer integral groups: "<>
+      calculationCount[Length[data["Outer"]["IntegralBindings"]],"integral"]<>"; "<>
+      calculationCount[Count[kinds,"Remainder"],"outer integral group"]<>" of evaluated masters; "<>
+      calculationCount[Count[kinds,"Value"],"analytic value"]<>". "<>reportMath[reportBareSymbol[data]]<>
+      " is the sum of these outcomes; the outer integrations are not performed.</p></section>"];
   If[KeyExistsQ[data,"Expansion"],
     kinds=ObjectPart[#, 2, "Kind"]&/@data["Expansion"]["Outcomes"];
-    formula="<section id='result'><h2>Result</h2><p>"<>reportMath[reportBareSymbol[data]]<>" is the sum of "<>
-      ToString[Count[kinds,"Value"]]<>" analytic values"<>If[MemberQ[kinds,"Remainder"],
-        " and "<>ToString[Count[kinds,"Remainder"]]<>" outer integrals not completed","; every outer integral is performed"]<>". "<>
+    formula="<section id='result'><h2>Result</h2><p>Outer integrals and ordered expansion: "<>
+      reportMath[reportBareSymbol[data]]<>" is the sum of "<>calculationCount[Count[kinds,"Value"],"analytic value"]<>
+      If[MemberQ[kinds,"Remainder"],
+        " and "<>calculationCount[Count[kinds,"Remainder"],"outer integral group"]<>" not completed",
+        "; every outer integral is performed"]<>". "<>
       Which[data["Expansion"]["OrderedExpansion"]===None,"The ordered expansion needs the complete value.",
         FailureQ[data["Expansion"]["OrderedExpansion"]],"The ordered expansion failed: "<>
-          graphReportEscape[ObjectPart[data["Expansion"]["OrderedExpansion"], 1]]<>".",
+          reportEscape[ObjectPart[data["Expansion"]["OrderedExpansion"], 1]]<>".",
         True,"Its ordered expansion in the declared limits is in the stage report."]<>"</p></section>"];
   If[KeyExistsQ[data,"Reduction"],
     kinds=ObjectPart[#, 2, "Kind"]&/@data["Reduction"]["Outcomes"];
-    formula="<section id='result'><h2>Current stage</h2><p>"<>
-      ToString[Length[kinds]]<>" nonzero source outcomes: "<>
-      ToString[Count[kinds,"Value"]]<>" analytic results; "<>
-      ToString[Count[kinds,"MasterCombination"]]<>" IBP master combinations; "<>
-      ToString[Count[kinds,"Remainder"]]<>" remaining integrals.</p>"<>
+    formula="<section id='result'><h2>Current stage</h2><p>Integral reduction: "<>
+      calculationCount[Length[data["Reduction"]["IntegralBindings"]],"integral"]<>"; "<>
+      calculationCount[Count[kinds,"MasterCombination"],"IBP master combination"]<>"; "<>
+      calculationCount[Count[kinds,"Value"],"analytic value"]<>"; "<>
+      calculationCount[Count[kinds,"Remainder"],"remainder"]<>".</p>"<>
       reductionReportPendingCollections[data["Reduction"]];
     If[KeyExistsQ[data["Reduction"],"MasterCatalog"],
       catalog=data["Reduction"]["MasterCatalog"];
@@ -183,11 +220,10 @@ calculationReportHTML[result_,links_List] := Catch[Block[
     formula=formula<>"</section>"];
   description=Lookup[source,"Description",""];
   reportDocument[source["Name"],
-    "<p class='eyebrow'>"<>graphReportEscape[model["Name"]]<>"</p><h1>"<>
-      graphReportEscape[source["Name"]]<>"</h1><p>"<>
-      If[KeyExistsQ[data,"Outer"] || KeyExistsQ[data,"Expansion"],reportBareOrder[data["LoopOrder"]],
-        "Perturbative loop order: "<>ToString[data["LoopOrder"]]]<>"</p>"<>
-      If[description==="","","<p>"<>graphReportEscape[description]<>"</p>"]<>formula<>navigation]
+    "<p class='eyebrow'>"<>reportEscape[model["Name"]]<>"</p><h1>"<>
+      reportEscape[source["Name"]]<>"</h1><p>"<>
+      reportBareOrder[data["LoopOrder"]]<>": "<>reportMath[reportBareSymbol[data]]<>"</p>"<>
+      If[description==="","","<p>"<>reportEscape[description]<>"</p>"]<>formula<>navigation]
 ]],reportTag];
 
 Options[WriteCalculationReport]={"StageReports"->{}};

@@ -1,4 +1,5 @@
-(* Pure graph algorithms for cut partitions and marked-graph canonicalization.
+(* Pure graph algorithms for the branch assignments of cuts and marked-graph
+   canonicalization.
    This file does not interpret EFT fields, physical cut payloads, modes,
    measures, on-shell kernels, or source-token names. Physical materialization
    lives in Calculation/Graphs/Cuts.wl. *)
@@ -8,10 +9,10 @@ ClearAll[
   cutGraphEdgeData,
   cutGraphVertexIDs,
   cutGraphBranch,
-  cutGraphSameColorComponents,
+  cutGraphSameBranchComponents,
   cutGraphAssignComponent,
   cutGraphComponentAssignment,
-  cutGraphComponentAnchorBranch,
+  cutGraphComponentSourceVertexBranch,
   cutGraphCrossEdges,
   cutGraphVirtualEdges,
   cutGraphMarkForEdge,
@@ -21,26 +22,26 @@ ClearAll[
   cutGraphMarkedNodeColorPairs,
   cutGraphMarkedCanonicalization,
   cutGraphCanonicalLabel,
-  cutGraphBranchLoopOrder,
-  cutGraphEnumeratePartitions,
+  cutGraphBranchLoopNumber,
+  cutGraphEnumerateBranchAssignments,
   cutGraphCutLegInSeriesQ,
   cutGraphSourceSubgraphs,
   cutGraphSingleSourceSubgraphQ,
   cutGraphCanonicalizeMarking
 ];
 
-cutGraphForwardData[(KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))] := data;
+cutGraphForwardData[(KeyValuePattern[{"ForwardGraphID" -> _, "Graph" -> data_Association}]?(RecordQ["ForwardGraph"]))] := data;
 cutGraphEdgeData[(KeyValuePattern[{"EdgeID" -> _, "Properties" -> data_Association}]?(RecordQ["GraphEdge"]))] := data;
 
-cutGraphVertexIDs[(KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))] :=
+cutGraphVertexIDs[(KeyValuePattern[{"ForwardGraphID" -> _, "Graph" -> data_Association}]?(RecordQ["ForwardGraph"]))] :=
   ObjectPart[data["Vertices"], All, 1];
 
 cutGraphBranch[assignments_List, vertexID_] := FirstArgument@Cases[
   assignments,
-  (KeyValuePattern[{"VertexLabel" -> vertexID, "Contour" -> branch_}]?(RecordQ["BranchAssignment"])) :> branch
+  (KeyValuePattern[{"VertexID" -> vertexID, "Branch" -> branch_}]?(RecordQ["BranchAssignment"])) :> branch
 ];
 
-cutGraphSameColorComponents[
+cutGraphSameBranchComponents[
   forwardGraph_?(RecordQ["ForwardGraph"]),
   cuttableEdgeIDs_List
 ] := Module[{data, vertexIDs, noncuttableEdges},
@@ -54,8 +55,8 @@ cutGraphSameColorComponents[
     ConnectedComponents@Graph[
       vertexIDs,
       UndirectedEdge[
-        cutGraphEdgeData[#]["Source"],
-        cutGraphEdgeData[#]["Target"]
+        cutGraphEdgeData[#]["Tail"],
+        cutGraphEdgeData[#]["Head"]
       ] & /@ noncuttableEdges
     ],
     graphIRStableKey
@@ -63,18 +64,18 @@ cutGraphSameColorComponents[
 ];
 
 cutGraphAssignComponent[component_List, branch_] :=
-  <|"VertexLabel" -> #, "Contour" -> branch|> & /@ component;
+  <|"VertexID" -> #, "Branch" -> branch|> & /@ component;
 
 cutGraphComponentAssignment[components_List, branches_List] := Flatten[
   MapThread[cutGraphAssignComponent, {components, branches}],
   1
 ];
 
-cutGraphComponentAnchorBranch[component_List, anchors_List] := Module[
+cutGraphComponentSourceVertexBranch[component_List, sourceVertexBranches_List] := Module[
   {branches},
   branches = DeleteDuplicates@Cases[
-    anchors,
-    assignment:(KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> branch_}]?(RecordQ["BranchAssignment"])) /; MemberQ[component, assignment["VertexLabel"]] :>
+    sourceVertexBranches,
+    assignment:(KeyValuePattern[{"VertexID" -> vertexID_, "Branch" -> branch_}]?(RecordQ["BranchAssignment"])) /; MemberQ[component, assignment["VertexID"]] :>
       branch
   ];
   Switch[
@@ -87,31 +88,35 @@ cutGraphComponentAnchorBranch[component_List, anchors_List] := Module[
 
 cutGraphCrossEdges[edges_List, assignments_List] := Select[
   edges,
-  cutGraphBranch[assignments, cutGraphEdgeData[#]["Source"]] =!=
-    cutGraphBranch[assignments, cutGraphEdgeData[#]["Target"]] &
+  cutGraphBranch[assignments, cutGraphEdgeData[#]["Tail"]] =!=
+    cutGraphBranch[assignments, cutGraphEdgeData[#]["Head"]] &
 ];
 
 cutGraphVirtualEdges[edges_List, assignments_List, branch_] := Select[
   edges,
-  cutGraphBranch[assignments, cutGraphEdgeData[#]["Source"]] === branch &&
-    cutGraphBranch[assignments, cutGraphEdgeData[#]["Target"]] === branch &
+  cutGraphBranch[assignments, cutGraphEdgeData[#]["Tail"]] === branch &&
+    cutGraphBranch[assignments, cutGraphEdgeData[#]["Head"]] === branch &
 ];
 
-(* Same-color components are internally connected, so a branch is connected
-   exactly when its components are connected in the graph of components.
-   With connected branches required, the T branch is grown as a connected
-   set of components and kept when the AntiT rest is connected too; no
-   disconnected coloring is built. Results follow the order of Tuples over
-   the branch choices. *)
-cutGraphEnumeratePartitions[
+(* The vertices joined by uncuttable edges form same-branch components, each
+   internally connected. A component holding source vertices has their
+   branch, and one holding sources of both branches admits no assignment.
+   Without connected branches required, every choice of branches is
+   returned. With them required, a branch is connected exactly when its
+   components are connected in the graph of components. The T branch is
+   grown as each connected set of components that holds no AntiT source and
+   every component that must be in T, reached once; the assignments whose
+   AntiT rest is disconnected are then dropped. Results follow the order of
+   Tuples over the branch choices. *)
+cutGraphEnumerateBranchAssignments[
   forwardGraph_?(RecordQ["ForwardGraph"]),
   cuttableEdgeIDs_List,
-  anchors_List,
+  sourceVertexBranches_List,
   requireConnectedBranches_?BooleanQ
 ] := Module[{components, componentBranches, branchChoices, n, owner, links, neighbors,
    connectedQ, fixedT, fixedAntiT, reach, allowed, sets = {}, grow, roots, choices},
-  components = cutGraphSameColorComponents[forwardGraph, cuttableEdgeIDs];
-  componentBranches = cutGraphComponentAnchorBranch[#, anchors] & /@ components;
+  components = cutGraphSameBranchComponents[forwardGraph, cuttableEdgeIDs];
+  componentBranches = cutGraphComponentSourceVertexBranch[#, sourceVertexBranches] & /@ components;
   If[MemberQ[componentBranches, $Failed], Return[{}]];
   branchChoices = Replace[
     componentBranches,
@@ -124,7 +129,7 @@ cutGraphEnumeratePartitions[
   owner = Association@Flatten[MapIndexed[Function[{component, position},
     (# -> First[position]) & /@ component], components]];
   links = DeleteDuplicates[Sort /@ Select[
-    {owner[cutGraphEdgeData[#]["Source"]], owner[cutGraphEdgeData[#]["Target"]]} & /@
+    {owner[cutGraphEdgeData[#]["Tail"]], owner[cutGraphEdgeData[#]["Head"]]} & /@
       cutGraphForwardData[forwardGraph]["Edges"], Apply[UnsameQ]]];
   neighbors = Association@Table[i -> Union[Cases[links, {i, j_} :> j], Cases[links, {j_, i} :> j]], {i, n}];
   connectedQ[set_List] := set =!= {} && Length@ConnectedComponents@Graph[set,
@@ -132,8 +137,9 @@ cutGraphEnumeratePartitions[
   fixedT = Flatten@Position[componentBranches, "T"];
   fixedAntiT = Flatten@Position[componentBranches, "AntiT"];
   allowed = Complement[Range[n], fixedAntiT];
-  (* The connected AntiT branch holds the AntiT anchors, so a component that
-     reaches none of them without crossing a T anchor is in T. *)
+  (* The connected AntiT branch holds the AntiT source vertices, so a
+     component that reaches none of them without crossing a T source
+     component is in T. *)
   reach[start_List, blocked_List] := Module[{seen = start, frontier = start},
     While[frontier =!= {},
       frontier = Complement[Union @@ Lookup[neighbors, frontier], seen, blocked];
@@ -141,7 +147,7 @@ cutGraphEnumeratePartitions[
     seen];
   If[fixedAntiT =!= {},
     fixedT = Union[fixedT, Complement[Range[n], fixedT, reach[fixedAntiT, fixedT]]]];
-  (* Each connected set containing the root is reached once: a candidate
+  (* Each connected set containing the root is reached once: a component
      passed over is excluded from that whole subtree, which then holds no set
      containing a T component it excludes. *)
   grow[set_List, extension_List, excluded_List] := If[! IntersectingQ[excluded, fixedT],
@@ -162,8 +168,8 @@ cutGraphEnumeratePartitions[
 ];
 
 (* Close the momentum flow with one auxiliary edge between the T and AntiT
-   anchors; it carries the total transfer, which conservation then equates to
-   the sum of the cut momenta.  In the closed graph two edges carry identical
+   source vertices; it carries the total transfer, which conservation then
+   equates to the sum of the cut momenta.  In the closed graph two edges carry identical
    momentum (up to sign) exactly when they are in series: removing one makes
    the other a new bridge.  An uncut edge in series with a cut edge is a
    propagator on the external leg of that cut particle, including a leg
@@ -172,14 +178,14 @@ cutGraphEnumeratePartitions[
 cutGraphCutLegInSeriesQ[
   forwardGraph_?(RecordQ["ForwardGraph"]),
   assignments_List,
-  anchors_List
+  sourceVertexBranches_List
 ] := Module[{data, vertexIDs, edges, cross, uncut, t, antiT, count},
   data = cutGraphForwardData[forwardGraph];
   vertexIDs = cutGraphVertexIDs[forwardGraph];
-  t = Cases[anchors, (KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> "T"}]?(RecordQ["BranchAssignment"])) :> vertexID];
-  antiT = Cases[anchors, (KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> "AntiT"}]?(RecordQ["BranchAssignment"])) :> vertexID];
+  t = Cases[sourceVertexBranches, (KeyValuePattern[{"VertexID" -> vertexID_, "Branch" -> "T"}]?(RecordQ["BranchAssignment"])) :> vertexID];
+  antiT = Cases[sourceVertexBranches, (KeyValuePattern[{"VertexID" -> vertexID_, "Branch" -> "AntiT"}]?(RecordQ["BranchAssignment"])) :> vertexID];
   edges = Append[
-    ({ObjectPart[#, 1], cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]} & /@
+    ({ObjectPart[#, 1], cutGraphEdgeData[#]["Tail"], cutGraphEdgeData[#]["Head"]} & /@
       data["Edges"]),
     {"TransferClosure", FirstArgument[t], FirstArgument[antiT]}];
   cross = ObjectPart[cutGraphCrossEdges[data["Edges"], assignments], All, 1];
@@ -197,15 +203,15 @@ cutGraphCutLegInSeriesQ[
    vertex.  Momentum conservation gives it zero net momentum from the source.
    The subgraphs depend on the graph and its sources only: for each source,
    True for a self-loop, else the edge IDs of each component of the graph
-   without that source that reaches no other source. A partition has such a
-   subgraph when one of them contains no edge it cuts. *)
+   without that source that reaches no other source. A branch assignment has
+   such a subgraph when one of them contains no edge it cuts. *)
 cutGraphSourceSubgraphs[
   forwardGraph_?(RecordQ["ForwardGraph"]),
-  anchors_List
+  sourceVertexBranches_List
 ] := Module[{edges, sources},
-  edges = {ObjectPart[#, 1], cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]} & /@
+  edges = {ObjectPart[#, 1], cutGraphEdgeData[#]["Tail"], cutGraphEdgeData[#]["Head"]} & /@
     cutGraphForwardData[forwardGraph]["Edges"];
-  sources = Cases[anchors, (KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> _}]?(RecordQ["BranchAssignment"])) :> vertexID];
+  sources = Cases[sourceVertexBranches, (KeyValuePattern[{"VertexID" -> vertexID_, "Branch" -> _}]?(RecordQ["BranchAssignment"])) :> vertexID];
   Map[Function[source, If[MemberQ[edges, {_, source, source}], True,
     Module[{rest, components},
       rest = Select[edges, ObjectPart[#, 2] =!= source && ObjectPart[#, 3] =!= source &];
@@ -227,7 +233,7 @@ cutGraphSingleSourceSubgraphQ[
 
 cutGraphMarkForEdge[marks_List, edgeID_] := FirstArgument@Cases[
   marks,
-  (KeyValuePattern[{"Edge" -> edgeID, "Direction" -> mark_}]?(RecordQ["CutEdgeMark"])) :> mark
+  (KeyValuePattern[{"Edge" -> edgeID, "CutRuleID" -> ruleID_}]?(RecordQ["CutEdgeMark"])) :> ruleID
 ];
 
 cutGraphMarkedVertexColor[assignments_List, vertex_?(RecordQ["GraphVertex"])] := {
@@ -239,12 +245,12 @@ cutGraphMarkedEdgeStatus[
   assignments_List,
   marks_List,
   edge_?(RecordQ["GraphEdge"])
-] := Module[{data, sourceBranch, targetBranch},
+] := Module[{data, tailBranch, headBranch},
   data = cutGraphEdgeData[edge];
-  sourceBranch = cutGraphBranch[assignments, data["Source"]];
-  targetBranch = cutGraphBranch[assignments, data["Target"]];
+  tailBranch = cutGraphBranch[assignments, data["Tail"]];
+  headBranch = cutGraphBranch[assignments, data["Head"]];
   Replace[
-    {sourceBranch, targetBranch},
+    {tailBranch, headBranch},
     {
       {"T", "T"} -> "VirtualT",
       {"AntiT", "AntiT"} -> "VirtualAntiT",
@@ -304,21 +310,21 @@ cutGraphMarkedCanonicalization[
   ];
   isomorphism = FindGraphIsomorphism[rawGraph, canonicalGraph];
   <|
-    "Content" -> <|"MarkingContext" -> markingContext, "ForwardCanonicalContent" -> graphIRForwardCanonicalContent[forwardGraph], "VertexColors" -> colors, "VertexCount" -> VertexCount[canonicalGraph], "CanonicalArcs" -> canonicalArcs|>,
+    "Content" -> <|"MarkingContext" -> markingContext, "ForwardCanonicalContent" -> graphIRForwardCanonicalContent[forwardGraph], "NodeColors" -> colors, "NodeCount" -> VertexCount[canonicalGraph], "CanonicalArcs" -> canonicalArcs|>,
     "Isomorphism" -> isomorphism
   |>
 ];
 
-cutGraphCanonicalLabel[labels_List, objectID_] := FirstArgument@Cases[
-  labels,
-  (KeyValuePattern[{"CanonicalLabel" -> objectID, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> label
+cutGraphCanonicalLabel[relabeling_List, objectID_] := FirstArgument@Cases[
+  relabeling,
+  (KeyValuePattern[{"ObjectID" -> objectID, "CanonicalLabel" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> label
 ];
 
-cutGraphBranchLoopOrder[vertexIDs_List, edges_List] := Module[{components},
+cutGraphBranchLoopNumber[vertexIDs_List, edges_List] := Module[{components},
   components = Length@ConnectedComponents@Graph[
     vertexIDs,
     UndirectedEdge[
-      cutGraphEdgeData[#]["Source"], cutGraphEdgeData[#]["Target"]] & /@ edges];
+      cutGraphEdgeData[#]["Tail"], cutGraphEdgeData[#]["Head"]] & /@ edges];
   Length[edges] - Length[vertexIDs] + components
 ];
 
@@ -329,7 +335,7 @@ cutGraphCanonicalizeMarking[
   marks_List
 ] := Module[
   {data, canonicalization, isomorphism,
-   vertexLabels, edgeLabels, tVertices, antiTVertices, tVirtualEdges,
+   vertexRelabeling, edgeRelabeling, tVertices, antiTVertices, tVirtualEdges,
    antiTVirtualEdges, canonicalMarks},
   data = cutGraphForwardData[forwardGraph];
   canonicalization = cutGraphMarkedCanonicalization[
@@ -339,43 +345,43 @@ cutGraphCanonicalizeMarking[
     marks
   ];
   isomorphism = canonicalization["Isomorphism"];
-  vertexLabels = <|"CanonicalLabel" -> ObjectPart[#, 1], "Permutation" -> (graphIRVertexNode[#] /. isomorphism)|> & /@ data["Vertices"];
-  edgeLabels = <|"CanonicalLabel" -> ObjectPart[#, 1], "Permutation" -> (graphIREdgeNode[#] /. isomorphism)|> & /@ data["Edges"];
+  vertexRelabeling = <|"ObjectID" -> ObjectPart[#, 1], "CanonicalLabel" -> (graphIRVertexNode[#] /. isomorphism)|> & /@ data["Vertices"];
+  edgeRelabeling = <|"ObjectID" -> ObjectPart[#, 1], "CanonicalLabel" -> (graphIREdgeNode[#] /. isomorphism)|> & /@ data["Edges"];
   tVertices = Sort[
-    cutGraphCanonicalLabel[vertexLabels, #] & /@
-      Cases[assignments, (KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> "T"}]?(RecordQ["BranchAssignment"])) :> vertexID]
+    cutGraphCanonicalLabel[vertexRelabeling, #] & /@
+      Cases[assignments, (KeyValuePattern[{"VertexID" -> vertexID_, "Branch" -> "T"}]?(RecordQ["BranchAssignment"])) :> vertexID]
   ];
   antiTVertices = Sort[
-    cutGraphCanonicalLabel[vertexLabels, #] & /@
-      Cases[assignments, (KeyValuePattern[{"VertexLabel" -> vertexID_, "Contour" -> "AntiT"}]?(RecordQ["BranchAssignment"])) :> vertexID]
+    cutGraphCanonicalLabel[vertexRelabeling, #] & /@
+      Cases[assignments, (KeyValuePattern[{"VertexID" -> vertexID_, "Branch" -> "AntiT"}]?(RecordQ["BranchAssignment"])) :> vertexID]
   ];
   tVirtualEdges = Sort[
-    cutGraphCanonicalLabel[edgeLabels, ObjectPart[#, 1]] & /@
+    cutGraphCanonicalLabel[edgeRelabeling, ObjectPart[#, 1]] & /@
       cutGraphVirtualEdges[data["Edges"], assignments, "T"]
   ];
   antiTVirtualEdges = Sort[
-    cutGraphCanonicalLabel[edgeLabels, ObjectPart[#, 1]] & /@
+    cutGraphCanonicalLabel[edgeRelabeling, ObjectPart[#, 1]] & /@
       cutGraphVirtualEdges[data["Edges"], assignments, "AntiT"]
   ];
   canonicalMarks = SortBy[
-    marks /. (KeyValuePattern[{"Edge" -> edgeID_, "Direction" -> mark_}]?(RecordQ["CutEdgeMark"])) :>
-      <|"Edge" -> cutGraphCanonicalLabel[edgeLabels, edgeID], "Direction" -> mark|>,
+    marks /. (KeyValuePattern[{"Edge" -> edgeID_, "CutRuleID" -> ruleID_}]?(RecordQ["CutEdgeMark"])) :>
+      <|"Edge" -> cutGraphCanonicalLabel[edgeRelabeling, edgeID], "CutRuleID" -> ruleID|>,
     ObjectPart[#, 1] &
   ];
   <|
     "CanonicalContent" -> canonicalization["Content"],
-    "ForwardVertexLabels" -> vertexLabels,
-    "ForwardEdgeLabels" -> edgeLabels,
+    "ForwardVertexRelabeling" -> vertexRelabeling,
+    "ForwardEdgeRelabeling" -> edgeRelabeling,
     "TVertexLabels" -> tVertices,
     "AntiTVertexLabels" -> antiTVertices,
     "TVirtualEdgeLabels" -> tVirtualEdges,
     "AntiTVirtualEdgeLabels" -> antiTVirtualEdges,
     "CutEdgeLabels" -> ObjectPart[canonicalMarks, All, 1],
-    "TBranchLoopOrder" -> cutGraphBranchLoopOrder[
-      Cases[assignments, (KeyValuePattern[{"VertexLabel" -> id_, "Contour" -> "T"}]?(RecordQ["BranchAssignment"])) :> id],
+    "TBranchLoopNumber" -> cutGraphBranchLoopNumber[
+      Cases[assignments, (KeyValuePattern[{"VertexID" -> id_, "Branch" -> "T"}]?(RecordQ["BranchAssignment"])) :> id],
       cutGraphVirtualEdges[data["Edges"], assignments, "T"]],
-    "AntiTBranchLoopOrder" -> cutGraphBranchLoopOrder[
-      Cases[assignments, (KeyValuePattern[{"VertexLabel" -> id_, "Contour" -> "AntiT"}]?(RecordQ["BranchAssignment"])) :> id],
+    "AntiTBranchLoopNumber" -> cutGraphBranchLoopNumber[
+      Cases[assignments, (KeyValuePattern[{"VertexID" -> id_, "Branch" -> "AntiT"}]?(RecordQ["BranchAssignment"])) :> id],
       cutGraphVirtualEdges[data["Edges"], assignments, "AntiT"]
     ]
   |>

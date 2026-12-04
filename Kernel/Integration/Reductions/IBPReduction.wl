@@ -1,8 +1,8 @@
 (* Integration-by-parts evaluation of a full-dimensional integral over virtual
    loop momenta and reverse-unitarity cut momenta. The integral is projected
    exactly onto polynomial families, each family is reduced by the configured
-   Kira backend, and the resulting masters define a completed exact source
-   combination. Analytic evaluation of this combination is a separate
+   Kira backend, and the resulting masters define a completed exact master
+   combination of the integral. Analytic evaluation of this combination is a separate
    mathematical operation. *)
 
 ClearAll[
@@ -13,7 +13,7 @@ ClearAll[
   ibpReductionEvaluateFamily,
   ibpReductionResultForProblem,
   ibpReductionAssemblyData,
-  ibpReductionAssembleSource,
+  ibpReductionAssembleIntegral,
   ibpReductionItemMembers
 ];
 
@@ -25,12 +25,12 @@ DefineIntegralReduction["IBPReduction", <|
     "Prepare" -> ibpReductionPrepareCollection,
     "Evaluate" -> ibpReductionEvaluateFamily,
     "AssemblyData" -> ibpReductionAssemblyData,
-    "Assemble" -> ibpReductionAssembleSource,
+    "Assemble" -> ibpReductionAssembleIntegral,
     "ItemMembers" -> ibpReductionItemMembers
   |>
 |>];
 
-(* Each item reduces one family class; it is needed by exactly the sources
+(* Each item reduces one family class; it is needed by exactly the integrals
    with a member in that class, so a failed family leaves only those waiting. *)
 ibpReductionItemMembers[context_Association] :=
   Map[DeleteDuplicates[#["InputIndex"]&/@#["Members"]]&,context["Classes"]];
@@ -49,7 +49,7 @@ ibpReductionPrepare[input_Association,context_Association] := Module[{projection
   If[!AllTrue[projection[[2,"Problems"]],kiraReductionInput[#]=!=None&],Return[None]];
   <|"Projection"->projection,"Backend"->context["IBPBackend"],
     "Conditions"->(ibpReductionKinematicConditions[input,#]&/@projection[[2,"Problems"]]),
-    "SourceIntegrationData"->mathematical["SourceIntegrationData"]|>
+    "OuterIntegralData"->mathematical["OuterIntegralData"]|>
 ];
 
 ibpReductionKinematicConditions[
@@ -71,7 +71,7 @@ ibpReductionKinematicConditions[
   ]
 ];
 
-(* Admission has already projected each source. Classify those projections,
+(* Admission has already projected each integral. Classify those projections,
    retaining only extracted conditions and the remaining outer data.
    Collection data is local to this request, not a new stage format. *)
 
@@ -86,7 +86,7 @@ ibpReductionPrepareCollection[prepared_List] := Module[{invariants,inventory,cla
 
 (* Restrict an exact reduction to the requested targets. Every target that is
    already a master receives its identity rule. Keep precisely the masters
-   used by these rules, so unrelated unsolved integrals do not block a source. *)
+   used by these rules, so unrelated unsolved integrals do not block an integral. *)
 ibpReductionResultForProblem[problem_?(RecordQ["IBPProblem"]), rules_List,
     masters_List] := Module[
   {index, selected, used},
@@ -95,19 +95,19 @@ ibpReductionResultForProblem[problem_?(RecordQ["IBPProblem"]), rules_List,
     problem[[2, "Targets"]]];
   used = DeleteDuplicates@Cases[Last /@ selected, Inactive[Integrate][_?(RecordQ["FamilyIntegral"])], Infinity];
   used = Select[masters, MemberQ[used, #] &];
-  <|"ReductionID"->StringRiffle[ToString /@ Flatten[{problem[[1]]}], "-"],"Reduction"-><|
+  <|"ReductionID"->problem[[1]],"Reduction"-><|
       "Results" -> selected, "Masters" -> used|>|>
 ];
 
 ibpReductionEvaluateFamily[input_Association] := Module[{problem=input["Problem"],job,result},
-  job=kiraReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]]}],"-"],problem,input["Backend"]];
+  job=kiraReductionJob[problem[[1]],problem,input["Backend"]];
   If[FailureQ[job],Return[job]];result=RunKiraReduction[job];
   If[FailureQ[result],result,<|"Reduction"->result|>]
 ];
 
-(* Complete the exact source/cut coefficient contraction as soon as its
-   families have returned. Each source needs only the families that contain it:
-   its member records, their representative cores and reductions. Sources are
+(* Complete the exact coefficient contraction of an integral as soon as its
+   families have returned. Each integral needs only the families that contain it:
+   its member records, their representative cores and reductions. Integrals are
    then contracted independently. Master evaluation is the next existing
    mathematical remainder operation, not an eager side effect of one family. *)
 ibpReductionAssemblyData[context_Association,results_Association,members_List] := Module[
@@ -121,24 +121,24 @@ ibpReductionAssemblyData[context_Association,results_Association,members_List] :
     "InverseInvariantRules"->context["InverseInvariantRules"][[k]]|>|>,{k,members}]
 ];
 
-ibpReductionAssembleSource[data_Association,{prepared_Association}] := Module[
+ibpReductionAssembleIntegral[data_Association,{prepared_Association}] := Module[
   {reductions,member,problem,rules,masters,red,projection,pairs,conditions,combination},
   reductions=ConstantArray[None,Length[prepared["Projection"][[2,"Problems"]]]];
   Do[member=entry["Member"];
     problem=prepared["Projection"][[2,"Problems",member["ProjectionProblemIndex"]]];
     rules=Normal@KeyTake[Association[entry["Reduction"][[2,"Results"]]],member["MappingToRepresentative"]["MappedTargets"]];
-    rules=ibpFamilySourceBackMap[rules,member,entry]/.data["InverseInvariantRules"];
-    masters=ibpFamilySourceBackMap[entry["Reduction"][[2,"Masters"]],member,entry];
+    rules=ibpFamilyMemberBackMap[rules,member,entry]/.data["InverseInvariantRules"];
+    masters=ibpFamilyMemberBackMap[entry["Reduction"][[2,"Masters"]],member,entry];
     red=ibpReductionResultForProblem[problem,rules,masters];
     reductions[[member["ProjectionProblemIndex"]]]=red,
     {entry,data["Entries"]}];
-  {projection,pairs}=ibpSourceNetProjection[prepared["Projection"],reductions];
+  {projection,pairs}=ibpNetProjection[prepared["Projection"],reductions];
   If[projection[[2,"Components"]]==={},Return[IntegralReductionValue[0],Module]];
-  If[pairs==={},Return[ibpFinishSourceEvaluation[projection,{},prepared["SourceIntegrationData"]],Module]];
+  If[pairs==={},Return[ibpFinishIntegralEvaluation[projection,{},prepared["OuterIntegralData"]],Module]];
   conditions=prepared["Conditions"][[First@FirstPosition[
     First/@prepared["Projection"][[2,"Problems"]],#[[1]]]]]&/@projection[[2,"Problems"]];
   combination=<|"CombinationID"->{projection[[1,1]],"IBPMasterCombination"},"Combination"-><|
     "Projection"->projection,"Reductions"->pairs,"MasterResults"->{},"KinematicConditions"->conditions,
-    "SourceIntegrationData"->prepared["SourceIntegrationData"]|>|>;
+    "OuterIntegralData"->prepared["OuterIntegralData"]|>|>;
   IntegralReductionMasterCombination[combination]
 ];

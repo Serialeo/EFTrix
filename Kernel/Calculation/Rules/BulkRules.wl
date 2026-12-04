@@ -5,26 +5,26 @@ ClearAll[bulkFamilyMultiplicities, instantiateBulkVertexFamily,
   compileBulkVertexFamilies, bulkSymmetrizeKernel];
 
 bulkFamilyMultiplicities[id_, data_Association, target_Association] := Module[
-  {grade, lower, positive},
-  grade = Lookup[data, "PerturbativeOrderPerMultiplicity", None];
+  {orderPerMember, lower, positive},
+  orderPerMember = Lookup[data, "PerturbativeOrderPerMultiplicity", None];
   lower = Lookup[data, "MinimumMultiplicity", None];
-  If[! AssociationQ[grade] || ! IntegerQ[lower] || lower < 1 ||
-      ! AllTrue[Values[grade], IntegerQ[#] && # >= 0 &] ||
-      ! ContainsAll[Keys[target], Keys[grade]],
-    Return[Failure["InvalidBulkVertexFamilyGrade", <|"FamilyID" -> id|>]]];
-  positive = Select[Keys[grade], grade[#] > 0 &];
+  If[! AssociationQ[orderPerMember] || ! IntegerQ[lower] || lower < 1 ||
+      ! AllTrue[Values[orderPerMember], IntegerQ[#] && # >= 0 &] ||
+      ! ContainsAll[Keys[target], Keys[orderPerMember]],
+    Return[Failure["InvalidBulkVertexFamilyPerturbativeOrder", <|"FamilyID" -> id|>]]];
+  positive = Select[Keys[orderPerMember], orderPerMember[#] > 0 &];
   If[positive === {} || ! AllTrue[Values[target], IntegerQ[#] && # >= 0 &],
-    Return[Failure["UnboundedBulkVertexFamily", <|"FamilyID" -> id, "Grade" -> grade|>]]];
-  Range[lower, Min[Quotient[target[#], grade[#]] & /@ positive]]
+    Return[Failure["UnboundedBulkVertexFamily", <|"FamilyID" -> id, "PerturbativeOrderPerMultiplicity" -> orderPerMember|>]]];
+  Range[lower, Min[Quotient[target[#], orderPerMember[#]] & /@ positive]]
 ];
 
 (* A full Bose vertex has one assignment. Permute each leg's momentum and all
-   of its indices together, once, inside the kernel. No factorial is inserted.
-   The kernel changes only through the legs it refers to: a permutation is
-   determined by their images, and the remaining legs' arrangements give
-   equal terms, counted once with their multiplicity. *)
+   of its indices together, once, inside the kernel. No 1/n! normalization is
+   inserted. The kernel changes only through the legs it refers to: a
+   permutation is determined by their images, and the (n-r)! arrangements of
+   the r unreferenced legs give equal terms, kept as one term times (n-r)!. *)
 bulkSymmetrizeKernel[kernel_, bindings_List, slots_List, positions_List] := Module[
-  {group, signatures, referenced, multiplicity, terms, rules},
+  {group, signatures, referenced, equalTerms, terms, rules},
   If[! DuplicateFreeQ[positions] ||
       ! AllTrue[positions, IntegerQ[#] && 1 <= # <= Length[slots] &],
     Return[Failure["InvalidBulkSymmetricSlots", <|"Positions" -> positions|>]]];
@@ -35,7 +35,7 @@ bulkSymmetrizeKernel[kernel_, bindings_List, slots_List, positions_List] := Modu
   referenced = Select[group, Function[slot,
     ! FreeQ[{kernel, bindings}, (KeyValuePattern[{"Ray" -> slot["SlotID"]}]?(RecordQ["RayMomentum"]))] ||
       AnyTrue[slot["Indices"], ! FreeQ[{kernel, bindings}, #] &]]];
-  multiplicity = Factorial[Length[group] - Length[referenced]];
+  equalTerms = Factorial[Length[group] - Length[referenced]];
   terms = Map[Function[images,
     rules = Join[
       MapThread[(KeyValuePattern[{"Ray" -> #1["SlotID"]}]?(RecordQ["RayMomentum"])) -> <|"Ray" -> #2["SlotID"]|> &,
@@ -43,23 +43,23 @@ bulkSymmetrizeKernel[kernel_, bindings_List, slots_List, positions_List] := Modu
       Flatten[MapThread[Thread[#1["Indices"] -> #2["Indices"]] &, {referenced, images}], 1]
     ];
     Which[
-      bindings === {} && multiplicity === 1, kernel /. rules,
-      bindings === {}, Inactive[Apply][Times, {multiplicity, kernel /. rules}],
-      multiplicity === 1, <|"Expression" -> kernel, "Bindings" -> bindings|> /. rules,
-      True, <|"Expression" -> Inactive[Apply][Times, {multiplicity, kernel}], "Bindings" -> bindings|> /. rules]
+      bindings === {} && equalTerms === 1, kernel /. rules,
+      bindings === {}, Inactive[Apply][Times, {equalTerms, kernel /. rules}],
+      equalTerms === 1, <|"Expression" -> kernel, "Bindings" -> bindings|> /. rules,
+      True, <|"Expression" -> Inactive[Apply][Times, {equalTerms, kernel}], "Bindings" -> bindings|> /. rules]
   ], Permutations[group, {Length[referenced]}]];
   If[Length[terms] === 1, FirstArgument[terms], Inactive[Total][terms]]
 ];
 
 instantiateBulkVertexFamily[
   (KeyValuePattern[{"FamilyID" -> id_, "Expansion" -> data_Association}]?(RecordQ["BulkVertexFamily"])), count_Integer, target_Association
-] := Module[{template, parameter, slots, range, kernel, grade, order},
+] := Module[{template, parameter, slots, range, kernel, orderPerMember, order},
   parameter = Lookup[data, "MultiplicityParameter", None];
   template = Lookup[data, "RuleTemplate", None];
   If[! MatchQ[parameter, Indexed[Parameters`n, {_}]] || ! AssociationQ[template],
     Return[Failure["InvalidBulkVertexFamilyTemplate", <|"FamilyID" -> id|>]]];
   If[! AllTrue[{"Slots", "Kernel", "IndexBindings", "SymmetricSlotRange",
-        "EFTPower", "TopologyRole"}, KeyExistsQ[template, #] &],
+        "EFTPower"}, KeyExistsQ[template, #] &],
     Return[Failure["IncompleteBulkVertexFamilyTemplate", <|"FamilyID" -> id|>]]];
   template = instantiateEmissionTemplate[template, ObjectPart[parameter, 1], count];
   If[! NumberQ[template["EFTPower"]],
@@ -80,10 +80,10 @@ instantiateBulkVertexFamily[
   kernel = bulkSymmetrizeKernel[template["Kernel"], template["IndexBindings"],
     slots, Range @@ range];
   If[FailureQ[kernel], Return[kernel]];
-  grade = data["PerturbativeOrderPerMultiplicity"];
-  order = AssociationMap[count Lookup[grade, #, 0] &, Keys[target]];
+  orderPerMember = data["PerturbativeOrderPerMultiplicity"];
+  order = AssociationMap[count Lookup[orderPerMember, #, 0] &, Keys[target]];
   <|"RuleID" -> {id, count}, "Interaction" -> Join[KeyDrop[template, {"SymmetricSlotRange"}], <|
-    "Slots" -> slots, "SlotSymmetry" -> {Range[Length[slots]]},
+    "Slots" -> slots, "SlotAssignmentOrders" -> {Range[Length[slots]]},
     "Kernel" -> kernel, "IndexBindings" -> {}, "PerturbativeOrder" -> order
   |>]|>
 ];

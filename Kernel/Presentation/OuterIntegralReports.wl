@@ -10,32 +10,33 @@ reportBareSymbol[context_Association] := Module[{tex=Lookup[context["Presentatio
   "{"<>tex<>"}^{("<>ToString[context["LoopOrder"]]<>")}"
 ];
 
-outerIntegralReportLead[data_Association,dataFile_String] := Catch[
+outerIntegralReportLead[data_Association,dataFile_] := Catch[
   "<p>"<>reportBareOrder[data["Request"]["LoopOrder"]]<>": "<>
     reportMath[reportBareSymbol[<|"Presentation"->data["Presentation"],
       "LoopOrder"->data["Request"]["LoopOrder"]|>]<>"=\\sum_k I_k"]<>
     ", the sum of the outcomes below. Each outer integral group is one integral over shared "<>
     "binders and domains of evaluated masters, combined by linearity; "<>
-    "the outer integrations are not performed. All source normalization factors are already in the terms; "<>
-    "the overall Normalization is 1. Import the companion WXF to obtain the outer integral groups (Outcomes), "<>
+    "the outer integrations are not performed. All normalization factors of the integrals are already in the terms; "<>
+    "the overall Normalization is 1.</p>"<>
+    If[dataFile===None,"","<p>Import the companion WXF to obtain the outer integral groups (Outcomes), "<>
     "whose sum is the complete expression, the mathematical Parameters, Assumptions, Definitions, Geometry, "<>
     "Regulators and BranchConventions, "<>
     "and each outcome's analytic domain and conditions. Definitions express the scalar invariants in the "<>
-    "declared geometry; Functions declares once each master function, shown here as M_k, that the outcomes "<>
+    "declared geometry; Functions declares once each master function, shown here as M_n, that the outcomes "<>
     "refer to, and FunctionIdentities states for each of them its differential equations and its scalings "<>
     "f[lambda^w a] == lambda^d f[a] (lambda > 0); FunctionDefinitions defines any non-System "<>
     "mathematical functions used. "<>
     "No physical model is needed to interpret or continue this mathematical problem. "<>
     "Its inactive limits specify the original i0 signs with epsilon approaching zero "<>
     "from above; take those limits after the enclosing integrations.</p>"<>
-    "<p><a href='"<>graphReportEscape[dataFile]<>"' download>Download the complete analytic integral representation</a>.</p>",reportTag];
+    "<p><a href='"<>reportEscape[dataFile]<>"' download>Download the complete analytic integral representation</a>.</p>"],reportTag];
 
 Options[WriteBareOuterIntegralReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareOuterIntegralReport[path_String,result_?(RecordQ["OuterStage"]),OptionsPattern[]] := Module[
   {lead,report},
-  lead=outerIntegralReportLead[result,FileBaseName[path]<>".wxf"];If[FailureQ[lead],Return[lead]];
-  report=reductionReportHTML[result,"Outer integral groups",OptionValue["InputReport"],
-    OptionValue["OverviewReport"],FileBaseName[path]<>"-coefficients.wxf",lead];
+  lead=outerIntegralReportLead[result,reportCompanionDataFile[path]];If[FailureQ[lead],Return[lead]];
+  report=reductionReportHTML[result,"Master integrals and outer integral groups",OptionValue["InputReport"],
+    OptionValue["OverviewReport"],None,lead];
   If[FailureQ[report],report,stageWriteFile[path,report["HTML"],"Text"]]
 ];
 WriteBareOuterIntegralReport[___] := Failure["ExplicitPathAndBareOuterIntegralResultRequired",<||>];
@@ -70,35 +71,34 @@ orderedExpansionReportNode[node_] := Which[
       "<li>Remainder:"<>orderedExpansionReportNode[node["Remainder"]]<>"</li></ul>",
   True,reportDisplay[reportBoundedTeX[node]]<>reportPartsHTML[]];
 
-orderedExpansionReportLead[data_Association,dataFile_String] := Catch[Module[{expansion},
-  reportInitialize[data["Presentation"]];
+orderedExpansionReportLead[data_Association,dataFile_] := Catch[Module[{expansion},
   expansion=Which[
     data["OrderedExpansion"]===None,
       "<p>Some outer integrals are not completed; the ordered expansion needs the complete value.</p>",
     FailureQ[data["OrderedExpansion"]],
-      "<p>The ordered expansion failed: "<>graphReportEscape[data["OrderedExpansion"][[1]]]<>".</p>",
+      "<p>The ordered expansion failed: "<>reportEscape[data["OrderedExpansion"][[1]]]<>".</p>",
     True,orderedExpansionReportNode[data["OrderedExpansion"]]];
   "<p>"<>reportBareOrder[data["Request"]["LoopOrder"]]<>": "<>
     reportMath[reportBareSymbol[<|"Presentation"->data["Presentation"],
       "LoopOrder"->data["Request"]["LoopOrder"]|>]<>"=\\sum_k I_k"]<>
-    ", the sum of the outcomes below. Every outer integral group of the masters stage is a sum of scalar integrals, "<>
-    "one for each term class of its outermost integrals, each integrated as one item; the value of a group is the meromorphic continuation from the convergence domain stated in its analytic context. "<>
-    "Import the companion WXF for the exact outcomes, whose sum is the value, the OrderedExpansion tree, the Parameters, "<>
-    "Assumptions, Definitions and BranchConventions; no physical model is needed to interpret them. "<>
-    "A shared subexpression is shown as F_k of its arguments; Functions in the WXF defines each one once.</p>"<>
-    "<p><a href='"<>graphReportEscape[dataFile]<>"' download>Download the exact value and its ordered expansion</a>.</p>"<>
+    ", the sum of the outcomes below. Each outer integral group of stage 05 is a sum of scalar integrals, "<>
+    "one for each term class of its outermost integrals, each integrated as one item; the value of a group is the "<>
+    "meromorphic continuation from the convergence domain stated in its analytic context. The declared ordered limits "<>
+    "then act on the exact sum.</p>"<>
+    If[dataFile===None,"","<p>Import the companion WXF for the exact outcomes, whose sum is the value, the "<>
+    "OrderedExpansion tree, the Parameters, Assumptions, Definitions and BranchConventions; no physical model is needed "<>
+    "to interpret them. Functions in the WXF defines once each master function and each shared function the outcomes "<>
+    "refer to.</p>"<>
+    "<p><a href='"<>reportEscape[dataFile]<>"' download>Download the exact value and its ordered expansion</a>.</p>"]<>
     "<section id='ordered-expansion'><h2>Ordered expansion</h2><ol>"<>
     StringJoin[("<li>"<>orderedExpansionReportStep[#]<>"</li>")&/@data["Request"]["OrderedLimits"]]<>"</ol>"<>
     expansion<>"</section>"],reportTag];
 
 Options[WriteBareOrderedExpansionReport]={"InputReport"->None,"OverviewReport"->None};
 WriteBareOrderedExpansionReport[path_String,result_?(RecordQ["ExpansionStage"]),OptionsPattern[]] := Module[
-  {lead,report},
-  lead=Block[{$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportParts={}},
-    orderedExpansionReportLead[result,FileBaseName[path]<>".wxf"]];
-  If[FailureQ[lead],Return[lead]];
+  {report},
   report=reductionReportHTML[result,"Outer integrals and ordered expansion",OptionValue["InputReport"],
-    OptionValue["OverviewReport"],FileBaseName[path]<>"-coefficients.wxf",lead];
+    OptionValue["OverviewReport"],None,orderedExpansionReportLead[result,reportCompanionDataFile[path]]&];
   If[FailureQ[report],report,stageWriteFile[path,report["HTML"],"Text"]]
 ];
 WriteBareOrderedExpansionReport[___] := Failure["ExplicitPathAndBareOrderedExpansionResultRequired",<||>];

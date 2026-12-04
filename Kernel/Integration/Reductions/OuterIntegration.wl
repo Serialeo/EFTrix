@@ -24,7 +24,8 @@
    a symbol standing for the value in the item's result. The cubes of the
    evaluated candidates of every group are formed in parallel (Phase
    Pieces), and ranked (outerEulerRanking); the
-   cubes of the first are items of their own (Phase Cube). A group with a
+   cubes of the first are items of their own (Phase Cube), each with its
+   group's integrand, which the pieces do not carry. A group with a
    cube of no value goes on with its next candidate, its cubes formed when
    they are not yet, and when it has none left the Euler integral takes its
    failure result; when every group has a value their sum is taken at
@@ -69,7 +70,7 @@ outerVectorComponents[expression_,vectors_List] := If[vectors==={},expression,
 (* A group, written as the sum of the integrals of the term classes of its
    outermost scalar integrals, and the item of each class integral. *)
 outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),context_Association] := Module[
-  {integral=data["OuterIntegral"],expression,facts,functions,dependencies,integrals,classes},
+  {integral=data["OuterIntegral"],expression,facts,functions,dependencies,integrals,classes,steps,dim,disks},
   If[integral["Integration"]["Variables"]=!={} ||
     FreeQ[integral["Expression"],ScalarIntegral[_,{{_,_}..},_,_]],Return[None]];
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
@@ -81,6 +82,17 @@ outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),context_Association]
     Keys[Lookup[Lookup[integral,"Geometry",<||>],"Vectors",<||>]]];
   facts=outerIntegrationFacts[integral,data["AnalyticContext"]];
   functions=Lookup[integral,"Functions",<||>];
+  steps=Lookup[integral,"OrderedLimits",{}];
+  If[!FreeQ[expression,_RadialSliceDensity],
+    dim=DeleteDuplicates@Cases[expression,RadialSliceDensity[_,_,_,d_,_]:>d,Infinity];
+    disks=If[Length[dim]===1 && Length[steps]===1 && AnyTrue[steps,Function[step,step["Operation"]==="Laurent" &&
+        step["Parameter"]===First[dim] && (Lookup[step,"Relation",First[dim]]/.
+          Lookup[step,"Coordinate",First[dim]]->step["Point"])===4]],
+       simplexDiskData[expression,First[dim],facts],None];
+    If[AssociationQ[disks],Return[<|"Integral"->KeyDrop[integral,{"Functions","FunctionIdentities","OrderedLimits"}],
+      "Expression"->expression,"Facts"->facts,"Items"->{<|"Integral"->expression,"Functions"->functions,
+        "DiskData"->disks,"Dimension"->First[dim]|>}|>]];
+    expression=expression/.s_RadialSliceDensity:>Normal[s]];
   dependencies=integralFunctionDependencies[functions];
   integrals=outerScalarIntegrals[expression];
   classes=outerScalarClasses/@integrals;
@@ -123,7 +135,7 @@ outerIntegrationNormal[backend_Association,expression_] := Catch[Block[{$outerRa
 outerNormalIntegrand[ConditionalExpression[e_,c_],functions_Association] :=
   ConditionalExpression[outerNormalIntegrand[e,functions],c];
 outerNormalIntegrand[e_,functions_Association] := Module[{atoms,markers,rows},
-  atoms=DeleteDuplicates@Cases[e,(g_Symbol[___]/;KeyExistsQ[functions,g])|_Hypergeometric0F1|_Hypergeometric2F1|_CelestialFourierKernel|_CelestialFourierRemainder|_DiracDelta|_HeavisideTheta,{0,Infinity}];
+  atoms=DeleteDuplicates@Cases[e,(g_Symbol[___]/;KeyExistsQ[functions,g])|_Hypergeometric0F1|_Hypergeometric2F1|_CelestialFourierKernel|_CelestialFourierRemainder|_RadialSliceDensity|_DiracDelta|_HeavisideTheta,{0,Infinity}];
   markers=Table[executionSymbol["atom"],Length[atoms]];
   rows=Catch[eulerPolynomialCoefficients[e/.Thread[atoms->markers],markers],eulerMellinIntegrate];
   If[rows===None,Return[e]];
@@ -131,10 +143,15 @@ outerNormalIntegrand[e_,functions_Association] := Module[{atoms,markers,rows},
 ];
 
 (* The integral of a group of 05 with its integrands in normal form: the sum
-   of its sources cancels there, and the stored form is much larger. *)
+   of its integrals cancels there, and the stored form is much larger. *)
 outerGroupNormal[integral_Association,backend_Association] := Module[{functions=Lookup[integral,"Functions",<||>]},
   outerIntegrationNormal[backend,Append[integral,"Expression"->(integral["Expression"]/.
     ScalarIntegral[v_,d_,b_,p_]:>With[{normal=outerNormalIntegrand[b,functions]},ScalarIntegral[v,d,normal,p]])]]];
+
+outerIntegrationEvaluateScalar[input_Association]/;KeyExistsQ[input,"DiskData"] :=
+ <|"Value"->diskGermValue[input["DiskData"],input["Dimension"]],"Functions"->input["Functions"],
+   "Conditions"->{},"Truncation"->{<|"Definition"->"SimplexDiskMellinContinuation",
+     "Continuation"->"Signed radial boundary moments with collinear subtraction. For a repeated distance pole the translated disk and the longitudinal soft Taylor term are subtracted before expansion against a test function."|>}|>;
 
 outerIntegrationEvaluateScalar[input_Association] := outerIntegrationNormal[input["IBPBackend"],
   With[{computed=Reap[
@@ -150,9 +167,10 @@ outerIntegrationEvaluateScalar[input_Association] := outerIntegrationNormal[inpu
 outerIntegrationEvaluate[input_Association] := Switch[input["Phase"],
   "Integral",With[{reaped=Reap[Block[{$outerEulerPending=True},outerIntegrationEvaluateScalar[input]],outerEulerPending]},
     If[FailureQ[First[reaped]] || Last[reaped]==={},First[reaped],Append[First[reaped],"Pending"->First[Last[reaped]]]]],
-  "Cube",With[{terms=outerIntegrationNormal[input["IBPBackend"],outerCubeNormalTerms[input["Piece"]["Cube"]]]},
+  "Cube",With[{terms=outerIntegrationNormal[input["IBPBackend"],
+      outerCubeNormalTerms[Prepend[input["Piece"]["Cube"],input["Integrand"]]]]},
     If[Head[terms]===Failure,terms,
-      With[{computed=eulerCubeIntegrate[<|input["Piece"],"Terms"->terms|>,input["Steps"]]},
+      With[{computed=eulerCubeIntegrate[<|"Variables"->input["Piece"]["Variables"],"Terms"->terms|>,input["Steps"]]},
         If[computed===None,<|"Value"->None,"Functions"-><||>,"Conditions"->{}|>,computed]]]],
   "Pieces",With[{pieces=outerIntegrationNormal[input["IBPBackend"],
       outerEulerCandidatePieces[input["Chamber"],input["Candidate"],input["Regulator"],input["Facts"]]]},
@@ -185,14 +203,14 @@ outerIntegrationAdvance[context0_Association,results_Association] := Module[
     add[<|"Phase"->"Pieces","Chamber"->plan["Chambers"][[g]]["Chamber"],"Candidate"->k,
       "Regulator"->plan["Regulator"],"Facts"->plan["Facts"],"IBPBackend"->context["Inputs"][[i]]["IBPBackend"]|>,i]];
   (* group g of plan r goes on with the head of its queue *)
-  next[i_,r_,g_,queue_List] := Which[
+  next[i_,r_,g_,queue_List] := With[{plan=context["Pending"][i]["Plans"][[r]]["Plan"]},Which[
     queue==={},context[["Pending",Key[i],"Plans",r,"Value"]]=None,
     MissingQ[queue[[1,2]]],context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Pieces",
       "Item"->piecesItem[i,r,g,queue[[1,1]]],"Queue"->Rest[queue]|>,
     True,context[["Pending",Key[i],"Plans",r,"Groups",g]]=<|"Wait"->"Cubes","Queue"->Rest[queue],
-      "Items"->Map[add[<|"Phase"->"Cube","Piece"->#,"Steps"->context["Pending"][i]["Plans"][[r]]["Plan"]["Steps"],
-        "IBPBackend"->context["Inputs"][[i]]["IBPBackend"]|>,i]&,
-        queue[[1,2]]]|>];
+      "Items"->Map[add[<|"Phase"->"Cube","Piece"->#,"Integrand"->plan["Chambers"][[g]]["Chamber"]["Integrand"][[2]],
+        "Steps"->plan["Steps"],"IBPBackend"->context["Inputs"][[i]]["IBPBackend"]|>,i]&,
+        queue[[1,2]]]|>]];
   (* advance plan r of item i; True when something changed *)
   step[i_,r_] := Module[{plan=context["Pending"][i]["Plans"][[r]],values,done=False},
     If[KeyExistsQ[plan,"Value"] || KeyExistsQ[plan,"Sum"] && !KeyExistsQ[results,plan["Sum"]],Return[False,Module]];

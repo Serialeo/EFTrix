@@ -532,7 +532,7 @@ ibpNativeProjection[source_Association,limits_List:{}] := Module[{step,regulator
 ];
 
 ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[source,Module[
-  {sourceID=Lookup[Lookup[source,"SourceBinding",<||>],"ID","MathematicalIntegral"],input,chart,
+  {sourceID=Lookup[Lookup[source,"IntegralBinding",<||>],"ID","MathematicalIntegral"],input,chart,
    momenta,held,heldConstraints,loops,coordinates,shells,lifted,factorComponents,denominators,
    loopSymbols,externalRecords,uVariables,scalarRules,externalData,invariants,
    componentExternalFactors,componentMarkers,parameterBindings,extraParameterDimensions,
@@ -754,7 +754,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
         (Indexed[#["BackendMomentum"],1]->vectorIntegralEnergy[#["Scale"](#["Primitive"]/.Lookup[input["Geometry"],"VectorDefinitions",{}])]&/@externalRecords)]
     |>|>;
   <|"Projection"->ibpProjectionCollectComponents[projection],
-    "SourceIntegrationData"->Join[KeyTake[sourceInput,{"Constraints","Assumptions","Geometry","Parameters"}],
+    "OuterIntegralData"->Join[KeyTake[sourceInput,{"Constraints","Assumptions","Geometry","Parameters"}],
       <|"Constraints"->heldConstraints,"Integration"->Append[input["Integration"],"Variables"->
         Select[input["Integration"]["Variables"],MemberQ[held,#["Variable"]]&]]|>]|>
 ]];

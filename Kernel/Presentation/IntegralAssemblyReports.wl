@@ -16,7 +16,7 @@ assemblyReportTask[task_?(RecordQ["MathematicalIntegral"]),number_Integer] := Bl
   expression=data["Expression"];
   measures=StringJoin[reportDifferential[#["Variable"],#["Dimension"]]&/@variables];
   domains=StringJoin[("\\int_"<>reportDomain[#["Domain"],#["Variable"]])&/@variables];
-  formula="I_{"<>ToString[number]<>"}="<>domains<>measures<>
+  formula=StringReplace[reportFramework["Integral"],"k"->"{"<>ToString[number]<>"}"]<>"="<>domains<>measures<>
     If[variables==={},"","\\;"]<>If[MatchQ[expression,_Plus],
       "\\left[\\begin{aligned}&"<>StringRiffle[reportTeX/@List@@expression,
         "\\\\&{}+"]<>"\\end{aligned}\\right]",reportTeX[expression]];
@@ -69,57 +69,60 @@ assemblyReportRegions[regions_List,declarations_Association,edgeIndex_Associatio
       ToString[#["Count"]]}&/@SortBy[regions,{Length[#["Chain"]]&,#["Chain"]&,#["Outcome"]&}]]<>"</details>"];
 
 assemblyReportHTML[result_?(RecordQ["AssemblyStage"]),inputReport_:None,overviewReport_:None] := Catch[Block[
-  {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters},Module[
-  {data,tasks,declarations,source,conventions,sections,diagrams,topology,edges,cutEdges,classification,
-   cutRows,navigation,fields,vertexNumbers,regions},
-  navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Generated diagrams"->inputReport|>];
-  data=result;tasks=data["IntegralTasks"];declarations=data["Presentation"];
+  {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportFrameworkUsed},Module[
+  {data,integrals,declarations,source,conventions,sections,forwardGraphs,topology,vertices,edges,classification,
+   cutRows,navigation,fields,vertexIndex,endpoint,regions,summary},
+  navigation=reportNavigation[<|"Calculation overview"->overviewReport,"Graph generation"->inputReport|>];
+  data=result;integrals=data["Integrals"];declarations=data["Presentation"];
   reportInitialize[declarations];source=reportSource[declarations];
-  diagrams=AssociationThread[Lookup[data["Diagrams"],"DiagramNumber",{}],Lookup[data["Diagrams"],"Topology",{}]];
+  forwardGraphs=AssociationThread[Lookup[data["ForwardGraphs"],"ForwardGraphNumber",{}],Lookup[data["ForwardGraphs"],"Topology",{}]];
   sections=StringJoin[Map[Function[c,
-    topology=diagrams[c["DiagramNumber"]];edges=topology["Edges"];
-    vertexNumbers=AssociationThread[Lookup[topology["Vertices"],"VertexNumber"],Range[Length[topology["Vertices"]]]];
-    cutEdges=Lookup[c["Topology"]["CutEdges"],"EdgeNumber",{}];
-    classification=graphReportClassification[data["Classification"],c["CutGraphSignature"]];
-    "<section><h2>"<>If[inputReport===None,"Diagram "<>ToString[c["DiagramNumber"]],
-      "<a href='"<>graphReportEscape[inputReport<>"#diagram-"<>ToString[c["DiagramNumber"]]]<>
-        "'>Diagram "<>ToString[c["DiagramNumber"]]<>"</a>"]<>" · Cut "<>ToString[c["CutNumber"]]<>
+    topology=forwardGraphs[c["ForwardGraphNumber"]];vertices=topology["Vertices"];edges=topology["Edges"];
+    vertexIndex=AssociationThread[Lookup[vertices,"VertexNumber"],Range[Length[vertices]]];
+    endpoint[vertex_,leg_]:=reportMath["(v_{"<>ToString[vertexIndex[vertex]]<>"},"<>ToString[leg]<>")"]<>" "<>
+      reportField[vertices[[vertexIndex[vertex]]]["Fields"][[leg]],declarations];
+    classification=graphReportClassification[data["Classification"],c["CutID"]];
+    "<section><h2>"<>If[inputReport===None,"Forward graph "<>ToString[c["ForwardGraphNumber"]],
+      "<a href='"<>reportEscape[inputReport<>"#forward-graph-"<>ToString[c["ForwardGraphNumber"]]]<>
+        "'>Forward graph "<>ToString[c["ForwardGraphNumber"]]<>"</a>"]<>" · Cut "<>ToString[c["CutNumber"]]<>
       If[data["Classification"]===None,""," · "<>classification["WholeContributionClass"]]<>"</h2>"<>
-    reportHTMLTable[{"Contribution","Value"},{{"Final-state particles",If[c["Particles"]==={},"Vacuum",
-      StringRiffle[reportField[#["Field"],declarations]&/@c["Particles"],", "]]},
-      {"Loops in T / anti-T",ToString[c["BranchLoopOrders"]["T"]]<>" / "<>
-        ToString[c["BranchLoopOrders"]["AntiT"]]},
-      {reportMath["S"]<>":",reportMath[reportTeX[c["WeightFactors"]["DiagramCombinatorialFactor"]]]},
-      {"Cut multiplicity",ToString[c["WeightFactors"]["CutOrbitMultiplicity"]]}}]<>
-    assemblyReportRegions[c["Regions"],declarations,
+    reportHTMLTable[{"Cut","Value"},{{"Final-state particles",StringRiffle[reportField[#["Field"],declarations]&/@c["FinalState"],", "]},
+      {reportMath[reportFramework["BranchLoopNumbers"]],ToString[c["BranchLoopNumbers"]["T"]]<>", "<>
+        ToString[c["BranchLoopNumbers"]["AntiT"]]},
+      {"Combinatorial factor ("<>reportMath[reportFramework["SymmetryFactor"]]<>" times the flavor sums)",
+        reportMath[reportTeX[c["WeightFactors"]["CombinatorialFactor"]]]},
+      {"Equivalent cuts",ToString[c["WeightFactors"]["CutOrbitMultiplicity"]]}}]<>
+    assemblyReportRegions[c["RegionDecisions"],declarations,
       AssociationThread[Lookup[edges,"EdgeNumber"],Range[Length[edges]]]]<>
-    StringJoin[assemblyReportTask[tasks[[#]],#]&/@c["TaskNumbers"]]<>
+    StringJoin[assemblyReportTask[integrals[[#]],#]&/@c["IntegralNumbers"]]<>
     "<details><summary>Propagators and cut</summary>"<>
-    reportHTMLTable[{"Propagator","Vertices","Field","Cut"},MapIndexed[Function[{e,i},
-      {reportMath["e_{"<>ToString[First[i]]<>"}"],
-        reportMath["((v_{"<>ToString[vertexNumbers[e["SourceVertex"]]]<>"},"<>
-          ToString[e["SourceLeg"]]<>"),(v_{"<>
-          ToString[vertexNumbers[e["TargetVertex"]]]<>"},"<>
-          ToString[e["TargetLeg"]]<>"))"],
-        reportField[e["Field"],declarations],If[MemberQ[cutEdges,e["EdgeNumber"]],"Yes","No"]}],edges]]<>
+    reportHTMLTable[{"Propagator","Endpoint 1 (vertex, leg) and field","Endpoint 2 (vertex, leg) and field","Cut"},
+      MapIndexed[Function[{e,i},{reportMath[reportFramework["Propagator"];"e_{"<>ToString[First[i]]<>"}"],
+        endpoint[e["TailVertex"],e["TailLeg"]],endpoint[e["HeadVertex"],e["HeadLeg"]],
+        If[MemberQ[c["CutEdges"],e["EdgeNumber"]],"Yes","No"]}],edges]]<>
     "</details></section>"
-  ],data["Contributions"]]];
+  ],data["CutContributions"]]];
   conventions=reportConventions[declarations];
   fields=reportFieldLegend[Join[
-    Flatten[Lookup[#["Topology"]["Edges"],"Field",{}]&/@data["Diagrams"]],
-    Flatten[Lookup[#["Particles"],"Field",{}]&/@data["Contributions"]]],declarations];
-  cutRows=Map[{#["DiagramNumber"],Count[Lookup[data["Contributions"],"DiagramNumber",{}],#["DiagramNumber"]]}&,data["Diagrams"]];
-  regions=Join@@Lookup[data["Contributions"],"Regions",{}];
-  reportDocument["Integral assembly — "<>declarations["Source"]["Name"],source<>
-    "<h2>Integral assembly</h2>"<>
-    navigation<>
-    graphReportTable[{"Calculation","Value"},{{"Perturbative loop order",data["Request"]["LoopOrder"]},
-      {"Contributing forward diagrams",Length[data["Diagrams"]]},{"Nonzero cut contributions",Length[data["Contributions"]]},
-      {"Nonzero integrals",Length[tasks]},
+    Flatten[Lookup[#["Topology"]["Edges"],"Field",{}]&/@data["ForwardGraphs"]],
+    Flatten[Lookup[#["FinalState"],"Field",{}]&/@data["CutContributions"]]],declarations];
+  cutRows=Map[{#["ForwardGraphNumber"],Count[Lookup[data["CutContributions"],"ForwardGraphNumber",{}],#["ForwardGraphNumber"]]}&,data["ForwardGraphs"]];
+  regions=Join@@Lookup[data["CutContributions"],"RegionDecisions",{}];
+  summary=reportHTMLTable[{"Integral assembly","Value"},{
+    {"Bare contribution",reportMath[reportBareSymbol[<|"Presentation"->declarations,"LoopOrder"->data["Request"]["LoopOrder"]|>]<>
+      "=\\sum_k "<>reportFramework["Integral"]]},
+    {"Loop order",reportMath[reportFramework["LoopOrder"]<>"="<>ToString[data["Request"]["LoopOrder"]]]}}]<>
+    reportTextTable[{"Count","Value"},{
+      {"Forward graphs",Length[data["ForwardGraphs"]]},{"Nonzero cuts",Length[data["CutContributions"]]},
+      {"Integrals",Length[integrals]},
       {"Integrand terms proven scaleless",Total[Lookup[Select[regions,#["Chain"]==={} && #["Outcome"]==="Scaleless"&],"Count",{}]]},
       {"Zero-bin terms",Total[Lookup[Select[regions,#["Chain"]=!={}&],"Count",{}]]},
-      {"Zero-bin terms kept as integrals",Total[Lookup[Select[regions,#["Chain"]=!={} && #["Outcome"]==="Retained"&],"Count",{}]]}}]<>graphReportBorn[data["Classification"]]<>conventions<>fields<>
-    "<details><summary>Diagram coverage</summary>"<>graphReportTable[{"Diagram","Cuts"},cutRows]<>"</details>"<>sections,
+      {"Zero-bin terms kept as integrals",Total[Lookup[Select[regions,#["Chain"]=!={} && #["Outcome"]==="Retained"&],"Count",{}]]}}];
+  reportDocument["Integral assembly — "<>declarations["Source"]["Name"],source<>
+    "<h2>Integral assembly</h2>"<>
+    navigation<>summary<>graphReportBorn[data["Classification"],declarations]<>conventions<>
+    "<section id='framework-notation'><h2>Framework notation</h2>"<>reportFrameworkNotation[]<>"</section>"<>fields<>
+    "<details><summary>Nonzero cuts per forward graph</summary>"<>reportTextTable[{"Forward graph","Nonzero cuts"},cutRows]<>"</details>"<>sections,
     "ProgressiveMath"->True]
 ]],reportTag];
 Options[WriteBareIntegralAssemblyReport]={"InputReport"->None,"OverviewReport"->None};

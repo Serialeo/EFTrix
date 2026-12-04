@@ -31,7 +31,7 @@ quarkPropagatorRule[
   <|"RuleID" -> ruleID, "Propagator" -> <|
       "Slots" -> {antiSlot, quarkSlot},
       "WickContractionOrder" -> {2, 1},
-      "SlotSymmetry" -> {{1, 2}},
+      "SlotAssignmentOrders" -> {{1, 2}},
       "Kernel" -> Inactive[Apply][Times, {
         (I),
         quarkScalarNumerator[projection][momentum],
@@ -48,8 +48,7 @@ quarkPropagatorRule[
       }],
       "IndexBindings" -> {},
       "PerturbativeOrder" -> <|"StrongCoupling" -> 0|>,
-      "EFTPower" -> 0,
-      "TopologyRole" -> "BulkPropagator"
+      "EFTPower" -> 0
     |>|>
 ];
 
@@ -72,7 +71,7 @@ gluonPropagatorRule[ruleID_, field_] := Module[
   targetIndices = targetSlot["Indices"];
   <|"RuleID" -> ruleID, "Propagator" -> <|
       "Slots" -> {sourceSlot, targetSlot},
-      "SlotSymmetry" -> {{1, 2}},
+      "SlotAssignmentOrders" -> {{1, 2}},
       "Kernel" -> Inactive[Apply][Times, {
         (-I),
         metric[FirstArgument[sourceIndices], FirstArgument[targetIndices]],
@@ -81,8 +80,7 @@ gluonPropagatorRule[ruleID_, field_] := Module[
       }],
       "IndexBindings" -> {},
       "PerturbativeOrder" -> <|"StrongCoupling" -> 0|>,
-      "EFTPower" -> 0,
-      "TopologyRole" -> "BulkPropagator"
+      "EFTPower" -> 0
     |>|>
 ];
 
@@ -125,7 +123,7 @@ quarkGluonVertexRule[
   gluonIndices = gluonSlot["Indices"];
   <|"RuleID" -> ruleID, "Interaction" -> <|
       "Slots" -> {antiSlot, quarkSlot, gluonSlot},
-      "SlotSymmetry" -> {{1, 2, 3}},
+      "SlotAssignmentOrders" -> {{1, 2, 3}},
       "Kernel" -> Inactive[Apply][Times, {
         (coefficient StrongCoupling),
         colorGenerator[
@@ -143,8 +141,7 @@ quarkGluonVertexRule[
       }],
       "IndexBindings" -> {},
       "PerturbativeOrder" -> <|"StrongCoupling" -> 1|>,
-      "EFTPower" -> 0,
-      "TopologyRole" -> "BulkInteraction"
+      "EFTPower" -> 0
     |>|>
 ];
 
@@ -194,7 +191,7 @@ threeGluonVertexRule[ruleID_, field_] := Module[
   momenta = <|"Ray" -> #1["SlotID"]|> & /@ slots;
   <|"RuleID" -> ruleID, "Interaction" -> <|
       "Slots" -> slots,
-      "SlotSymmetry" -> {{1, 2, 3}},
+      "SlotAssignmentOrders" -> {{1, 2, 3}},
       "Kernel" -> Inactive[Apply][Times, {
         (StrongCoupling),
         colorStructureConstant[
@@ -213,8 +210,7 @@ threeGluonVertexRule[ruleID_, field_] := Module[
       }],
       "IndexBindings" -> {},
       "PerturbativeOrder" -> <|"StrongCoupling" -> 1|>,
-      "EFTPower" -> 0,
-      "TopologyRole" -> "BulkInteraction"
+      "EFTPower" -> 0
     |>|>
 ];
 
@@ -317,7 +313,7 @@ fourGluonVertexRule[ruleID_, field_] := Module[
   }];
   <|"RuleID" -> ruleID, "Interaction" -> <|
       "Slots" -> slots,
-      "SlotSymmetry" -> {{1, 2, 3, 4}},
+      "SlotAssignmentOrders" -> {{1, 2, 3, 4}},
       "Kernel" -> Inactive[Apply][Times, {
         (-I StrongCoupling^2),
         Inactive[Total][{
@@ -331,8 +327,7 @@ fourGluonVertexRule[ruleID_, field_] := Module[
         {dummyLeft, dummyRight}
       ],
       "PerturbativeOrder" -> <|"StrongCoupling" -> 2|>,
-      "EFTPower" -> 0,
-      "TopologyRole" -> "BulkInteraction"
+      "EFTPower" -> 0
     |>|>
 ];
 
@@ -383,7 +378,7 @@ collinearContactFamily[id_, antiField_, quarkField_, gluonField_, v_, w_] := Mod
             <|"SumIndex" -> inner, "IndexRange" -> {Indexed[Indices`i, {leg}] + 1, m}, "Body" -> <|"Ray" -> {id, "Gluon", Indexed[Indices`i, {inner}]}|>|>}]]|>,
         <|"MatrixSpace" -> DiracSpace, "Indices" -> {ObjectPart[anti["Indices"], 2], ObjectPart[quark["Indices"], 2]}, "Matrix" -> <|"AlgebraSpace" -> DiracSpace, "OrderedFactors" -> {left, right, diracSlashAlgebraElement[w]}|>|>
       }],
-      "IndexBindings" -> {}, "EFTPower" -> 0, "TopologyRole" -> "BulkInteraction"
+      "IndexBindings" -> {}, "EFTPower" -> 0
     |>
   |>|>
 ];
@@ -398,12 +393,12 @@ ghostPropagatorRule[mode_String] := Module[{id, anti, ghost},
   anti = fieldSlot[{id, "AntiGhost"}, mode <> "AntiGhost", "Source", $antiGhostIndexSignature];
   ghost = fieldSlot[{id, "Ghost"}, mode <> "Ghost", "Target", $ghostIndexSignature];
   <|"RuleID" -> id, "Propagator" -> <|
-    "Slots" -> {anti, ghost}, "WickContractionOrder" -> {2, 1}, "SlotSymmetry" -> {{1, 2}},
+    "Slots" -> {anti, ghost}, "WickContractionOrder" -> {2, 1}, "SlotAssignmentOrders" -> {{1, 2}},
     "Kernel" -> Inactive[Apply][Times, {(I),
       adjointDelta[FirstArgument[anti["Indices"]], FirstArgument[ghost["Indices"]]],
       <|"Momentum" -> <|"Ray" -> ghost["SlotID"]|>, "Mass" -> (0), "Multiplicity" -> 1, "Prescription" -> <|"BoundarySign" -> 1|>|>}],
     "IndexBindings" -> {}, "PerturbativeOrder" -> <|"StrongCoupling" -> 0|>,
-    "EFTPower" -> 0, "TopologyRole" -> "BulkPropagator"|>|>
+    "EFTPower" -> 0|>|>
 ];
 ghostGluonRule[mode_String] := Module[{id, anti, ghost, gluon},
   id = mode <> "GhostGluonVertex";
@@ -411,12 +406,12 @@ ghostGluonRule[mode_String] := Module[{id, anti, ghost, gluon},
   ghost = fieldSlot[{id, "Ghost"}, mode <> "Ghost", "Incoming", $ghostIndexSignature];
   gluon = fieldSlot[{id, "Gluon"}, mode <> "Gluon", "Incoming", $gluonIndexSignature];
   <|"RuleID" -> id, "Interaction" -> <|
-    "Slots" -> {anti, ghost, gluon}, "SlotSymmetry" -> {{1, 2, 3}},
+    "Slots" -> {anti, ghost, gluon}, "SlotAssignmentOrders" -> {{1, 2, 3}},
     "Kernel" -> Inactive[Apply][Times, {(-StrongCoupling),
       colorStructureConstant[FirstArgument[anti["Indices"]], ObjectPart[gluon["Indices"], 2], FirstArgument[ghost["Indices"]]],
       momentumVector[<|"Ray" -> anti["SlotID"]|>, FirstArgument[gluon["Indices"]]]}],
     "IndexBindings" -> {}, "PerturbativeOrder" -> <|"StrongCoupling" -> 1|>,
-    "EFTPower" -> 0, "TopologyRole" -> "BulkInteraction"|>|>
+    "EFTPower" -> 0|>|>
 ];
 
 (* Sector-local rules consume declared spin projections, so the same

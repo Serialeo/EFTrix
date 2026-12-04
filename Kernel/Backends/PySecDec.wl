@@ -33,7 +33,7 @@
    remainder's limit or Laurent series at the point of the principal parts
    comes from the expansions at all of them. Integrals of other forms return
    None. *)
-ClearAll[psdBackend, psdPoint, psdLinear, psdFrame, psdTermGroups, psdKinematics, psdRest,
+ClearAll[psdBackend, psdPoint, psdLinear, psdFrame, psdTermGroups, psdKinematics, psdNumericalKinematics, psdRest,
   psdMonomials, psdFeynman, psdPositive, psdProduct, psdHomogeneous, psdScale, psdCelestialScale, psdMomentRecord, psdSimplex, psdPrimarySimplex, psdTriangleSimplex,
   psdRegularEnd, psdHalfLine, psdSign, psdLinearParameter, psdCubes, psdFanScript, psdIntegralCubes, psdIntegralGroups, psdPrimitive, psdMeasure, psdHornerSum, psdMerge, psdSplit, psdSample, psdParts, psdLoopParts, psdIntegrals, psdSteps, psdSympy, psdAnalyzeScript, psdRunScript,
   psdExecute, psdGScript, psdGValues, psdLocations, psdTree, psdEvaluateCubes, psdRegularGamma, $psdLimitPoint, $psdRemainderRecords, psdRecords, psdRemainderRecords, EvaluatePySecDecIntegral];
@@ -393,7 +393,8 @@ psdHomogeneous[f_, linear_List] := Module[{w = Array[psdW, Length[linear]], degr
    q^2 = lambda^2 Z, gives
      Integrate[lambda^(a-1) 0F1(;d/2;-z lambda^2), {lambda,0,Infinity}]
        = Gamma[a/2] Gamma[d/2]/(2 Gamma[d/2-a/2]) z^(-a/2),  z = -s Z/4;
-   without a plane wave the integral is scaleless. *)
+   a finite radial boundary maps the scale to a unit interval. With neither
+   boundary nor kernel the scale integral is scaleless. *)
 psdScale[record_Association, kin_Association] := Catch[Module[{lam = psdLam, d = kin["Dimension"] - 2,
     weights, map, power = 0, split, factors, numerator, contour = record["Contour"], kernel = kin["Kernel"],
     a, zq, z, scaled},
@@ -414,6 +415,15 @@ psdScale[record_Association, kin_Association] := Catch[Module[{lam = psdLam, d =
   factors = DeleteCases[factors, {1, _}];
   If[!FreeQ[{factors, numerator, contour}, lam], Throw[None, psdTag]];
   If[kernel === None, Throw[0, psdTag]];
+  (* u in (0,1): lambda^2 = B u for an upper bound, B/u for a
+     lower bound. Keep u for numerical sector decomposition. *)
+  If[KeyExistsQ[kernel, "SquaredBound"], With[{a = Simplify[(power + 1)/2], u = psdT[2]},
+    scaled = psdPositive[kernel["SquaredBound"], a, psdSample[kernel["SquaredBound"], {}]];
+    If[scaled === None, Throw[None, psdTag]];
+    Throw[Join[record, <|"Prefactor" -> record["Prefactor"] scaled[[1]]/2,
+      "Factors" -> Join[factors, scaled[[2]], {{u, kernel["Direction"] a - 1}}],
+      "Numerator" -> numerator, "Contour" -> contour, "Nonnegative" -> {},
+      "Units" -> Append[kernel["Units"], u]|>], psdTag]]];
   If[KeyExistsQ[kernel, "Celestial"], Throw[psdCelestialScale[record, kernel["Celestial"], factors, numerator, contour, power], psdTag]];
   zq = Together[kernel["Argument"]/lam^2]; z = -kernel["Square"]/4;
   If[!FreeQ[zq, lam] || !TrueQ[z > 0], Throw[None, psdTag]];
@@ -852,14 +862,57 @@ psdLoopParts[body_, kin_Association] := Catch[Module[{props, pv, groups, loop = 
         "Linear" -> feynman["Linear"], "Simplex" -> {Complement[feynman["Variables"], feynman["Linear"]]}|>]]], groups], None]
 ], psdTag];
 
+(* At a numerical point a measured scalar delta may fix the remaining
+   coordinate of a two-part simplex. A scalar theta affine in the squared
+   radial variable sets its integration interval. Shells and total-momentum
+   deltas still determine the frame, the measure and all dot products. *)
+psdNumericalKinematics[dists_List, frame_Association, integral_Association, point_List] := Module[
+  {angular, base, fraction, kin, xs, u = psdT[1], chart, units, scalar, argument, slope, root,
+   jacobian = 1, constant, quadratic, sign, squared, external, deltas},
+  angular = Cases[dists, h_HeavisideTheta /; !MatchQ[First[h], _Indexed] && !FreeQ[h, _Dot]];
+  If[angular === {}, Return[psdKinematics[dists, frame, integral, point]]];
+  If[Length[angular] =!= 1, Return[None]];
+  deltas = Cases[dists, h_DiracDelta /; !MatchQ[h, DiracDelta[Dot[a_, _, a_]]]];
+  fraction = Complement[deltas, Lookup[Lookup[integral, "Constraints", {}], "Distribution", {}]];
+  external = Select[fraction, FreeQ[#, _Dot] &&
+    FreeQ[#, Alternatives @@ Lookup[integral["Integration"]["Variables"], "Variable"]] &];
+  If[AnyTrue[external, Function[h, With[{v = First[h] /. point}, NumberQ[v] && v != 0]]], Return[0]];
+  If[external =!= {} || Length[fraction] > 1, Return[None]];
+  base = Complement[dists, Join[angular, fraction]];
+  kin = psdKinematics[base, frame, integral, point];
+  If[!AssociationQ[kin] || kin["Virtual"] =!= {} || kin["HalfLines"] =!= {} ||
+     kin["Scale"] === None || kin["Kernel"] =!= None || !MatchQ[kin["Simplices"], {{_, _}}] ||
+     kin["Balance"] =!= None, Return[None]];
+  xs = First[kin["Simplices"]]; chart = Thread[xs -> {u, 1 - u}]; units = {u};
+  scalar[e_] := Together[psdRest[e, kin, frame["Metric"]] /. chart /. point];
+  If[fraction =!= {},
+    argument = scalar[First[First[fraction]]]; slope = Coefficient[argument, u];
+    If[!PolynomialQ[argument, u] || Exponent[argument, u] =!= 1 || !RealValuedNumberQ[slope], Return[None]];
+    root = -(argument /. u -> 0)/slope;
+    If[!RealValuedNumberQ[root] || root == 0 || root == 1, Return[None]];
+    If[root < 0 || root > 1, Return[0]];
+    chart = chart /. u -> root; units = {}; jacobian = 1/Abs[slope]];
+  argument = scalar[First[First[angular]]];
+  constant = Together[argument /. psdLam -> 0]; quadratic = Together[Coefficient[argument, psdLam, 2]];
+  If[!FreeQ[{constant, quadratic}, psdLam] || Together[argument - constant - quadratic psdLam^2] =!= 0, Return[None]];
+  sign[e_] := If[units === {}, If[RealValuedNumberQ[e], Sign[e], 0],
+    psdSign[Numerator[e], units, {}] psdSign[Denominator[e], units, {}]];
+  If[sign[constant] sign[quadratic] =!= -1, Return[None]];
+  squared = Together[-constant/quadratic];
+  Join[kin, <|"Measure" -> jacobian (kin["Measure"] /. chart), "Simplices" -> {},
+    "Dot" -> With[{dot = kin["Dot"], rules = chart}, Function[{a,b}, dot[a,b] /. rules]],
+    "Kernel" -> <|"SquaredBound" -> squared, "Direction" -> sign[constant], "Units" -> units|>|>]
+];
+
 (* The records of a stage-02 integral with its scale integrated, or None. The
    point decides signs; only the rules scalar act on the integrand. The region
    of a record is its parametrization. *)
-psdRecords[integral_Association, point_List, scalar_List] := Catch[Module[{frame = psdFrame[integral], groups, out = {}},
+psdRecords[integral_Association, point_List, scalar_List, kinematics_:psdKinematics] := Catch[Module[{frame = psdFrame[integral], groups, out = {}},
   If[frame === None, Throw[None, psdTag]];
   groups = psdTermGroups[integral["Expression"]];
   If[groups === None, Throw[None, psdTag]];
-  Do[Module[{kin = psdKinematics[group[[1]], frame, integral, point], rest, parts},
+  Do[Module[{kin = kinematics[group[[1]], frame, integral, point], rest, parts},
+      If[kin === 0, Continue[]];
       If[kin === None, Throw[None, psdTag]];
       rest = psdRest[group[[2]] /. Select[point, Head[First[#]] === Dot &], kin, frame["Metric"]];
       If[rest === None, Throw[None, psdTag]];
@@ -884,7 +937,7 @@ psdRecords[integral_Association, point_List, scalar_List] := Catch[Module[{frame
 ], psdTag];
 
 (* The cube integrals of a stage-02 integral at a point, or None. *)
-psdIntegrals[integral_Association, point_List] := With[{records = psdRecords[integral, point, Select[point, Head[First[#]] === Symbol &]]},
+psdIntegrals[integral_Association, point_List] := With[{records = psdRecords[integral, point, Select[point, Head[First[#]] === Symbol &], psdNumericalKinematics]},
   If[records === None, None, Catch[Join @@ Map[Function[record, With[{cubes = psdCubes[record]},
     If[cubes === None, Throw[None, psdTag], cubes]]], records], psdTag]]];
 

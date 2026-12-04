@@ -1,9 +1,12 @@
-(* Generic calculation-request resolution. Physics declares EFT Power counting
-   and the model's perturbative Order/loop bookkeeping. The request declares
-   the mathematical target, the scalar parameters/regulators needed to define
-   it. Regulator dependence remains exact throughout the calculation.
-   Internal PerturbativeOrder is derived from LoopOrder. Power refers to the EFT
-   expansion in a small parameter; Order refers to perturbative/loop expansion. *)
+(* Calculation-request resolution. The model declares its power counting and
+   the coupling powers of one loop (PerturbativeOrderPerLoop). The request
+   declares the loop order, the mathematical target and the scalar parameters
+   and regulators that define it. Regulator dependence stays exact until the
+   declared OrderedLimits of Goal OrderedExpansion expand in it.
+   PerturbativeOrder, the powers of each coupling, is LoopOrder times
+   PerturbativeOrderPerLoop; EFTPower is the order in the EFT expansion
+   parameter; a Laurent step's Order is its truncation order in that step's
+   parameter. *)
 
 ClearAll[
   resolveCalculationRequiredRequestKeys,
@@ -15,7 +18,7 @@ ClearAll[
   resolveCalculationRegulatorList,
   resolveCalculationOrderedLimits,
   resolveCalculationParameterDeclarationConsistency,
-  resolveCalculationRequestContract,
+  resolveCalculationValidatedRequest,
   resolveCalculationPerturbativeDefinition,
   resolveCalculationPerturbativeOrder,
   resolveCalculationModeScalingQ,
@@ -162,7 +165,7 @@ resolveCalculationParameterDeclarationConsistency[
   ]
 ];
 
-resolveCalculationRequestContract[
+resolveCalculationValidatedRequest[
   requestID_,
   requestData_Association
 ] := Module[
@@ -257,7 +260,8 @@ resolveCalculationRequestContract[
 ];
 
 (* Ordered limits of the value, in their declared order. Each step names a
-   declared parameter by ID. Laurent: Point, Order and optionally an
+   declared parameter by ID; the resolved step's Parameter is that
+   parameter's expression. Laurent: Point, Order and optionally an
    expansion Coordinate (a new scalar parameter) with the Relation giving the
    parameter in it; PrincipalParts and Limit: a Point in declared parameters.
    Points and relations stay IR scalars until lowered with the request. *)
@@ -286,11 +290,6 @@ resolveCalculationOrderedLimits[requestID_, steps_, declared_List] := Module[
         Append[step, "Parameter" -> symbols[step["Parameter"]]],
       _, Failure["InvalidOrderedLimitStep", <|"RequestID" -> requestID, "Step" -> step|>]]];
   With[{resolved = resolve /@ steps}, SelectFirst[resolved, FailureQ, resolved]]
-];
-
-resolveCalculationRequestContract[requestID_, requestData_] := Failure[
-  "InvalidCalculationRequestData",
-  <|"RequestID" -> requestID, "RequestData" -> HoldForm[requestData]|>
 ];
 
 resolveCalculationPerturbativeDefinition[
@@ -362,8 +361,7 @@ resolveCalculationPowerCounting[
     powerCounting,
     missing,
     modeScalings,
-    fieldScalings,
-    leadingPower
+    fieldScalings
   },
   powerCounting = Lookup[
     modelData,
@@ -380,8 +378,7 @@ resolveCalculationPowerCounting[
     {
       "MomentumComponentConvention",
       "ModeScalings",
-      "FieldScalings",
-      "LeadingPower"
+      "FieldScalings"
     },
     ! KeyExistsQ[powerCounting, #] &
   ];
@@ -393,7 +390,6 @@ resolveCalculationPowerCounting[
   ];
   modeScalings = powerCounting["ModeScalings"];
   fieldScalings = powerCounting["FieldScalings"];
-  leadingPower = powerCounting["LeadingPower"];
   If[
     ! AssociationQ[modeScalings] || modeScalings === <||> ||
       ! AssociationQ[powerCounting["MomentumComponentConvention"]] ||
@@ -402,7 +398,6 @@ resolveCalculationPowerCounting[
       ! MatchQ[modelData["Fields"], {(___?(RecordQ["Field"]))}] ||
       Sort[Keys[fieldScalings]] =!= Sort[FirstArgument /@ modelData["Fields"]] ||
       ! resolveCalculationFieldModesAcceptedQ[fieldScalings, modeScalings] ||
-      ! MatchQ[leadingPower, _Integer | _Rational] ||
       ! MatchQ[Lookup[powerCounting, "ZeroBins", <||>], _Association?(SubsetQ[Keys[modeScalings],
         Join[Keys[#], Values[#]]] &)],
     Return[Failure[
@@ -410,36 +405,32 @@ resolveCalculationPowerCounting[
       <|
         "ModelID" -> modelID,
         "ModeScalings" -> modeScalings,
-        "FieldScalings" -> fieldScalings,
-        "LeadingPower" -> leadingPower
+        "FieldScalings" -> fieldScalings
       |>
     ]]
   ];
-  <|"ModelID" -> modelID, "Scaling" -> <|
-      "LeadingPower" -> leadingPower,
-      "Definition" -> powerCounting
-    |>|>
+  powerCounting
 ];
 
 resolvedCalculationData[
-  (KeyValuePattern[{"CalculationID" -> _, "Request" -> data_Association}]?(RecordQ["Request"]))
+  (KeyValuePattern[{"SpecificationID" -> _, "Specification" -> data_Association}]?(RecordQ["CalculationSpecification"]))
 ] := data;
 
 resolveCalculationContext[
   model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> modelData_Association}]?(RecordQ["Model"])),
-  (KeyValuePattern[{"RequestID" -> requestID_, "Specification" -> requestData_Association}]?(RecordQ["CalculationRequest"]))
+  (KeyValuePattern[{"RequestID" -> requestID_, "Request" -> requestData_Association}]?(RecordQ["CalculationRequest"]))
 ] := Module[
   {
-    requestContract,
+    validatedRequest,
     loopOrder,
     perturbativeDefinition,
     perturbativeOrder,
-    resolvedPowerCounting,
+    powerCounting,
     specification
   },
-  requestContract = resolveCalculationRequestContract[requestID, requestData];
-  If[FailureQ[requestContract], Return[requestContract]];
-  loopOrder = requestContract["LoopOrder"];
+  validatedRequest = resolveCalculationValidatedRequest[requestID, requestData];
+  If[FailureQ[validatedRequest], Return[validatedRequest]];
+  loopOrder = validatedRequest["LoopOrder"];
   perturbativeDefinition = resolveCalculationPerturbativeDefinition[
     modelID,
     modelData
@@ -449,22 +440,22 @@ resolveCalculationContext[
     loopOrder,
     perturbativeDefinition
   ];
-  resolvedPowerCounting = resolveCalculationPowerCounting[modelID, modelData];
-  If[FailureQ[resolvedPowerCounting], Return[resolvedPowerCounting]];
-  specification = <|"CalculationID" -> {modelID, requestID}, "Request" -> Join[
+  powerCounting = resolveCalculationPowerCounting[modelID, modelData];
+  If[FailureQ[powerCounting], Return[powerCounting]];
+  specification = <|"SpecificationID" -> {modelID, requestID}, "Specification" -> Join[
       <|
         "ModelID" -> modelID,
         "RequestID" -> requestID,
-        "PowerCounting" -> resolvedPowerCounting
+        "PowerCounting" -> powerCounting
       |>,
-      requestContract,
+      validatedRequest,
       <|
         "PerturbativeOrder" -> perturbativeOrder
       |>
     ]|>;
   <|
     "SpecificationID" -> ObjectPart[specification, 1],
-    "Specification" -> specification, "RequestContract" -> requestContract,
+    "Specification" -> specification, "ValidatedRequest" -> validatedRequest,
     "PerturbativeOrder" -> perturbativeOrder
   |>
 ];
@@ -481,7 +472,7 @@ resolveCalculationContext[model_, request_] := Failure[
 ];
 
 CalculationParameter[
-  (KeyValuePattern[{"RequestID" -> requestID_, "Specification" -> requestData_Association}]?(RecordQ["CalculationRequest"])), parameterID_
+  (KeyValuePattern[{"RequestID" -> requestID_, "Request" -> requestData_Association}]?(RecordQ["CalculationRequest"])), parameterID_
 ] := Module[{parameters, matches},
   parameters = resolveCalculationParameterList[requestID,
     Lookup[requestData, "Parameters", Missing["NotSpecified"]]];

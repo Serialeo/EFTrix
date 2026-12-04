@@ -474,8 +474,7 @@ RunKiraReduction[(KeyValuePattern[{"WorkID" -> workID_, "KiraInput" -> data_Asso
   executionWithOwnedWorkspace[backendData["JobDirectory"],"kira",
     Function[{directory,write,run},Module[{paths},
       paths=kiraJobPaths[directory,context["AliasData"]];
-      If[!TrueQ[Quiet@Check[CreateDirectory[paths["Config"]];True,False]],
-        Return[Failure["KiraConfigDirectoryCreationFailed",<||>],Module]];
+      CreateDirectory[paths["Config"]];
       write[FileNameJoin[{"config","kinematics.yaml"}],context["Files"]["Kinematics"]];
       write[FileNameJoin[{"config","integralfamilies.yaml"}],context["Files"]["IntegralFamilies"]];
       write["integrals",context["Files"]["Targets"]];

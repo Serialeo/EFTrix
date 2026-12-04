@@ -67,7 +67,7 @@ ClearAll[
 ];
 
 assemblyForwardData[
-  (KeyValuePattern[{"DiagramID" -> _, "Topology" -> data_Association}]?(RecordQ["ForwardGraph"]))
+  (KeyValuePattern[{"ForwardGraphID" -> _, "Graph" -> data_Association}]?(RecordQ["ForwardGraph"]))
 ] := data;
 
 assemblySourceCatalogData[
@@ -78,14 +78,14 @@ assemblySourceCatalogData[
    preparation. Their values are upstream data, not a second validation layer. *)
 assemblyIndexedCutData[cutData_Association] := Module[
   {vertices, edges, vertexLabels, edgeLabels, incidents},
-  vertices = cutData["ForwardVertexLabels"];
+  vertices = cutData["ForwardVertexRelabeling"];
   edges = assemblyForwardData[cutData["ForwardGraph"]]["Edges"];
-  vertexLabels = Association[vertices /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :>
+  vertexLabels = Association[vertices /. (KeyValuePattern[{"ObjectID" -> id_, "CanonicalLabel" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :>
     (calculationIndexKey[id] -> label)];
-  edgeLabels = Association[cutData["ForwardEdgeLabels"] /.
-    (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (calculationIndexKey[id] -> label)];
+  edgeLabels = Association[cutData["ForwardEdgeRelabeling"] /.
+    (KeyValuePattern[{"ObjectID" -> id_, "CanonicalLabel" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (calculationIndexKey[id] -> label)];
   incidents = GroupBy[Flatten[Table[{edge, endpoint}, {edge, edges},
-      {endpoint, {"Source", "Target"}}], 1],
+      {endpoint, {"Tail", "Head"}}], 1],
     calculationIndexKey[ObjectPart[#, 1, 2][ObjectPart[#, 2]]] &];
   Join[cutData, <|
     "AssemblyVertexLabels" -> vertexLabels,
@@ -115,10 +115,10 @@ assemblyIndicesFromSignature[
   signature
 ];
 
-assemblyEndpointField[edgeData_Association, "Source"] :=
+assemblyEndpointField[edgeData_Association, "Tail"] :=
   edgeData["DualField"];
 
-assemblyEndpointField[edgeData_Association, "Target"] :=
+assemblyEndpointField[edgeData_Association, "Head"] :=
   edgeData["Field"];
 
 assemblyEndpointIndices[
@@ -156,7 +156,7 @@ assemblyGraphRay[
   momentum = If[
     MemberQ[cutData["CutEdgeLabels"], edgeLabel],
     If[branch === "T", assemblyNegativeMomentum[momentum], momentum],
-    If[endpoint === "Source", assemblyNegativeMomentum[momentum], momentum]
+    If[endpoint === "Tail", assemblyNegativeMomentum[momentum], momentum]
   ];
   <|
     "EdgeID" -> edgeID,
@@ -192,8 +192,8 @@ assemblyEdgeRays[
   cutData_Association,
   edge_?(RecordQ["GraphEdge"])
 ] := {
-  assemblyGraphRay[cutData, edge, "Source"],
-  assemblyGraphRay[cutData, edge, "Target"]
+  assemblyGraphRay[cutData, edge, "Tail"],
+  assemblyGraphRay[cutData, edge, "Head"]
 };
 
 assemblySlotID[slot_Association] := slot["SlotID"];
@@ -210,7 +210,7 @@ assemblySlotsByRays[slots_List, rays_List] := Module[
 ];
 
 assemblyBulkRayAssignments[data_Association, rays_List] :=
-  assemblySlotsByRays[ObjectPart[data["Slots"], #], rays] & /@ data["SlotSymmetry"];
+  assemblySlotsByRays[ObjectPart[data["Slots"], #], rays] & /@ data["SlotAssignmentOrders"];
 
 assemblySourceRayAssignmentsFromRemaining[{}, {}] := {{}};
 
@@ -438,7 +438,7 @@ assemblyVirtualEdgeContributionRecords[
     cutData["AssemblyEdgeLabels"],
     edgeID
   ];
-  branch = assemblyVertexBranch[cutData, edgeData["Source"]];
+  branch = assemblyVertexBranch[cutData, edgeData["Tail"]];
   rays = assemblyEdgeRays[cutData, edge];
   memberRuleIDs = edgeData["MemberRuleIDs"];
   records = Flatten@MapIndexed[
@@ -525,7 +525,7 @@ assemblySourceVertex[problemData_Association, sourceVertexID_] := FirstCase[
 ];
 
 assemblySourceTermData[
-  (KeyValuePattern[{"TermID" -> _, "Kernel" -> data_Association}]?(RecordQ["SourceKernelTerm"]))
+  (KeyValuePattern[{"TermID" -> _, "Term" -> data_Association}]?(RecordQ["SourceKernelTerm"]))
 ] := data;
 
 (* Resolve the explicitly declared source contraction against the selected
@@ -666,7 +666,7 @@ assemblyChoiceCombinationAt[groups_List, index_Integer] := Module[
     ]
 ];
 
-assemblyRealizationKey[cutGraphID_, combination_List] := Prepend[
+assemblyRealizationKey[cutID_, combination_List] := Prepend[
   Map[
     Function[kindAndLabel,
       {ObjectPart[kindAndLabel, 2], Lookup[
@@ -677,18 +677,18 @@ assemblyRealizationKey[cutGraphID_, combination_List] := Prepend[
     {{"SourceVertex", "SourceChoices"}, {"BulkVertex", "BulkVertexChoices"},
      {"VirtualEdge", "VirtualEdgeChoices"}}
   ],
-  cutGraphID
+  cutID
 ];
 
 assemblyRealizationRecord[
-  cutGraphID_,
+  cutID_,
   combination_List
 ] := Module[
   {
     selectedSlotData,
     key
   },
-  key = assemblyRealizationKey[cutGraphID, combination];
+  key = assemblyRealizationKey[cutID, combination];
   selectedSlotData = Map[
     KeyTake[
       #,
@@ -705,14 +705,14 @@ assemblyRealizationRecord[
 ];
 
 assemblyRealizationAt[
-  cutGraphID_,
+  cutID_,
   groups_List,
   index_Integer
-] := assemblyRealizationRecord[cutGraphID, assemblyChoiceCombinationAt[groups, index]];
+] := assemblyRealizationRecord[cutID, assemblyChoiceCombinationAt[groups, index]];
 
 assemblyGraphRealizationGroups[
   problemData_Association,
-  (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"]))
+  (KeyValuePattern[{"CutID" -> _, "Cut" -> cutData_Association}]?(RecordQ["CutGraph"]))
 ] := Module[
   {
     vertices,
@@ -821,7 +821,7 @@ assemblyCutEndpoint[
   edgeData_Association,
   branch_
 ] := FirstArgument@Select[
-  {"Source", "Target"},
+  {"Tail", "Head"},
   assemblyVertexBranch[
     cutData,
     edgeData[#]
@@ -992,7 +992,7 @@ assemblyStatisticsContext[problemData_Association, cutData_Association] := Modul
     Function[vertex, With[{data = ObjectPart[vertex, 2], branch = assemblyVertexBranch[cutData, ObjectPart[vertex, 1]]},
       {FirstArgument@FirstPosition[convention["BranchOrder"], branch],
        If[data["Kind"] === "Source",
-         FirstArgument@FirstPosition[convention["ExternalSourceOrder"], data["ContourBranch"]],
+         FirstArgument@FirstPosition[convention["ExternalSourceOrder"], data["Branch"]],
          Length[convention["ExternalSourceOrder"]] + 1],
        graphIRStableKey[assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], ObjectPart[vertex, 1]]]}]]];
   fieldData = Association[(calculationIndexKey[ObjectPart[#, 1]] -> ObjectPart[#, 2, "Statistics", "GrassmannParity"]) & /@
@@ -1003,8 +1003,7 @@ assemblyStatisticsContext[problemData_Association, cutData_Association] := Modul
     calculationIndexKey[ObjectPart[particle, 2, "EdgeID"]] -> ObjectPart[particle, 2, "WickContractionOrder"]],
     Select[cutData["CutParticles"],
       KeyExistsQ[ObjectPart[#, 2], "WickContractionOrder"] &]]];
-  <|"PairingCrossingFactor" -> convention["PairingCrossingFactor"],
-    "Vertices" -> Map[Function[vertex, <|
+  <|"Vertices" -> Map[Function[vertex, <|
       "Label" -> assemblyCanonicalLabel[cutData["AssemblyVertexLabels"], ObjectPart[vertex, 1]],
       "Branch" -> assemblyVertexBranch[cutData, ObjectPart[vertex, 1]],
       "Kind" -> ObjectPart[vertex, 2, "Kind"]|>], vertices],
@@ -1034,7 +1033,7 @@ assemblyStatisticsSign[context_Association, realization_Association] := Module[
       endpoints = Lookup[ObjectPart[choice["StatisticsRays"], choice["WickContractionOrder"]], "Endpoint"]];
     <|"EdgeLabel" -> label, "OrderedEndpoints" -> endpoints|>
   ]], context["OddEdgeLabels"]];
-  statisticsSignFromResolvedGraph[<|"PairingCrossingFactor" -> context["PairingCrossingFactor"],
+  statisticsSignFromResolvedGraph[<|
     "ContractionOrders" -> contractionOrders, "Occurrences" -> occurrences|>]
 ];
 
@@ -1076,14 +1075,16 @@ assemblyCanonicalScope[
 ], (KeyValuePattern[{"Expression" -> {cut_, t_, antiT_, edges_, sources_, measure_, particles_,
     measurement_, body_}, "Bindings" -> bound_}]?(RecordQ["BoundExpression"])) :> <|"Expression" -> {body, measure, particles, cut, t, antiT, edges, sources, measurement}, "Bindings" -> bound|>];
 
+(* The weight of one realization: combinatorial factor x number of
+   equivalent cuts x statistics sign. *)
 assemblyWeightExpression[
-  diagramFactor_,
-  orbitMultiplicity_,
-  statisticsValue_
+  combinatorialFactor_,
+  equivalentCuts_,
+  statisticsSign_
 ] := Inactive[Apply][Times, {
-  (diagramFactor),
-  (orbitMultiplicity),
-  (statisticsValue)
+  (combinatorialFactor),
+  (equivalentCuts),
+  (statisticsSign)
 }];
 
 assemblyBasisMomenta[bases__List] := Cases[
@@ -1116,7 +1117,7 @@ assemblyVirtualMeasureNormalization[routingData_Association] :=
 
 assemblySharedBareIntegrandData[
   problem : (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
-  cutGraph : (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
+  cutGraph : (KeyValuePattern[{"CutID" -> _, "Cut" -> cutData_Association}]?(RecordQ["CutGraph"])),
   (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"])),
   (KeyValuePattern[{"MeasurementID" -> _, "CompiledMeasurement" -> measurementData_Association}]?(RecordQ["CompiledMeasurement"])),
   compiledKinematics : (KeyValuePattern[{"CompiledKinematics" -> _Association}]?(RecordQ["CompiledCutStateKinematics"]))
@@ -1192,26 +1193,25 @@ assemblySharedBareIntegrandData[
     "CutStateKinematicsFactor" -> cutStateKinematicsFactor,
     "Parameters" -> Association[(ObjectPart[#, 2, "Expression"]->#)&/@parameterDeclarations],
     "LightConeBasis" -> problemData["LightConeBasis"],
-    "DiagramCombinatorialFactor" ->
-      cutData["WeightFactors"]["DiagramCombinatorialFactor"],
+    "CombinatorialFactor" ->
+      cutData["WeightFactors"]["CombinatorialFactor"],
     "CutOrbitMultiplicity" ->
       cutData["WeightFactors"]["CutOrbitMultiplicity"],
-    "Dimension" -> algebraSpaceData[cutData["MomentumSpace"]]["Dimension"],
-    "ContributionMetadata" -> cutData["ContributionMetadata"]
+    "Dimension" -> algebraSpaceData[cutData["MomentumSpace"]]["Dimension"]
   |>
 ];
 
 Options[PrepareBareIntegrandAssembly] = {"CliffordBackend" -> None};
 PrepareBareIntegrandAssembly[
   problem : (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> _Association}]?(RecordQ["Calculation"])),
-  cutGraph : (KeyValuePattern[{"CutID" -> _, "Selection" -> _Association}]?(RecordQ["CutGraph"])),
+  cutGraph : (KeyValuePattern[{"CutID" -> _, "Cut" -> _Association}]?(RecordQ["CutGraph"])),
   routing : (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> _Association}]?(RecordQ["MomentumRouting"])),
   measurement : (KeyValuePattern[{"MeasurementID" -> _, "CompiledMeasurement" -> _Association}]?(RecordQ["CompiledMeasurement"])),
   compiledKinematics : (KeyValuePattern[{"CompiledKinematics" -> _Association}]?(RecordQ["CompiledCutStateKinematics"])),
   OptionsPattern[]
 ] := Module[
   {shared, indexedCut, backend = OptionValue["CliffordBackend"]},
-  indexedCut = <|"CutID" -> ObjectPart[cutGraph, 1], "Selection" -> Join[assemblyIndexedCutData[ObjectPart[cutGraph, 2]], <|
+  indexedCut = <|"CutID" -> ObjectPart[cutGraph, 1], "Cut" -> Join[assemblyIndexedCutData[ObjectPart[cutGraph, 2]], <|
     "AssemblyFields" -> Association[(calculationIndexKey[ObjectPart[#, 1]] -> ObjectPart[#, 2]) & /@
       ObjectPart[problem, 2, "RuleDatabase", 2, "Fields"]],
     "AssemblyMomenta" -> Association[ObjectPart[routing, 2, "EdgeMomentumMap"] /.
@@ -1252,7 +1252,7 @@ assemblyBareIntegrandID[baseID_, realizationKey_] := {
 assemblyBareIntegrandForRealization[
   baseID_,
   problem : (KeyValuePattern[{"CalculationID" -> _, "Declarations" -> problemData_Association}]?(RecordQ["Calculation"])),
-  (KeyValuePattern[{"CutID" -> cutGraphID_, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
+  (KeyValuePattern[{"CutID" -> cutID_, "Cut" -> cutData_Association}]?(RecordQ["CutGraph"])),
   (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"])),
   shared_Association,
   realization_Association
@@ -1284,7 +1284,7 @@ assemblyBareIntegrandForRealization[
   If[FailureQ[sourceContraction], Return[sourceContraction]];
   statistics = assemblyStatisticsSign[shared["StatisticsContext"], realization];
   weight = assemblyWeightExpression[
-    shared["DiagramCombinatorialFactor"],
+    shared["CombinatorialFactor"],
     shared["CutOrbitMultiplicity"],
     statistics
   ];
@@ -1393,7 +1393,7 @@ assemblyBareIntegrandForRealization[
       "Dimension" -> shared["Dimension"],
       "LightConeBasis" -> shared["LightConeBasis"],
       "Parameters" -> shared["Parameters"],
-      "ContributionMetadata" -> shared["ContributionMetadata"],
+      "ZeroBinChain" -> None,
       "CutMeasureData" -> canonicalCutMeasureData,
       "CutParticles" -> canonicalCutParticles,
       "MeasurementExpression" -> canonicalMeasurementExpression,
@@ -1401,7 +1401,7 @@ assemblyBareIntegrandForRealization[
       "TLoopMomentumBasis" -> tLoopBasis,
       "AntiTLoopMomentumBasis" -> antiTLoopBasis,
       "SourceMomentumMap" -> sourceMomentumMap,
-      "CutGraphID" -> cutGraphID,
+      "CutID" -> cutID,
       "RealizationKey" -> realizationKey
     |>|>;
   bare

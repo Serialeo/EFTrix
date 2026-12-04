@@ -64,7 +64,7 @@ cutStateConstraintDeltaExpression[
 
 CompileCutStateKinematics[
   (KeyValuePattern[{"Kinematics" -> data_Association}]?(RecordQ["CutStateKinematics"])),
-  (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])),
+  (KeyValuePattern[{"CutID" -> _, "Cut" -> cutData_Association}]?(RecordQ["CutGraph"])),
   routing_?(RecordQ["MomentumRouting"])
 ] := Module[{constraintDeclarations, expressions},
   constraintDeclarations = Lookup[data, "Constraints", Missing["NotSpecified"]];

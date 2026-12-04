@@ -13,6 +13,7 @@ gaugeBranchConjugation[fields_List] := <|"MapID" -> "BulkTToAntiT", "Adjoint" ->
       SpacetimeDimension -> SpacetimeDimension,
       ColorCount -> ColorCount,
       FundamentalCasimir -> FundamentalCasimir,
+      FlavorCount -> FlavorCount,
       StrongCoupling -> StrongCoupling,
       QuarkElectricCharge -> QuarkElectricCharge,
       QuarkFlavorCharge -> QuarkFlavorCharge,
@@ -80,7 +81,11 @@ gaugeModeModel[id_, presentation_Association, modes_List, zeroBins_Association,
       "FundamentalCasimir" -> <|"ParameterID" -> "CF", "Declaration" -> <|
         "Expression" -> (FundamentalCasimir), "Domain" -> Reals,
         "Assumptions" -> {FundamentalCasimir > 0}, "MassDimension" -> 0,
-        "Presentation" -> $colorParameterPresentation[FundamentalCasimir]|>|>
+        "Presentation" -> $colorParameterPresentation[FundamentalCasimir]|>|>,
+      "FlavorCount" -> <|"ParameterID" -> "nf", "Declaration" -> <|
+        "Expression" -> (FlavorCount), "Domain" -> Reals,
+        "Assumptions" -> {FlavorCount > 0}, "MassDimension" -> 0,
+        "Presentation" -> $flavorParameterPresentation|>|>
     |>, rapidity["Parameters"]],
     "BulkPropagatorRules" -> Flatten[gaugeModePropagatorRules /@ modes, 1],
     "BulkVertexRules" -> Flatten[gaugeModeVertexRules /@ modes, 1],

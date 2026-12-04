@@ -1,5 +1,7 @@
 (* Exact Wick-pairing parity for explicit ordered Grassmann occurrences and
    oriented two-point kernels. No graph/loop/process label supplies a sign.
+   Every occurrence is Grassmann odd, so each crossing of two pairings and
+   each pairing contracted against its kernel order gives -1.
    A virtual closed-fermion-loop minus follows from pairing/orientation parity;
    a cycle crossing positive Wightman cuts is not assigned that sign blindly. *)
 ClearAll[statisticsOccurrencePairs,statisticsCrossingCount,statisticsSignFromResolvedGraph];
@@ -33,5 +35,5 @@ statisticsSignFromResolvedGraph[data_Association] := Module[
  reversals=Count[Map[Function[pair,With[
    {edge=occurrences[[First[pair],"EdgeLabel"]],actual=Lookup[occurrences[[pair]],"Endpoint"]},
    actual =!= orders[edge]["OrderedEndpoints"]]],pairs],True];
- data["PairingCrossingFactor"]^(crossings+reversals)
+ (-1)^(crossings+reversals)
 ];

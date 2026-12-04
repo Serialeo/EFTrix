@@ -7,7 +7,7 @@
    it was read from: its stage file and every earlier one stay as they are,
    its rounds reuse their item directories, and completed results are retained. The
    outer integrals are reached in consecutive stages, each acting only on the
-   outcomes waiting for it: 04-reduction-k reduces source integrals,
+   outcomes waiting for it: 04-reduction-k reduces the integrals I_k,
    05-masters evaluates the masters and groups the outer integrals by
    linearity in memory, which ends the OuterIntegrals goal with the analytic
    integral representation; for the OrderedExpansion goal 06-outer
@@ -31,14 +31,15 @@ ClearAll[bareCalculateStages,bareStageTitle,bareStageLabels,bareStagePayload,
 
 bareStageTitle[file_String] := Which[
   StringStartsQ[file,"04-reduction-"],"Integral reduction, round "<>StringDelete[FileBaseName[file],"04-reduction-"],
-  True,Lookup[<|"01-graphs.html"->"Generated diagrams","02-assembly.html"->"Integral assembly",
+  True,Lookup[<|"01-graphs.html"->"Graph generation","02-assembly.html"->"Integral assembly",
     "03-families.html"->"Integral families","05-masters.html"->"Master integrals and outer integral groups",
-    "06-outer.html"->"Outer integrals and ordered expansion","07-numerical.html"->"Independent numerical verification"|>,file]];
+    "06-outer.html"->"Outer integrals and ordered expansion","07-numerical.html"->"Numerical integration",
+    "08-comparison.html"->"Numerical and analytic comparison"|>,file]];
 
-(* Source integral ID -> I_k, the numbering of the stage reports; an
-   assembly stage numbers its integral tasks in the same order. *)
-bareStageLabels[result_] := With[{ids=If[KeyExistsQ[result,"SourceBindings"],
-    integralSourceIDs[ObjectPart[result, "SourceBindings"]],FirstArgument/@ObjectPart[result, "IntegralTasks"]]},
+(* Integral ID -> k of I_k, the numbering of the stage reports; an
+   assembly stage numbers its Integrals in the same order. *)
+bareStageLabels[result_] := With[{ids=If[KeyExistsQ[result,"IntegralBindings"],
+    integralBindingIDs[ObjectPart[result, "IntegralBindings"]],FirstArgument/@ObjectPart[result, "Integrals"]]},
   AssociationThread[ids,Range[Length[ids]]]];
 
 (* Association field order and the names of generated symbols do not
@@ -49,22 +50,24 @@ bareStagePayload[outcome_?(RecordQ["IntegralReductionOutcome"])] := With[
   With[{ordered=If[AssociationQ[payload],KeySort[payload],payload]},
     executionCanonicalForm[HoldComplete[ordered]]]];
 
-bareStageRemoveDirectory[directory_String] := (
-  If[DirectoryQ[directory],Quiet@Check[DeleteDirectory[directory,DeleteContents->True],Null]];
-  If[DirectoryQ[directory],Failure["StageDirectoryCleanupFailed",<|"Directory"->directory|>],Null]);
+bareStageRemoveDirectory[directory_String] := If[DirectoryQ[directory],
+  Quiet@Check[DeleteDirectory[directory,DeleteContents->True];Null,
+    Failure["StageDirectoryCleanupFailed",<|"Directory"->directory|>]],Null];
 
-(* The files of the stages after stage, which a stage written anew makes
-   stale, and with items the item directories of later rounds. A continuation
-   keeps the item directories it was given until its own stage files hold them. *)
+(* The files of the later stages that a stage written anew makes stale, and
+   with items the item directories of later rounds. The numerical branch 07
+   depends on 01 and 02 alone; 08 depends on every earlier stage. A
+   continuation keeps the item directories it was given until its own stage
+   files hold them. *)
 bareStageSupersede[directory_String,stage_String,items_] := Module[{rank=bareStageRank[stage],later},
   later=Select[FileNames[All,directory],Function[path,With[{r=If[DirectoryQ[path],
       If[TrueQ[items],bareStageItemsRank[FileNameTake[path]],None],
       bareStageRank[StringDelete[FileNameTake[path],
         RegularExpression["(-summary\\.json|-coefficients\\.wxf|\\.wxf|\\.html)$"]]]]},
-    r=!=None && Order[rank,r]===1]]];
+    r=!=None && Order[rank,r]===1 && !(bareStageNumericalQ[r] && 3<=First[rank]<=6)]]];
   SelectFirst[If[DirectoryQ[#],bareStageRemoveDirectory[#],
-    If[TrueQ[Quiet@Check[DeleteFile[#];True,False]],Null,
-      Failure["StageOutputCleanupFailed",<|"Path"->#|>]]]&/@later,FailureQ,Null]];
+    Quiet@Check[DeleteFile[#];Null,Failure["StageOutputCleanupFailed",<|"Path"->#|>]]]&/@later,
+    FailureQ,Null]];
 
 SupersedeBareCalculationStages[directory_String,stage_String] /; bareStageRank[stage]=!=None :=
   bareStageSupersede[directory,stage,True];
@@ -73,8 +76,8 @@ SupersedeBareCalculationStages[___] := Failure["StageDirectoryAndStageNameRequir
 bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage"},ExpressionForm[#]]&),context_Association,directory_String,workers_,clifford_,itemSeconds_:Infinity,
     stopAfter_:All] := Module[
   {reports={},failures={},itemFailures={},exclude={},openItems={},labels=<||>,written,assembly,families,reduction,
-   round,remainders,final,name=None,previous=None,overview="index.html",result,stageWrite,
-   reductionStage,latest=None,writeOverview,failWithOverview,goal,execution,roundContext,roundRun,
+   round,remainders,final,stageFile=None,previous=None,overview="index.html",result,stageWrite,
+   reductionStage,latest=None,writeOverview,failWithOverview,stopWith,goal,execution,roundContext,roundRun,
    waiting,pendingCollections,waitingQ,settle,runStage,logDirectory,failureDirectory,actionable,offered,
    withOffered,assemblyItems,summary,expansion=None,continued,inputStage,reductionStart},
   If[!DirectoryQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
@@ -82,8 +85,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
   If[!(itemSeconds===Infinity || (NumberQ[itemSeconds] && itemSeconds>0)),
     Return[Failure["PositiveItemTimeRequired",<|"ItemTimeSeconds"->itemSeconds|>]]];
   logDirectory=FileNameJoin[{directory,"log"}];failureDirectory=FileNameJoin[{directory,"failures"}];
-  If[!DirectoryQ[logDirectory] && !StringQ[Quiet@Check[CreateDirectory[logDirectory],$Failed]],
-    Return[Failure["StageDirectoryCreationFailed",<|"Directory"->logDirectory|>]]];
+  If[!DirectoryQ[logDirectory],CreateDirectory[logDirectory]];
   execution=KeyTake[context,{"IBPBackend"}];
   goal=If[ExpressionForm[input]==="GraphStage",
     ObjectPart[input, "CalculationSpecification", 2, "Goal"],ObjectPart[input, "Request", "Goal"]];
@@ -100,15 +102,24 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
   (* The ordered limits of the request reach the mathematical modules of a round. *)
   roundContext[value_] := bareExecutionContext[Join[ObjectPart[value, "IntegrationContext"],
     KeyTake[ObjectPart[value, "Request"],{"OrderedLimits"}]],execution];
+  (* the report of the numerical branch 07 stays valid while 03-06 are written *)
   writeOverview[value_] := WriteCalculationReport[FileNameJoin[{directory,overview}],value,
-    "StageReports"->Map[<|"Title"->bareStageTitle[#],"URL"->#|>&,reports]];
+    "StageReports"->Map[<|"Title"->bareStageTitle[#],"URL"->#|>&,
+      Select[Append[reports,"07-numerical.html"],FileType[FileNameJoin[{directory,#}]]===File&]]];
   If[continued,
     latest=input;
     reports=If[inputStage===None,{},SortBy[Select[FileNameTake/@FileNames["*.html",directory],
       With[{r=bareStageRank[FileBaseName[#]]},r=!=None && Order[r,bareStageRank[inputStage]]=!=-1]&],
       bareStageRank[FileBaseName[#]]&]];
-    If[inputStage=!=None,previous=inputStage<>".html"];
-    If[ExpressionForm[input]==="ReductionStage",name=inputStage]];
+    If[inputStage=!=None,previous=inputStage<>".html";stageFile=FileNameJoin[{directory,inputStage<>".wxf"}]]];
+  (* stopAfter "Assembly", "Families", "Reduction" or "Masters" ends the
+     invocation with that stage, its reports and the overview; failed items
+     are returned as at the end of a calculation. *)
+  stopWith[value_] := Module[{stopped=If[itemFailures==={},value,
+      Failure["BareItemsFailed",<|"StageDirectory"->directory,"Failures"->itemFailures,"Result"->value|>]]},
+    written=writeOverview[value];
+    If[FailureQ[written],AppendTo[failures,<|"Stage"->"index","Cause"->written|>]];
+    If[failures==={},stopped,Failure["StageReportsIncomplete",<|"Result"->stopped,"ReportFailures"->failures|>]]];
   failWithOverview[cause_] := Module[{index},
     If[latest=!=None,
       index=writeOverview[latest];
@@ -118,9 +129,11 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
   (* The data file is the stage; a report that cannot be written is recorded
      and returned with the result, without stopping the calculation. A
      written stage contains the items of every open round. *)
-  stageWrite[stage_String,value_,writer_,reporter_,links_Association] := Module[{data,report,removed},
+  stageWrite[stage_String,value_,writer_,reporter_,links_Association] := Module[
+    {data,report,removed,inputReport=Lookup[links,"InputReport",None],reportLinks=links},
     data=writer[FileNameJoin[{directory,stage<>".wxf"}],withOffered[value]];
     If[FailureQ[data],Return[data,Module]];
+    stageFile=FileNameJoin[{directory,stage<>".wxf"}];
     removed=bareStageSupersede[directory,stage,!continued];
     If[FailureQ[removed],Return[removed,Module]];
     (* An incomplete 06 keeps its scalar-item records: its remaining group
@@ -134,7 +147,9 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
       If[FailureQ[removed],Return[removed,Module]];
       openItems={}];
     latest=value;
-    report=reporter[FileNameJoin[{directory,stage<>".html"}],value,Sequence@@Normal[links]];
+    If[StringQ[inputReport] && FileType[FileNameJoin[{directory,inputReport}]]=!=File,
+      reportLinks=KeyDrop[links,"InputReport"]];
+    report=reporter[FileNameJoin[{directory,stage<>".html"}],value,Sequence@@Normal[reportLinks]];
     If[FailureQ[report],AppendTo[failures,<|"Stage"->stage,"Cause"->report|>],
       AppendTo[reports,stage<>".html"]];
     data];
@@ -147,15 +162,17 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     If[FailureQ[data],Return[data,Module]];
     summary=writeStageSummary[FileNameJoin[{directory,stage<>"-summary.json"}],value,stage,itemFailures];
     If[FailureQ[summary],AppendTo[failures,<|"Stage"->stage<>"-summary","Cause"->summary|>]];
-    name=stage;previous=stage<>".html";data];
-  (* One round with item records, item events and isolated item failures. *)
+    previous=stage<>".html";data];
+  (* One round with item records, item events and isolated item failures.
+     The round retries the failed items of an earlier invocation, so their
+     failure records are removed when it starts. *)
   roundRun[roundName_String,value_,stage_] := Module[{items=FileNameJoin[{directory,roundName<>"-items"}],out},
-    If[!DirectoryQ[items] && !StringQ[Quiet@Check[CreateDirectory[items],$Failed]],
-      Return[Failure["StageDirectoryCreationFailed",<|"Directory"->items|>],Module]];
+    If[!DirectoryQ[items],CreateDirectory[items]];
+    Scan[DeleteFile,FileNames[roundName<>"-*.wxf",failureDirectory]];
     AppendTo[openItems,items];
     (* A 06 group refers to the master functions declared once at its stage:
        only its items are recorded. *)
-    out=Block[{$integralItemRecorder=If[stage==="Outer",KeyDrop[#,"SourceCompleted"],#]&[
+    out=Block[{$integralItemRecorder=If[stage==="Outer",KeyDrop[#,{"IntegralCompleted","CollectionPrepared"}],#]&[
           bareStageItemRecorder[items,failureDirectory,labels,roundName]],
         $executionLogContext=Join[$executionLogContext,<|"Round"->roundName|>]},
       bareReduceRound[value,workers,roundContext[value],stage,<|"Exclude"->exclude,"ItemTimeSeconds"->itemSeconds,
@@ -163,27 +180,27 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     If[FailureQ[out],Return[out,Module]];
     offered=KeyDrop[offered,out["Used"]];
     itemFailures=Join[itemFailures,MapIndexed[Join[<|"Stage"->roundName,
-      "Sources"->bareStageItemLabel[labels,#1["Sources"]]|>,KeyTake[#1,{"Collection","Item"}],<|
-      "Integrals"->Sort@DeleteDuplicates@Lookup[labels,integralSourceIDs[#1["Sources"]]],"Kind"->#1["Kind"],
+      "IntegralLabel"->bareStageItemLabel[labels,#1["IntegralBindings"]]|>,KeyTake[#1,{"Collection","Item"}],<|
+      "Integrals"->Sort@DeleteDuplicates@Lookup[labels,integralBindingIDs[#1["IntegralBindings"]]],"Kind"->#1["Kind"],
       "Method"->Replace[#1["Method"],Except[_String]->"None"],
       "Failure"->integralExecutionFailureTags[#1["Failure"]],
       "File"->FileNameJoin[{failureDirectory,roundName<>"-"<>ToString[FirstArgument[#2]]<>".wxf"}]|>]&,out["Failures"]]];
-    exclude=Union[exclude,integralSourceIDs[Lookup[Select[out["Failures"],#["Kind"]=!="CollectionItem"&],"Sources",{}]]];
+    exclude=Union[exclude,integralBindingIDs[Lookup[Select[out["Failures"],#["Kind"]=!="CollectionItem"&],"IntegralBindings",{}]]];
     out["Result"]];
-  waitingQ[sources_List] := !IntersectingQ[integralSourceIDs[sources],exclude];
-  waiting[value_,stage_] := Select[ObjectPart[value, "Outcomes"],bareOutcomeStage[#]===stage && waitingQ[ObjectPart[#, 2, "Sources"]]&];
+  waitingQ[bindings_List] := !IntersectingQ[integralBindingIDs[bindings],exclude];
+  waiting[value_,stage_] := Select[ObjectPart[value, "Outcomes"],bareOutcomeStage[#]===stage && waitingQ[ObjectPart[#, 2, "IntegralBindings"]]&];
   pendingCollections[value_,stage_] := Select[Lookup[value,"Collections",{}],
-    (stage===All || #["Stage"]===stage) && !IntersectingQ[bareCollectionSourceIDs[#],exclude]&];
+    (stage===All || #["Stage"]===stage) && !IntersectingQ[bareCollectionIntegralIDs[#],exclude]&];
   (* Methods are deterministic functions of the remaining mathematics: an
      outcome a round left unchanged is not executed again in this invocation. *)
   settle[old_,new_,stage_] := Module[{before,after,progress,completed},
     progress=Lookup[old,"ReductionProgress",<||>];
     completed=If[KeyExistsQ[progress,"Stage"] && (stage===All || progress["Stage"]===stage),
-      progress["CompletedSources"],{}];
-    before=Association[(Sort[Lookup[ObjectPart[#, 2, "Sources"],"ID"]]->bareStagePayload[#])&/@
-      Select[If[stage===All,Select[ObjectPart[old, "Outcomes"],ObjectPart[#, 2, "Kind"]==="Remainder" && waitingQ[ObjectPart[#, 2, "Sources"]]&],
-        waiting[old,stage]],!IntersectingQ[integralSourceIDs[ObjectPart[#, 2, "Sources"]],completed]&]];
-    after=Association[(Sort[Lookup[ObjectPart[#, 2, "Sources"],"ID"]]->bareStagePayload[#])&/@
+      progress["CompletedIntegrals"],{}];
+    before=Association[(Sort[Lookup[ObjectPart[#, 2, "IntegralBindings"],"ID"]]->bareStagePayload[#])&/@
+      Select[If[stage===All,Select[ObjectPart[old, "Outcomes"],ObjectPart[#, 2, "Kind"]==="Remainder" && waitingQ[ObjectPart[#, 2, "IntegralBindings"]]&],
+        waiting[old,stage]],!IntersectingQ[integralBindingIDs[ObjectPart[#, 2, "IntegralBindings"]],completed]&]];
+    after=Association[(Sort[Lookup[ObjectPart[#, 2, "IntegralBindings"],"ID"]]->bareStagePayload[#])&/@
       Select[ObjectPart[new, "Outcomes"],ObjectPart[#, 2, "Kind"]=!="Value"&]];
     exclude=Union[exclude,Flatten[Select[Keys[before],KeyExistsQ[after,#] && after[#]===before[#]&],1]]];
   runStage[stage_,roundName_,writeRound_] := Module[{k=0,next},
@@ -201,8 +218,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
           WriteGraphGenerationReport,<|"OverviewReport"->overview|>];
         If[FailureQ[written],Return[failWithOverview[written]]]];
       assemblyItems=FileNameJoin[{directory,"02-assembly-items"}];
-      If[!DirectoryQ[assemblyItems] && !StringQ[Quiet@Check[CreateDirectory[assemblyItems],$Failed]],
-        Return[failWithOverview[Failure["StageDirectoryCreationFailed",<|"Directory"->assemblyItems|>]]]];
+      If[!DirectoryQ[assemblyItems],CreateDirectory[assemblyItems]];
       AppendTo[openItems,assemblyItems];
       assembly=Block[{$integralItemRecorder=bareStageAssemblyRecorder[assemblyItems,failureDirectory]},
         bareExecuteRequest[input,workers,clifford,context,itemSeconds]];
@@ -211,31 +227,30 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
         WriteBareIntegralAssemblyReport,<|"InputReport"->"01-graphs.html","OverviewReport"->overview|>];
       If[FailureQ[written],Return[failWithOverview[written]]];assembly,
     _,input];
-  If[stopAfter==="Assembly",
-    written=writeOverview[families];
-    If[FailureQ[written],AppendTo[failures,<|"Stage"->"index","Cause"->written|>]];
-    Return[If[failures==={},families,Failure["StageReportsIncomplete",<|
-      "Result"->families,"ReportFailures"->failures|>]]]];
+  If[stopAfter==="Assembly",Return[stopWith[families]]];
   If[ExpressionForm[families]==="AssemblyStage",
     labels=bareStageLabels[families];
     families=roundRun["03-families",families,"Families"];
     If[FailureQ[families],Return[failWithOverview[families]]];
-    (* A source the reduction methods all rejected is its own unchanged
+    (* a stage object is released once the next stage holds its data *)
+    assembly=None;
+    (* An integral the reduction methods all rejected is its own unchanged
        reduction remainder: the next reduction round would admit it again with
        the same methods, so it is not admitted again in this invocation. A
        remainder that waits for a later stage (an outer integral) stays. *)
-    exclude=Union[exclude,integralSourceIDs[ObjectPart[#, 2, "Sources"]&/@Select[Values[ObjectPart[families, "Outcomes"]],
+    exclude=Union[exclude,integralBindingIDs[ObjectPart[#, 2, "IntegralBindings"]&/@Select[Values[ObjectPart[families, "Outcomes"]],
       ObjectPart[#, 1]===None && bareOutcomeStage[#]==="Reduction"&]]];
     written=stageWrite["03-families",families,WriteBareIntegralFamilyInventoryResult,
       WriteBareIntegralFamilyInventoryReport,<|"InputReport"->If[latest===None,None,"02-assembly.html"],
         "OverviewReport"->overview|>];
     If[FailureQ[written],Return[failWithOverview[written]]]];
+  If[stopAfter==="Families",Return[stopWith[families]]];
   labels=bareStageLabels[families];
   If[ExpressionForm[families]==="FamilyStage",
     previous="03-families.html";
     reduction=roundRun["04-reduction-1",families,"Reduction"];
     If[FailureQ[reduction],Return[failWithOverview[reduction]]];
-    round=1,
+    families=None;round=1,
     (* A supplied reduction continues after the rounds already in the directory. *)
     reduction=input;round=reductionStart];
   If[goal==="IBPMasterCombination",
@@ -245,7 +260,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     (* Items that no method accepts, that failed or that a round left
        unchanged are carried; the stage ends when no other item waits. *)
     actionable[value_] := Select[ObjectPart[value, "Outcomes"],ObjectPart[#, 2, "Kind"]==="Remainder" && ObjectPart[#, 1]=!=None &&
-      waitingQ[ObjectPart[#, 2, "Sources"]]&]=!={} || pendingCollections[value,All]=!={};
+      waitingQ[ObjectPart[#, 2, "IntegralBindings"]]&]=!={} || pendingCollections[value,All]=!={};
     While[True,
       If[FailureQ[reduction],Return[failWithOverview[reduction]]];
       remainders=Select[ObjectPart[reduction, "Outcomes"],ObjectPart[#, 2, "Kind"]==="Remainder"&];
@@ -264,6 +279,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     written=runStage["Reduction","04-reduction-"<>ToString[round+#]&,
       reductionStage["04-reduction-"<>ToString[round+#],reduction]&];
     If[FailureQ[written],Return[failWithOverview[written]]];
+    If[stopAfter==="Reduction",Return[stopWith[reduction]]];
     If[waiting[reduction,"Masters"]=!={} || pendingCollections[reduction,"Masters"]=!={},
       written=runStage["Masters","05-masters-"<>ToString[#]&,None];
       If[FailureQ[written],Return[failWithOverview[written]]]];
@@ -282,8 +298,10 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
     summary=writeStageSummary[FileNameJoin[{directory,"05-masters-summary.json"}],final,"05-masters",itemFailures];
     If[FailureQ[summary],AppendTo[failures,<|"Stage"->"05-masters-summary","Cause"->summary|>]];
     previous="05-masters.html"];
+  If[stopAfter==="Masters",Return[stopWith[If[final===None,reduction,final]]]];
   (* Stage 06: the outer integration items, repeated while a group advances, then the ordered expansion. *)
   If[ExpressionForm[final]==="OuterStage" && goal==="OrderedExpansion",
+    {reduction,remainders}={None,{}};
     expansion=roundRun["06-outer",final,"Outer"];
     If[FailureQ[expansion],Return[failWithOverview[expansion]]];
     written=stageWrite["06-outer",expansion,WriteBareOrderedExpansionResult,
@@ -297,18 +315,18 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
   result=Which[
     itemFailures=!={},
       Failure["BareItemsFailed",<|"StageDirectory"->directory,"Failures"->itemFailures,
-        "ReductionStage"->If[name===None,None,FileNameJoin[{directory,name<>".wxf"}]]|>],
+        "StageFile"->stageFile|>],
     final===None,
       Failure["BareIntegralRemaindersIncomplete",<|"StageDirectory"->directory,
-        "ReductionStage"->FileNameJoin[{directory,name<>".wxf"}],
+        "StageFile"->stageFile,
         "RemainingIntegrals"->Length[remainders]|>],
     ExpressionForm[final]==="ExpansionStage" && final["OrderedExpansion"]===None,
       Failure["BareOuterIntegralsIncomplete",<|"StageDirectory"->directory,
-        "OuterStage"->FileNameJoin[{directory,"06-outer.wxf"}],
+        "StageFile"->stageFile,
         "RemainingIntegrals"->Count[ObjectPart[final, "Outcomes"],_?(ObjectPart[#, 2, "Kind"]==="Remainder"&)]|>],
     ExpressionForm[final]==="ExpansionStage" && FailureQ[final["OrderedExpansion"]],
       Failure["OrderedExpansionFailed",<|"StageDirectory"->directory,
-        "OuterStage"->FileNameJoin[{directory,"06-outer.wxf"}],"Cause"->final["OrderedExpansion"]|>],
+        "StageFile"->stageFile,"Cause"->final["OrderedExpansion"]|>],
     True,final];
   If[failures==={},result,Failure["StageReportsIncomplete",<|"Result"->result,"ReportFailures"->failures|>]]
   ]

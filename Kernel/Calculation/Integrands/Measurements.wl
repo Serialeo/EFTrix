@@ -10,7 +10,7 @@ ClearAll[
   measurementElementKey,
   measurementDistinctTuples,
   measurementBind,
-  measurementCompileExpression,
+  measurementCompileExpression, measurementCompileNode,
   measurementReduce,measurementValidateDeclaration,measurementCompileForCut,
   measurementColorInsertion,measurementDirectionDelta,measurementDirectionWeight,measurementCelestialFarQ,measurementDot,
   measurementCelestialSquare,measurementCelestialDistance,measurementCelestialConstants,
@@ -25,14 +25,16 @@ measurementValidateDeclaration[(KeyValuePattern[{"MeasurementID" -> id_, "Measur
   If[!KeyExistsQ[data,"Expression"],Return[Failure["MeasurementExpressionRequired",<|"MeasurementID"->id|>]]];
   If[!AssociationQ[parameters] || !AllTrue[Values[parameters],MatchQ[#,(_?(RecordQ["ScalarParameter"]))|(_?(RecordQ["ExternalVector"]))]&],
     Return[Failure["MeasurementParameterDeclarationsRequired",<|"MeasurementID"->id|>]]];
-  declarations=irValidateParameterDeclarations[data,known];
+  (* A collection function is held until the cut supplies its arguments.
+     Its external parameters are declared in Parameters, as for other measurements. *)
+  declarations=irValidateParameterDeclarations[data /. Inactive[Apply][_Function, AllParticles] :> AllParticles,known];
   If[FailureQ[declarations],Return[declarations]];
   agreement=irParameterDeclarationsAgree[Join[known,declarations]];
   If[FailureQ[agreement],agreement,declarations]
 ];
 measurementValidateDeclaration[measurement_,_List:{}] := Failure["MeasurementDeclarationRequired",<|"Measurement"->HoldForm[measurement]|>];
 
-measurementParticleViews[(KeyValuePattern[{"CutID" -> _, "Selection" -> data_Association}]?(RecordQ["CutGraph"]))] := MapIndexed[
+measurementParticleViews[(KeyValuePattern[{"CutID" -> _, "Cut" -> data_Association}]?(RecordQ["CutGraph"]))] := MapIndexed[
   <|"ParticleOrdinal" -> FirstArgument[#2], "CutParticle" -> #1|> &,
   data["CutParticles"]
 ];
@@ -344,21 +346,24 @@ measurementBind[
 measurementBind[expr_, binder_, element_?(RecordQ["MeasurementParticle"])] :=
   expr /. binder -> element;
 
-measurementCompileExpression[
+(* Apply a declared pure function to the particles of the whole cut together.
+   Its result uses the same particle properties and arithmetic as a reduction. *)
+measurementCompileNode[
+  Inactive[Apply][function_Function, AllParticles],
+  particles_List, _, visit_
+] := visit[Apply[function, particles]];
+
+measurementCompileNode[
   (KeyValuePattern[{"Collection" -> domain_, "BoundParticle" -> binder_, "Reduction" -> operation_, "Integrand" -> body_}]?(RecordQ["ReduceOver"])),
   particles_List,
-  routing_?(RecordQ["MomentumRouting"])
+  routing_, visit_
 ] := Module[{elements, terms},
   elements = measurementDomain[domain, particles, routing];
   If[! ListQ[elements], Return[elements]];
   (* A body free of its binder has one value for every element. *)
   terms = If[FreeQ[body, binder],
-    ConstantArray[measurementCompileExpression[body, particles, routing], Length[elements]],
-    measurementCompileExpression[
-      measurementBind[body, binder, #],
-      particles,
-      routing
-    ] & /@ elements];
+    ConstantArray[visit[body], Length[elements]],
+    visit[measurementBind[body, binder, #]] & /@ elements];
   If[
     ! FreeQ[terms, _Failure | $Failed],
     Return[Failure[
@@ -455,44 +460,40 @@ measurementCelestialRemainder[kernel_, routing_] :=
       measurementCelestialFarQ[#, kernel["CelestialScaling"]] &], 0,
     measurementCelestialKernel[kernel, routing] /. value_?(RecordQ["CelestialKernel"]) :> <|"CelestialRemainderOf" -> value|>];
 
-measurementCompileExpression[
+measurementCompileNode[
   (KeyValuePattern[{"CelestialRemainderOf" -> kernel_}]?(RecordQ["CelestialRemainder"])),
   _List,
-  routing_?(RecordQ["MomentumRouting"])
+  routing_, _
 ] := measurementCelestialRemainder[kernel, routing];
 
-measurementCompileExpression[
+measurementCompileNode[
   kernel : (KeyValuePattern[{"CelestialPoints" -> _List, "CelestialEdges" -> _List}]?(RecordQ["CelestialKernel"])),
   _List,
-  routing_?(RecordQ["MomentumRouting"])
+  routing_, _
 ] := measurementCelestialKernel[kernel, routing];
 
-measurementCompileExpression[
+measurementCompileNode[
   expr_?AtomQ,
   _List,
-  _?(RecordQ["MomentumRouting"])
-] := expr;
+  _, _
+] /; !AssociationQ[expr] := expr;
 
-measurementCompileExpression[
-  expr_Association,
-  particles_List,
-  routing_?(RecordQ["MomentumRouting"])
-] := measurementResolveProperties[Map[
-  measurementCompileExpression[#, particles, routing] &,
-  expr
-], routing];
+(* Bound particles are values. Property records in the containing expression
+   read them without traversing the graph identifiers and field declarations. *)
+measurementCompileNode[
+  particle_?(RecordQ["MeasurementParticle"]), _List, _, _
+] := particle;
 
-measurementCompileExpression[
-  expr_,
-  particles_List,
-  routing_?(RecordQ["MomentumRouting"])
-] := measurementResolveProperties[
-  Map[
-    measurementCompileExpression[#, particles, routing] &,
-    expr
-  ],
-  routing
-];
+measurementCompileNode[expr_, _List, routing_, visit_] :=
+  measurementResolveProperties[Map[visit, expr], routing];
+
+(* Repeated subexpressions of an operator on this cut bind to the same
+   value. The table belongs to this one compilation and its momentum routing. *)
+measurementCompileExpression[expr_, particles_List, routing_?(RecordQ["MomentumRouting"])] :=
+  Module[{visit, values = <||>}, WithCleanup[
+    visit[node_] := Lookup[values, Key[node],
+      values[node] = measurementCompileNode[node, particles, routing, visit]];
+    visit[expr], Clear[visit, values]]];
 
 measurementReduce[Total, {}] := 0;
 
@@ -516,7 +517,7 @@ measurementReduce[operation_, _List] := Failure[
    be replaced by selecting powers of its measurement factor in isolation. *)
 measurementCompileForCut[
   (KeyValuePattern[{"MeasurementID" -> measurementID_, "Measurement" -> data_Association}]?(RecordQ["MeasurementOperator"])),
-  cutGraph : (KeyValuePattern[{"CutID" -> _, "Selection" -> _Association}]?(RecordQ["CutGraph"])),
+  cutGraph : (KeyValuePattern[{"CutID" -> _, "Cut" -> _Association}]?(RecordQ["CutGraph"])),
   routing : (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> _Association}]?(RecordQ["MomentumRouting"])),
   directionWeights_Association : <||>
 ] := Module[{particles, expression},

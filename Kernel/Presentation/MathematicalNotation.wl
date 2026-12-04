@@ -2,13 +2,22 @@
    The renderer has no model/process-name dispatch and never evaluates an
    integral. Unsupported semantic objects fail rather than leaking program
    names into a report. *)
-ClearAll[reportKey,reportPresentation,reportDeclarations,
+ClearAll[reportEscape,reportTextCell,reportTextTable,reportFramework,reportFrameworkNotation,
+  reportKey,reportPresentation,reportDeclarations,
   reportInitialize,reportRegister,reportName,reportLocalName,reportTeX,
   reportFactors,reportProduct,reportSum,reportBoundary,reportFunction,reportHypergeometric,reportAppell,reportAffineScalar,
   reportMath,reportDisplay,reportHTMLTable,reportDocument,reportNavigation,reportSource,
-  reportAbbreviate,reportBoundedTeX,reportPartFunctions,reportPartsHTML,
+  reportAbbreviate,reportBoundedTeX,reportPartFunctions,reportFunctionName,reportPartsHTML,
   reportConventions,reportFieldPresentation,reportField,reportFieldLegend,
-  reportDomain,reportDifferential,reportVectorFactor,reportScalarProduct,reportLinkQ];
+  reportDomain,reportDifferential,reportVectorFactor,reportScalarProduct,reportLinkQ,reportCompanionDataFile];
+(* Escaped text and tables of plain text cells. *)
+reportEscape[x_] := StringReplace[ToString[x],
+  {"&"->"&amp;","<"->"&lt;",">"->"&gt;","\""->"&quot;","'"->"&#39;"}];
+reportTextCell[x_] := "<td>"<>reportEscape[x]<>"</td>";
+reportTextTable[headers_List,rows_List] := "<table><thead><tr>"<>
+  StringJoin[("<th>"<>reportEscape[#]<>"</th>")&/@headers]<>"</tr></thead><tbody>"<>
+  StringJoin[("<tr>"<>StringJoin[reportTextCell/@#]<>"</tr>")&/@rows]<>"</tbody></table>";
+
 (* Explicit report links may be relative paths or use an allowed URI scheme. *)
 reportLinkQ[url_String] := Module[{trimmed=StringTrim[url],scheme},
   If[trimmed==="" || StringContainsQ[trimmed,RegularExpression["[\\x00-\\x1F\\x7F]"]],Return[False]];
@@ -16,6 +25,9 @@ reportLinkQ[url_String] := Module[{trimmed=StringTrim[url],scheme},
   scheme==={} || MemberQ[{"http","https","file"},ToLowerCase[FirstArgument[scheme]]]
 ];
 reportLinkQ[_] := False;
+
+reportCompanionDataFile[path_String] := With[{name=FileBaseName[path]<>".wxf"},
+  If[FileType[FileNameJoin[{DirectoryName[path],name}]]===File,name,None]];
 reportKey[x_] := With[{value=x},HoldComplete[value]];
 reportPresentation[space_?(RecordQ["AlgebraSpace"])] := Lookup[algebraSpaceData[space],"Presentation",<||>];
 reportPresentation[x_Association] := Lookup[If[StringQ[ExpressionForm[x]], Last[ExpressionArguments[x]], x],"Presentation",<||>];
@@ -30,8 +42,6 @@ reportDeclarations[problem_?(RecordQ["Calculation"])] := Module[
   fields=Map[<|"Field"->ObjectPart[#, 1],"Presentation"->reportPresentation[#]|>&,model["Fields"]];
   result=<|"Model"->Lookup[model,"Presentation",<||>],
     "Source"->Lookup[source,"Presentation",<||>],
-    "Positions"-><|"T"->ObjectPart[source["TInsertion"], 2, "Position"],
-      "AntiT"->ObjectPart[source["AntiTInsertion"], 2, "Position"]|>,
     "Parameters"->parameters,
     "Symbols"->DeleteDuplicates@Flatten[Lookup[reportPresentation[#],"Symbols",{}]&/@spaces,1],
     "Fields"->fields,
@@ -42,7 +52,8 @@ reportDeclarations[problem_?(RecordQ["Calculation"])] := Module[
 (* A measurement declares further parameters, such as a detector position. *)
 reportDeclarations[problem_?(RecordQ["Calculation"]),measurement_] := With[{declarations=reportDeclarations[problem]},
   Append[declarations,"Parameters"->DeleteDuplicates@Join[declarations["Parameters"],Cases[measurement,
-    (_?(RecordQ["ScalarParameter"]))|(_?(RecordQ["ExternalVector"])),Infinity]]]];
+    (KeyValuePattern[{"ParameterID"->_,"Declaration"->_Association}]?(RecordQ["ScalarParameter"]))|
+    (KeyValuePattern[{"ExternalVector"->_,"VectorSpace"->_,"Declaration"->_Association}]?(RecordQ["ExternalVector"])),Infinity]]]];
 
 reportRegister[expression_,p_Association] := Module[{key=reportKey[expression],previous},
   previous=Lookup[$reportNames,key,None];
@@ -51,7 +62,7 @@ reportRegister[expression_,p_Association] := Module[{key=reportKey[expression],p
   AssociateTo[$reportNames,key->p]
 ];
 reportInitialize[d_Association] := Module[{objects=d["Parameters"],p},
-  $reportNames=<||>;$reportLocalNames=<||>;$reportLocalCounts=<||>;$reportUsed={};
+  $reportNames=<||>;$reportLocalNames=<||>;$reportLocalCounts=<||>;$reportUsed={};$reportFrameworkUsed={};
   Scan[reportRegister[#["Expression"],KeyDrop[#,"Expression"]]&,d["Symbols"]];
   $reportParameters=objects;
   Do[p=reportPresentation[obj];
@@ -71,7 +82,31 @@ reportLocalName[x_,base_String] := Module[{key=reportKey[x],n},
   AssociateTo[$reportLocalNames,key->(base<>"_{"<>ToString[n]<>"}")];
   $reportLocalNames[key]
 ];
-reportMath[s_String] := "\\("<>graphReportEscape[s]<>"\\)";
+reportMath[s_String] := "\\("<>reportEscape[s]<>"\\)";
+
+(* Symbols the framework itself defines, declared once here. A report shows
+   one through reportFramework, and its notation table lists those shown. *)
+$reportFrameworkSymbols=<|
+  "LoopOrder"-><|"TeX"->"\\ell","Name"->"Loop order of the bare contribution; its coupling powers are this order times the model's powers per loop"|>,
+  "TimeOrdering"-><|"TeX"->"T,\\ \\bar T","Name"->"Time-ordered and anti-time-ordered branches; a cut separates them"|>,
+  "ForwardGraphLoopNumber"-><|"TeX"->"L_F","Name"->"Loop number of the forward graph"|>,
+  "BranchLoopNumbers"-><|"TeX"->"L_T,\\ L_{\\bar T}","Name"->"Loop numbers of the time-ordered and anti-time-ordered branches of a cut"|>,
+  "SymmetryFactor"-><|"TeX"->"1/S","Name"->"Symmetry factor of the forward graph"|>,
+  "Vertex"-><|"TeX"->"v_i","Name"->"Vertex i of the forward graph"|>,
+  "Propagator"-><|"TeX"->"e_i","Name"->"Propagator i of the forward graph"|>,
+  "ContributionClass"-><|"TeX"->"R^{r}V^{v}","Name"->"A cut with r real emissions and v virtual loops relative to the Born"|>,
+  "Integral"-><|"TeX"->"I_k","Name"->"Integral k of the bare contribution, which is the sum of its integrals"|>,
+  "Denominator"-><|"TeX"->"D_i","Name"->"Denominator i of an integral family"|>,
+  "MasterFunction"-><|"TeX"->"M_n","Name"->"Master function n: the value of master integrals as a function of the kinematic invariants, declared once in Functions"|>,
+  "SharedFunction"-><|"TeX"->"F_n","Name"->"Shared function n: arithmetic of the invariants that occurs repeatedly, named once and defined in Functions"|>,
+  "ReportPart"-><|"TeX"->"\\mathcal E_n","Name"->"Abbreviated part n of a large expression; the parts table lists its terms and functions, the stage data hold it in full"|>
+|>;
+reportFramework[key_String] := (
+  If[!MemberQ[$reportFrameworkUsed,key],AppendTo[$reportFrameworkUsed,key]];
+  $reportFrameworkSymbols[key]["TeX"]);
+reportFrameworkNotation[] := With[{keys=Select[Keys[$reportFrameworkSymbols],MemberQ[$reportFrameworkUsed,#]&]},
+  If[keys==={},"",reportHTMLTable[{"Symbol","Meaning"},
+    {reportMath[$reportFrameworkSymbols[#]["TeX"]],reportEscape[$reportFrameworkSymbols[#]["Name"]]}&/@keys]]];
 
 (* A report shows an expression in full up to a size budget. A larger
    expression keeps its integrals, domains, measures and visible factors;
@@ -80,7 +115,7 @@ reportMath[s_String] := "\\("<>graphReportEscape[s]<>"\\)";
    keep the complete expression; nothing is evaluated or simplified here. *)
 $reportExpressionBudget=600;
 $reportParts={};
-reportTeX[Indexed["ReportExpression",{k_Integer}]] := "\\mathcal E_{"<>ToString[k]<>"}";
+reportTeX[Indexed["ReportExpression",{k_Integer}]] := (reportFramework["ReportPart"];"\\mathcal E_{"<>ToString[k]<>"}");
 reportAbbreviate[expression_] := Module[{walk},
   walk[e_] := Which[
     LeafCount[e]<=$reportExpressionBudget,e,
@@ -90,21 +125,27 @@ reportAbbreviate[expression_] := Module[{walk},
     True,AppendTo[$reportParts,e];Indexed["ReportExpression",{Length[$reportParts]}]];
   walk[expression]];
 reportBoundedTeX[expression_] := reportTeX[reportAbbreviate[expression]];
-reportPartFunctions[part_] := StringRiffle[KeyValueMap[#1<>If[#2>1," \[Times] "<>ToString[#2],""]&,
+(* The functions of a part with their counts, master and shared functions by
+   their report names. *)
+reportPartFunctions[part_] := StringRiffle[KeyValueMap[reportFunctionName[#1]<>If[#2>1," \[Times] "<>ToString[#2],""]&,
   Counts[Cases[part,f_[___]/;Head[f]===Symbol && !MemberQ[{Plus,Times,Power,List,Rule,And,Or,Not,
       Equal,Unequal,Less,LessEqual,Greater,GreaterEqual,Inequality,Element,Dot,Indexed,Complex,Rational},f] &&
-    (Context[f]=!="System`" || MemberQ[Attributes[f],NumericFunction]):>SymbolName[f],{0,Infinity},Heads->False]]],", "];
+    (Context[f]=!="System`" || MemberQ[Attributes[f],NumericFunction]):>f,{0,Infinity},Heads->False]]],", "];
+reportFunctionName[f_Symbol] := Which[
+  StringMatchQ[SymbolName[f],"master$"~~DigitCharacter..],reportFramework["MasterFunction"];reportMath[reportLocalName[f,"M"]],
+  Context[f]==="EFTrix`ScalarFunctions`",reportFramework["SharedFunction"];reportMath[reportLocalName[f,"F"]],
+  True,reportEscape[SymbolName[f]]];
 (* The parts named since the last call, as a table; the list is then reset. *)
 reportPartsHTML[] := With[{parts=$reportParts},$reportParts={};
   If[parts==={},"","<details><summary>"<>ToString[Length[parts]]<>
     " abbreviated part(s); the complete expression is in the stage data</summary>"<>
     reportHTMLTable[{"Part","Additive terms","Functions","Leaf count"},
       MapIndexed[{reportMath["\\mathcal E_{"<>ToString[FirstArgument[#2]]<>"}"],
-        ToString[If[Head[#1]===Plus,Length[#1],1]],graphReportEscape[reportPartFunctions[#1]],
+        ToString[If[Head[#1]===Plus,Length[#1],1]],reportPartFunctions[#1],
         ToString[LeafCount[#1]]}&,parts]]<>"</details>"]];
-reportDisplay[s_String] := "<div class='formula'>\\["<>graphReportEscape[s]<>"\\]</div>";
+reportDisplay[s_String] := "<div class='formula'>\\["<>reportEscape[s]<>"\\]</div>";
 reportHTMLTable[headers_List,rows_List] := "<table><thead><tr>"<>
-  StringJoin[("<th>"<>graphReportEscape[#]<>"</th>")&/@headers]<>"</tr></thead><tbody>"<>
+  StringJoin[("<th>"<>reportEscape[#]<>"</th>")&/@headers]<>"</tr></thead><tbody>"<>
   StringJoin[("<tr>"<>StringJoin[("<td>"<>#<>"</td>")&/@#]<>"</tr>")&/@rows]<>"</tbody></table>";
 reportTeX[x_Integer] := ToString[x];
 reportTeX[x_Rational] := If[x<0,"-",""]<>"\\frac{"<>ToString[Abs[Numerator[x]]]<>"}{"<>ToString[Denominator[x]]<>"}";
@@ -226,6 +267,30 @@ reportTeX[MeijerG[{a1_List,a2_List},{b1_List,b2_List},z_]] :=
     StringRiffle[reportTeX[reportAffineScalar[#]]&/@Join[b1,b2],","]<>
     "\\end{matrix};\\,"<>reportTeX[z]<>"\\right)";
 
+reportTeX[Indexed["DiskFraction",{i_Integer}]] := "x_{"<>ToString[i]<>"}";
+reportDiskWeight[f_Function] := reportTeX[f[Indexed["DiskFraction",{1}],Indexed["DiskFraction",{2}]]];
+reportDiskWeight[1]="1";
+reportDiskWeight[{mask:{_,_,_},d_Integer}] := "x_{3}^{"<>
+  ToString[-d]<>"}\\,("<>StringRiffle[ToString/@mask,","]<>")";
+reportDiskSymbol[l_,m_,f_,z_,s_] := "\\mathcal{D}_{"<>ToString[l]<>","<>ToString[m]<>"}\\!\\left["<>
+  reportDiskWeight[f]<>"\\right]\\!\\left("<>reportTeX[z]<>","<>reportTeX[s]<>"\\right)";
+reportTeX[SimplexDiskMoment[n_Integer,l_,m_,f_,z_,s_]] :=
+  "\\left[\\nu^{"<>ToString[n]<>"}\\right]"<>reportDiskSymbol[l,m,f,z,s];
+reportTeX[SimplexDiskGerm[v_,0,l_,m_,f_,z_,s_]] :=
+  "\\left("<>reportTeX[v]<>"\\right)^{"<>ToString[3-l]<>"}"<>reportDiskSymbol[l,m,f,z,s]<>
+   "\\big|_{\\nu="<>reportTeX[v]<>"}";
+reportTeX[r_RadialSliceDensity] := reportBoundedTeX[Normal[r]];
+reportTeX[EulerFractionGerm[a_,0,i_,j_,p_,s_,z_]] :=
+  reportFunction["\\mathcal{E}_{"<>StringRiffle[ToString/@{i,j,p,s},","]<>"}",{a,z}];
+reportTeX[EulerFractionMoment[k_Integer,i_,j_,p_,s_,z_]] :=
+  "\\left[a^{"<>ToString[k]<>"}\\right]"<>
+    "\\mathcal{E}_{"<>StringRiffle[ToString/@{i,j,p,s},","]<>"}\\!\\left(a,"<>reportTeX[z]<>"\\right)";
+reportTeX[UnitIntervalPlus[z_,f_Function]] := "\\left["<>reportTeX[f[z]]<>"\\right]_{+}";
+reportTeX[RadialBoundaryMoment[p_,k_,bounds_List]] :=
+  "\\mathcal{B}_{"<>reportTeX[p]<>","<>ToString[k]<>"}\\!\\left("<>
+    StringRiffle[("("<>reportTeX[First[#]]<>","<>reportTeX[Last[#]]<>")")&/@bounds,","]<>"\\right)";
+reportTeX[EndpointPlusPower[u_,a_,k_Integer?NonNegative]] :=
+  "\\left[" <> reportTeX[If[k === 0,1,Log[u]^k] u^(a-1)] <> "\\right]_{+}";
 reportTeX[Inactive[DiracDelta][x_]] := reportFunction["\\delta",{x}];
 reportTeX[Inactive[HeavisideTheta][x_]] := reportFunction["\\theta",{x}];
 reportTeX[(KeyValuePattern[{"PositiveEnergyVector" -> x_}]?(RecordQ["PositiveEnergyTheta"]))] := reportFunction["\\theta_+",{x}];
@@ -302,14 +367,14 @@ reportTeX[x:(Log|Abs|Sin|Cos|Tan|ArcSin|Gamma|Beta|Zeta|BesselJ|BesselK|DiracDel
     ArcSin,"\\arcsin",Gamma,"\\Gamma",Beta,"\\mathrm B",Zeta,"\\zeta",BesselJ,"J",BesselK,"K",DiracDelta,"\\delta",
     HeavisideTheta,"\\theta",Conjugate,"\\operatorname{conj}",Re,"\\operatorname{Re}",Im,"\\operatorname{Im}"],ExpressionArguments[x]];
 reportTeX[PolyGamma[0,x_]] := reportFunction["\\psi",{x}];
-(* A master function declared in Functions is shown by a local name M_k. *)
+(* A master function declared in Functions is shown by a local name M_n. *)
 reportTeX[x:(f_Symbol[__])] /; StringMatchQ[SymbolName[f],"master$"~~DigitCharacter..] :=
-  reportFunction[reportLocalName[f,"M"],ExpressionArguments[x]];
+  (reportFramework["MasterFunction"];reportFunction[reportLocalName[f,"M"],ExpressionArguments[x]]);
 (* A shared scalar function declared in Functions is shown by a local name
-   F_k; its definition, ordinary arithmetic of its arguments, is in the
+   F_n; its definition, ordinary arithmetic of its arguments, is in the
    stage data. *)
 reportTeX[x:(f_Symbol[___])] /; Context[f]==="EFTrix`ScalarFunctions`" :=
-  reportFunction[reportLocalName[f,"F"],ExpressionArguments[x]];
+  (reportFramework["SharedFunction"];reportFunction[reportLocalName[f,"F"],ExpressionArguments[x]]);
 reportTeX[PolyGamma[n_,x_]] := reportFunction["\\psi^{("<>reportTeX[n]<>")}",{x}];
 reportTeX[ScalarIntegral[variables_List,domains_List,integrand_,_Association]] :=
  Block[{$reportLocalNames=$reportLocalNames,$reportLocalCounts=$reportLocalCounts},Module[{measure},
@@ -347,30 +412,23 @@ reportField[field_,d_Association] := reportMath[reportFieldPresentation[field,d]
 reportField[{field_,("Incoming"|"Outgoing")},d_Association] := reportField[field,d];
 reportFieldLegend[fields_List,d_Association] := Module[{rows},
   rows=Map[Function[field,With[{p=reportFieldPresentation[field,d]},
-    {reportMath[p["TeX"]],graphReportEscape[p["Name"]]}]],
+    {reportMath[p["TeX"]],reportEscape[p["Name"]]}]],
     DeleteDuplicates[Replace[fields,{field_,("Incoming"|"Outgoing")}:>field,{1}]]];
   If[rows==={},"","<section id='fields'><h2>Fields</h2>"<>
     reportHTMLTable[{"Symbol","Field"},rows]<>"</section>"]
 ];
 
 reportSource[d_Association] := Module[{s=d["Source"],model=d["Model"]},
-  "<p class='eyebrow'>"<>graphReportEscape[model["Name"]]<>"</p><h1>"<>
-    graphReportEscape[s["Name"]]<>"</h1><p>"<>graphReportEscape[Lookup[s,"Description",""]]<>"</p>"<>
-    StringJoin[reportDisplay/@Lookup[s,"Definitions",{}]]<>
-    reportDisplay["x_T="<>reportTeX[d["Positions"]["T"]]<>",\\qquad x_{\\bar T}="<>reportTeX[d["Positions"]["AntiT"]]]
+  "<p class='eyebrow'>"<>reportEscape[model["Name"]]<>"</p><h1>"<>
+    reportEscape[s["Name"]]<>"</h1><p>"<>reportEscape[Lookup[s,"Description",""]]<>"</p>"<>
+    StringJoin[reportDisplay/@Lookup[s,"Definitions",{}]]
 ];
 reportConventions[d_Association] := Module[{geometry={},rows,p,assumptions,objects},
   Do[
     If[KeyExistsQ[space,"GramRules"],
-      Scan[AppendTo[geometry,reportTeX[FirstArgument[#]]<>"="<>reportTeX[Last[#]]]&,space["GramRules"]];
-      If[space["OrthogonalTo"]=!={},AppendTo[geometry,"v_\\perp\\!\\cdot\\!"<>StringRiffle[reportTeX/@space["OrthogonalTo"],"=v_\\perp\\!\\cdot\\!"]<>"=0"]];
-      If[space["EuclideanNormFactor"]===-1,AppendTo[geometry,"|v_\\perp|_{\\mathrm E}^{2}=-v_\\perp^{2}"]],
+      Scan[AppendTo[geometry,reportTeX[FirstArgument[#]]<>"="<>reportTeX[Last[#]]]&,space["GramRules"]],
     Scan[AppendTo[geometry,reportTeX[<|"Metric" -> space, "LeftVector" -> ObjectPart[#, 1], "RightVector" -> ObjectPart[#, 2]|>]<>"="<>reportTeX[ObjectPart[#, 3]]]&,
-      Lookup[algebraSpaceData[space],"BasisScalarProducts",{}]];
-    If[KeyExistsQ[algebraSpaceData[space],"OrthogonalTo"],
-      AppendTo[geometry,"v_\\perp\\!\\cdot\\!"<>StringRiffle[reportTeX/@algebraSpaceData[space]["OrthogonalTo"],"=v_\\perp\\!\\cdot\\!"]<>"=0"];
-      If[Lookup[algebraSpaceData[space],"EuclideanNormFactor",None]===(-1),
-        AppendTo[geometry,"|v_\\perp|_{\\mathrm E}^{2}=-v_\\perp^{2}"]]]],
+      Lookup[algebraSpaceData[space],"BasisScalarProducts",{}]]],
     {space,d["Spaces"]}];
   objects=Association[Map[Function[obj,Switch[ExpressionForm[obj],
     "ScalarParameter",reportKey[obj["Declaration"]["Expression"]]->obj["Declaration"],
@@ -379,8 +437,8 @@ reportConventions[d_Association] := Module[{geometry={},rows,p,assumptions,objec
   (* Geometry and source formula rendering mark shared symbols as used before
      the single notation table is constructed. *)
   rows=Map[Function[k,p=$reportNames[k];
-    {reportMath[p["TeX"]],graphReportEscape[p["Name"]]<>
-      If[KeyExistsQ[p,"Description"],"<br>"<>graphReportEscape[p["Description"]],""]<>
+    {reportMath[p["TeX"]],reportEscape[p["Name"]]<>
+      If[KeyExistsQ[p,"Description"],"<br>"<>reportEscape[p["Description"]],""]<>
       StringJoin[reportDisplay/@Lookup[p,"Definitions",{}]],
      If[KeyExistsQ[objects,k],assumptions=Lookup[objects[k],"Assumptions",{}];
        reportMath[reportTeX[objects[k]["Domain"]]]<>
@@ -396,15 +454,15 @@ reportNavigation[links_Association] := Module[{present=Select[links,#=!=None&]},
   If[!AllTrue[Values[present],reportLinkQ],
     Throw[Failure["ExplicitReportLinkRequired",<||>],reportTag]];
   If[present===<||>,"","<nav aria-label='Related reports'>"<>
-    StringRiffle[KeyValueMap["<a href='"<>graphReportEscape[#2]<>"'>"<>
-      graphReportEscape[#1]<>"</a>"&,present]," "]<>"</nav>"]
+    StringRiffle[KeyValueMap["<a href='"<>reportEscape[#2]<>"'>"<>
+      reportEscape[#1]<>"</a>"&,present]," "]<>"</nav>"]
 ];
 
 Options[reportDocument]={"ProgressiveMath"->False};
 reportDocument[title_String,body_String,OptionsPattern[]] := With[
   {progressive=TrueQ[OptionValue["ProgressiveMath"]]},
   "<!doctype html><html lang='en'><head><meta charset='utf-8'>" <>
-  "<meta name='viewport' content='width=device-width,initial-scale=1'><title>"<>graphReportEscape[title]<>"</title>"<>
+  "<meta name='viewport' content='width=device-width,initial-scale=1'><title>"<>reportEscape[title]<>"</title>"<>
   "<style>body{font:16px/1.6 system-ui,sans-serif;color:#1c2932;background:#fff;margin:0}"<>
   "main{max-width:1080px;margin:auto;padding:42px 28px}h1{font-size:30px;margin:4px 0 12px}"<>
   "h2{font-size:22px}h3{font-size:18px}.eyebrow{color:#496171;letter-spacing:.06em}"<>

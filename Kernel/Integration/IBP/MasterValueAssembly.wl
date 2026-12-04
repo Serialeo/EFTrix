@@ -1,7 +1,7 @@
-(* Assembly from completed master values and mapping of already-known evaluations. *)
+(* The value of an integral from the values of its masters, and the mapping
+   of already known values into a master basis. *)
 
-(* Source coefficient contraction and mathematical remainders *)
-(* Exact source reconstruction after analytic master evaluation. *)
+(* Master values inserted into the contracted coefficients of an integral *)
 
 (* Connect the exact reductions of all projection subfamilies to exact analytic
    evaluations of the actual masters. This layer does not select a master basis
@@ -11,11 +11,10 @@
 
 ClearAll[
   ibpMasterMonomialTerms,
-  ibpSourceEvaluationIntegral,
-  ibpSourceComponentsExpression,
-  ibpSourceEvaluationData,
-  ibpSourceEvaluationContextAdditions,
-  ibpFinishSourceEvaluation
+  ibpComponentsExpression,
+  ibpIntegralEvaluationData,
+  ibpIntegralEvaluationContextAdditions,
+  ibpFinishIntegralEvaluation
 ];
 
 (* The terms of a combination as master monomial -> coefficient, the
@@ -38,7 +37,7 @@ ibpMasterMonomialTerms[combination_,masters_List] := Module[
 (* Combine small coefficients at each complete parameter binding before
    inserting the master values. Independent loop blocks can contribute products
    of masters, so the grouping key is the whole master monomial. *)
-ibpSourceComponentsExpression[components_List,masterRules_List,outerRules_List] := Module[
+ibpComponentsExpression[components_List,masterRules_List,outerRules_List] := Module[
   {masters=First/@masterRules,values=Last/@masterRules,parts},
   parts=Map[Function[component,Module[{terms,binding,factors,inside,outside},
     terms=If[masters==={},{{}->component["IntegralCombination"]},
@@ -64,49 +63,45 @@ ibpSourceComponentsExpression[components_List,masterRules_List,outerRules_List] 
     GatherBy[parts,#["Binding"]&]]]
  ];
 
-ibpSourceEvaluationIntegral[
-  (KeyValuePattern[{"Evaluation"->data_Association}]?(RecordQ["FamilyIntegralEvaluation"]))
-] := Lookup[data, "Integral", Missing["NotSpecified"]];
-
-ibpSourceEvaluationData[
+ibpIntegralEvaluationData[
     (KeyValuePattern[{"Projection"->data_Association}]?(RecordQ["IntegralFamilyProjection"])),
     components_List,evaluations_List] := Module[
   {used,evaluationIndex,selected,
-   outerRules=data["ExternalKinematics"],masterRules,sourceExpression,domains,functions,identities},
+   outerRules=data["ExternalKinematics"],masterRules,expression,domains,functions,identities},
   used=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination",{}],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
-  evaluationIndex=AssociationThread[ibpSourceEvaluationIntegral/@evaluations,evaluations];
+  evaluationIndex=AssociationThread[ibpMasterEvaluationIntegral/@evaluations,evaluations];
   selected=Lookup[evaluationIndex,used];
-  (* Master values already belong to the mapped source basis. Carry their
+  (* Master values already belong to the basis mapped to the integral. Carry their
      actual conditions into the outer integral; their master functions are
      declared once beside it. *)
   masterRules=(#[[2,"Integral"]]->scalarSubstituteCoordinates[
       ConditionalExpression[#[[2,"Expression"]],And@@#[[2,"KinematicConditions"]]],outerRules]&)/@selected;
-  sourceExpression=ibpSourceComponentsExpression[components,masterRules,outerRules];
+  expression=ibpComponentsExpression[components,masterRules,outerRules];
   domains=Map[Function[value,<|
     "ConvergenceDomain"->scalarSubstituteCoordinates[value[[2,"ConvergenceDomain"]],outerRules],
     "KinematicConditions"->scalarSubstituteCoordinates[value[[2,"KinematicConditions"]],outerRules],
     "AnalyticContinuation"->value[[2,"AnalyticContinuation"]]|>],selected];
   functions=Association@DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Definitions",{}]&/@selected],First];
   identities=Association@DeleteDuplicatesBy[Flatten[Lookup[#[[2]],"Identities",{}]&/@selected],First];
-  <|"SourceIntegratedExpression"->sourceExpression,"AnalyticDomain"->DeleteDuplicates[domains],
+  <|"IntegratedExpression"->expression,"AnalyticDomain"->DeleteDuplicates[domains],
     "Functions"->functions,"FunctionIdentities"->identities|>
 ];
 
-ibpSourceEvaluationContextAdditions[
-  source_Association
+ibpIntegralEvaluationContextAdditions[
+  data_Association
 ] := Module[{domains, conditions, branches, bound},
-  domains = source["AnalyticDomain"];
+  domains = data["AnalyticDomain"];
   conditions = DeleteDuplicates@Flatten[
     analyticConditionList /@
       Lookup[domains, "KinematicConditions", {}],
     1
   ];
   (* Bound validity conditions have already been attached to the corresponding
-     master expression INSIDE each parameter integral by source assembly.
+     master expression INSIDE each parameter integral by the integral's assembly.
      They also remain in the outer remainder's AnalyticDomain. Only genuinely
      free conditions enter the final parameter context here. *)
   bound = Flatten@Cases[
-    source["SourceIntegratedExpression"], ScalarIntegral[v_, _, _, _] :> v,
+    data["IntegratedExpression"], ScalarIntegral[v_, _, _, _] :> v,
     {0, Infinity}];
   conditions = Select[conditions, FreeQ[#, Alternatives @@ bound] &];
   branches = DeleteDuplicates@Lookup[domains, "AnalyticContinuation", {}];
@@ -116,23 +111,23 @@ ibpSourceEvaluationContextAdditions[
   |>
 ];
 
-(* A source with an integral left, in its expression or in a master
+(* An integral with an integral left, in its expression or in a master
    function it refers to, is an integral whose master functions are declared
    in its field Functions and their identities in FunctionIdentities; otherwise
    it is a value with its reachable functions declared beside it. *)
-ibpFinishSourceEvaluation[projection_?(RecordQ["IntegralFamilyProjection"]),masterResults_List,remainingData_Association] :=
- Module[{source,expression,additions,remaining,functions},
-  source=ibpSourceEvaluationData[projection,projection[[2,"Components"]],Flatten[masterResults,1]];
-  expression=source["SourceIntegratedExpression"];
-  additions=ibpSourceEvaluationContextAdditions[source];
+ibpFinishIntegralEvaluation[projection_?(RecordQ["IntegralFamilyProjection"]),masterResults_List,remainingData_Association] :=
+ Module[{data,expression,additions,remaining,functions},
+  data=ibpIntegralEvaluationData[projection,projection[[2,"Components"]],Flatten[masterResults,1]];
+  expression=data["IntegratedExpression"];
+  additions=ibpIntegralEvaluationContextAdditions[data];
   remaining=integralSupportNormalize[Join[remainingData,<|
-    "Expression"->expression,"AnalyticDomain"->source["AnalyticDomain"]|>]];
+    "Expression"->expression,"AnalyticDomain"->data["AnalyticDomain"]|>]];
   expression=remaining["Expression"];
-  functions=integralReferencedFunctions[expression,source["Functions"]];
+  functions=integralReferencedFunctions[expression,data["Functions"]];
   If[FreeQ[{expression,Values[functions]},_ScalarIntegral]&&remaining["Integration"]["Variables"]==={}&&remaining["Constraints"]==={},
     IntegralReductionValue[expression,additions,functions],
     IntegralReductionRemainder[If[functions===<||>,remaining,Join[remaining,<|"Functions"->functions,
-      "FunctionIdentities"->KeyTake[source["FunctionIdentities"],Keys[functions]]|>]],additions]]
+      "FunctionIdentities"->KeyTake[data["FunctionIdentities"],Keys[functions]]|>]],additions]]
 ];
 
 (* Mapping completed values into the master basis *)

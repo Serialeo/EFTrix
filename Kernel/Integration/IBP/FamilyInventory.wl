@@ -1,6 +1,6 @@
 (* Exact family classification for the projections of one shared collection.
-   Source coefficients stay in their owning projections. Only representative
-   problems and the maps needed by reduction and source reconstruction survive. *)
+   The coefficients of each integral stay in its own projection. Only representative
+   problems and the maps needed by reduction and by the reconstruction of each integral survive. *)
 ClearAll[ibpFamilyInventoryMergedProblem, BuildIBPFamilyInventory];
 
 ibpFamilyInventoryMergedProblem[class_Association] := Module[

@@ -4,5 +4,5 @@ ClearAll[graphTopologyFromIncidence];
 graphTopologyFromIncidence[vertices_List, endpoints_List] := Module[{components, loops},
   components = ConnectedComponents[Graph[vertices, UndirectedEdge @@@ endpoints]];
   loops = Length[endpoints] - Length[vertices] + Length[components];
-  <|"ConnectedComponentCount" -> Length[components], "LoopOrder" -> loops|>
+  <|"ConnectedComponentCount" -> Length[components], "LoopNumber" -> loops|>
 ];

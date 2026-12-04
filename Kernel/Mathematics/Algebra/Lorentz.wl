@@ -7,6 +7,7 @@ ClearAll[
   lorentzVectorTerms, lorentzVectorCompatibleQ, lorentzBasisProduct,
   lorentzOrthogonalQ, lorentzScalarProduct, lorentzScalarProductValue, lorentzMetricStep,
   lorentzVectorPairStep, lorentzPolarizationProjectorData,
+  lorentzReferenceAnnihilatesProductQ, lorentzReferenceAnnihilatesFamilyQ,
   lorentzPolarizationProjectorVectorContraction,
   lorentzPolarizationProjectorTerms, lorentzPolarizationProjectorTensor,
   lorentzPolarizationProjectorAppliedVectorTerms,
@@ -211,6 +212,45 @@ lorentzPolarizationProjectorData[
     "Momentum" -> momentum,
     "Reference" -> reference
   |>
+];
+
+(* In the symmetric massless polarization sum P(k,r), the two terms
+   proportional to r and the two proportional to k cancel in P(k,r).r.
+   The projector data checks the defining denominator k.r. Only direct
+   factors of a product count; a vector within a sum is not a factor. *)
+lorentzReferenceAnnihilatesProductQ[expressions_List, outsideIndices_List] := Module[
+  {bound, factors, projectors, vectors, uses},
+  (* Resolve aliases on both ends of the product's wires. Every index that
+     another choice can touch, including its binding endpoints, is counted
+     once as an outside use; a contraction must be isolated from all of them. *)
+  bound = resolveAlgebraIRBindings[{expressions, outsideIndices}];
+  If[FailureQ[bound], Return[False]];
+  factors = flattenIRProductFactors[First[bound]];
+  vectors = Select[factors, algebraTensorRole[#] === "VectorComponent" &&
+    MatchQ[#["Indices"], {_?(RecordQ["Index"])}] && Length[#["Arguments"]] === 1 &];
+  If[vectors === {}, Return[False]];
+  projectors = lorentzPolarizationProjectorData /@
+    Select[factors, algebraTensorRole[#] === "PolarizationProjector" &];
+  uses = Counts[algebraIndexKey /@ Join[Flatten[algebraIndices /@ factors, 1], Last[bound]]];
+  AnyTrue[projectors, Function[p, AnyTrue[vectors, Function[v,
+    First[v["Arguments"]] === p["Reference"] && algebraTensorSpace[v] === p["Space"] &&
+      Lookup[uses, Key[algebraIndexKey[First[v["Indices"]]]], 0] === 2 &&
+      AnyTrue[p["Indices"], algebraIndexPairQ[#, First[v["Indices"]]] &]]]]]
+];
+
+(* A product of independently chosen factors vanishes for all choices if one
+   group is annihilated term by term by the fixed factors. Unresolved or
+   singular partial products leave the full reduction in charge. *)
+lorentzReferenceAnnihilatesFamilyQ[fixed_List, alternatives_List, spectators_List] := Module[
+  {groupIndices, spectatorIndices},
+  If[FreeQ[fixed, t_Association /; algebraTensorRole[t] === "PolarizationProjector"], Return[False]];
+  groupIndices = DeleteDuplicates[Cases[#, _?(RecordQ["Index"]), Infinity]] & /@ alternatives;
+  spectatorIndices = DeleteDuplicates[Cases[spectators, _?(RecordQ["Index"]), Infinity]];
+  TrueQ[Catch[AnyTrue[Range[Length[alternatives]], Function[i,
+    With[{group = alternatives[[i]],
+          outside = DeleteDuplicates[Join[spectatorIndices, Flatten[Delete[groupIndices, i], 1]]]},
+      group =!= {} && AllTrue[group, lorentzReferenceAnnihilatesProductQ[Append[fixed, #], outside] &]]]],
+    algebraFailureTag]]
 ];
 
 lorentzPolarizationProjectorVectorContraction[data_Association, left_, right_] :=

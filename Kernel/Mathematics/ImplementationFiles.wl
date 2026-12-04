@@ -63,11 +63,11 @@
 
   (* IBP collections and external solver protocols. *)
   {"Integration", "IBP", "FamilyInventory.wl"},
-  {"Integration", "IBP", "SourceCoefficients.wl"},
-  {"Integration", "IBP", "SourceBackMap.wl"},
+  {"Integration", "IBP", "NetProjection.wl"},
+  {"Integration", "IBP", "MemberBackMap.wl"},
   {"Integration", "IBP", "MasterEvaluation.wl"},
-  {"Integration", "IBP", "SourceAssembly.wl"},
-  {"Integration", "IBP", "SourceMasterEvaluation.wl"},
+  {"Integration", "IBP", "MasterValueAssembly.wl"},
+  {"Integration", "IBP", "IntegralMasterEvaluation.wl"},
   {"Execution", "ExternalProcesses.wl"},
   {"Backends", "IBP", "Input.wl"},
   {"Backends", "IBP", "Kira.wl"},

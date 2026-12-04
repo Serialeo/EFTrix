@@ -10,4 +10,5 @@ DefineIntegralReduction["ZeroIntegrand", <|
   "Rule" -> ({_, _} :> IntegralReductionValue[0])
 |>];
 
-zeroIntegrandQ[input_Association, _Association] := SameQ[input["Expression"], 0];
+zeroIntegrandQ[input_Association, _Association] := With[{e = input["Expression"]},
+  e === 0 || (MemberQ[{Plus, Times}, Head[e]] && identicallyZeroQ[e])];

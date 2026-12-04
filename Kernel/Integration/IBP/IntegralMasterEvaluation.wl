@@ -1,30 +1,31 @@
-(* Master values of the already reduced, net source coefficients.
-   Source/cut membership is preserved by the collection's existing bindings;
-   only equivalent mathematical family data share a job. *)
-ClearAll[ibpSourceMasterEvaluationPrepare,ibpSourceMapEvaluation,
-  ibpSourceMasterCollectionPrepare,ibpSourceMasterCollectionEvaluate,ibpSourceMasterAssemblyData,
-  ibpSourceMasterCollectionAdvance,ibpSourceMasterItemMembers,ibpSourceMasterAssembleSource,
-  ibpSourceMasterExhaustedKey];
+(* Master values of the IBP master combinations of the integrals, whose
+   coefficients 04 has already contracted. The integral bindings of the
+   collection keep which integral each member serves; only equivalent
+   mathematical family data share a job. *)
+ClearAll[ibpIntegralMasterPrepare,ibpMapEvaluation,
+  ibpIntegralMasterCollectionPrepare,ibpIntegralMasterCollectionEvaluate,ibpIntegralMasterAssemblyData,
+  ibpIntegralMasterCollectionAdvance,ibpIntegralMasterItemMembers,ibpIntegralMasterAssemble,
+  ibpIntegralMasterExhaustedKey];
 
-(* A map between family and source symbols acts on the fields of a master
+(* A map between family and integral symbols acts on the fields of a master
    value; its master functions and their identities have no free symbols and
    stay as they are. *)
-ibpSourceMapEvaluation[map_,data_Association] :=
+ibpMapEvaluation[map_,data_Association] :=
   Join[Map[map,KeyDrop[data,{"Definitions","Identities"}]],KeyTake[data,{"Definitions","Identities"}]];
 
-(* One unchanged unresolved source is not re-executed in this request. *)
-ibpSourceMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=
+(* One unchanged unresolved integral is not executed again in this request. *)
+ibpIntegralMasterExhaustedKey[problem_,reduction_,known_,requirements_,execution_] :=
   ibpMasterWorkKey["DifferentialMasters",problem,reduction,
     SortBy[known,ibpMasterEvaluationIntegral],requirements,execution];
 
-ibpSourceMasterEvaluationPrepare[input_?(RecordQ["MasterIntegralCombination"]),context_Association] := Module[
+ibpIntegralMasterPrepare[input_?(RecordQ["MasterIntegralCombination"]),context_Association] := Module[
   {data=input[[2]],execution=KeyTake[context,{"IBPBackend"}],requirements,known},
   If[!KeyExistsQ[execution,"IBPBackend"],Return[None]];
   If[data["MasterResults"]=!={} && AllTrue[data["MasterResults"],ListQ[#] || integralUnresolvedWorkQ[
-      ibpSourceMasterExhaustedKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
+      ibpIntegralMasterExhaustedKey[#[[2,"Problem"]],#[[2,"Reduction"]],#[[2,"Evaluations"]],
         KeyTake[#[[2]],{"KinematicConditions"}],
         execution]]&],Return[None]];
-  (* The current source producer already contracted these coefficients.
+  (* The producer of the combination already contracted these coefficients.
      Admission only consumes them; a later basis change is contracted at
      its own producing boundary, not again on every continuation. *)
   known=If[data["MasterResults"]==={},ConstantArray[{},Length[data["Reductions"]]],
@@ -34,43 +35,41 @@ ibpSourceMasterEvaluationPrepare[input_?(RecordQ["MasterIntegralCombination"]),c
         If[ListQ[data["MasterResults"][[i]]],DeleteDuplicates@Flatten[#[[2,"KinematicConditions"]]&/@known[[i]],1],
           data["MasterResults"][[i,2,"KinematicConditions"]]]]|>,{i,Length[known]}];
   Join[<|"Projection"->data["Projection"],"Reductions"->data["Reductions"],"Known"->known,
-    "Requirements"->requirements,"Execution"->execution|>,KeyTake[data,{"SourceIntegrationData"}]]
+    "Requirements"->requirements,"Execution"->execution|>,KeyTake[data,{"OuterIntegralData"}]]
 ];
 
-ibpSourceMasterCollectionPrepare[prepared_List] := Module[
-  {invariants,inventory,classes,items={},groups,requirements,member,source,pidx,problem,records,known,
+ibpIntegralMasterCollectionPrepare[prepared_List] := Module[
+  {invariants,inventory,classes,items={},groups,group,requirements,member,inputIndex,pidx,problem,records,known,
    reduction,indices,ruleData,values,conditions,forward,event,masterCounts,plan,inputItems,memberItems,itemMembers,dependencies,
    memberPositions},
   invariants=ibpCommonFamilyInvariants[#["Projection"]&/@prepared];
   inventory=BuildIBPFamilyInventory[invariants["Projections"]];
   classes=inventory[[2,"Classes"]];
   Do[
-    requirements=Table[source=member["InputIndex"];pidx=member["ProjectionProblemIndex"];
-      conditions=prepared[[source,"Requirements",pidx,"KinematicConditions"]]/.invariants["ForwardRules"][[source]];
+    requirements=Table[inputIndex=member["InputIndex"];pidx=member["ProjectionProblemIndex"];
+      conditions=prepared[[inputIndex,"Requirements",pidx,"KinematicConditions"]]/.invariants["ForwardRules"][[inputIndex]];
       conditions=ibpFamilyForwardMap[conditions,member,classes[[c]]];
       <|"KinematicConditions"->Sort[analyticConditionList[conditions]]|>,
       {member,classes[[c,"Members"]]}];
     groups=GatherBy[Range[Length[requirements]],requirements[[#]]&];indices=ConstantArray[0,Length[requirements]];
     Do[
-      (* The job is named by its mathematics (representative family and
-         requirements, up to renaming of generated symbols), not by its
-         position, so an unchanged job keeps its name when other jobs complete. *)
-      problem=<|"ProblemID"->{classes[[c,"MergedProblem",1]],"MasterConditions",
-          Hash[With[{r=requirements[[First[group]]]},executionCanonicalForm[HoldComplete[r]]],"SHA256"]},"Specification"->Append[classes[[c,"MergedProblem",2]],"Targets"->DeleteDuplicates@Flatten[
+      (* One job per family class and set g of kinematic requirements of its members. *)
+      group=groups[[g]];
+      problem=<|"ProblemID"->{classes[[c,"MergedProblem",1]],"MasterConditions",g},
+        "Specification"->Append[classes[[c,"MergedProblem",2]],"Targets"->DeleteDuplicates@Flatten[
           classes[[c,"Members",#,"MappingToRepresentative","MappedTargets"]]&/@group,1]]|>;
       records={};known={};
-      Do[member=classes[[c,"Members",j]];source=member["InputIndex"];pidx=member["ProjectionProblemIndex"];
-        forward=Function[e,ibpFamilyForwardMap[e/.invariants["ForwardRules"][[source]],member,classes[[c]]]];
-        ruleData=prepared[[source,"Reductions",pidx,2]];
+      Do[member=classes[[c,"Members",j]];inputIndex=member["InputIndex"];pidx=member["ProjectionProblemIndex"];
+        forward=Function[e,ibpFamilyForwardMap[e/.invariants["ForwardRules"][[inputIndex]],member,classes[[c]]]];
+        ruleData=prepared[[inputIndex,"Reductions",pidx,2]];
         AppendTo[records,<|"Results"->forward[ruleData["Results"]],"Masters"->forward[ruleData["Masters"]]|>];
-        values=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->ibpSourceMapEvaluation[forward,v[[2]]]|>],prepared[[source,"Known",pidx]]];
+        values=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->ibpMapEvaluation[forward,v[[2]]]|>],prepared[[inputIndex,"Known",pidx]]];
         known=Join[known,values],{j,group}];
       reduction=ibpMergeFamilyReductions[problem,records];If[FailureQ[reduction],Return[reduction,Module]];
       known=ibpMapKnownEvaluations[problem,reduction,known,requirements[[First[group]]]];
-      If[FailureQ[known],Return[known,Module]];
       AppendTo[items,<|"Problem"->problem,"Reduction"->reduction,"Known"->known,
         "Requirements"->requirements[[First[group]]],"Execution"->prepared[[classes[[c,"Members",First[group],"InputIndex"]],"Execution"]]|>];
-      indices[[group]]=Length[items],{group,groups}];
+      indices[[group]]=Length[items],{g,Length[groups]}];
     classes[[c]]=Append[classes[[c]],"EvaluationIndices"->indices],{c,Length[classes]}];
   If[items=!={},
     masterCounts=Length[ibpRequiredMasters[#["Problem"],#["Reduction"]]]&/@items;
@@ -81,8 +80,12 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
   (* The controller retains only dependencies and labels. Each family's
      master values and its scale restoration are separate items. *)
   plan=ibpMasterEvaluationBase[items];If[FailureQ[plan],Return[plan]];
-  inputItems=ibpMasterEvaluationInputItems[plan];
-  (* The class member positions {c, j} of each source, in class order. *)
+  (* Families whose master problems agree up to renaming, typically after the
+     scaling to unit scale, are solved once: their masters share classes, and
+     a class takes the value of the first item that solved it. *)
+  inputItems=DeleteDuplicatesBy[ibpMasterEvaluationInputItems[plan],
+    With[{input=ibpMasterEvaluationInput[#]},executionCanonicalForm[HoldComplete[input]]]&];
+  (* The class member positions {c, j} of each integral, in class order. *)
   memberPositions=GroupBy[Flatten[Table[{classes[[c,"Members",j,"InputIndex"]],{c,j}},
     {c,Length[classes]},{j,Length[classes[[c,"Members"]]]}],1],First->Last];
   memberItems=Table[DeleteDuplicates[classes[[#[[1]],"EvaluationIndices",#[[2]]]]&/@Lookup[memberPositions,k,{}]],
@@ -105,11 +108,11 @@ ibpSourceMasterCollectionPrepare[prepared_List] := Module[
       "Fresh"->True,"Seen"-><||>,"Blocked"-><||>,"Delivered"-><||>|>|>
 ];
 
-ibpSourceMasterCollectionEvaluate[input_Association] := Switch[input["Phase"],
+ibpIntegralMasterCollectionEvaluate[input_Association] := Switch[input["Phase"],
   "Inputs",ibpMasterEvaluationItemInputs[input],
   "Restore",ibpMasterEvaluationRestore[input]];
 
-ibpSourceMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks"];
+ibpIntegralMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks"];
 
 (* Each class takes the value of the first item, in family order, that
    solved it; only an earlier item still being solved can delay it. New
@@ -117,7 +120,7 @@ ibpSourceMasterItemMembers[context_Association] := #["Members"]&/@context["Tasks
    Advancing is incremental: a class is reconsidered when the task it waits
    for returns, an item when one of its classes is decided, a member when
    one of its items is restored; a member is reported ready once. *)
-ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := integralWithEvaluationScope[Module[
+ibpIntegralMasterCollectionAdvance[initial_Association,results_Association] := integralWithEvaluationScope[Module[
   {context=initial,plan=initial["Plan"],inputs={},add,fresh,new,blocked,classes,decided={},items,touched,
    members,ready,key,classMembers,i,k,id,prepared,selection,waiting,required,keys,values,value,symbols,restoredQ},
   add[input_,metadata_] := (AppendTo[inputs,input];
@@ -131,7 +134,8 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
   blocked=KeyDrop[blocked,new];
   Do[If[KeyExistsQ[plan["ClassValues"],key] || KeyExistsQ[context["Selections"],key],Continue[]];
     classMembers=plan["Classes"][key];selection=None;waiting=False;
-    Do[i=First[member];id=context["PreparationTasks"][i];
+    Do[i=First[member];If[!KeyExistsQ[context["PreparationTasks"],i],Continue[]];
+      id=context["PreparationTasks"][i];
       If[!KeyExistsQ[results,id],waiting=True;
         blocked[id]=Append[Lookup[blocked,id,{}],key];Break[]];
       prepared=results[id];If[FailureQ[prepared],Continue[]];
@@ -174,9 +178,9 @@ ibpSourceMasterCollectionAdvance[initial_Association,results_Association] := int
     "UnresolvedWork"->Keys[$integralUnresolvedWork]|>
 ]];
 
-(* Each source needs only the shared evaluations of its own member problems,
+(* Each integral needs only the shared evaluations of its own member problems,
    found through its member positions. *)
-ibpSourceMasterAssemblyData[context_Association,results_Association,members_List] := Module[
+ibpIntegralMasterAssemblyData[context_Association,results_Association,members_List] := Module[
   {entries=AssociationThread[members,ConstantArray[{},Length[members]]],classes=context["Classes"],
    member,itemResults=<||>,items=context["Plan"]["OriginalItems"],needed,id,value,c,j},
   needed=Union@Flatten[context["MemberItems"][[members]],1];
@@ -193,35 +197,34 @@ ibpSourceMasterAssemblyData[context_Association,results_Association,members_List
     "InverseRules"->context["InverseRules"][[k]]|>|>,{k,members}]
 ];
 
-ibpSourceMasterAssembleSource[data_Association,{prepared_Association}] := Module[
+ibpIntegralMasterAssemble[data_Association,{prepared_Association}] := Module[
   {reductions,values,requirements=prepared["Requirements"],member,pidx,red,result,mapped,
    projection,known,masterResults,remaining,ev,newData,back},
   reductions=ConstantArray[None,Length[prepared["Reductions"]]];values=reductions;
-  back=Function[{e,entry},ibpFamilySourceBackMap[e,entry["Member"],entry]/.data["InverseRules"]];
+  back=Function[{e,entry},ibpFamilyMemberBackMap[e,entry["Member"],entry]/.data["InverseRules"]];
   Do[member=entry["Member"];pidx=member["ProjectionProblemIndex"];
     result=entry["Result"];If[FailureQ[result["Result"]],Return[result["Result"],Module]];
     red=result["Reduction"];
     mapped=Map[back[#,entry]&,KeyTake[red[[2]],{"Results","Masters"}]];
     reductions[[pidx]]=<|"ReductionID"->red[[1]],"Reduction"->mapped|>;
     known=If[ListQ[result["Result"]],result["Result"],result["Result"][[2,"Evaluations"]]];
-    values[[pidx]]=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->ibpSourceMapEvaluation[back[#,entry]&,v[[2]]]|>],known],
+    values[[pidx]]=Map[Function[v,<|"EvaluationID"->v[[1]],"Evaluation"->ibpMapEvaluation[back[#,entry]&,v[[2]]]|>],known],
     {entry,data["Entries"]}];
-  {projection,newData}=ibpSourceNetProjection[prepared["Projection"],reductions];
+  {projection,newData}=ibpNetProjection[prepared["Projection"],reductions];
   masterResults=Table[pidx=First@FirstPosition[First/@prepared["Projection"][[2,"Problems"]],problem[[1]]];
     known=ibpMapKnownEvaluations[problem,newData[[j]],values[[pidx]],requirements[[pidx]]];
-    If[FailureQ[known],Return[known,Module]];
     remaining=Complement[ibpRequiredMasters[problem,newData[[j]]],ibpMasterEvaluationIntegral/@known];
     If[remaining==={},known,
       ev=<|"RemainderID"->{problem[[1]],"IBPMasterEvaluationRemainder"},"Remainder"-><|
         "Problem"->problem,"Reduction"->newData[[j]],"Evaluations"->known,"RemainingMasters"->remaining,
         Sequence@@Normal@KeyTake[requirements[[pidx]],
           {"KinematicConditions"}]|>|>;
-      integralRecordUnresolvedWork[ibpSourceMasterExhaustedKey[problem,newData[[j]],known,
+      integralRecordUnresolvedWork[ibpIntegralMasterExhaustedKey[problem,newData[[j]],known,
         requirements[[pidx]],prepared["Execution"]]];ev],
     {j,Length[newData]},{problem,{projection[[2,"Problems",j]]}}];masterResults=Flatten[masterResults,1];
   If[FreeQ[masterResults,_?(RecordQ["MasterEvaluationRemainder"]),{1}],
-    ibpFinishSourceEvaluation[projection,masterResults,prepared["SourceIntegrationData"]],
+    ibpFinishIntegralEvaluation[projection,masterResults,prepared["OuterIntegralData"]],
     IntegralReductionRemainder[<|"CombinationID"->{projection[[1,1]],"IBPMasterCombination"},"Combination"-><|
       "Projection"->projection,"Reductions"->newData,"MasterResults"->masterResults,
-      "SourceIntegrationData"->prepared["SourceIntegrationData"]|>|>]]
+      "OuterIntegralData"->prepared["OuterIntegralData"]|>|>]]
 ];

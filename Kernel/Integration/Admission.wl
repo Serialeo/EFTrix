@@ -1,10 +1,10 @@
 (* Routing by mathematical structure. The index contains method definitions
    only, never scientific inputs/results. Representation owners provide exact
    structural keys; the candidates in priority order take the first integral
-   of their form. An integral no method accepts is the actual remainder of its
-   source. Execution never backtracks. *)
+   of their form. An integral no method accepts is a remainder of the integrals
+   it comes from. Execution never backtracks. *)
 ClearAll[integralIndexReduction,integralSelectMethod,
-  integralAdmitSource,integralMethodCandidates,integralContextFieldFailure,integralPrepareContext];
+  integralAdmitInput,integralMethodCandidates,integralPrepareContext];
 $integralMethodIndex=<||>;
 $integralMethodCandidates=<||>;
 $integralContextFields=<||>;
@@ -12,30 +12,12 @@ $integralSelectionPath={};
 
 (* Only immutable method metadata is retained between requests. Mathematical
    context is constructed at the request boundary and passed by value. Field
-   owners declare their own constructor; orchestration has no field whitelist. *)
-integralContextFieldFailure[field_String,value_,stage_String] := Module[{position,failure},
-  position=SelectFirst[SortBy[Position[value,_Failure|$Failed|$Aborted,
-    {0,Infinity},Heads->True],Length],ListQ,None];
-  If[position=!=None,Return[Failure["IntegrationContextFieldFailed",<|
-    "Field"->field,"Stage"->stage,"Path"->position,
-    "Cause"->Extract[HoldComplete[value],Prepend[position,1]]|>]]];
-  (* Wolfram traversal visits association values but omits their keys. Inspect
-     those separately; Keys in a diagnostic path denotes this extra descent. *)
-  Do[
-    failure=integralContextFieldFailure[field,Keys[Extract[HoldComplete[value],Prepend[part,1]]],stage];
-    If[FailureQ[failure],Return[Failure[failure[[1]],Append[failure[[2]],
-      "Path"->Join[part,{Keys},failure[[2,"Path"]]]]],Module]],
-    {part,Position[value,_Association,{0,Infinity},Heads->True]}];
-  None
-];
-integralPrepareContext[context_Association] := Module[{unknown,result=<||>,value,failure,ready=integralReductionReady[]},
+   owners declare their own constructor, which validates the user's value;
+   orchestration has no field whitelist. *)
+integralPrepareContext[context_Association] := Module[{unknown,result=<||>,value,ready=integralReductionReady[]},
   If[FailureQ[ready],Return[ready]];
   unknown=Complement[Keys[context],Keys[$integralContextFields]];
   If[unknown=!={},Return[Failure["UnsupportedIntegrationContext",<|"Fields"->unknown|>]]];
-  (* The context is user input: its fields are checked before construction. *)
-  Do[
-    failure=integralContextFieldFailure[field,context[field],"Input"];
-    If[FailureQ[failure],Return[failure,Module]],{field,Keys[context]}];
   Do[
     value=$integralContextFields[field][context[field]];
     If[FailureQ[value],Return[value,Module]];
@@ -82,7 +64,7 @@ integralSelectMethod[input_,context_Association,origin_Association] := Module[
   ]
 ];
 
-integralAdmitSource[input_,context_Association] := Module[
+integralAdmitInput[input_,context_Association] := Module[
   {plan,integral,origin},
   {integral,origin}=If[RecordQ["IntegralReductionInput"][input],{input["Input"],input["Origin"]},
     {input,integralReductionOrigin[input]}];

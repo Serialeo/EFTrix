@@ -24,12 +24,12 @@ quarkCutRule[
   particleSignature_,
   antiSignature_,
   phaseSpaceFactors_List
-] := <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
+] := <|"RuleID" -> ruleID, "Definition" -> Join[<|
     "Mode" -> mode,
     (* The T operator creates the state; the AntiT operator annihilates it.
        For a quark the T insertion is bar[psi] and the AntiT insertion psi. *)
     "ParticleField" -> particleField,
-    "Orientation" -> <|"SourceField" -> antiField, "TargetField" -> particleField|>,
+    "BranchFields" -> <|"T" -> antiField, "AntiT" -> particleField|>,
     "CutIndexSignature" -> <|
       "T" -> antiSignature,
       "AntiT" -> particleSignature
@@ -77,10 +77,10 @@ gluonCutRule[
   field_,
   phaseSpaceFactors_List,
   reference_ : $physicalPolarizationReference
-] := <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
+] := <|"RuleID" -> ruleID, "Definition" -> Join[<|
     "Mode" -> mode,
     "ParticleField" -> field,
-    "Orientation" -> <|"SourceField" -> field, "TargetField" -> field|>,
+    "BranchFields" -> <|"T" -> field, "AntiT" -> field|>,
     "CutIndexSignature" -> <|
       "T" -> $gluonIndexSignature,
       "AntiT" -> $gluonIndexSignature
@@ -100,14 +100,15 @@ gluonCutRule[
 
 (* The Feynman-gauge completeness sum -g of a massless gluon counts its two
    unphysical polarizations as well; the cut ghost and antighost of the same
-   momentum cancel them (the BRST quartet), so a scheme using this rule also
-   cuts ghosts, and a measurement weighs a ghost as the gluon it replaces.
+   momentum cancel them (the BRST quartet), so a scheme using this rule must
+   also list the ghost cut rules, and a measurement weighs a ghost as the
+   gluon it replaces.
    The state sums are the numerators of the internal propagators. *)
 feynmanGluonCutRule[ruleID_, mode_, field_, phaseSpaceFactors_List] :=
-  <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
+  <|"RuleID" -> ruleID, "Definition" -> Join[<|
     "Mode" -> mode,
     "ParticleField" -> field,
-    "Orientation" -> <|"SourceField" -> field, "TargetField" -> field|>,
+    "BranchFields" -> <|"T" -> field, "AntiT" -> field|>,
     "CutIndexSignature" -> <|
       "T" -> $gluonIndexSignature,
       "AntiT" -> $gluonIndexSignature
@@ -131,10 +132,10 @@ feynmanGluonCutRule[ruleID_, mode_, field_, phaseSpaceFactors_List] :=
    slash to absorb it, the antighost ordering carries the sign. *)
 ghostCutRule[ruleID_, mode_, particleField_, antiField_, particleSignature_,
     antiSignature_, wightmanSign_, phaseSpaceFactors_List] :=
-  <|"RuleID" -> ruleID, "CutKernel" -> Join[<|
+  <|"RuleID" -> ruleID, "Definition" -> Join[<|
     "Mode" -> mode,
     "ParticleField" -> particleField,
-    "Orientation" -> <|"SourceField" -> antiField, "TargetField" -> particleField|>,
+    "BranchFields" -> <|"T" -> antiField, "AntiT" -> particleField|>,
     "CutIndexSignature" -> <|
       "T" -> antiSignature,
       "AntiT" -> particleSignature
@@ -191,16 +192,16 @@ PhysicalCutScheme[id_, ruleIDs_List, vanishingSourceSubgraphs_?BooleanQ] := <|"S
    domain; downstream mathematical operations retain that domain obligation. *)
 ClearAll[WithCutPolarizationReference];
 WithCutPolarizationReference[(KeyValuePattern[{"ModelID" -> id_, "Definition" -> data_Association}]?(RecordQ["Model"])), reference_] := Module[
-  {cuts, rebuilt},
-  cuts = Lookup[data, "CutRules", None];
-  If[! MatchQ[cuts, {(KeyValuePattern[{"RuleID" -> _, "CutKernel" -> _Association}]?(RecordQ["CutRule"])) ...}] ||
+  {rules, rebuilt},
+  rules = Lookup[data, "CutRules", None];
+  If[! MatchQ[rules, {(KeyValuePattern[{"RuleID" -> _, "Definition" -> _Association}]?(RecordQ["CutRule"])) ...}] ||
       ! FreeQ[reference, _Failure | _Missing | $Failed | $Aborted | Indeterminate | _DirectedInfinity],
     Return[Failure["CutReferenceModelRequired", <||>]]];
-  rebuilt = Map[Function[cut, Module[{d = ObjectPart[cut, 2],projectors,kernel},
-    If[! KeyExistsQ[d, "PolarizationReference"], cut,
+  rebuilt = Map[Function[rule, Module[{d = ObjectPart[rule, 2],projectors,kernel},
+    If[! KeyExistsQ[d, "PolarizationReference"], rule,
       If[!KeyExistsQ[d,"StateKernel"] ||
           !MatchQ[d["StateKernel"],(KeyValuePattern[{"StateSum" -> _}]?(RecordQ["SummedStateKernel"]))|(KeyValuePattern[{"StateKernel" -> _}]?(RecordQ["StateKernel"]))],
-        Return[Failure["IncompleteGluonCutDeclaration", <|"CutID" -> ObjectPart[cut, 1]|>], Module]];
+        Return[Failure["IncompleteGluonCutRule", <|"RuleID" -> ObjectPart[rule, 1]|>], Module]];
       projectors=Cases[d["StateKernel"],
         tensor_?(Function[value,RecordQ["Tensor"][value] &&
           Lookup[value["Properties"],"AlgebraRole",None]==="PolarizationProjector" &&
@@ -208,11 +209,11 @@ WithCutPolarizationReference[(KeyValuePattern[{"ModelID" -> id_, "Definition" ->
       If[projectors==={} || !AllTrue[projectors,Function[tensor,
           With[{slot=Lookup[ObjectPart[tensor, 4],"ReferenceArgument",None]},
             IntegerQ[slot] && 1<=slot<=Length[ObjectPart[tensor, 3]]]]],
-        Return[Failure["IncompleteGluonCutDeclaration",<|"CutID"->ObjectPart[cut, 1]|>],Module]];
+        Return[Failure["IncompleteGluonCutRule",<|"RuleID"->ObjectPart[rule, 1]|>],Module]];
       kernel=d["StateKernel"]/.Map[
         #->ReplaceObjectPart[#, {3,ObjectPart[#, 4, "ReferenceArgument"]}->reference]&,projectors];
-      <|"RuleID" -> ObjectPart[cut, 1], "CutKernel" -> Join[d,<|"PolarizationReference"->reference,"StateKernel"->kernel|>]|>
-    ]]], cuts];
+      <|"RuleID" -> ObjectPart[rule, 1], "Definition" -> Join[d,<|"PolarizationReference"->reference,"StateKernel"->kernel|>]|>
+    ]]], rules];
   If[! FreeQ[rebuilt, _Failure], Return[FirstCase[rebuilt, f_Failure :> f, None, Infinity]]];
   <|"ModelID" -> {id, "PhysicalCutReference", reference}, "Definition" -> Join[data, <|"CutRules" -> rebuilt|>]|>
 ];

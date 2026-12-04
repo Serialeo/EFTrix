@@ -12,7 +12,7 @@ wilsonEmissionRule[
   multiplicity = Indexed[Parameters`n, {{lineID, "Multiplicity"}}];
   emissionIndex = {lineID, "EmissionIndex"};
   <|"RuleID" -> ruleID, "Emission" -> <|
-      "LineID" -> lineID,
+      "OwnerID" -> lineID,
       "Multiplicity" -> multiplicity,
       "PerturbativeOrderName" -> "StrongCoupling",
       "PerturbativeOrderPerEmission" -> 1,
@@ -74,8 +74,9 @@ SemiInfiniteWilsonEmissionRule[___] := Failure["ExplicitWilsonPathAndAdjointRequ
    one-field term to A_perp-p_perp (v.A)/(v.p+i0). For the existing iD=iPartial-gA
    convention this is W^dagger A_perp W-W^dagger iPartial_perp W/g. A global
    source sign relative to W^dagger iD W/g cancels between conjugate sources.
-   The extra-emission multiplicity is n: there are n+1 gauge rays and grade n.
-   Each ordered partition is materialized by the ordinary emission templates. *)
+   The extra-emission multiplicity is n: there are n+1 gauge rays and
+   perturbative order n in the strong coupling. Each ordered partition is
+   instantiated by the ordinary emission templates. *)
 ClearAll[TransverseGaugeSourceFactor];
 TransverseGaugeSourceFactor[factorID_, ruleID_, gaugeField_, direction_,
     conjugateDirection_, path : ("Future" | "Past"), adjoint : (True | False)] :=
@@ -143,7 +144,7 @@ TransverseGaugeSourceFactor[factorID_, ruleID_, gaugeField_, direction_,
       "Slot" -> <|"Orientation" -> "Outgoing","Indices" -> {
         WilsonEmissionLorentzIndex[factorID,leg,LorentzSpace],
         WilsonEmissionAdjointIndex[factorID,leg,ColorAdjointSpace]}|>|>|>;
-  rule = <|"RuleID" -> ruleID,"Emission" -> <|"LineID" -> factorID,
+  rule = <|"RuleID" -> ruleID,"Emission" -> <|"OwnerID" -> factorID,
     "Multiplicity" -> n,"PerturbativeOrderName" -> "StrongCoupling",
     "PerturbativeOrderPerEmission" -> 1,"RaySlots" -> slots,"Kernel" -> kernel,
     "IndexBindings" -> {},"PerturbativeOrder" -> <|"StrongCoupling" -> n|>,
@@ -179,7 +180,7 @@ FieldStrengthSquaredSourceFactor[factorID_, ruleID_, gaugeField_, coefficient_] 
   dummyDown = <|"IndexLabel" -> {factorID, "AdjointDummy", "Right"}, "IndexSpace" -> ColorAdjointSpace,
     "Variance" -> "Down", "Scope" -> <|"LocalScope" -> {"SourceFactor", factorID}|>|>;
   rule[extra_Integer, kernel_, bindings_List] := <|"RuleID" -> {ruleID, extra + 2}, "Emission" -> <|
-    "LineID" -> factorID, "Multiplicity" -> extra, "PerturbativeOrderName" -> "StrongCoupling",
+    "OwnerID" -> factorID, "Multiplicity" -> extra, "PerturbativeOrderName" -> "StrongCoupling",
     "PerturbativeOrderPerEmission" -> 1, "RaySlots" -> (slot /@ Range[extra + 2]), "Kernel" -> kernel,
     "IndexBindings" -> bindings, "PerturbativeOrder" -> <|"StrongCoupling" -> extra|>,
     "EFTPowerShift" -> 0|>|>;

@@ -1,6 +1,7 @@
-(* Reusable Wilson-line emission materialization.  A concrete EFT supplies the
-   gauge field, representation flow, vector/index spaces, direction, pole
-   prescription and coupling convention. *)
+(* Wilson-line emission kernel templates and their emission index records.
+   The caller supplies the line ID, direction, pole sign, signed coupling,
+   multiplicity, representation flow and the Lorentz and adjoint spaces; the
+   gauge field and ray slots belong to the caller's emission rule. *)
 
 ClearAll[
   WilsonEmissionLorentzIndex,
@@ -26,7 +27,7 @@ BuildFundamentalWilsonEmissionKernel[
   lineID_,
   direction_,
   poleSign_,
-  couplingSign_,
+  coupling_,
   multiplicity_,
   flow_Association,
   lorentzSpace_,
@@ -39,7 +40,7 @@ BuildFundamentalWilsonEmissionKernel[
   emissionIndex = {lineID, "EmissionIndex"};
   cumulativeIndex = {lineID, "CumulativeIndex"};
   Inactive[Apply][Times, {
-    Inactive[Power][(couplingSign), multiplicity],
+    Inactive[Power][(coupling), multiplicity],
     <|"Tensor" -> "OrderedFundamentalGenerators", "Indices" -> {
         WilsonEndpointIndex[lineID, flow, "Left"],
         WilsonEndpointIndex[lineID, flow, "Right"]

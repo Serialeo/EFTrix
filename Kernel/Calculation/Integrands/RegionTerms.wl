@@ -38,7 +38,7 @@ regionModeWeights[definition_Association, basis_Association, mode_] := Module[
 (* The power of y = k_T/(n.k) in each declared mode. *)
 regionDirectionWeights[problem_] := Module[{specification, definition, basis},
   specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
-  definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
+  definition = specification["PowerCounting"];
   basis = ObjectPart[problem, 2, "LightConeBasis"];
   AssociationMap[With[{weights = regionModeWeights[definition, basis, #]}, weights[[3]] - weights[[1]]] &,
     Keys[definition["ModeScalings"]]]
@@ -46,10 +46,10 @@ regionDirectionWeights[problem_] := Module[{specification, definition, basis},
 
 (* Per cut: the parent-mode lines in the routing names and the declared
    relative weights. *)
-regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutData_Association}]?(RecordQ["CutGraph"])), (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"]))] := Module[
+regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Cut" -> cutData_Association}]?(RecordQ["CutGraph"])), (KeyValuePattern[{"RoutingID" -> _, "MomentumRouting" -> routingData_Association}]?(RecordQ["MomentumRouting"]))] := Module[
   {specification, definition, basis, weights, relative, indexed, fields, edges, lines},
   specification = ObjectPart[problem, 2, "CalculationSpecification", 2];
-  definition = ObjectPart[specification["PowerCounting"], 2, "Definition"];
+  definition = specification["PowerCounting"];
   basis = ObjectPart[problem, 2, "LightConeBasis"];
   weights = AssociationMap[regionModeWeights[definition, basis, #] &, Keys[definition["ModeScalings"]]];
   If[AnyTrue[weights, FailureQ], Return[SelectFirst[Values[weights], FailureQ]]];
@@ -59,7 +59,7 @@ regionCutContext[problem_, (KeyValuePattern[{"CutID" -> _, "Selection" -> cutDat
     (KeyValuePattern[{"EdgeID" -> id_, "Properties" -> data_Association}]?(RecordQ["GraphEdge"])) :>
       (calculationIndexKey[assemblyCanonicalLabel[indexed["AssemblyEdgeLabels"], id]] -> data["Field"])]];
   (* Lines are named by their edge in the forward graph, as in the reports. *)
-  edges = Association[cutData["ForwardEdgeLabels"] /. (KeyValuePattern[{"CanonicalLabel" -> id_, "Permutation" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (calculationIndexKey[label] -> id)];
+  edges = Association[cutData["ForwardEdgeRelabeling"] /. (KeyValuePattern[{"ObjectID" -> id_, "CanonicalLabel" -> label_}]?(RecordQ["CanonicalGraphLabel"])) :> (calculationIndexKey[label] -> id)];
   lines = Cases[routingData["EdgeMomentumMap"], (KeyValuePattern[{"EdgeID" -> label_, "MomentumAssignment" -> assignment_Association}]?(RecordQ["EdgeMomentumAssignment"])) :>
     With[{field = fields[calculationIndexKey[label]]},
       <|"Label" -> label, "Edge" -> edges[calculationIndexKey[label]], "Field" -> field,
@@ -245,6 +245,6 @@ regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPha
     kept =!= {}, AppendTo[integrands, <|"IntegrandID" -> id, "CutPhaseSpaceIntegrand" -> Append[data,
       "Expression" -> canonicalizeIR[Inactive[Total][(Inactive[Apply][Times,#]& /@ kept)]]]|>]];
   KeyValueMap[Function[{chain, terms}, AppendTo[integrands, <|"IntegrandID" -> {id, "ZeroBin", chain}, "CutPhaseSpaceIntegrand" -> Join[data, <|"Expression" -> canonicalizeIR[Inactive[Total][terms]],
-      "ContributionMetadata" -> Append[data["ContributionMetadata"], "ZeroBin" -> chain]|>]|>]], survivors];
+      "ZeroBinChain" -> chain|>]|>]], survivors];
   <|"Integrands" -> integrands, "Records" -> records|>
 ]];

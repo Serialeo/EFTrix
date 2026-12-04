@@ -1,12 +1,13 @@
 ClearAll[
   forwardGraphFieldData,
   forwardGraphVertexKind,
-  forwardGraphContourBranch,
+  forwardGraphBranch,
   forwardGraphVertexCanonicalColor,
   forwardGraphEdgeCanonicalColor,
   forwardGraphBuildVertex,
   forwardGraphBuildEdge,
-  forwardGraphPerturbativeOrder
+  forwardGraphPerturbativeOrder,
+  forwardGraphFlavorFactor
 ];
 
 forwardGraphFieldData[
@@ -20,13 +21,13 @@ forwardGraphFieldData[
 forwardGraphVertexKind["Bulk"] := "Bulk";
 forwardGraphVertexKind[{"Source", _}] := "Source";
 
-forwardGraphContourBranch["Bulk"] := None;
-forwardGraphContourBranch[{"Source", branch_}] := branch;
+forwardGraphBranch["Bulk"] := None;
+forwardGraphBranch[{"Source", branch_}] := branch;
 
 forwardGraphVertexCanonicalColor[data_Association] := {
   "Vertex",
   data["Kind"],
-  data["ContourBranch"],
+  data["Branch"],
   data["CompiledVertexID"],
   data["TopologyKey"],
   data["PerturbativeOrder"],
@@ -41,24 +42,24 @@ forwardGraphEdgeCanonicalColor[data_Association] := {
   data["DualField"],
   data["Sector"],
   data["DualSector"],
-  data["Orientation"],
+  data["EndpointFields"],
   data["Statistics"],
   data["Spin"],
   data["SpinRepresentation"],
-  data["PropagatorTopologyID"],
+  data["CompiledPropagatorID"],
   SortBy[data["MemberRuleIDs"], graphIRStableKey]
 };
 
 forwardGraphBuildVertex[
   (KeyValuePattern[{"VertexNumber" -> vertexNumber_, "VertexData" -> parsedData_Association}]?(RecordQ["QGRAFVertex"]))
 ] := Module[
-  {projectionVertex, compiledData, vertexData},
-  projectionVertex = parsedData["ProjectionVertex"];
-  compiledData = projectionVertex["Data"];
+  {compiledVertex, compiledData, vertexData},
+  compiledVertex = parsedData["CompiledVertex"];
+  compiledData = compiledVertex["Data"];
   vertexData = <|
     "Kind" -> forwardGraphVertexKind[compiledData["Role"]],
-    "ContourBranch" -> forwardGraphContourBranch[compiledData["Role"]],
-    "CompiledVertexID" -> projectionVertex["ID"],
+    "Branch" -> forwardGraphBranch[compiledData["Role"]],
+    "CompiledVertexID" -> compiledVertex["ID"],
     "TopologyKey" -> compiledData["TopologyKey"],
     "Fields" -> compiledData["Fields"],
     "PerturbativeOrder" -> KeySort[compiledData["PerturbativeOrder"]],
@@ -76,34 +77,52 @@ forwardGraphBuildEdge[
   fields_List,
   (KeyValuePattern[{"PropagatorNumber" -> propagatorNumber_, "PropagatorData" -> parsedData_Association}]?(RecordQ["QGRAFPropagator"]))
 ] := Module[
-  {fieldData, dualFieldData, projectionPropagator, edgeData},
+  {fieldData, dualFieldData, compiledPropagator, edgeData},
   fieldData = forwardGraphFieldData[fields, parsedData["Field"]];
   dualFieldData = forwardGraphFieldData[
     fields,
     parsedData["DualField"]
   ];
-  projectionPropagator = parsedData["ProjectionPropagator"];
+  compiledPropagator = parsedData["CompiledPropagator"];
   edgeData = <|
-    "Source" -> parsedData["SourceVertexNumber"],
-    "Target" -> parsedData["TargetVertexNumber"],
+    "Tail" -> parsedData["SourceVertexNumber"],
+    "Head" -> parsedData["TargetVertexNumber"],
     "Field" -> parsedData["Field"],
     "DualField" -> parsedData["DualField"],
     "Sector" -> fieldData["Sector"],
     "DualSector" -> dualFieldData["Sector"],
-    "Orientation" -> <|
-      "SourceField" -> parsedData["DualField"],
-      "TargetField" -> parsedData["Field"]
+    "EndpointFields" -> <|
+      "Tail" -> parsedData["DualField"],
+      "Head" -> parsedData["Field"]
     |>,
     "Statistics" -> fieldData["Statistics"],
     "Spin" -> fieldData["Spin"],
     "SpinRepresentation" -> fieldData["SpinRepresentation"],
-    "PropagatorTopologyID" -> projectionPropagator["ID"],
-    "MemberRuleIDs" -> projectionPropagator["Data"]["MemberRuleIDs"]
+    "CompiledPropagatorID" -> compiledPropagator["ID"],
+    "MemberRuleIDs" -> compiledPropagator["Data"]["MemberRuleIDs"],
+    "FlavorMultiplicity" -> Lookup[fieldData, "FlavorMultiplicity", None]
   |>;
   <|"EdgeID" -> propagatorNumber, "Properties" -> Join[
       edgeData,
       <|"CanonicalColor" -> forwardGraphEdgeCanonicalColor[edgeData]|>
     ]|>
+];
+
+(* The flavor sum of a forward graph. The propagators of a field with a
+   FlavorMultiplicity form fermion lines, and every vertex carries at most two
+   of their ends. A closed line, a connected component of these propagators
+   whose vertices all have degree two, whatever their kind, is summed over the
+   flavors and gives the FlavorMultiplicity of its field; an open line keeps
+   the flavor fixed at its ends and gives 1. *)
+forwardGraphFlavorFactor[edges_List] := Module[{flavored, ends, degree, components},
+  flavored = Select[edges, ObjectPart[#, 2]["FlavorMultiplicity"] =!= None &];
+  If[flavored === {}, Return[1]];
+  ends = Lookup[ObjectPart[#, 2], {"Tail", "Head"}] & /@ flavored;
+  degree = Counts[Flatten[ends]];
+  components = ConnectedComponents[Graph[Union[Flatten[ends]], UndirectedEdge @@@ ends]];
+  Times @@ Map[Function[component, ObjectPart[First[Select[flavored,
+      MemberQ[component, ObjectPart[#, 2]["Tail"]] &]], 2]["FlavorMultiplicity"]],
+    Select[components, AllTrue[#, degree[#] === 2 &] &]]
 ];
 
 forwardGraphPerturbativeOrder[vertices_List] := KeySort@Merge[
@@ -122,17 +141,19 @@ BuildForwardGraphIRFromQGRAF[
   edges = forwardGraphBuildEdge[fields, #] & /@
     diagramData["Propagators"];
   topology = graphTopologyFromIncidence[FirstArgument /@ vertices,
-    (Lookup[ObjectPart[#, 2], {"Source", "Target"}] &) /@ edges];
+    (Lookup[ObjectPart[#, 2], {"Tail", "Head"}] &) /@ edges];
   graphData = <|
       "Vertices" -> vertices,
       "Edges" -> edges,
-      "LoopOrder" -> topology["LoopOrder"],
+      "LoopNumber" -> topology["LoopNumber"],
       "ConnectedComponentCount" -> topology["ConnectedComponentCount"],
       "PerturbativeOrder" -> forwardGraphPerturbativeOrder[vertices],
-      "CombinatorialFactor" -> diagramData["CombinatorialFactor"]
+      (* the unsigned QGRAF symmetry factor 1/m times the flavor sums; the
+         Grassmann sign is the Wick pairing parity of each assembled cut *)
+      "CombinatorialFactor" -> diagramData["SymmetryFactor"] forwardGraphFlavorFactor[edges]
     |>;
-  graphIR = <|"DiagramID" -> forwardGraphID, "Topology" -> graphData|>;
-  <|"DiagramID" -> forwardGraphID, "Topology" -> Join[
+  graphIR = <|"ForwardGraphID" -> forwardGraphID, "Graph" -> graphData|>;
+  <|"ForwardGraphID" -> forwardGraphID, "Graph" -> Join[
       graphData,
       <|"CanonicalContent" -> graphIRCanonicalIncidenceContent[graphIR]|>
     ]|>

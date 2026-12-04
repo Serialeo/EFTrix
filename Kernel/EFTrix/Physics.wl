@@ -15,6 +15,7 @@ ColorAdjointSpace::usage = "ColorAdjointSpace declares the adjoint color represe
 DiracSpace::usage = "DiracSpace declares the Clifford algebra over the Lorentz space.";
 ColorCount::usage = "ColorCount is the symbolic fundamental color dimension.";
 FundamentalCasimir::usage = "FundamentalCasimir is the symbolic fundamental quadratic Casimir.";
+FlavorCount::usage = "FlavorCount is the symbolic number of massless quark flavors n_f; every closed loop of a quark field in a forward graph carries it.";
 NVector::usage = "NVector is the n null basis direction.";
 NBarVector::usage = "NBarVector is the nbar null basis direction.";
 LightConeBasis::usage = "LightConeBasis declares the model light-cone geometry and positive-energy projection directions independently of power counting.";

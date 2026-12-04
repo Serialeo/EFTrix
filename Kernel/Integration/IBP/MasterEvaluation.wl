@@ -2,8 +2,8 @@
 
 (* Positive dilation is a shared coordinate change, not an alternative
    integral evaluator. Every method receives the same unit-scale problem,
-   reduction and known functions. The original objects remain at the source
-   boundary; only newly computed values are transported back. *)
+   reduction and known functions. The original objects remain with the
+   integral; only newly computed values are transported back. *)
 ClearAll[ibpMasterScaleInput,ibpMasterScaleValue];
 ibpMasterScaleInput[item_Association] := Module[
   {problem=item["Problem"],masters,scaling,rules,conditions,restored,unit,data,
@@ -23,7 +23,7 @@ ibpMasterScaleInput[item_Association] := Module[
     value[[2,"KinematicConditions"]],
     analyticConditionList[Last[analyticConditionalData[value[[2,"Expression"]]]]]]],item["Known"]],1];
   conditions=Block[{$Assumptions=True},Simplify[(conditions&&knownConditions)/.rules]];
-  (* A source may restrict an absolute scale, not just dimensionless ratios.
+  (* An integral may restrict an absolute scale, not just dimensionless ratios.
      Use this chart only where its unit-scale assumptions follow on the
      original domain. Otherwise all methods retain the original problem. *)
   restored=conditions/.scaling["RestoreRules"];

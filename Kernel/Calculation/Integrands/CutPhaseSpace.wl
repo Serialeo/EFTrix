@@ -154,7 +154,7 @@ calculationPhaseSpaceAggregationContext[data_Association] := <|
     "SourceMomentumMap", "IntegrationVariables",
     "SupportFactors", "ConstraintReduction",
     "MeasurementFactors", "RapidityFactors", "Dimension", "Parameters",
-    "ContributionMetadata", "OuterMomenta"}]
+    "ZeroBinChain", "OuterMomenta"}]
 |>;
 
 (* Accumulation retains one exact fixed context per class of integrands
@@ -221,7 +221,7 @@ calculationPhaseSpaceAggregateExpression[expressions_List] := Module[{sum, reduc
 calculationPhaseSpaceProvenance[data_Association] := KeyTake[
   data,
   {
-    "CutGraphID",
+    "CutID",
     "RapidityRegulatorBinding",
     "RapidityRegulatorPrescription",
     "RealizationKey"
@@ -250,7 +250,7 @@ calculationBuildOnShellPhaseSpaceIR[
       "RapidityFactors" -> DeleteCases[data["RapidityFactors"], 1],
       "Dimension" -> data["Dimension"],
       "Parameters" -> data["Parameters"],
-      "ContributionMetadata" -> data["ContributionMetadata"],
+      "ZeroBinChain" -> data["ZeroBinChain"],
       "Provenance" -> calculationPhaseSpaceProvenance[data],
       "OuterMomenta" -> data["OuterMomenta"]
     |>|>

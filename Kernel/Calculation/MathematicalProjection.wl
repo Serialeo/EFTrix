@@ -307,12 +307,14 @@ physicalGeometryData[source_Association] := Module[{spaces,vectors,metrics,vecto
     If[ExpressionForm[v]==="ExternalVector",KeyTake[ObjectPart[v, 3],{"Domain"}],<||>]]],vectors];
   <|"Metrics"->metrics,"Vectors"->vectorData,"FutureDirections"->(physicalVectorLower/@directions)|>];
 
-(* The same records recur across the terms of one integrand: lower each once
+(* The single physical-to-mathematical boundary, at the end of 02: an
+   on-shell phase-space integrand becomes the data of a MathematicalIntegral.
+   The same records recur across the terms of one integrand: lower each once
    for this integral. Block restores the ordinary definition afterwards. *)
 physicalCompileIntegral[data_Association,request_Association] := Block[{physicalScalarLower},
   physicalScalarLower[x_] := physicalScalarLower[x] = physicalScalarLowerValue[x];
   Module[
-  {g,p,v,c,e,a,parameters,regulators,identity,residual,momentumConstraints,momentumData},
+  {g,p,v,c,e,a,parameters,regulators,residual,momentumConstraints,momentumData,failure},
   g=physicalGeometryData[data];
   parameters={request["Parameters"],request["Regulators"],data["Parameters"]};
   p=physicalParameterData[DeleteDuplicates@Cases[parameters,(_?(RecordQ["ScalarParameter"])),Infinity]];
@@ -333,13 +335,15 @@ physicalCompileIntegral[data_Association,request_Association] := Block[{physical
   c=Select[Join[c,momentumData],#["Variables"]=!={}&];
   regulators=<|"Binding"->data["Provenance"]["RapidityRegulatorBinding"]|>;
   a=physicalScalarLower[physicalParameterAssumptions[<|"Parameters"->parameters,"Regulators"->regulators|>]];
-  identity=Hash[data["Provenance"]["CutGraphID"],"SHA256"];
+  (* Lowering a part fails inside that part; the integral is then that failure. *)
+  failure=FirstCase[{g,p,v,c,e,a},_Failure,None,{0,Infinity}];
+  If[FailureQ[failure],Return[failure,Module]];
   <|"Expression"->e,"Integration"-><|"Variables"->v,"Dimension"->physicalScalarLower[data["Dimension"]],
       "Measure"->"Lebesgue"|>,"Geometry"->g,"Parameters"->p,"Constraints"->c,
     "Assumptions"->a,
     "AnalyticContext"-><|"Parameters"->Keys[p],"Definitions"->{},"Conditions"->analyticConditionList[a],
       "BranchConventions"->{}|>,
-    "Origin"-><|"CutGraphSignature"->identity|>|>
+    "Origin"-><|"CutID"->data["Provenance"]["CutID"]|>|>
 ]];
 
 (* Freeze presentation alongside, never inside, mathematical kernels. This is
@@ -358,15 +362,6 @@ physicalMathematicalPresentation[declarations_Association] := Module[
   geometry=Map[Function[space,With[{d=algebraSpaceData[space]},
     <|"GramRules"->Map[Function[row,Dot[physicalVectorLower[<|"VectorLabel" -> ObjectPart[row, 1], "VectorSpace" -> space|>],
       physicalMetricLower[space],physicalVectorLower[<|"VectorLabel" -> ObjectPart[row, 2], "VectorSpace" -> space|>]]->physicalScalarLower[ObjectPart[row, 3]]],
-      Lookup[d,"BasisScalarProducts",{}]],
-      "OrthogonalTo"->(physicalVectorLower[<|"VectorLabel" -> #, "VectorSpace" -> Lookup[d,"ParentSpace",space]|>]&/@Lookup[d,"OrthogonalTo",{}]),
-      "EuclideanNormFactor"->physicalScalarLower[Lookup[d,"EuclideanNormFactor",1]]|>]],spaces];
-  Join[declarations,<|"Parameters"->parameters,"Symbols"->Join[symbols,metrics],
-    "Positions"->physicalScalarLower[declarations["Positions"]],"Spaces"->geometry|>]
+      Lookup[d,"BasisScalarProducts",{}]]|>]],spaces];
+  Join[declarations,<|"Parameters"->parameters,"Symbols"->Join[symbols,metrics],"Spaces"->geometry|>]
 ];
-
-(* Integral task construction *)
-(* The single physical-to-mathematical boundary, at the end of 02. *)
-ClearAll[integralTaskFromContract];
-integralTaskFromContract[(KeyValuePattern[{"IntegralID" -> id_, "OnShellPhaseSpace" -> data_Association}]?(RecordQ["OnShellPhaseSpace"])),problemID_,request_Association] :=
-  <|"IntegralID"->{"MathematicalIntegral",Hash[{problemID,id},"SHA256"]},"Integral"->physicalCompileIntegral[data,request]|>;

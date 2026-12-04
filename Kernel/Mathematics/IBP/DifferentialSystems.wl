@@ -105,7 +105,7 @@ ibpFamilyDifferentialSystem[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ
         "Matrices"->AssociationThread[invariants,ConstantArray[ConstantArray[0,{Length[requested],Length[requested]}],Length[invariants]]],
         "Requested"->AssociationThread[requested,IdentityMatrix[Length[requested]]]|>,Module]];
     targets=DeleteDuplicates@Join[requested,basis,Inactive[Integrate][<|"Family"->data["Family"],"Powers"->#[[2]]|>]&/@Flatten[terms,2]];
-    job=kiraReductionJob[StringRiffle[ToString/@Flatten[{problem[[1]],"Differential",round}],"-"],
+    job=kiraReductionJob[{problem[[1]],"Differential",round},
       <|"ProblemID"->{problem[[1]],"Differential"},"Specification"->Append[data,"Targets"->targets]|>,backend];
     If[FailureQ[job],Return[job,Module]];
     result=RunKiraReduction[job];

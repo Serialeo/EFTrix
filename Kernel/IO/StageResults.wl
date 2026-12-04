@@ -7,27 +7,16 @@ ClearAll[stageWriteFile,stageWriteResult,stageReadResult];
 (* The file is written beside its target and renamed over it, so an existing
    file is replaced in one step and never removed before its replacement is
    complete. *)
-stageWriteFile[path_String,value_,format_String] := Module[
-  {target,temp=None,created,result,cleanup,cleaned},
-  target=ExpandFileName[path];
+stageWriteFile[path_String,value_,format_String] := Module[{target=ExpandFileName[path],temp},
   If[!DirectoryQ[DirectoryName[target]],
     Return[Failure["StageOutputDirectoryRequired",<|"Path"->target|>]]];
-  cleanup[] := If[StringQ[temp] && FileExistsQ[temp],
-    If[TrueQ[Quiet@Check[DeleteFile[temp];True,False]],True,
-      Failure["StageOutputCleanupFailed",<|"Path"->temp|>]],True];
-  result=CheckAbort[
-    created=Quiet@Check[CreateFile[FileNameJoin[{DirectoryName[target],
-      ".eftrix-stage-"<>CreateUUID[]}]],$Failed];
-    If[!StringQ[created],Failure["StageOutputCreationFailed",<|"Path"->target|>],
-      temp=created;
-      If[!StringQ[Quiet@Check[Switch[format,"Text",Export[temp,value,"Text",CharacterEncoding->"UTF-8"],
-          "WXF",Export[temp,stageEncode[value],format],_,Export[temp,value,format]],$Failed]],
-        Failure["StageOutputWriteFailed",<|"Path"->target|>],
-        If[StringQ[Quiet@Check[RenameFile[temp,target,OverwriteTarget->True],$Failed]],
-          target,Failure["StageOutputPublishFailed",<|"Path"->target|>]]]],
-    cleaned=cleanup[];If[FailureQ[cleaned],Print[cleaned]];Abort[]];
-  cleaned=cleanup[];
-  If[FailureQ[cleaned],Failure["StageOutputCleanupFailed",<|"Cause"->cleaned,"Result"->result|>],result]
+  temp=target<>".writing";
+  WithCleanup[
+    Switch[format,"Text",Export[temp,value,"Text",CharacterEncoding->"UTF-8"],
+      "WXF",Export[temp,stageEncode[value],format],_,Export[temp,value,format]];
+    RenameFile[temp,target,OverwriteTarget->True],
+    If[FileExistsQ[temp],DeleteFile[temp]]];
+  target
 ];
 
 (* Stage WXF files hold ordinary records and System mathematics, like the
@@ -118,7 +107,7 @@ stageDecode[value_] := With[{epsilon=stageEpsilon},Module[{linearQ,decoded},
 ]];
 
 (* A stage file holds exactly the result produced upstream. Reading trusts that
-   upstream: no digest, source binding or structural re-validation. Ordinary
+   upstream: no digest, integral binding or structural re-validation. Ordinary
    WXF import evaluates the payload as a fresh expression. *)
 stageWriteResult[path_String,result_] := Module[{data=result,items},
   (* A stage owns the still-offered results it carries. Process-local file
@@ -135,12 +124,13 @@ stageReadResult[path_String,tag_String] := Module[{result},
 ];
 
 (* Graph-stage handoff *)
-(* The graph stage declares the algebra spaces of its model. *)
+(* Reading a graph stage joins the algebra space declarations it stores into
+   those of the session. *)
 ClearAll[WriteGraphGenerationResult,ReadGraphGenerationResult];
 WriteGraphGenerationResult[path_String,result_?(RecordQ["GraphStage"])] := stageWriteResult[path,result];
 WriteGraphGenerationResult[___] := Failure["ExplicitPathAndGraphStageRequired",<||>];
 ReadGraphGenerationResult[path_String] := With[{data=stageReadResult[path,"GraphGeneration"]},
-  If[!FailureQ[data],$algebraSpaceDeclarations=Join[$algebraSpaceDeclarations,data["SpaceDefinitions"]]];
+  If[!FailureQ[data],$algebraSpaceDeclarations=Join[$algebraSpaceDeclarations,data["SpaceDeclarations"]]];
   data];
 ReadGraphGenerationResult[___] := Failure["ExplicitGraphGenerationPathRequired",<||>];
 
@@ -194,10 +184,10 @@ ReadBareOrderedExpansionResult[path_String] :=
   stageReadResult[path,"BareOrderedExpansion"];
 ReadBareOrderedExpansionResult[___] := Failure["ExplicitBareOrderedExpansionPathRequired",<||>];
 
-(* Independent numerical verification handoff. Completed item values are
+(* Numerical integration handoff (stage 07). Completed item values are
    consumed directly, including when only some groups have finished. *)
-ClearAll[WriteBareNumericalCheckResult,ReadBareNumericalCheckResult];
-WriteBareNumericalCheckResult[path_String,result_?(RecordQ["NumericalCheckStage"])] := stageWriteResult[path,result];
-WriteBareNumericalCheckResult[___] := Failure["ExplicitPathAndNumericalCheckStageRequired",<||>];
-ReadBareNumericalCheckResult[path_String] := stageReadResult[path,"BareNumericalCheck"];
-ReadBareNumericalCheckResult[___] := Failure["ExplicitBareNumericalCheckPathRequired",<||>];
+ClearAll[WriteBareNumericalResult,ReadBareNumericalResult];
+WriteBareNumericalResult[path_String,result_?(RecordQ["NumericalStage"])] := stageWriteResult[path,result];
+WriteBareNumericalResult[___] := Failure["ExplicitPathAndNumericalStageRequired",<||>];
+ReadBareNumericalResult[path_String] := stageReadResult[path,"BareNumerical"];
+ReadBareNumericalResult[___] := Failure["ExplicitBareNumericalPathRequired",<||>];

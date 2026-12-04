@@ -1,27 +1,10 @@
-(* Numerical comparison of ordered-expansion trees. A path records every
-   Laurent coefficient and moving principal part. Missing coefficients of a
-   completed sparse expansion are zero; unfinished values remain unfinished.
-   A numerical coefficient carries the scale of its parts, the sum of the
-   absolute values of the integrals it adds; accuracy is relative to it. *)
-ClearAll[numericalExpansionCoefficients,numericalExpansionSum,numericalExpansionComparison,numericalCheckWork];
-
-(* Add completed numerical trees in the same declared ordered limits.
-   Distinct pole locations and orders remain distinct; absent sparse terms
-   contribute zero. Error estimates combine as for independent integrals,
-   scales add. *)
-numericalExpansionSum[trees_List] := Module[{terms=DeleteCases[trees,0],first,poles},
-  If[terms==={},Return[0]];
-  If[Length[terms]===1,Return[First[terms]]];
-  first=First[terms];
-  Switch[Lookup[first,"Operation",None],
-    "Laurent",Join[first,<|"Coefficients"->Map[numericalExpansionSum,Merge[Lookup[terms,"Coefficients"],Identity]]|>],
-    "PrincipalParts",
-      poles=GatherBy[Flatten[Lookup[terms,"Poles"],1],{#["Location"],#["Order"]}&];
-      Join[first,<|"Poles"->(Join[First[#],<|"Residue"->numericalExpansionSum[Lookup[#,"Residue"]]|>]&/@poles),
-        "Remainder"->numericalExpansionSum[Lookup[terms,"Remainder"]]|>],
-    _,<|"Value"->Total[Lookup[terms,"Value"]],"Error"->Sqrt[Total[Lookup[terms,"Error"]^2]],
-      "Scale"->Total[Lookup[terms,"Scale"]]|>]
-];
+(* Coefficients of ordered-expansion trees and their comparison. A path records
+   every Laurent coefficient and moving principal part. Missing coefficients
+   of a completed sparse expansion are zero. A numerical coefficient carries
+   the scale of its parts, the sum of the absolute values of the integrals it
+   adds; accuracy is relative to it. *)
+ClearAll[numericalExpansionCoefficients,numericalExpansionTotal,numericalAnalyticCoefficients,
+  numericalExpansionComparison];
 
 numericalExpansionCoefficients[tree_,numeric_] := Module[{coefficients=<||>,walk,add},
   add[path_,value_] := If[numeric,
@@ -40,46 +23,44 @@ numericalExpansionCoefficients[tree_,numeric_] := Module[{coefficients=<||>,walk
   walk[tree,{}];coefficients
 ];
 
-numericalExpansionComparison[reference_Association,numeric_Association,tolerance_Association,accuracy_Association] :=
- Module[{rows,keys=Union[Keys[reference],Keys[numeric]]},
-  rows=Map[Function[key,Module[{a=Lookup[reference,Key[key],0],
+(* The coefficients of the sum of numerical trees in the same ordered limits:
+   values add, error estimates combine as for independent integrals, scales
+   add. *)
+numericalExpansionTotal[trees_List] := Merge[numericalExpansionCoefficients[#,True]&/@trees,
+  <|"Value"->Total[Lookup[#,"Value"]],"Error"->Sqrt[Total[Lookup[#,"Error"]^2]],"Scale"->Total[Lookup[#,"Scale"]]|>&];
+
+(* The coefficients of an analytic ordered expansion at a numerical point:
+   the definitions and the point are substituted, the multiple
+   polylogarithms are evaluated by ginsh, every coefficient to 40 digits. *)
+numericalAnalyticCoefficients[tree_,definitions_List,point_List,backend_Association] := Module[{coefficients,words,values},
+  coefficients=(numericalExpansionCoefficients[tree,False]//.definitions)/.point;
+  words=Union@Cases[Values[coefficients],mplG[w_List,1]:>w,{0,Infinity}];
+  values=If[words==={},{},psdGValues[words,backend]];
+  If[FailureQ[values],Return[values]];
+  (* A coefficient that is zero without being written as 0 never reaches the
+     precision; its value is a zero of its accuracy. *)
+  coefficients=Block[{$MaxExtraPrecision=500},
+    Quiet[N[Expand[#],40]&/@(coefficients/.Thread[(mplG[#,1]&/@words)->values]),{N::meprec,General::stop}]];
+  If[AllTrue[Values[coefficients],NumberQ],coefficients,
+    Failure["AnalyticCoefficientsNotNumerical",<|"Coefficients"->coefficients|>]]
+];
+
+(* One row per coefficient path of either side: the analytic value a and the
+   numerical value n with its error estimate and scale. A row agrees when
+   |n - a| <= max(ErrorMultiplier error, RelativeTolerance max(|a|, scale),
+   AbsoluteTolerance). *)
+numericalExpansionComparison[analytic_Association,numeric_Association,tolerance_Association] :=
+ Module[{rows,keys=Union[Keys[analytic],Keys[numeric]]},
+  rows=Map[Function[key,Module[{a=Lookup[analytic,Key[key],0],
       n=Lookup[numeric,Key[key],<|"Value"->0,"Error"->0,"Scale"->0|>],difference,allowed},
     difference=Abs[n["Value"]-a];
     allowed=Max[tolerance["ErrorMultiplier"] n["Error"],tolerance["RelativeTolerance"] Max[Abs[a],n["Scale"]],
       tolerance["AbsoluteTolerance"]];
-    <|"Coefficient"->key,"Reference"->a,"Value"->n["Value"],"Error"->n["Error"],"Scale"->n["Scale"],
-      "AbsoluteDifference"->difference,"RelativeDifference"->If[TrueQ[a==0],Missing["ZeroReference"],difference/Abs[a]],
-      "Tolerance"->allowed,"Passed"->TrueQ[difference<=allowed],
-      "RequestedAccuracyMet"->TrueQ[n["Error"]<=accuracy["RelativeError"] n["Scale"]]|>]],keys];
+    <|"Coefficient"->key,"Analytic"->a,"Numerical"->n["Value"],"Error"->n["Error"],"Scale"->n["Scale"],
+      "AbsoluteDifference"->difference,"RelativeDifference"->If[TrueQ[a==0],Missing["ZeroAnalyticValue"],difference/Abs[a]],
+      "Tolerance"->allowed,"Passed"->TrueQ[difference<=allowed]|>]],keys];
   <|"Coefficients"->rows,"Passed"->AllTrue[rows,TrueQ[#["Passed"]]&],
-    "Counts"-><|"Compared"->Length[rows],"Passed"->Count[Lookup[rows,"Passed"],True],
-      "RequestedAccuracyMet"->Count[Lookup[rows,"RequestedAccuracyMet"],True]|>,
+    "Counts"-><|"Compared"->Length[rows],"Passed"->Count[Lookup[rows,"Passed"],True]|>,
     "MaxRelativeDifference"->Max[Prepend[DeleteMissing[Lookup[rows,"RelativeDifference"]],0]],
     "MaxAbsoluteDifference"->Max[Prepend[Lookup[rows,"AbsoluteDifference"],0]]|>
-];
-
-(* Every operation returns a packet, including failures, so one item cannot
-   stop independent items in the execution queue. No files are read here. *)
-numericalCheckWork[packet_Association] := Module[{seconds,value,input=packet["Input"]},
-  {seconds,value}=AbsoluteTiming[CheckAbort[TimeConstrained[
-    Switch[packet["Kind"],
-      "Numerical",EvaluatePySecDecIntegral[input["Tasks"],input["Limits"],input["Point"],input["Backend"]],
-      "Reference",Module[{coefficients,words,values},
-        coefficients=(numericalExpansionCoefficients[input["Tree"],False]//.input["Definitions"])/.input["Point"];
-        words=Union@Cases[Values[coefficients],mplG[w_List,1]:>w,{0,Infinity}];
-        values=If[words==={},{},psdGValues[words,input["Backend"]]];
-        If[FailureQ[values],Return[values,Module]];
-        (* A coefficient that is zero without being written as 0 never
-           reaches the precision; its value is a zero of its accuracy. *)
-        coefficients=Block[{$MaxExtraPrecision=500},
-          Quiet[N[Expand[#],40]&/@(coefficients/.Thread[(mplG[#,1]&/@words)->values]),{N::meprec,General::stop}]];
-        If[AllTrue[Values[coefficients],NumberQ],coefficients,
-          Failure["NumericalReferenceIncomplete",<|"Coefficients"->coefficients|>]]],
-      "Comparison",numericalExpansionComparison[Merge[input["Reference"],Total],
-        Merge[numericalExpansionCoefficients[#["OrderedExpansion"],True]&/@input["Numerical"],
-          <|"Value"->Total[Lookup[#,"Value"]],"Error"->Sqrt[Total[Lookup[#,"Error"]^2]],
-            "Scale"->Total[Lookup[#,"Scale"]]|>&],input["Tolerance"],input["Accuracy"]]],
-    packet["ItemTimeSeconds"],Failure["NumericalCheckItemTimedOut",<|"Seconds"->packet["ItemTimeSeconds"]|>]],
-    Failure["NumericalCheckItemAborted",<||>]]];
-  <|"Result"->value,"Seconds"->seconds|>
 ];

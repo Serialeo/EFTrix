@@ -1,21 +1,21 @@
-(* Map a representative family's reduction back to one member source. Only the
+(* Map a representative family's reduction back to one member family. Only the
    integral basis and the representative's reduction coefficients are
-   relabelled; a source keeps its own combination, external factor and measure
+   relabelled; the integral keeps its own combination, external factor and measure
    convention. *)
 
-ClearAll[ibpFamilySourceBackMap];
+ClearAll[ibpFamilyMemberBackMap];
 
-(* The recorded source->representative signed permutation is bijective. Its inverse
-   acts on propagator powers and momentum labels, not on source coefficients.
+(* The recorded member->representative signed permutation is bijective. Its inverse
+   acts on propagator powers and momentum labels, not on the integral's coefficients.
    Only the recorded unit-Jacobian signed permutation is inverted; no shift, scale or prescription change is inferred. *)
-ibpFamilySourceBackMap[expression_, member_Association, class_Association] := Module[
-  {integrals, mapped, sourceCore, representativeCore, mapping, inverseRules},
-  sourceCore = member["Core"];
+ibpFamilyMemberBackMap[expression_, member_Association, class_Association] := Module[
+  {integrals, mapped, memberCore, representativeCore, mapping, inverseRules},
+  memberCore = member["Core"];
   representativeCore = class["RepresentativeCore"];
   mapping = member["MappingToRepresentative"];
   integrals = DeleteDuplicates@Cases[expression, Inactive[Integrate][_?(RecordQ["FamilyIntegral"])], {0, Infinity}];
   mapped = ibpFamilyMapIntegrals[
-    integrals, representativeCore["Family"], sourceCore["Family"],
+    integrals, representativeCore["Family"], memberCore["Family"],
     Ordering[mapping["PropagatorIndexMap"]]
   ];
   inverseRules = ibpFamilyInverseMomentumRules@Join[

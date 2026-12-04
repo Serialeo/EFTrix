@@ -6,6 +6,7 @@ $colorParameterPresentation = <|
   ColorCount -> <|"TeX" -> "N_c", "Name" -> "Number of fundamental colors"|>,
   FundamentalCasimir -> <|"TeX" -> "C_F", "Name" -> "Fundamental quadratic Casimir"|>
 |>;
+$flavorParameterPresentation = <|"TeX" -> "n_f", "Name" -> "Number of massless quark flavors"|>;
 
 LorentzSpace = DeclareAlgebraSpace[
   "LorentzD",
@@ -18,9 +19,9 @@ LorentzSpace = DeclareAlgebraSpace[
       "Symbols" -> {
         <|"Expression" -> SpacetimeDimension, "TeX" -> "D", "Name" -> "Spacetime dimension"|>,
         <|"Expression" -> <|"Basis" -> "LightCone", "Direction" -> "N", "VectorName" -> "n"|>,
-          "TeX" -> "n", "Name" -> "Lightlike Wilson-line direction"|>,
+          "TeX" -> "n", "Name" -> "Light-cone basis vector"|>,
         <|"Expression" -> <|"Basis" -> "LightCone", "Direction" -> "NBar", "VectorName" -> "nbar"|>,
-          "TeX" -> "\\bar n", "Name" -> "Lightlike Wilson-line direction"|>
+          "TeX" -> "\\bar n", "Name" -> "Conjugate light-cone basis vector"|>
       }
     |>,
     "BasisScalarProducts" -> {
@@ -245,7 +246,9 @@ $antiGhostIndexSignature = {
   <|"Name" -> "AdjointColor", "Space" -> ColorAdjointSpace, "Variance" -> "Down"|>
 };
 (* Each mode supplies its identity and notation once. Field species, their
-   conjugates and quantum numbers are shared by both SCET models. *)
+   conjugates and quantum numbers are shared by both SCET models. The quark
+   stands for n_f massless flavors: its FlavorMultiplicity is the number of
+   flavors a closed loop of it sums over (ForwardGraphs.wl). *)
 ClearAll[gaugeModeFields];
 gaugeModeFields[mode_Association] := With[
   {id = mode["Mode"], suffix = mode["TeXSuffix"], name = mode["Name"]},
@@ -256,14 +259,16 @@ gaugeModeFields[mode_Association] := With[
       "Statistics" -> $fermionStatistics, "Spin" -> 1/2,
       "SpinRepresentation" -> $quarkSpinRepresentation,
       "IndexSignature" -> $quarkIndexSignature,
-      "QuantumNumbers" -> $quarkQuantumNumbers|>|>,
+      "QuantumNumbers" -> $quarkQuantumNumbers,
+      "FlavorMultiplicity" -> FlavorCount|>|>,
     <|"FieldID" -> id <> "AntiQuark", "Definition" -> <|
       "Sector" -> id, "ConjugateField" -> id <> "Quark",
       "Presentation" -> <|"TeX" -> "\\bar q_" <> suffix, "Name" -> name <> " antiquark"|>,
       "Statistics" -> $fermionStatistics, "Spin" -> 1/2,
       "SpinRepresentation" -> $antiQuarkSpinRepresentation,
       "IndexSignature" -> $antiQuarkIndexSignature,
-      "QuantumNumbers" -> $antiQuarkQuantumNumbers|>|>,
+      "QuantumNumbers" -> $antiQuarkQuantumNumbers,
+      "FlavorMultiplicity" -> FlavorCount|>|>,
     <|"FieldID" -> id <> "Gluon", "Definition" -> <|
       "Sector" -> id, "ConjugateField" -> id <> "Gluon",
       "Presentation" -> <|"TeX" -> "A_" <> suffix, "Name" -> name <> " gluon"|>,
@@ -337,7 +342,6 @@ $qcdModes = {
    Overlap targets are explicit model input, independent of loop order. *)
 ClearAll[gaugeModePowerCounting];
 gaugeModePowerCounting[modes_List, fields_List, zeroBins_Association] := <|
-  "LeadingPower" -> 0,
   "MomentumComponentConvention" -> <|
     "NDot" -> NVector,
     "NBarDot" -> NBarVector,

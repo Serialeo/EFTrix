@@ -21,7 +21,7 @@ ClearAll[
   sourceRuleContributions,
   sourceFactorContributions,
   sourceFactorByID,
-  sourceFactorKernelMonomials,
+  sourceFactorEndpointTerms,
   endpointChannel,
   endpointIndicesForChannel,
   orderedAdjacencyBindings,
@@ -390,7 +390,7 @@ validateSourceEmissionRule[
 ] := Module[
   {required, missing, orderName, perEmission},
   required = {
-    "LineID",
+    "OwnerID",
     "Multiplicity",
     "PerturbativeOrderName",
     "PerturbativeOrderPerEmission",
@@ -436,38 +436,39 @@ validateSourceEmissionRule[
 
 wilsonLineContributions[
   model_?(RecordQ["Model"]),
-  (KeyValuePattern[{"LineID" -> lineID_, "Path" -> lineData_Association}]?(RecordQ["WilsonLine"])),
+  (KeyValuePattern[{"LineID" -> lineID_, "Definition" -> lineData_Association}]?(RecordQ["WilsonLine"])),
   targetPerturbativeOrder_Association
 ] := sourceRuleContributions[model, lineID, lineData, targetPerturbativeOrder];
 
-(* Wilson lines and explicitly declared composite source factors share the
-   same emission rules, grade accounting and multiplicity materialization. *)
-sourceRuleContributions[model_?(RecordQ["Model"]), lineID_,
-  lineData_Association, targetPerturbativeOrder_Association] := Module[
+(* Wilson lines and source factors resolve their own emission rules, check
+   that each belongs to them, and instantiate each at every multiplicity
+   within the target perturbative order. *)
+sourceRuleContributions[model_?(RecordQ["Model"]), ownerID_,
+  ownerData_Association, targetPerturbativeOrder_Association] := Module[
   {ruleIDs, rules, mismatches, candidates},
-  ruleIDs = Lookup[lineData, "EmissionRuleIDs", Missing["NotSpecified"]];
+  ruleIDs = Lookup[ownerData, "EmissionRuleIDs", Missing["NotSpecified"]];
   If[! ListQ[ruleIDs],
     Return[Failure[
-      "WilsonLineEmissionRulesRequired",
-      <|"LineID" -> lineID, "EmissionRuleIDs" -> ruleIDs|>
+      "SourceEmissionRuleIDsRequired",
+      <|"OwnerID" -> ownerID, "EmissionRuleIDs" -> ruleIDs|>
     ]]
   ];
   rules = sourceEmissionRuleByID[model, #] & /@ ruleIDs;
   If[AnyTrue[rules, FailureQ],
     Return[Failure[
-      "WilsonLineEmissionRuleResolutionFailed",
-      <|"LineID" -> lineID, "Rules" -> rules|>
+      "SourceEmissionRuleResolutionFailed",
+      <|"OwnerID" -> ownerID, "Rules" -> rules|>
     ]]
   ];
-  mismatches = Select[rules, ObjectPart[#, 2, "LineID"] =!= lineID &];
+  mismatches = Select[rules, ObjectPart[#, 2, "OwnerID"] =!= ownerID &];
   If[mismatches =!= {},
-    Return[Failure["SourceEmissionRuleLineMismatch", <|"WilsonLineID" -> lineID,
+    Return[Failure["SourceEmissionRuleOwnerMismatch", <|"OwnerID" -> ownerID,
       "RuleIDs" -> (FirstArgument /@ mismatches)|>]]];
   candidates = Flatten[
     Map[
       Function[rule,
         emissionRuleContribution[
-          lineData,
+          ownerData,
           instantiateSourceEmissionRule[rule, #]
         ] & /@ emissionMultiplicityValues[ObjectPart[rule, 2, "Multiplicity"], ObjectPart[rule, 2], targetPerturbativeOrder]
       ],
@@ -498,21 +499,22 @@ sourceFactorContributions[model_?(RecordQ["Model"]), factorID_,
   If[FailureQ[contributions], Return[contributions]];
   endpointSpaces = DeleteDuplicates[ObjectPart[#["EndpointIndex"], 2]& /@
     Join[data["LeftEndpoints"], data["RightEndpoints"]]];
-  (* Source terms are multilinear vertices. Keep each summand as its own
-     kernel term, so dummy wires from alternative words never become shared
-     incidence edges when this factor is joined to the surrounding operator. *)
+  (* Source terms are multilinear vertices. Split every sum carrying an index
+     in one of this factor's endpoint spaces into separate kernel terms, so
+     dummy wires from alternative words never become shared incidence edges
+     when this factor is joined to the surrounding operator. *)
   Flatten[Map[Function[contribution,
     Append[contribution, "Kernel" -> Inactive[Apply][Times, #]]& /@
-      sourceFactorKernelMonomials[contribution["Kernel"], endpointSpaces]], contributions], 1]
+      sourceFactorEndpointTerms[contribution["Kernel"], endpointSpaces]], contributions], 1]
 ];
 
-sourceFactorKernelMonomials[expression : Inactive[Total][terms_List], spaces_List] :=
+sourceFactorEndpointTerms[expression : Inactive[Total][terms_List], spaces_List] :=
   If[AnyTrue[Cases[terms, _?(RecordQ["Index"]), Infinity], MemberQ[spaces, ObjectPart[#,2]]&],
-    Join @@ (sourceFactorKernelMonomials[#, spaces]& /@ terms), {{expression}}];
-sourceFactorKernelMonomials[Inactive[Apply][Times, factors_List], spaces_List] := Fold[
+    Join @@ (sourceFactorEndpointTerms[#, spaces]& /@ terms), {{expression}}];
+sourceFactorEndpointTerms[Inactive[Apply][Times, factors_List], spaces_List] := Fold[
   Function[{prefixes, part}, Flatten[Table[Join[a,b], {a,prefixes}, {b,part}], 1]],
-  {{}}, sourceFactorKernelMonomials[#, spaces]& /@ factors];
-sourceFactorKernelMonomials[expression_, _List] := {{expression}};
+  {{}}, sourceFactorEndpointTerms[#, spaces]& /@ factors];
+sourceFactorEndpointTerms[expression_, _List] := {{expression}};
 
 endpointChannel[(KeyValuePattern[{"EndpointChannel" -> channelID_}]?(RecordQ["OperatorEndpoint"]))] := channelID;
 
@@ -621,14 +623,14 @@ compileSourceOperatorExpression[model_?(RecordQ["Model"]),
 
 compileSourceOperatorExpression[
   model_?(RecordQ["Model"]),
-  (KeyValuePattern[{"LineID" -> lineID_, "Path" -> lineData_Association}]?(RecordQ["WilsonLine"])),
+  (KeyValuePattern[{"LineID" -> lineID_, "Definition" -> lineData_Association}]?(RecordQ["WilsonLine"])),
   targetPerturbativeOrder_Association
 ] := Module[{resolvedLineData},
   resolvedLineData = sourceWilsonLineData[model, lineID, lineData];
   If[FailureQ[resolvedLineData], Return[resolvedLineData]];
   wilsonLineContributions[
     model,
-    <|"LineID" -> lineID, "Path" -> resolvedLineData|>,
+    <|"LineID" -> lineID, "Definition" -> resolvedLineData|>,
     targetPerturbativeOrder
   ]
 ];
@@ -636,7 +638,7 @@ compileSourceOperatorExpression[
 (* Convolve only prefixes which can still meet the declared budget: some
    order reachable by the remaining factors must complete the prefix within
    it. Only the componentwise minimal reachable orders matter, so each
-   suffix keeps those, jointly in all couplings; a later negative grade is
+   suffix keeps those, jointly in all couplings; a later negative order is
    kept. Prefix kernels are shared; factor order and the left-associated
    noncommutative product are unchanged. *)
 combineSourceProduct[factors_List, target_Association] := Module[
@@ -695,17 +697,17 @@ compileSourceOperatorExpression[
   <|"Expression" -> HoldForm[expression]|>
 ];
 
-sourceLocalFieldFactor[expression_, factorID_] := Module[{matches},
+sourceLocalFieldFactor[expression_, slotID_] := Module[{matches},
   matches = Cases[
     expression,
-    factor : (KeyValuePattern[{"SlotID" -> factorID, "LocalField" -> _Association}]?(RecordQ["LocalField"])) :> factor,
+    factor : (KeyValuePattern[{"SlotID" -> slotID, "LocalField" -> _Association}]?(RecordQ["LocalField"])) :> factor,
     Infinity
   ];
   If[
     Length[matches] =!= 1,
     Failure[
       "LocalFieldReferenceUnresolved",
-      <|"FactorID" -> factorID, "Matches" -> matches|>
+      <|"SlotID" -> slotID, "Matches" -> matches|>
     ],
     FirstArgument[matches]
   ]
@@ -714,7 +716,7 @@ sourceLocalFieldFactor[expression_, factorID_] := Module[{matches},
 sourceWilsonLineFactor[expression_, lineID_] := Module[{matches},
   matches = Cases[
     expression,
-    line : (KeyValuePattern[{"LineID" -> lineID, "Path" -> _Association}]?(RecordQ["WilsonLine"])) :> line,
+    line : (KeyValuePattern[{"LineID" -> lineID, "Definition" -> _Association}]?(RecordQ["WilsonLine"])) :> line,
     Infinity
   ];
   If[
@@ -730,15 +732,15 @@ sourceWilsonLineFactor[expression_, lineID_] := Module[{matches},
 sourceOpenIndexTarget[
   model_?(RecordQ["Model"]),
   expression_,
-  (KeyValuePattern[{"FieldSlot" -> factorID_, "IndexName" -> indexName_}]?(RecordQ["FieldIndex"]))
+  (KeyValuePattern[{"SlotID" -> slotID_, "IndexName" -> indexName_}]?(RecordQ["FieldIndex"]))
 ] := Module[{factor, fieldID, fieldData, signatures, matches},
-  factor = sourceLocalFieldFactor[expression, factorID];
+  factor = sourceLocalFieldFactor[expression, slotID];
   If[FailureQ[factor], Return[factor]];
   fieldID = Lookup[ObjectPart[factor, 2], "Field", Missing["NotSpecified"]];
   If[MissingQ[fieldID],
     Return[Failure[
       "OpenFieldIndexFieldRequired",
-      <|"FactorID" -> factorID, "IndexName" -> indexName|>
+      <|"SlotID" -> slotID, "IndexName" -> indexName|>
     ]]
   ];
   fieldData = sourceFieldData[ObjectPart[model, 2], fieldID];
@@ -753,14 +755,14 @@ sourceOpenIndexTarget[
     Return[Failure[
       "OpenFieldIndexUnresolved",
       <|
-        "FactorID" -> factorID,
+        "SlotID" -> slotID,
         "FieldID" -> fieldID,
         "IndexName" -> indexName,
         "Matches" -> matches
       |>
     ]]
   ];
-  sourceLocalFieldIndex[factorID, FirstArgument[matches]]
+  sourceLocalFieldIndex[slotID, FirstArgument[matches]]
 ];
 
 sourceFactorByID[expression_, factorID_] := Module[{matches},
@@ -772,7 +774,7 @@ sourceFactorByID[expression_, factorID_] := Module[{matches},
 ];
 
 sourceOpenIndexTarget[(_?(RecordQ["Model"])), expression_,
-  (KeyValuePattern[{"SourceFactor" -> factorID_, "IndexName" -> name_}]?(RecordQ["SourceFactorIndex"]))] :=
+  (KeyValuePattern[{"FactorID" -> factorID_, "IndexName" -> name_}]?(RecordQ["SourceFactorIndex"]))] :=
   Module[{factor, indices},
     factor = sourceFactorByID[expression, factorID];
     If[FailureQ[factor], Return[factor]];
@@ -785,7 +787,7 @@ sourceOpenIndexTarget[(_?(RecordQ["Model"])), expression_,
 sourceOpenIndexTarget[
   model_?(RecordQ["Model"]),
   expression_,
-  (KeyValuePattern[{"Line" -> lineID_, "Endpoint" -> side_, "Representation" -> channel_}]?(RecordQ["WilsonEndpoint"]))
+  (KeyValuePattern[{"LineID" -> lineID_, "Endpoint" -> side_, "Channel" -> channel_}]?(RecordQ["WilsonEndpoint"]))
 ] := Module[{line, representation, flowMap, flows, matches},
   line = sourceWilsonLineFactor[expression, lineID];
   If[FailureQ[line], Return[line]];
@@ -829,7 +831,7 @@ sourceOpenIndexRecord[
   operatorID_,
   expression_,
   name_,
-  (KeyValuePattern[{"FieldIndex" -> reference_, "Variance" -> variance_}]?(RecordQ["OperatorOpenIndex"]))
+  (KeyValuePattern[{"Reference" -> reference_, "Variance" -> variance_}]?(RecordQ["OperatorOpenIndex"]))
 ] := Module[{targetIndex, freeIndex},
   targetIndex = sourceOpenIndexTarget[model, expression, reference];
   If[FailureQ[targetIndex], Return[targetIndex]];
@@ -940,10 +942,10 @@ sourceRayTopologyDescriptor[
 sourceTopologyKey[
   branch_,
   contribution_Association
-] := <|"Contour" -> branch, "ExternalFields" -> Sort[
+] := <|"Branch" -> branch, "TopologyFields" -> Sort[
     sourceRayTopologyDescriptor /@
       contribution["RaySlots"]
-  ], "PerturbativeOrder" -> KeySort[contribution["PerturbativeOrder"]], "Power" -> contribution["EFTPower"]|>;
+  ], "PerturbativeOrder" -> KeySort[contribution["PerturbativeOrder"]], "EFTPower" -> contribution["EFTPower"]|>;
 
 sourceKernelTerms[
   topologyKey_?(RecordQ["SourceTopologyKey"]),
@@ -958,7 +960,7 @@ sourceKernelTerms[
             data["RaySlots"]
           }, "Bindings" -> data["IndexBindings"]|>
       ];
-      <|"TermID" -> {topologyKey, FirstArgument[position]}, "Kernel" -> <|
+      <|"TermID" -> {topologyKey, FirstArgument[position]}, "Term" -> <|
           "Kernel" -> ObjectPart[boundExpression, 1, 1],
           "RaySlots" -> ObjectPart[boundExpression, 1, 2],
           "IndexBindings" -> ObjectPart[boundExpression, 2],
@@ -984,9 +986,10 @@ materializeSourceVertex[
     "OpenIndices" -> openIndices
   |>|>;
 
-(* Conjugate the materialized source at every requested emission multiplicity.
-   Source syntax is interpreted here; the model's explicit map controls the
-   mathematical conjugation and no AntiT formula is copied into an Example. *)
+(* Conjugate a compiled source operator: reverse each source term's ray
+   slots, map its fields, orientations, indices and kernel through the
+   model's BranchConjugation, and relabel the open indices as those of the
+   adjoint operator. No AntiT formula is written in an Example. *)
 conjugateCompiledSourceOperator[model_?(RecordQ["Model"]), operatorID_, compiled_Association] := Module[
   {map, mapData, orientations, open, openRules, contributions, result},
   map = ObjectPart[model, 2, "BranchConjugation"] /.
@@ -1075,7 +1078,7 @@ materializeSourceOperatorInsertion[
 
 materializeSourceVertexCatalog[
   model : (KeyValuePattern[{"ModelID" -> modelID_, "Definition" -> _Association}]?(RecordQ["Model"])),
-  (KeyValuePattern[{"ContractID" -> contractID_, "Insertions" -> contractData_Association}]?(RecordQ["SourceContract"])),
+  (KeyValuePattern[{"ContractID" -> contractID_, "Definition" -> contractData_Association}]?(RecordQ["SourceContract"])),
   targetPerturbativeOrder_Association,
   specificationID_
 ] := Module[{tVertices, antiTVertices},

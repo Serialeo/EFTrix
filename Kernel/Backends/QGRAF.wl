@@ -1,11 +1,10 @@
-(* Backend-neutral QGRAF 4 rendering, execution and parsing.
-   EFT-specific topology compilation belongs in Calculation/Graphs/QGRAFProjection.wl. *)
+(* EFT-independent QGRAF 4 rendering, execution and parsing.
+   The compilation of EFT structures belongs in Calculation/Graphs/QGRAFProjection.wl. *)
 
 ClearAll[
-  qgraf4StableKey,
   qgraf4RenderPropagator,
   qgraf4RenderProperty,
-  qgraf4RenderTopologyVertex,
+  qgraf4RenderVertex,
   qgraf4RenderExternalDeclaration,
   qgraf4RenderModel,
   qgraf4WrapStatement,
@@ -17,10 +16,10 @@ ClearAll[
   qgraf4ParseSignedInteger,
   qgraf4ParseRational,
   qgraf4ReverseProjection,
-  qgraf4StableField,
-  qgraf4ProjectedVertex,
+  qgraf4FieldOfAlias,
+  qgraf4CompiledVertex,
   qgraf4PropagatorAliasKey,
-  qgraf4ProjectedPropagator,
+  qgraf4CompiledPropagator,
   qgraf4RequireParts,
   qgraf4ParseVertex,
   qgraf4ParsePropagator,
@@ -28,16 +27,11 @@ ClearAll[
   qgraf4ScanOutput
 ];
 
-qgraf4StableKey[expr_] := ToString[
-  FullForm[expr],
-  InputForm
-];
-
 qgraf4RenderPropagator[projected_Association] :=
   "[" <> StringRiffle[
     Join[
       projected["FieldAliases"],
-      {projected["Statistics"]},
+      {projected["Sign"]},
       projected["Properties"]
     ],
     ", "
@@ -46,7 +40,7 @@ qgraf4RenderPropagator[projected_Association] :=
 qgraf4RenderProperty[{name_String, value_String}] :=
   name <> "='" <> value <> "'";
 
-qgraf4RenderTopologyVertex[projected_Association] :=
+qgraf4RenderVertex[projected_Association] :=
   "[" <> StringRiffle[projected["FieldAliases"], ", "] <>
     "; " <> StringRiffle[
       qgraf4RenderProperty /@ projected["PropertyAssignments"],
@@ -58,7 +52,7 @@ qgraf4RenderExternalDeclaration[declaration_Association] :=
     declaration["MomentumLabel"] <> "]";
 
 (* QGRAF 4 limits input lines to 120 characters; a statement continues with a
-   trailing backslash. Breaks fall only after separators, never inside an
+   trailing backslash. Breaks fall only at separators, never inside an
    identifier or encoded string. *)
 qgraf4WrapStatement[statement_String] := Module[{pieces, lines = {}, current = ""},
   If[StringLength[statement] <= 120, Return[statement]];
@@ -75,10 +69,10 @@ qgraf4WrapStatement[statement_String] := Module[{pieces, lines = {}, current = "
    are therefore integer functions. *)
 qgraf4RenderModel[
   projection_Association
-] := Module[{propagatorLines, topologyLines, orderAliases},
+] := Module[{propagatorLines, vertexLines, orderAliases},
   propagatorLines = qgraf4WrapStatement /@ (qgraf4RenderPropagator /@
     projection["QGRAFPropagators"]);
-  topologyLines = qgraf4WrapStatement /@ (qgraf4RenderTopologyVertex /@
+  vertexLines = qgraf4WrapStatement /@ (qgraf4RenderVertex /@
     projection["QGRAFVertices"]);
   orderAliases = projection["PerturbativeOrderAliases"][#] & /@
     projection["PerturbativeOrderNames"];
@@ -93,7 +87,7 @@ qgraf4RenderModel[
       },
       propagatorLines,
       {"", "% Vertices"},
-      topologyLines,
+      vertexLines,
       {""}
     ],
     "\n"
@@ -119,7 +113,7 @@ qgraf4RenderDataFile[
           projection["ExternalDeclarations"]["Out"],
         ", "
       ] <> ";"],
-      "loops= " <> ToString[projection["LoopOrder"]] <> ";",
+      "loops= " <> ToString[projection["AugmentedLoopNumber"]] <> ";",
       "loop_momentum= qgk;",
       "options=;"
     },
@@ -173,7 +167,7 @@ qgraf4BuildJob[
   |>;
   <|"WorkID" -> workID, "QGRAFInput" -> <|
       "Executable" -> backendData["Executable"],
-      "Directory" -> backendData["JobDirectory"],
+      "JobDirectory" -> backendData["JobDirectory"],
       "Files" -> files,
       "Texts" -> texts,
       "Projection" -> projection
@@ -185,9 +179,9 @@ RunQGRAF4[job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> data_Associatio
   executable = data["Executable"];
   files = data["Files"];
   texts = data["Texts"];
-  executionWithOwnedWorkspace[data["Directory"], "qgraf",
-    Function[{directory, write, run}, Module[{localJob, process},
-      localJob = <|"WorkID" -> job["WorkID"], "QGRAFInput" -> Join[data, <|"Directory" -> directory|>]|>;
+  executionWithOwnedWorkspace[data["JobDirectory"], "qgraf",
+    Function[{workspace, write, run}, Module[{localJob, process},
+      localJob = <|"WorkID" -> job["WorkID"], "QGRAFInput" -> Join[data, <|"Workspace" -> workspace|>]|>;
       write[files["Model"], texts["Model"]];
       write[files["Data"], texts["Data"]];
       write[files["Style"], texts["Style"]];
@@ -224,21 +218,21 @@ qgraf4ParseRational[text_String] := Module[{parts, denominator},
   If[Length[parts] === 1, Return[qgraf4ParseSignedInteger[First[parts]]]];
   denominator = FromDigits[parts[[2]]];
   If[denominator === 0,
-    Return[Failure["InvalidQGRAF4PositiveInteger", <|"Text" -> parts[[2]]|>]]];
+    Return[Failure["ZeroQGRAF4RationalDenominator", <|"Text" -> parts[[2]]|>]]];
   Rational[qgraf4ParseSignedInteger[parts[[1]]], denominator]
 ];
 
 qgraf4ReverseProjection[data_Association] := data["Projection"]["ReverseProjection"];
 
-qgraf4StableField[data_Association, alias_String] :=
-  qgraf4ReverseProjection[data]["StableFieldAliases"][alias];
+qgraf4FieldOfAlias[data_Association, alias_String] :=
+  qgraf4ReverseProjection[data]["FieldAliasToField"][alias];
 
-qgraf4ProjectedVertex[data_Association, alias_String] :=
+qgraf4CompiledVertex[data_Association, alias_String] :=
   qgraf4ReverseProjection[data]["VertexAliasToRecord"][alias];
 
-qgraf4PropagatorAliasKey[aliases_List] := qgraf4StableKey[Sort[aliases]];
+qgraf4PropagatorAliasKey[aliases_List] := graphIRStableKey[Sort[aliases]];
 
-qgraf4ProjectedPropagator[
+qgraf4CompiledPropagator[
   data_Association, fieldAlias_String, dualFieldAlias_String
 ] := Module[{table, key},
   table = qgraf4ReverseProjection[data]["PropagatorAliasPairToRecord"];
@@ -269,18 +263,18 @@ qgraf4RequireParts[
 ];
 
 qgraf4ParseVertex[jobData_Association, line_String] := Module[
-  {parts, number, projected},
+  {parts, number, compiledVertex},
   parts = qgraf4RequireParts[line, 3, "VERTEX"];
   If[FailureQ[parts], Return[parts]];
   number = qgraf4ParseUnsignedInteger[parts[[2]]];
   If[FailureQ[number], Return[number]];
-  projected = qgraf4ProjectedVertex[jobData, parts[[3]]];
-  <|"VertexNumber" -> number, "VertexData" -> <|"ProjectionVertex" -> projected|>|>
+  compiledVertex = qgraf4CompiledVertex[jobData, parts[[3]]];
+  <|"VertexNumber" -> number, "VertexData" -> <|"CompiledVertex" -> compiledVertex|>|>
 ];
 
 qgraf4ParsePropagator[jobData_Association, line_String] := Module[
   {parts, number, target, source, fieldAlias, dualAlias, reverse,
-   declarations, auxiliary, field, dualField, projected, data},
+   declarations, sourceLink, field, dualField, compiledPropagator, data},
   parts = qgraf4RequireParts[line, 6, "PROP"];
   If[FailureQ[parts], Return[parts]];
   {number, target, source} = qgraf4ParseUnsignedInteger /@ parts[[{2, 5, 6}]];
@@ -288,31 +282,31 @@ qgraf4ParsePropagator[jobData_Association, line_String] := Module[
     Return[FirstCase[{number, target, source}, f_Failure :> f]]];
   {fieldAlias, dualAlias} = parts[[{3, 4}]];
   reverse = qgraf4ReverseProjection[jobData];
-  declarations = reverse["AuxiliaryPropagators"];
-  auxiliary = Select[declarations,
+  declarations = reverse["SourceLinkPropagators"];
+  sourceLink = Select[declarations,
     Sort[#["FieldAliases"]] === Sort[{fieldAlias, dualAlias}] &];
   data = <|"TargetVertexNumber" -> target, "SourceVertexNumber" -> source|>;
-  (* Declared auxiliary edges shape generation and carry no physical propagator. *)
-  If[auxiliary =!= {}, Return[Nothing]];
-  field = qgraf4StableField[jobData, fieldAlias];
-  dualField = qgraf4StableField[jobData, dualAlias];
-  projected = qgraf4ProjectedPropagator[jobData, fieldAlias, dualAlias];
+  (* The declared source-link propagator shapes generation and is not a forward-graph edge. *)
+  If[sourceLink =!= {}, Return[Nothing]];
+  field = qgraf4FieldOfAlias[jobData, fieldAlias];
+  dualField = qgraf4FieldOfAlias[jobData, dualAlias];
+  compiledPropagator = qgraf4CompiledPropagator[jobData, fieldAlias, dualAlias];
   <|"PropagatorNumber" -> number, "PropagatorData" -> Join[data,
     <|"Field" -> field, "DualField" -> dualField,
-      "ProjectionPropagator" -> projected|>]|>
+      "CompiledPropagator" -> compiledPropagator|>]|>
 ];
 
 qgraf4ParseDiagramBlock[
-  (KeyValuePattern[{"WorkID" -> jobID_, "QGRAFInput" -> jobData_Association}]?(RecordQ["QGRAFJob"])), block_List
+  (KeyValuePattern[{"WorkID" -> workID_, "QGRAFInput" -> jobData_Association}]?(RecordQ["QGRAFJob"])), block_List
 ] := Module[
-  {header, diagramNumber, combinatorialFactor, vertices = {},
+  {header, diagramNumber, symmetryFactor, vertices = {},
    propagators = {}, parsed, failure},
   header = qgraf4RequireParts[First[block], 2, "DIAGRAM"];
   If[FailureQ[header], Return[header]];
   diagramNumber = qgraf4ParseUnsignedInteger[header[[1]]];
   If[FailureQ[diagramNumber], Return[diagramNumber]];
-  combinatorialFactor = qgraf4ParseRational[header[[2]]];
-  If[FailureQ[combinatorialFactor], Return[combinatorialFactor]];
+  symmetryFactor = qgraf4ParseRational[header[[2]]];
+  If[FailureQ[symmetryFactor], Return[symmetryFactor]];
   failure = Catch[Do[
     Which[
       StringStartsQ[line, "VERTEX|"],
@@ -329,8 +323,8 @@ qgraf4ParseDiagramBlock[
           qgraf4DiagramFailureTag]
     ], {line, Rest[block]}], qgraf4DiagramFailureTag];
   If[FailureQ[failure], Return[failure]];
-  <|"QGRAFDiagramID" -> {jobID, diagramNumber}, "DiagramData" -> <|
-    "CombinatorialFactor" -> combinatorialFactor,
+  <|"QGRAFDiagramID" -> {workID, diagramNumber}, "DiagramData" -> <|
+    "SymmetryFactor" -> symmetryFactor,
     "Vertices" -> vertices,
     "Propagators" -> propagators|>|>
 ];
@@ -339,35 +333,17 @@ qgraf4ScanOutput[
   job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> data_Association}]?(RecordQ["QGRAFJob"])),
   consumer_
 ] := Module[
-  {outputPath, stream, line, lineNumber, block, result, record, closeResult},
-  outputPath = FileNameJoin[{data["Directory"], data["Files"]["Output"]}];
-  If[FileType[outputPath] =!= File,
-    Return[Failure[
-      "QGRAF4OutputFileUnavailable",
-      <|"OutputPath" -> outputPath|>
-    ]]
-  ];
-  stream = Check[OpenRead[outputPath], $Failed];
-  If[stream === $Failed,
-    Return[Failure[
-      "QGRAF4OutputOpenFailed",
-      <|"OutputPath" -> outputPath|>
-    ]]
-  ];
+  {outputPath, stream, line, lineNumber, block, result, record},
+  outputPath = FileNameJoin[{data["Workspace"], data["Files"]["Output"]}];
+  stream = OpenRead[outputPath];
   lineNumber = 0;
   block = {};
   result = CheckAbort[
     Catch[
-      (* Preserve blank records: ReadLine would silently skip malformed input. *)
+      (* Blank lines are read as records and rejected below. *)
       line = Read[stream, Record, RecordSeparators -> {"\r\n", "\n"}, NullRecords -> True];
       While[line =!= EndOfFile,
         lineNumber++;
-        If[! StringQ[line],
-          Throw[Failure[
-            "QGRAF4OutputReadFailed",
-            <|"OutputPath" -> outputPath, "LineNumber" -> lineNumber|>
-          ], qgraf4ScanFailureTag]
-        ];
         If[line === "" || line =!= StringTrim[line],
           Throw[
             Failure[
@@ -401,18 +377,11 @@ qgraf4ScanOutput[
           <|"OutputPath" -> outputPath, "Block" -> block|>]],
       qgraf4ScanFailureTag
     ],
-    Check[Close[stream], Null];
+    Close[stream];
     Abort[]
   ];
-  closeResult = Check[Close[stream], $Failed];
-  If[
-    closeResult === $Failed && ! FailureQ[result],
-    Failure[
-      "QGRAF4OutputStreamCloseFailed",
-      <|"OutputPath" -> outputPath|>
-    ],
-    result
-  ]
+  Close[stream];
+  result
 ];
 
 qgraf4ParseOutput[job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> _Association}]?(RecordQ["QGRAFJob"]))] := Module[

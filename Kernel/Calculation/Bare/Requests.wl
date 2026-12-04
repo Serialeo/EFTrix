@@ -19,14 +19,14 @@ bareExecutionContext[context_Association, execution_] :=
    writes each completed item and stage to the supplied directory; the cut
    assembly queue below is its 02 stage. Assembly produces the mathematical
    integrals; Integration owns admission, readiness and evaluation. *)
-ClearAll[bareExecuteAssemblyQueue,bareExecuteRequest,BuildBareIntegralSources,CalculateBareMatrixElement];
+ClearAll[bareExecuteAssemblyQueue,bareExecuteRequest,BuildBareIntegrals,CalculateBareMatrixElement];
 
 (* Completed cut items, including zero cuts, are recorded immediately. A
    mathematical failure is an item response; unrelated cuts keep running. *)
 bareExecuteAssemblyQueue[cuts_List,shared_Association,workers_Integer,completed_Association,seconds_] := Module[
-  {tasks=completed,failures={},started=<||>,sourceShared,pending,prepare,accept,worker,run,recorded},
-  sourceShared=Join[KeyTake[shared,{"Problem","SourceContract","Measurement","CutStateKinematics",
-    "CliffordBackend","RapidityContext","RequestContract"}],<|"ProblemID"->ObjectPart[shared["Problem"], 1]|>];
+  {tasks=completed,failures={},started=<||>,assemblyShared,pending,prepare,accept,worker,run,recorded},
+  assemblyShared=KeyTake[shared,{"Problem","SourceContract","Measurement","CutStateKinematics",
+    "CliffordBackend","RapidityContext","ValidatedRequest","CutLabels"}];
   Do[recorded=integralRecordItem["CutCompleted",c,tasks[c]];
     If[FailureQ[recorded],Return[recorded,Module]],{c,Keys[tasks]}];
   pending=Complement[Range[Length[cuts]],Keys[tasks]];
@@ -43,14 +43,12 @@ bareExecuteAssemblyQueue[cuts_List,shared_Association,workers_Integer,completed_
     event=executionLogEvent[If[FailureQ[value],"ItemFailed","ItemFinished"],
       Join[<|"Round"->"02-assembly","Kind"->"CutAssembly","Item"->c,
         "ElapsedSeconds"->Round[AbsoluteTime[]-started[index],0.01]|>,
-        If[FailureQ[value],<|"Failure"->integralExecutionFailureTags[value]|>,<|"IntegralTasks"->Length[value["Tasks"]]|>]]];
+        If[FailureQ[value],<|"Failure"->integralExecutionFailureTags[value]|>,<|"Integrals"->Length[value["Integrals"]]|>]]];
     KeyDropFrom[started,index];event]];
-  worker=With[{context=sourceShared,limit=seconds},Function[packet,Module[{value},
+  worker=With[{context=assemblyShared,limit=seconds},Function[packet,Module[{value},
     value=CheckAbort[TimeConstrained[
-      Catch[bareSourceCutWork[packet["Cut"],context],_,integralExecutionThrown],limit,
+      Catch[bareAssembleCut[packet["Cut"],context],_,integralExecutionThrown],limit,
       Failure["ItemTimeExhausted",<|"ItemTimeSeconds"->limit|>]],Failure["AssemblyItemAborted",<||>]];
-    If[!FailureQ[value] && !FreeQ[value,_Failure|$Failed|$Aborted],
-      value=Failure["AssemblyItemFailed",<|"Cause"->value|>]];
     <|"CutIndex"->packet["CutIndex"],"Value"->value|>]]];
   run=executionRunBoundedQueue[pending,worker,workers,prepare,accept,<|"UseWorkers"->(workers>1)|>];
   If[FailureQ[run],
@@ -61,13 +59,13 @@ bareExecuteAssemblyQueue[cuts_List,shared_Association,workers_Integer,completed_
 
 
 bareExecuteRequest[graphs_?(RecordQ["GraphStage"]),workers_Integer,cliffordBackend_,assemblyContext_Association,
-    itemSeconds_] := Module[{source,result,progress,partial},
-  source=barePrepareSourceRequest[graphs,cliffordBackend];If[FailureQ[source],Return[source]];
+    itemSeconds_] := Module[{input,result,progress,partial},
+  input=bareAssemblyInput[graphs,cliffordBackend];If[FailureQ[input],Return[input]];
   progress=Lookup[graphs,"AssemblyProgress",<||>];
   result=Block[{$executionWorkerInitialization=With[
       {file=FileNameJoin[{$EFTrixKernelDirectory,"EFTrix.wl"}],spaces=$algebraSpaceDeclarations},
       HoldComplete[Get[file];EFTrix`Private`$algebraSpaceDeclarations=spaces]]},
-    bareExecuteAssemblyQueue[source["Cuts"],source["SourceContext"],workers,
+    bareExecuteAssemblyQueue[input["Cuts"],input["AssemblyContext"],workers,
       Lookup[progress,"Completed",<||>],itemSeconds]];
   If[FailureQ[result],
     If[KeyExistsQ[ObjectPart[result, 2],"Completed"],
@@ -77,21 +75,21 @@ bareExecuteRequest[graphs_?(RecordQ["GraphStage"]),workers_Integer,cliffordBacke
   If[result["Failures"]=!={},
     partial=(Append[graphs,"AssemblyProgress"-><|"Completed"->result["Completed"]|>]);
     Return[Failure["BareAssemblyItemsFailed",<|"Input"->partial,"Failures"->result["Failures"]|>]]];
-  bareIntegralAssemblyResult[graphs,source["Cuts"],result["Completed"],assemblyContext]
+  bareIntegralAssemblyResult[graphs,input["Cuts"],result["Completed"],assemblyContext]
 ];
 
-Options[BuildBareIntegralSources]={"CliffordBackend"->None,"ParallelWorkers"->1,"ItemTimeSeconds"->Infinity,
+Options[BuildBareIntegrals]={"CliffordBackend"->None,"ParallelWorkers"->1,"ItemTimeSeconds"->Infinity,
   "StageDirectory"->None};
 
 (* Stage 02 only: the graph stage and the assembly stage are written. *)
-BuildBareIntegralSources[graphs_?(RecordQ["GraphStage"]),context_Association,OptionsPattern[]] := Module[
+BuildBareIntegrals[graphs_?(RecordQ["GraphStage"]),context_Association,OptionsPattern[]] := Module[
   {unknown=Complement[Keys[context],Keys[$integralContextFields]],directory=OptionValue["StageDirectory"]},
   If[unknown=!={},
     Return[Failure["UnsupportedIntegrationContext",<|"Fields"->unknown|>]]];
   If[!StringQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
   bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],
     OptionValue["ItemTimeSeconds"],"Assembly"]];
-BuildBareIntegralSources[___] := Failure["GraphResultAndExplicitIntegrationContextRequired", <||>];
+BuildBareIntegrals[___] := Failure["GraphResultAndExplicitIntegrationContextRequired", <||>];
 
 Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None,"StageDirectory"->None,
   "ItemTimeSeconds"->Infinity};
@@ -99,8 +97,8 @@ CalculateBareMatrixElement[declaration_Association,qgraf_Association,context_Ass
   Module[{graphs},
     graphs=GenerateMatrixElementGraphs[declaration,qgraf];If[FailureQ[graphs],Return[graphs]];
     CalculateBareMatrixElement[graphs,context,opts]];
-(* The graph stage is trusted as supplied; the request contract it carries is
-   read by source preparation. *)
+(* The graph stage is trusted as supplied; the validated request it carries is
+   read by the assembly input. *)
 CalculateBareMatrixElement[graphs_?(RecordQ["GraphStage"]),context_Association,OptionsPattern[]] :=
   Module[{prepared=integralPrepareContext[context],directory=OptionValue["StageDirectory"]},
     If[FailureQ[prepared],Return[prepared]];

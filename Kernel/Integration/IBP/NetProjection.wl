@@ -1,8 +1,8 @@
-(* A source is a linear functional with its own cut, measure, outer factor
+(* An integral is a linear functional with its own cut, measure, outer factor
    and bound parameter domains. Contract its exact IBP rows BEFORE requesting
    analytic masters. A product of independent loop blocks remains a polynomial,
-   never a linear sum. No source or cut label selects a mathematical algorithm. *)
-ClearAll[ibpRequiredMasters,ibpReducedSourceComponents,ibpSourceNetProjection,
+   never a linear sum. No integral or cut label selects a mathematical algorithm. *)
+ClearAll[ibpRequiredMasters,ibpReducedComponents,ibpNetProjection,
   ibpFamilyForwardMap,ibpMergeFamilyReductions];
 
 ibpRequiredMasters[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPReductionResult"])] := Module[{index,used},
@@ -11,7 +11,7 @@ ibpRequiredMasters[problem_?(RecordQ["IBPProblem"]),reduction_?(RecordQ["IBPRedu
   Select[reduction[[2,"Masters"]],MemberQ[used,#]&]
 ];
 
-ibpReducedSourceComponents[components_List,rules_List] := Module[
+ibpReducedComponents[components_List,rules_List] := Module[
   {groups,normalized,parameter,factors,scalar,outer,combination,movable,variables},
   normalized=Table[
     parameter=component["ParameterIntegral"];combination=component["IntegralCombination"];
@@ -50,9 +50,9 @@ ibpReducedSourceComponents[components_List,rules_List] := Module[
 ];
 
 
-ibpSourceNetProjection[projection_?(RecordQ["IntegralFamilyProjection"]),reductions_List] := Module[
+ibpNetProjection[projection_?(RecordQ["IntegralFamilyProjection"]),reductions_List] := Module[
   {rules=Flatten[#[[2,"Results"]]&/@reductions,1],components,used,problems={},results={},problem,red,targets},
-  components=ibpReducedSourceComponents[projection[[2,"Components"]],rules];
+  components=ibpReducedComponents[projection[[2,"Components"]],rules];
   used=DeleteDuplicates@Cases[Lookup[components,"IntegralCombination",{}],Inactive[Integrate][_?(RecordQ["FamilyIntegral"])],{0,Infinity}];
   Do[
     problem=projection[[2,"Problems",i]];red=reductions[[i]];
