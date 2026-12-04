@@ -21,7 +21,7 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
   {directory=None, stream=None, process=None, write, run, read, check, fail,
    cleanup, cleaned, outcome, tag=Unique["backendExecution",{Temporary}],
    ownershipToken=StringReplace[CreateUUID[],"-"->""],
-   envExecutable=None,pythonExecutable=None,probe},
+   envExecutable=None,pythonExecutable=None,probe,processReady=False},
   fail[name_,data_:<||>] := Throw[Failure[name,data],tag];
   check[value_] := If[FailureQ[value],Throw[value,tag],value];
   If[!DirectoryQ[root],Return[Failure["BackendJobRootUnavailable",<|"Directory"->root|>]]];
@@ -30,17 +30,13 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
   pythonExecutable=executionExecutablePath["python3"];
   If[!StringQ[pythonExecutable] || !FileExistsQ[$executionCleanupHelper],
     Return[Failure["BackendProcessCleanupUnavailable",<||>]]];
-  probe=Quiet@Check[TimeConstrained[RunProcess[
-    {pythonExecutable,$executionCleanupHelper,"--probe"}],5,$Failed],$Failed];
-  If[!AssociationQ[probe] || Lookup[probe,"ExitCode",None]=!=0,
-    Return[Failure["BackendProcessCleanupUnavailable",<|"Probe"->probe|>]]];
   cleanup[] := AbortProtect[Module[{failures={},status},
     If[MatchQ[process,_ProcessObject],
       If[!TrueQ[Quiet@Check[KillProcess[process];True,False]],
         AppendTo[failures,"ProcessRelease"]];
       process=None];
-    If[StringQ[directory],
-      status=executionCleanupOwnedProcesses[ownershipToken,pythonExecutable];
+    If[processReady,
+      status=Block[{$UserBaseDirectory=directory},executionCleanupOwnedProcesses[ownershipToken,pythonExecutable]];
       If[FailureQ[status],AppendTo[failures,status]]];
     If[MatchQ[stream,_OutputStream],
       Quiet@Check[Close[stream];stream=None,AppendTo[failures,"StreamClose"]]];
@@ -114,8 +110,18 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
     AbortProtect[directory=Quiet@Check[CreateDirectory[
       FileNameJoin[{root,prefix<>"-"<>CreateUUID[]}]],$Failed]];
     If[!StringQ[directory],fail["BackendDirectoryCreationFailed",<|"Root"->root|>]];
-    operation[directory,Function[{path,text},write[path,text]],
-      Function[{args,limit,out,err},run[args,limit,out,err]]],
+    (* ProcessLink creates stream endpoints below the kernel user base.
+       Keep these transient files in the same owned job as the process. *)
+    Block[{$UserBaseDirectory=directory},
+      If[!StringQ[Quiet@Check[CreateDirectory[FileNameJoin[{directory,"ApplicationData","ProcessLink","Streams"}],
+          CreateIntermediateDirectories->True],$Failed]],fail["BackendStreamDirectoryCreationFailed"]];
+      probe=Quiet@Check[TimeConstrained[RunProcess[
+        {pythonExecutable,$executionCleanupHelper,"--probe"}],5,$Failed],$Failed];
+      If[!AssociationQ[probe] || Lookup[probe,"ExitCode",None]=!=0,
+        fail["BackendProcessCleanupUnavailable",<|"Probe"->probe|>]];
+      processReady=True;
+      operation[directory,Function[{path,text},write[path,text]],
+        Function[{args,limit,out,err},run[args,limit,out,err]]]],
     tag],_,Function[{value,thrownTag},Failure["BackendOperationThrew",<|
       "Value"->value,"Tag"->thrownTag|>]]],
     cleaned=cleanup[];
