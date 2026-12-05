@@ -61,6 +61,6 @@ numericalExpansionComparison[analytic_Association,numeric_Association,tolerance_
       "Tolerance"->allowed,"Passed"->TrueQ[difference<=allowed]|>]],keys];
   <|"Coefficients"->rows,"Passed"->AllTrue[rows,TrueQ[#["Passed"]]&],
     "Counts"-><|"Compared"->Length[rows],"Passed"->Count[Lookup[rows,"Passed"],True]|>,
-    "MaxRelativeDifference"->Max[Prepend[DeleteMissing[Lookup[rows,"RelativeDifference"]],0]],
-    "MaxAbsoluteDifference"->Max[Prepend[Lookup[rows,"AbsoluteDifference"],0]]|>
+    "MaxRelativeDifference"->Max[0,DeleteMissing[#["RelativeDifference"]&/@rows]],
+    "MaxAbsoluteDifference"->Max[0,#["AbsoluteDifference"]&/@rows]|>
 ];

@@ -1,0 +1,10 @@
+{
+	"Stage":"06-outer",
+	"IntegralCount":0,
+	"Counts":{},
+	"Blocked":[],
+	"Outcomes":[],
+	"Pending":[],
+	"Zero":[],
+	"Failures":[]
+}

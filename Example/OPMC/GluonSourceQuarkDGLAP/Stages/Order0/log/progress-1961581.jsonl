@@ -1,0 +1,6 @@
+{"Round":"02-assembly","Kind":"CutAssembly","Item":1,"Time":"2026-11-18T05:12:15","AbsoluteTime":4.00396753535537e9,"PID":1961581,"Event":"ItemStarted"}
+{"Round":"02-assembly","Kind":"CutAssembly","Item":1,"ElapsedSeconds":2.0e-2,"Integrals":0,"Time":"2026-11-18T05:12:15","AbsoluteTime":4.003967535379605e9,"PID":1961581,"Event":"ItemFinished"}
+{"Round":"06-outer","Items":0,"Time":"2026-11-18T05:12:28","AbsoluteTime":4.003967548766316e9,"PID":1961581,"Event":"RegularIntegralsPrepared"}
+{"Round":"06-outer","Items":1,"Pending":1,"Time":"2026-11-18T05:12:28","AbsoluteTime":4.003967548768422e9,"PID":1961581,"Event":"OrderedItemsPrepared"}
+{"Round":"06-outer","Kind":"OrderedExpansion","Item":1,"Items":1,"Atoms":0,"Time":"2026-11-18T05:12:35","AbsoluteTime":4.003967555772171e9,"PID":1961581,"Event":"ItemStarted"}
+{"Round":"06-outer","Kind":"OrderedExpansion","Item":1,"Items":1,"Atoms":0,"ElapsedSeconds":1.0e-2,"Time":"2026-11-18T05:12:35","AbsoluteTime":4.00396755578589e9,"PID":1961581,"Event":"ItemFinished"}

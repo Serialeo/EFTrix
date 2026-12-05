@@ -1,0 +1,254 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Integral reduction — OPMC energy-flow current-soft matrix element</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#1c2932;background:#fff;margin:0}main{max-width:1080px;margin:auto;padding:42px 28px}h1{font-size:30px;margin:4px 0 12px}h2{font-size:22px}h3{font-size:18px}.eyebrow{color:#496171;letter-spacing:.06em}nav{display:flex;flex-wrap:wrap;gap:8px 24px;margin:18px 0}.report-links li{margin:8px 0}.integral-sum{line-height:2.6}section{border-top:1px solid #ccd6dc;padding-top:18px;margin-top:30px}article{margin-top:24px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{padding:9px 12px;border-bottom:1px solid #dce3e7;text-align:left}th{font-weight:600;background:#f4f6f7}.formula{overflow-x:auto;padding:8px 0;margin:10px 0}.topology-leg{display:inline-block;white-space:nowrap;padding:2px 4px;scroll-margin-top:24px}.topology-leg:target{background:#fff0bc}mjx-container{max-width:100%}details{margin:16px 0}summary{cursor:pointer}@media(max-width:600px){main{padding:24px 14px}td,th{padding:8px 6px}h1{font-size:25px}}@media print{main{max-width:none;padding:0}details{display:block}.formula{overflow:visible}}.eft-math{display:inline-block;min-width:1em;vertical-align:baseline}.eft-display{display:flow-root;min-height:2.8em}.eft-math[data-state=pending]::after{content:'…';color:#6b7d89}.eft-math[data-state=source]{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace}</style><script>/* Report-only math rendering. Keep the full TeX in memory, typeset the visible
+   expressions in small batches, and release SVGs after they leave the viewport. */
+(() => {
+  const expressions = new Map();
+  const viewports = new Map();
+  const waiting = new Set();
+  let observer, initialized = false, available = false, running = false, printing = false;
+  const printSources = new Map();
+  let printDetails = [];
+
+  function exposed(element) {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.open &&
+          !parent.querySelector(':scope > summary')?.contains(element)) return false;
+    }
+    return true;
+  }
+
+  function release(element) {
+    if (printing) return;
+    const expression = expressions.get(element);
+    if (expression.state !== 'rendered') return;
+    const bounds = element.getBoundingClientRect();
+    if (bounds.height) {
+      expression.height = bounds.height;
+      expression.width = Math.max(bounds.width, element.scrollWidth);
+    }
+    if (expression.viewport !== element && expression.viewport.clientWidth) {
+      expression.scrollLeft = expression.viewport.scrollLeft;
+    }
+    // Keep the scroll range as well as the page height while the SVG is absent.
+    element.style.minHeight = `${expression.height}px`;
+    element.style[expression.display ? 'minWidth' : 'width'] = `${expression.width}px`;
+    MathJax.typesetClear([element]);
+    element.replaceChildren();
+    expression.state = 'pending';
+    element.dataset.state = 'pending';
+    if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+  }
+
+  function schedule() {
+    if (!available || printing || running || !waiting.size) return;
+    running = true;
+    setTimeout(render, 0);
+  }
+
+  async function render() {
+    if (printing) { running = false; return; }
+    const batch = [];
+    let characters = 0;
+    for (const element of waiting) {
+      const expression = expressions.get(element);
+      if (!expression.visible || !exposed(element) || expression.state !== 'pending') {
+        waiting.delete(element);
+        continue;
+      }
+      if (batch.length && (batch.length >= 8 || characters + expression.tex.length > 1200)) break;
+      waiting.delete(element);
+      expression.state = 'rendering';
+      element.dataset.state = 'rendering';
+      element.setAttribute('aria-busy', 'true');
+      // MathJax must measure the viewport width, not the off-screen placeholder.
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+      batch.push(element);
+      characters += expression.tex.length;
+    }
+    try {
+      if (batch.length) await MathJax.typesetPromise(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'rendered';
+        element.dataset.state = 'rendered';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('width');
+        element.removeAttribute('aria-busy');
+        const bounds = element.getBoundingClientRect();
+        expression.height = bounds.height;
+        expression.width = Math.max(bounds.width, element.scrollWidth);
+        if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+        if (!expression.visible || !exposed(element)) release(element);
+      }
+    } catch (error) {
+      // A renderer error must leave the exact expression accessible.
+      MathJax.typesetClear(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'source';
+        element.dataset.state = 'source';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('min-width');
+        element.style.removeProperty('width');
+        element.textContent = expression.tex;
+        element.removeAttribute('aria-busy');
+      }
+      console.error('Report formula rendering failed', error);
+    } finally {
+      running = false;
+      schedule();
+    }
+  }
+
+  function revealTarget() {
+    if (!location.hash) return;
+    let id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+    const target = document.getElementById(id);
+    if (!target) return;
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    requestAnimationFrame(() => target.scrollIntoView({block: 'start'}));
+  }
+
+  function start() {
+    if (initialized) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    initialized = true;
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) {
+      if (/\\[([]/.test(walker.currentNode.data)) textNodes.push(walker.currentNode);
+    }
+    for (const node of textNodes) {
+      const pattern = /\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g;
+      const fragment = document.createDocumentFragment();
+      let match, offset = 0;
+      while ((match = pattern.exec(node.data))) {
+        fragment.append(node.data.slice(offset, match.index));
+        const element = document.createElement('span');
+        const display = match[0].startsWith('\\[');
+        element.className = `eft-math${display ? ' eft-display' : ''}`;
+        element.dataset.state = 'pending';
+        expressions.set(element, {tex: match[0], display, state: 'pending', visible: false});
+        fragment.append(element);
+        offset = pattern.lastIndex;
+      }
+      if (offset) {
+        fragment.append(node.data.slice(offset));
+        node.replaceWith(fragment);
+      }
+    }
+    // A display span moves with its overflowing SVG during horizontal panning.
+    // Observe its fixed scrollport instead, or panning would unload the formula.
+    for (const [element, expression] of expressions) {
+      const viewport = element.closest('.formula') || element;
+      expression.viewport = viewport;
+      expression.scrollLeft = 0;
+      if (!viewports.has(viewport)) viewports.set(viewport, []);
+      viewports.get(viewport).push(element);
+    }
+    observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        for (const element of viewports.get(entry.target)) {
+          const expression = expressions.get(element);
+          expression.visible = entry.isIntersecting && exposed(element);
+          if (expression.visible && expression.state === 'pending') waiting.add(element);
+          else if (!expression.visible) {
+            waiting.delete(element);
+            release(element);
+          }
+        }
+      }
+      schedule();
+    }, {rootMargin: '160px 0px'});
+    for (const [viewport, elements] of viewports) {
+      if (elements[0] !== viewport) viewport.addEventListener('scroll', () => {
+        if (!viewport.clientWidth) return;
+        for (const element of elements) {
+          const expression = expressions.get(element);
+          if (expression.state === 'rendered') expression.scrollLeft = viewport.scrollLeft;
+        }
+      }, {passive: true});
+      observer.observe(viewport);
+    }
+    document.addEventListener('toggle', event => {
+      if (event.target.tagName !== 'DETAILS' || event.target.open) return;
+      for (const element of event.target.querySelectorAll('.eft-math')) {
+        if (!exposed(element)) {
+          expressions.get(element).visible = false;
+          waiting.delete(element);
+          release(element);
+        }
+      }
+    }, true);
+    addEventListener('hashchange', revealTarget);
+    addEventListener('beforeprint', () => {
+      // Native printing cannot await asynchronous typesetting. Include the
+      // complete source of off-screen formulas instead of printing placeholders.
+      if (printing) return;
+      printing = true;
+      observer.disconnect();
+      printDetails = [...main.querySelectorAll('details:not([open])')];
+      for (const details of printDetails) details.open = true;
+      for (const [element, expression] of expressions) {
+        if (expression.state !== 'pending') continue;
+        printSources.set(element, element.getAttribute('style'));
+        element.removeAttribute('style');
+        element.dataset.state = 'source';
+        element.textContent = expression.tex;
+      }
+    });
+    addEventListener('afterprint', () => {
+      for (const [element, style] of printSources) {
+        if (expressions.get(element).state === 'pending') {
+          element.replaceChildren();
+          element.dataset.state = 'pending';
+        }
+        if (style === null) element.removeAttribute('style');
+        else element.setAttribute('style', style);
+      }
+      printSources.clear();
+      for (const details of printDetails) details.open = false;
+      printDetails = [];
+      printing = false;
+      for (const viewport of viewports.keys()) observer.observe(viewport);
+      schedule();
+    });
+    revealTarget();
+    schedule();
+  }
+
+  function failed() {
+    start();
+    observer?.disconnect();
+    waiting.clear();
+    for (const [element, expression] of expressions) {
+      expression.state = 'source';
+      element.dataset.state = 'source';
+      element.style.removeProperty('min-height');
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+    }
+  }
+
+  window.MathReport = {start, failed};
+  window.MathJax = {
+    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']]},
+    svg: {fontCache: 'global'},
+    startup: {
+      typeset: false,
+      pageReady() {
+        return MathJax.startup.defaultPageReady().then(() => {
+          available = true;
+          start();
+          schedule();
+        });
+      }
+    }
+  };
+})();</script><script defer src='https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js' onerror='MathReport.failed()'></script></head><body><main><p class='eyebrow'>SCET II</p><h1>OPMC energy-flow current-soft matrix element</h1><p>Colour-averaged vacuum matrix element of the beam-factorized current-soft operator and its conjugate, weighted by the impact-parameter energy flow of all particles.</p><div class='formula'>\[O=\bar\xi_{\bar n} W_{\bar n} Y_{\bar n}^{\dagger} Y_n\]</div><div class='formula'>\[G_{\mathcal E}=\frac{1}{N_c}\operatorname{Tr}_c\langle 0|\bar T\, O^{\dagger}\,\widetilde{\mathcal E}(b)\,T\,O|0\rangle\]</div><h2>Integral reduction</h2><nav aria-label='Related reports'><a href='index.html'>Calculation overview</a> <a href='03-families.html'>Integral families</a></nav><table><thead><tr><th>Integral reduction</th><th>Count</th></tr></thead><tbody><tr><td>Integrals</td><td>2</td></tr><tr><td>IBP master combinations</td><td>2</td></tr></tbody></table><section id='conventions'><h2>Notation and conventions</h2><div class='formula'>\[{n}^{2}=0,\qquad {\bar n}^{2}=0,\qquad \left(n\!\cdot\!\bar n\right)=2\]</div><table><thead><tr><th>Symbol</th><th>Meaning</th><th>Domain / conditions</th><th>Mass dimension</th></tr></thead><tbody><tr><td>\(Q\)</td><td>Hard scale</td><td>\(\mathbb R\), \(Q&gt;0\)</td><td>\(1\)</td></tr><tr><td>\(D\)</td><td>Spacetime dimension</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(g\)</td><td>Lorentz scalar product</td><td>—</td><td>—</td></tr><tr><td>\(n\)</td><td>Light-cone basis vector</td><td>—</td><td>—</td></tr><tr><td>\(\bar n\)</td><td>Conjugate light-cone basis vector</td><td>—</td><td>—</td></tr></tbody></table></section><section id='framework-notation'><h2>Framework notation</h2><table><thead><tr><th>Symbol</th><th>Meaning</th></tr></thead><tbody><tr><td>\(I_k\)</td><td>Integral k of the bare contribution, which is the sum of its integrals</td></tr><tr><td>\(D_i\)</td><td>Denominator i of an integral family</td></tr></tbody></table></section><p>\(C_{k,c,t}\) is the exact coefficient of master term t in component c of \(I_k\) (the first integral of a grouped outcome); the superscript \([k,c]\) on a master gives the arguments it takes in that component. \(\mathcal L_{k,c}\) is the functional of that component: its external factor, parameter integrals and outer integrals with their measures and domains, still to be performed. <a href='04-reduction-1-coefficients.wxf' download>Exact coefficients, argument bindings and functionals</a>.</p><table><thead><tr><th>Integral</th><th>Result</th><th>Integrations retained</th></tr></thead><tbody><tr><td><span id='integral-1'><a href='03-families.html#integral-1'>\(I_{1}\)</a></span></td><td><a href='#reduction-1'>IBP master combination</a></td><td>2-dim scalar</td></tr><tr><td><span id='integral-2'><a href='03-families.html#integral-2'>\(I_{2}\)</a></span></td><td><a href='#reduction-2'>IBP master combination</a></td><td>2-dim scalar</td></tr></tbody></table><section id='definitions'><h2>Families and masters</h2><p>\(M_{f,r}\) is master r of the integral family \(\mathcal F_f\); family and master numbers are local to this report. Families and masters follow the master catalog of the stage when it has one; otherwise every problem of an integral's family projection is a family. Regulators remain symbolic.</p><div class='formula'>\[\Delta(x,a;c,\sigma)=\begin{cases}(x+i0\sigma)^{-a}&amp;c=0\\\dfrac{(-1)^{a-1}}{(a-1)!}\delta^{(a-1)}(x)&amp;c=1\end{cases}\]</div><div class='formula'>\[\mathcal F_f(\boldsymbol a;\boldsymbol u;\boldsymbol p)=\int\prod_i\mathrm d^{d_f}k_i\;\prod_j\Delta(D_j,a_j;c_j,\sigma_j)\prod_{j:\,q_j\ne0}\theta\!\left(q_j^0\right)\]</div><div class='formula'>\[M_{f,r}(\boldsymbol u;\boldsymbol p)=\mathcal F_f(\boldsymbol a_{f,r};\boldsymbol u;\boldsymbol p)\]</div><p>The table of \(\mathcal F_f\) gives its loop momenta \(k_i\), dimension \(d_f\), scalar arguments \(\boldsymbol u\), external momenta \(\boldsymbol p\) and denominators \(D_j\) with their cut flags \(c_j\) (1 for a cut denominator), i0 signs \(\sigma_j\) and energy vectors \(q_j\). The powers \(\boldsymbol a_{f,r}\) are the full effective powers, including symbolic shifts; every other measure factor is in the coefficients.</p><h3>Master catalog</h3><table><thead><tr><th>Master</th><th>Family</th><th>Effective powers a</th></tr></thead><tbody><tr><td><span id='master-1-1'>\(M_{1,1}\)</span></td><td><a href='#family-1'>\(\mathcal F_{1}\)</a></td><td>\((1,1,1)\)</td></tr><tr><td><span id='master-2-1'>\(M_{2,1}\)</span></td><td><a href='#family-2'>\(\mathcal F_{2}\)</a></td><td>\((1,1,1)\)</td></tr></tbody></table><article id='kinematics-1'><h3>External kinematics \(\mathcal G_{1}\)</h3><div class='formula'>\[\left(p_{1}\cdot p_{1}\right)=0,\quad \left(p_{1}\cdot p_{2}\right)=2\,{Q}^{2},\quad \left(p_{2}\cdot p_{2}\right)=0\]</div></article><article id='kinematics-2'><h3>External kinematics \(\mathcal G_{2}\)</h3><div class='formula'>\[\left(p_{1}\cdot p_{1}\right)=0,\quad \left(p_{1}\cdot p_{2}\right)=2\,{Q}^{2},\quad \left(p_{2}\cdot p_{2}\right)=0\]</div></article><article id='family-1'><h3>Integral family \(\mathcal F_{1}\)</h3><table><thead><tr><th>Definition</th><th>Value</th></tr></thead><tbody><tr><td>Loop momenta</td><td>\(\left\{k_{1}\right\}\)</td></tr><tr><td>External momenta</td><td>\(\left\{p_{1},\;p_{2}\right\}\)</td></tr><tr><td>Dimension</td><td>\(D\)</td></tr><tr><td>Scalar arguments</td><td>\((u_{1},u_{2},Q,D)\)</td></tr><tr><td>External kinematics</td><td><a href='#kinematics-1'>\(\mathcal G_{1}\)</a></td></tr></tbody></table><table><thead><tr><th>Denominator</th><th>Expression</th><th>Cut</th><th>i0 sign</th><th>Energy vector</th></tr></thead><tbody><tr><td>\(D_{1}\)</td><td>\(\left(k_{1}\cdot k_{1}\right)\)</td><td>Yes</td><td>0</td><td>\(k_{1}\)</td></tr><tr><td>\(D_{2}\)</td><td>\(Q\,\left(k_{1}\cdot k_{1}\right) - Q\,\left(k_{1}\cdot p_{1}\right) - u_{1}\,\left(k_{1}\cdot p_{2}\right) + u_{1}\,{Q}^{2}\)</td><td>Yes</td><td>0</td><td>\(-k_{1} + \frac{p_{1}}{2} + \frac{p_{2}\,u_{1}}{2\,Q}\)</td></tr><tr><td>\(D_{3}\)</td><td>\(-\left(k_{1}\cdot p_{2}\right) + Q\,u_{2}\)</td><td>Yes</td><td>0</td><td></td></tr></tbody></table></article><article id='family-2'><h3>Integral family \(\mathcal F_{2}\)</h3><table><thead><tr><th>Definition</th><th>Value</th></tr></thead><tbody><tr><td>Loop momenta</td><td>\(\left\{k_{1}\right\}\)</td></tr><tr><td>External momenta</td><td>\(\left\{p_{1},\;p_{2}\right\}\)</td></tr><tr><td>Dimension</td><td>\(D\)</td></tr><tr><td>Scalar arguments</td><td>\((u_{1},u_{2},Q,D)\)</td></tr><tr><td>External kinematics</td><td><a href='#kinematics-2'>\(\mathcal G_{2}\)</a></td></tr></tbody></table><table><thead><tr><th>Denominator</th><th>Expression</th><th>Cut</th><th>i0 sign</th><th>Energy vector</th></tr></thead><tbody><tr><td>\(D_{1}\)</td><td>\(\left(k_{1}\cdot k_{1}\right)\)</td><td>Yes</td><td>0</td><td>\(k_{1}\)</td></tr><tr><td>\(D_{2}\)</td><td>\(Q\,\left(k_{1}\cdot k_{1}\right) - Q\,\left(k_{1}\cdot p_{1}\right) - u_{1}\,\left(k_{1}\cdot p_{2}\right) + u_{1}\,{Q}^{2}\)</td><td>Yes</td><td>0</td><td>\(-k_{1} + \frac{p_{1}}{2} + \frac{p_{2}\,u_{1}}{2\,Q}\)</td></tr><tr><td>\(D_{3}\)</td><td>\(-\left(k_{1}\cdot p_{2}\right) + Q\,u_{2}\)</td><td>Yes</td><td>0</td><td></td></tr></tbody></table></article></section><section class='outcome-group'><h2>IBP master combinations</h2><article id='reduction-1'><h3>Integral 1</h3><div class='formula'>\[I_{1}=\mathcal L_{1,1}\!\left[C_{1,1,1}\,M_{1,1}^{[1,1]}\right]+\mathcal L_{1,2}\!\left[C_{1,2,1}\,M_{1,1}^{[1,2]}\right]\]</div><p>Masters: <a href='#master-1-1'>\(M_{1,1}\)</a>.</p></article><article id='reduction-2'><h3>Integral 2</h3><div class='formula'>\[I_{2}=\mathcal L_{2,1}\!\left[C_{2,1,1}\,M_{2,1}^{[2,1]}\right]+\mathcal L_{2,2}\!\left[C_{2,2,1}\,M_{2,1}^{[2,2]}\right]\]</div><p>Masters: <a href='#master-2-1'>\(M_{2,1}\)</a>.</p></article></section></main><script>MathReport.start();</script></body></html>

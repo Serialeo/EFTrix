@@ -477,8 +477,10 @@ Get[FileNameJoin[{ParentDirectory[DirectoryName[$InputFileName]], "Runner.wl"}]]
 OPMCNumericalPoint[assembly_Association] := Module[{b,geometry,metric},
   geometry=assembly["Declarations"]["Geometry"];
   b=SelectFirst[Lookup[assembly["Presentation"]["Parameters"],"Expression"],KeyExistsQ[geometry["Vectors"],#]&];
-  metric=geometry["Vectors"][b]["Metric"];
-  metric=Lookup[geometry["Metrics"][metric],"ParentSpace",metric];
-  {ScalarParameterExpression[OPMCHardScale]->1,StrongCoupling->1,ColorCount->3,
-    FundamentalCasimir->4/3,FlavorCount->5,RapidityScale->1,Dot[b,metric,b]->-1}
+  Join[{ScalarParameterExpression[OPMCHardScale]->1,StrongCoupling->1,ColorCount->3,
+    FundamentalCasimir->4/3,FlavorCount->5,RapidityScale->1},
+    If[MissingQ[b],{},
+      metric=geometry["Vectors"][b]["Metric"];
+      metric=Lookup[geometry["Metrics"][metric],"ParentSpace",metric];
+      {Dot[b,metric,b]->-1}]]
 ];

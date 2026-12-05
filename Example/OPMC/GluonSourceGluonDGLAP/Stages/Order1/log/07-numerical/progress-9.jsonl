@@ -1,0 +1,4 @@
+{"Round":"07-numerical","Item":"numerical-1","Time":"2026-12-04T07:10:14","AbsoluteTime":4.005357014510997e9,"PID":9,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-2","Time":"2026-12-04T07:10:14","AbsoluteTime":4.005357014516748e9,"PID":9,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-1","Seconds":2.6814e-2,"Time":"2026-12-04T07:10:14","AbsoluteTime":4.005357014552159e9,"PID":9,"Event":"ItemCompleted"}
+{"Round":"07-numerical","Item":"numerical-2","Seconds":3.24548,"Time":"2026-12-04T07:10:17","AbsoluteTime":4.005357017781264e9,"PID":9,"Event":"ItemCompleted"}

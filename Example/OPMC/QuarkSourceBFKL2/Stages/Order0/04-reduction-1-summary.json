@@ -1,0 +1,40 @@
+{
+	"Stage":"04-reduction-1",
+	"IntegralCount":1,
+	"Counts":{
+		"Outer":1
+	},
+	"Blocked":[
+		1
+	],
+	"Outcomes":[
+		{
+			"Integrals":[
+				1
+			],
+			"Class":"Outer",
+			"Method":"None",
+			"Blocked":true,
+			"Retained":"1-dim scalar",
+			"Size":133,
+			"Form":{
+				"DeclaredIntegrals":1,
+				"Binders":[
+					1
+				],
+				"Domains":[
+					"{{-Infinity, Infinity}}"
+				],
+				"MomentumIntegrations":0,
+				"Functions":[
+					"DiracDelta",
+					"Gamma",
+					"HeavisideTheta"
+				]
+			}
+		}
+	],
+	"Pending":[],
+	"Zero":[],
+	"Failures":[]
+}

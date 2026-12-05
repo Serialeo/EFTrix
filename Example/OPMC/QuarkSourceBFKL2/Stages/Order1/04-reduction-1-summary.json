@@ -1,0 +1,43 @@
+{
+	"Stage":"04-reduction-1",
+	"IntegralCount":3,
+	"Counts":{
+		"Combinations":3
+	},
+	"Blocked":[],
+	"Outcomes":[
+		{
+			"Integrals":[
+				1
+			],
+			"Class":"Combinations",
+			"Method":"IBPReduction",
+			"Blocked":false,
+			"Retained":"2-dim scalar",
+			"Size":6810
+		},
+		{
+			"Integrals":[
+				2
+			],
+			"Class":"Combinations",
+			"Method":"IBPReduction",
+			"Blocked":false,
+			"Retained":"2-dim scalar",
+			"Size":1139
+		},
+		{
+			"Integrals":[
+				3
+			],
+			"Class":"Combinations",
+			"Method":"IBPReduction",
+			"Blocked":false,
+			"Retained":"2-dim scalar",
+			"Size":1232
+		}
+	],
+	"Pending":[],
+	"Zero":[],
+	"Failures":[]
+}

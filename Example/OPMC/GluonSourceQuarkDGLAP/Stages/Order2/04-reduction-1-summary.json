@@ -1,0 +1,833 @@
+{
+  "Stage": "04-reduction-1",
+  "Counts": {
+    "Combinations": 82
+  },
+  "Blocked": [],
+  "Outcomes": [
+    {
+      "Integrals": [
+        1
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1820
+    },
+    {
+      "Integrals": [
+        2
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1625
+    },
+    {
+      "Integrals": [
+        3
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1039
+    },
+    {
+      "Integrals": [
+        4
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1046
+    },
+    {
+      "Integrals": [
+        5
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1028
+    },
+    {
+      "Integrals": [
+        6
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1057
+    },
+    {
+      "Integrals": [
+        7
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 26004
+    },
+    {
+      "Integrals": [
+        8
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 13067
+    },
+    {
+      "Integrals": [
+        9
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 26014
+    },
+    {
+      "Integrals": [
+        10
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 13053
+    },
+    {
+      "Integrals": [
+        11
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 13364
+    },
+    {
+      "Integrals": [
+        12
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 12213
+    },
+    {
+      "Integrals": [
+        13
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 12213
+    },
+    {
+      "Integrals": [
+        14
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 13364
+    },
+    {
+      "Integrals": [
+        15
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 26004
+    },
+    {
+      "Integrals": [
+        16
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 13067
+    },
+    {
+      "Integrals": [
+        17
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 26014
+    },
+    {
+      "Integrals": [
+        18
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 13053
+    },
+    {
+      "Integrals": [
+        19
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 16656
+    },
+    {
+      "Integrals": [
+        20
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 14601
+    },
+    {
+      "Integrals": [
+        21
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 16657
+    },
+    {
+      "Integrals": [
+        22
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 14600
+    },
+    {
+      "Integrals": [
+        23
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 11103
+    },
+    {
+      "Integrals": [
+        24
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 8328
+    },
+    {
+      "Integrals": [
+        25
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 8332
+    },
+    {
+      "Integrals": [
+        26
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 11107
+    },
+    {
+      "Integrals": [
+        27
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1750
+    },
+    {
+      "Integrals": [
+        28
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 1193
+    },
+    {
+      "Integrals": [
+        29
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 12901
+    },
+    {
+      "Integrals": [
+        30
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 10099
+    },
+    {
+      "Integrals": [
+        31
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 10097
+    },
+    {
+      "Integrals": [
+        32
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 12929
+    },
+    {
+      "Integrals": [
+        33
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 30483
+    },
+    {
+      "Integrals": [
+        34
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 37404
+    },
+    {
+      "Integrals": [
+        35
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 37020
+    },
+    {
+      "Integrals": [
+        36
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 27692
+    },
+    {
+      "Integrals": [
+        37
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 34395
+    },
+    {
+      "Integrals": [
+        38
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 18467
+    },
+    {
+      "Integrals": [
+        39
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 27794
+    },
+    {
+      "Integrals": [
+        40
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 36618
+    },
+    {
+      "Integrals": [
+        41
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 35736
+    },
+    {
+      "Integrals": [
+        42
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 20578
+    },
+    {
+      "Integrals": [
+        43
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 31437
+    },
+    {
+      "Integrals": [
+        44
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 17612
+    },
+    {
+      "Integrals": [
+        45
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 620628
+    },
+    {
+      "Integrals": [
+        46
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 319334
+    },
+    {
+      "Integrals": [
+        47
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 487922
+    },
+    {
+      "Integrals": [
+        48
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 393829
+    },
+    {
+      "Integrals": [
+        49
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 57052
+    },
+    {
+      "Integrals": [
+        50
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 40646
+    },
+    {
+      "Integrals": [
+        51
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 111808
+    },
+    {
+      "Integrals": [
+        52
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 141830
+    },
+    {
+      "Integrals": [
+        53
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 442813
+    },
+    {
+      "Integrals": [
+        54
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 464187
+    },
+    {
+      "Integrals": [
+        55
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 447067
+    },
+    {
+      "Integrals": [
+        56
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 375289
+    },
+    {
+      "Integrals": [
+        57
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 133503
+    },
+    {
+      "Integrals": [
+        58
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 118804
+    },
+    {
+      "Integrals": [
+        59
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 40993
+    },
+    {
+      "Integrals": [
+        60
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 57155
+    },
+    {
+      "Integrals": [
+        61
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 620628
+    },
+    {
+      "Integrals": [
+        62
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 319334
+    },
+    {
+      "Integrals": [
+        63
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 487922
+    },
+    {
+      "Integrals": [
+        64
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 393829
+    },
+    {
+      "Integrals": [
+        65
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 5176
+    },
+    {
+      "Integrals": [
+        66
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 9473
+    },
+    {
+      "Integrals": [
+        67
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 5176
+    },
+    {
+      "Integrals": [
+        68
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 9473
+    },
+    {
+      "Integrals": [
+        69
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 47849
+    },
+    {
+      "Integrals": [
+        70
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 61747
+    },
+    {
+      "Integrals": [
+        71
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 47849
+    },
+    {
+      "Integrals": [
+        72
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 61747
+    },
+    {
+      "Integrals": [
+        73
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 55946
+    },
+    {
+      "Integrals": [
+        74
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 35324
+    },
+    {
+      "Integrals": [
+        75
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 34734
+    },
+    {
+      "Integrals": [
+        76
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 55546
+    },
+    {
+      "Integrals": [
+        77
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 86794
+    },
+    {
+      "Integrals": [
+        78
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 136545
+    },
+    {
+      "Integrals": [
+        79
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 72507
+    },
+    {
+      "Integrals": [
+        80
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 72665
+    },
+    {
+      "Integrals": [
+        81
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 222424
+    },
+    {
+      "Integrals": [
+        82
+      ],
+      "Class": "Combinations",
+      "Method": "IBPReduction",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 344747
+    }
+  ],
+  "Pending": [],
+  "Zero": [],
+  "Failures": [],
+  "IntegralCount": 82
+}

@@ -1,0 +1,254 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Master integrals and outer integral groups — OPMC gluon current-soft joint matrix element</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#1c2932;background:#fff;margin:0}main{max-width:1080px;margin:auto;padding:42px 28px}h1{font-size:30px;margin:4px 0 12px}h2{font-size:22px}h3{font-size:18px}.eyebrow{color:#496171;letter-spacing:.06em}nav{display:flex;flex-wrap:wrap;gap:8px 24px;margin:18px 0}.report-links li{margin:8px 0}.integral-sum{line-height:2.6}section{border-top:1px solid #ccd6dc;padding-top:18px;margin-top:30px}article{margin-top:24px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{padding:9px 12px;border-bottom:1px solid #dce3e7;text-align:left}th{font-weight:600;background:#f4f6f7}.formula{overflow-x:auto;padding:8px 0;margin:10px 0}.topology-leg{display:inline-block;white-space:nowrap;padding:2px 4px;scroll-margin-top:24px}.topology-leg:target{background:#fff0bc}mjx-container{max-width:100%}details{margin:16px 0}summary{cursor:pointer}@media(max-width:600px){main{padding:24px 14px}td,th{padding:8px 6px}h1{font-size:25px}}@media print{main{max-width:none;padding:0}details{display:block}.formula{overflow:visible}}.eft-math{display:inline-block;min-width:1em;vertical-align:baseline}.eft-display{display:flow-root;min-height:2.8em}.eft-math[data-state=pending]::after{content:'…';color:#6b7d89}.eft-math[data-state=source]{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace}</style><script>/* Report-only math rendering. Keep the full TeX in memory, typeset the visible
+   expressions in small batches, and release SVGs after they leave the viewport. */
+(() => {
+  const expressions = new Map();
+  const viewports = new Map();
+  const waiting = new Set();
+  let observer, initialized = false, available = false, running = false, printing = false;
+  const printSources = new Map();
+  let printDetails = [];
+
+  function exposed(element) {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.open &&
+          !parent.querySelector(':scope > summary')?.contains(element)) return false;
+    }
+    return true;
+  }
+
+  function release(element) {
+    if (printing) return;
+    const expression = expressions.get(element);
+    if (expression.state !== 'rendered') return;
+    const bounds = element.getBoundingClientRect();
+    if (bounds.height) {
+      expression.height = bounds.height;
+      expression.width = Math.max(bounds.width, element.scrollWidth);
+    }
+    if (expression.viewport !== element && expression.viewport.clientWidth) {
+      expression.scrollLeft = expression.viewport.scrollLeft;
+    }
+    // Keep the scroll range as well as the page height while the SVG is absent.
+    element.style.minHeight = `${expression.height}px`;
+    element.style[expression.display ? 'minWidth' : 'width'] = `${expression.width}px`;
+    MathJax.typesetClear([element]);
+    element.replaceChildren();
+    expression.state = 'pending';
+    element.dataset.state = 'pending';
+    if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+  }
+
+  function schedule() {
+    if (!available || printing || running || !waiting.size) return;
+    running = true;
+    setTimeout(render, 0);
+  }
+
+  async function render() {
+    if (printing) { running = false; return; }
+    const batch = [];
+    let characters = 0;
+    for (const element of waiting) {
+      const expression = expressions.get(element);
+      if (!expression.visible || !exposed(element) || expression.state !== 'pending') {
+        waiting.delete(element);
+        continue;
+      }
+      if (batch.length && (batch.length >= 8 || characters + expression.tex.length > 1200)) break;
+      waiting.delete(element);
+      expression.state = 'rendering';
+      element.dataset.state = 'rendering';
+      element.setAttribute('aria-busy', 'true');
+      // MathJax must measure the viewport width, not the off-screen placeholder.
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+      batch.push(element);
+      characters += expression.tex.length;
+    }
+    try {
+      if (batch.length) await MathJax.typesetPromise(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'rendered';
+        element.dataset.state = 'rendered';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('width');
+        element.removeAttribute('aria-busy');
+        const bounds = element.getBoundingClientRect();
+        expression.height = bounds.height;
+        expression.width = Math.max(bounds.width, element.scrollWidth);
+        if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+        if (!expression.visible || !exposed(element)) release(element);
+      }
+    } catch (error) {
+      // A renderer error must leave the exact expression accessible.
+      MathJax.typesetClear(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'source';
+        element.dataset.state = 'source';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('min-width');
+        element.style.removeProperty('width');
+        element.textContent = expression.tex;
+        element.removeAttribute('aria-busy');
+      }
+      console.error('Report formula rendering failed', error);
+    } finally {
+      running = false;
+      schedule();
+    }
+  }
+
+  function revealTarget() {
+    if (!location.hash) return;
+    let id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+    const target = document.getElementById(id);
+    if (!target) return;
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    requestAnimationFrame(() => target.scrollIntoView({block: 'start'}));
+  }
+
+  function start() {
+    if (initialized) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    initialized = true;
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) {
+      if (/\\[([]/.test(walker.currentNode.data)) textNodes.push(walker.currentNode);
+    }
+    for (const node of textNodes) {
+      const pattern = /\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g;
+      const fragment = document.createDocumentFragment();
+      let match, offset = 0;
+      while ((match = pattern.exec(node.data))) {
+        fragment.append(node.data.slice(offset, match.index));
+        const element = document.createElement('span');
+        const display = match[0].startsWith('\\[');
+        element.className = `eft-math${display ? ' eft-display' : ''}`;
+        element.dataset.state = 'pending';
+        expressions.set(element, {tex: match[0], display, state: 'pending', visible: false});
+        fragment.append(element);
+        offset = pattern.lastIndex;
+      }
+      if (offset) {
+        fragment.append(node.data.slice(offset));
+        node.replaceWith(fragment);
+      }
+    }
+    // A display span moves with its overflowing SVG during horizontal panning.
+    // Observe its fixed scrollport instead, or panning would unload the formula.
+    for (const [element, expression] of expressions) {
+      const viewport = element.closest('.formula') || element;
+      expression.viewport = viewport;
+      expression.scrollLeft = 0;
+      if (!viewports.has(viewport)) viewports.set(viewport, []);
+      viewports.get(viewport).push(element);
+    }
+    observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        for (const element of viewports.get(entry.target)) {
+          const expression = expressions.get(element);
+          expression.visible = entry.isIntersecting && exposed(element);
+          if (expression.visible && expression.state === 'pending') waiting.add(element);
+          else if (!expression.visible) {
+            waiting.delete(element);
+            release(element);
+          }
+        }
+      }
+      schedule();
+    }, {rootMargin: '160px 0px'});
+    for (const [viewport, elements] of viewports) {
+      if (elements[0] !== viewport) viewport.addEventListener('scroll', () => {
+        if (!viewport.clientWidth) return;
+        for (const element of elements) {
+          const expression = expressions.get(element);
+          if (expression.state === 'rendered') expression.scrollLeft = viewport.scrollLeft;
+        }
+      }, {passive: true});
+      observer.observe(viewport);
+    }
+    document.addEventListener('toggle', event => {
+      if (event.target.tagName !== 'DETAILS' || event.target.open) return;
+      for (const element of event.target.querySelectorAll('.eft-math')) {
+        if (!exposed(element)) {
+          expressions.get(element).visible = false;
+          waiting.delete(element);
+          release(element);
+        }
+      }
+    }, true);
+    addEventListener('hashchange', revealTarget);
+    addEventListener('beforeprint', () => {
+      // Native printing cannot await asynchronous typesetting. Include the
+      // complete source of off-screen formulas instead of printing placeholders.
+      if (printing) return;
+      printing = true;
+      observer.disconnect();
+      printDetails = [...main.querySelectorAll('details:not([open])')];
+      for (const details of printDetails) details.open = true;
+      for (const [element, expression] of expressions) {
+        if (expression.state !== 'pending') continue;
+        printSources.set(element, element.getAttribute('style'));
+        element.removeAttribute('style');
+        element.dataset.state = 'source';
+        element.textContent = expression.tex;
+      }
+    });
+    addEventListener('afterprint', () => {
+      for (const [element, style] of printSources) {
+        if (expressions.get(element).state === 'pending') {
+          element.replaceChildren();
+          element.dataset.state = 'pending';
+        }
+        if (style === null) element.removeAttribute('style');
+        else element.setAttribute('style', style);
+      }
+      printSources.clear();
+      for (const details of printDetails) details.open = false;
+      printDetails = [];
+      printing = false;
+      for (const viewport of viewports.keys()) observer.observe(viewport);
+      schedule();
+    });
+    revealTarget();
+    schedule();
+  }
+
+  function failed() {
+    start();
+    observer?.disconnect();
+    waiting.clear();
+    for (const [element, expression] of expressions) {
+      expression.state = 'source';
+      element.dataset.state = 'source';
+      element.style.removeProperty('min-height');
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+    }
+  }
+
+  window.MathReport = {start, failed};
+  window.MathJax = {
+    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']]},
+    svg: {fontCache: 'global'},
+    startup: {
+      typeset: false,
+      pageReady() {
+        return MathJax.startup.defaultPageReady().then(() => {
+          available = true;
+          start();
+          schedule();
+        });
+      }
+    }
+  };
+})();</script><script defer src='https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js' onerror='MathReport.failed()'></script></head><body><main><p class='eyebrow'>SCET II</p><h1>OPMC gluon current-soft joint matrix element</h1><p>Colour-averaged vacuum matrix element of the beam-factorized current-soft operator and its conjugate, weighted by the impact-parameter gluon DGLAP detector.</p><div class='formula'>\[O=\bar\xi_{\bar n} W_{\bar n} Y_{\bar n}^{\dagger} Y_n\]</div><div class='formula'>\[G_g=\frac{1}{N_c}\operatorname{Tr}_c\langle 0|\bar T\, O^{\dagger}\,\widetilde D_g(b)\,T\,O|0\rangle\]</div><h2>Master integrals and outer integral groups</h2><nav aria-label='Related reports'><a href='index.html'>Calculation overview</a> <a href='04-reduction-1.html'>Integral reduction, round 1</a></nav><p>One-loop bare contribution: \({G_g}^{(1)}=\sum_k I_k\), the sum of the outcomes below. Each outer integral group is one integral over shared binders and domains of evaluated masters, combined by linearity; the outer integrations are not performed. All normalization factors of the integrals are already in the terms; the overall Normalization is 1. Import the companion WXF to obtain the outer integral groups (Outcomes), whose sum is the complete expression, the mathematical Parameters, Assumptions, Definitions, Geometry, Regulators and BranchConventions, and each outcome's analytic domain and conditions. Definitions express the scalar invariants in the declared geometry; Functions declares once each master function, shown here as M_n, that the outcomes refer to, and FunctionIdentities states for each of them its differential equations and its scalings f[lambda^w a] == lambda^d f[a] (lambda > 0); FunctionDefinitions defines any non-System mathematical functions used. No physical model is needed to interpret or continue this mathematical problem. Its inactive limits specify the original i0 signs with epsilon approaching zero from above; take those limits after the enclosing integrations.</p><p><a href='05-masters.wxf' download>Download the complete analytic integral representation</a>.</p><table><thead><tr><th>Master integrals and outer integral groups</th><th>Count</th></tr></thead><tbody><tr><td>Integrals</td><td>1</td></tr><tr><td>Outer integrals with evaluated masters</td><td>1</td></tr></tbody></table><section id='conventions'><h2>Notation and conventions</h2><div class='formula'>\[{n}^{2}=0,\qquad {\bar n}^{2}=0,\qquad \left(n\!\cdot\!\bar n\right)=2\]</div><table><thead><tr><th>Symbol</th><th>Meaning</th><th>Domain / conditions</th><th>Mass dimension</th></tr></thead><tbody><tr><td>\(C_F\)</td><td>Fundamental quadratic Casimir</td><td>\(\mathbb R\), \(C_F&gt;0\)</td><td>\(0\)</td></tr><tr><td>\(D\)</td><td>Spacetime dimension</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(Q\)</td><td>Hard scale</td><td>\(\mathbb R\), \(Q&gt;0\)</td><td>\(1\)</td></tr><tr><td>\(g_0\)</td><td>Bare strong coupling</td><td>\(\mathbb R\)</td><td>\(\frac{\left(4 - D\right)}{2}\)</td></tr><tr><td>\(\nu\)</td><td>Rapidity-regulator scale</td><td>\(\mathbb R\), \(\nu&gt;0\)</td><td>\(1\)</td></tr><tr><td>\(\eta\)</td><td>Analytic rapidity-regulator exponent</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(J_L\)</td><td>Lorentz spin</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(u_{1}\)</td><td>Scalar invariant</td><td>—</td><td>—</td></tr><tr><td>\(g\)</td><td>Lorentz scalar product</td><td>—</td><td>—</td></tr><tr><td>\(n\)</td><td>Light-cone basis vector</td><td>—</td><td>—</td></tr><tr><td>\(\bar n\)</td><td>Conjugate light-cone basis vector</td><td>—</td><td>—</td></tr></tbody></table></section><section id='framework-notation'><h2>Framework notation</h2><table><thead><tr><th>Symbol</th><th>Meaning</th></tr></thead><tbody><tr><td>\(I_k\)</td><td>Integral k of the bare contribution, which is the sum of its integrals</td></tr><tr><td>\(M_n\)</td><td>Master function n: the value of master integrals as a function of the kinematic invariants, declared once in Functions</td></tr></tbody></table></section><table><thead><tr><th>Integral</th><th>Result</th><th>Integrations retained</th></tr></thead><tbody><tr><td><span id='integral-1'><a href='04-reduction-1.html#integral-1'>\(I_{1}\)</a></span></td><td><a href='#reduction-1'>Outer integral (masters evaluated)</a></td><td>2-dim scalar</td></tr></tbody></table><section class='outcome-group'><h2>Outer integrals with evaluated masters</h2><article id='reduction-1'><h3>Integral 1</h3><div class='formula'>\[I_{1}=\;\left[\int_{-\infty}^{\infty}\int_{-\infty}^{\infty}\left[\frac{C_F\,s_{4}\,{g_0}^{2}\,{Q}^{D - 8}\,{\left(2\,\pi\right)}^{1 - D}\,{\left(\frac{\nu}{s_{4}}\right)}^{\eta}\,{\left(\frac{s_{4}}{Q}\right)}^{-D - J_L}\,M_{1}\!\left(\frac{s_{3}}{Q},\frac{s_{4}}{Q},D\right)\,{\left(\frac{\nu}{\left(Q - s_{4}\right)}\right)}^{\eta}\,\left(4\,{Q}^{2} - 4\,Q\,s_{4} + D\,{s_{4}}^{2} - 2\,{s_{4}}^{2}\right)\,{}_{0}F_{1}\!\left(\begin{matrix}\\\frac{\left(D - 2\right)}{2}\end{matrix};\,\frac{Q\,u_{1}\,\left(Q\,s_{3}\,s_{4} - s_{3}\,{s_{4}}^{2}\right)}{4\,{s_{4}}^{2}}\right)}{s_{3}}\quad\left(\text{valid for }Q\in \mathbb R\;\land\;D\in \mathbb R\;\land\;s_{4}\in \mathbb R\;\land\;\frac{s_{4}}{Q}\in \mathbb R\;\land\;Q&gt;0\right)\right]\mathrm d\!s_{3}\mathrm d\!s_{4}\right]\]</div></article></section></main><script>MathReport.start();</script></body></html>

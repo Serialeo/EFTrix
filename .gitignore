@@ -1,6 +1,6 @@
 Config/local.env
 Toolchain/
-/Example/**/Stages/
+*.[wW][xX][fF]
 .DS_Store
 .pi
 .claude/

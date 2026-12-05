@@ -1,0 +1,23 @@
+{
+	"Stage":"06-outer",
+	"IntegralCount":1,
+	"Counts":{
+		"Values":1
+	},
+	"Blocked":[],
+	"Outcomes":[
+		{
+			"Integrals":[
+				1
+			],
+			"Class":"Values",
+			"Method":"OuterIntegration",
+			"Blocked":false,
+			"Retained":"",
+			"Size":7
+		}
+	],
+	"Pending":[],
+	"Zero":[],
+	"Failures":[]
+}

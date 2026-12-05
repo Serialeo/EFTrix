@@ -116,7 +116,7 @@ psdKinematics[dists_List, frame_Association, integral_Association, point_List] :
    dim = integral["Integration"]["Dimension"], d, onshell, thetas, waves, transverse, linear,
    rows, real, virtual, matrix, inverse, m, toParticles, alpha, beta, tau, measure,
    simplices = {}, halfLines = {}, supports = {}, origin = {}, centroid = None, free, points,
-   r, gw, ravi = {}, sides, positions, lam = psdLam, b, wave, qvec, bw, kernel = None, balance = None, basis,
+   r, gw, ravi = {}, sides, positions, angularDot, lam = psdLam, b, wave, phase, qvec, bw, kernel = None, balance = None, basis,
    decompose, table, lsyms, components, arg, coefficients, target, support, constraint, c, celestial},
   d = dim - 2;
   onshell = Cases[dists, DiracDelta[Dot[a_, metric, a_]] :> a];
@@ -194,7 +194,8 @@ psdKinematics[dists_List, frame_Association, integral_Association, point_List] :
       positions[[s[[1]]]] = -Sum[cs[[k + 1]] UnitVector[r, k], {k, r}]/Total[cs];
       Do[positions[[s[[k + 1]]]] = positions[[s[[1]]]] + UnitVector[r, k], {k, r}]],
     Do[positions[[points[[k + 1]]]] = UnitVector[r, k], {k, r}]];
-  beta[j_] := g alpha[j] (positions[[j]] . gw . positions[[j]])/2;
+  angularDot[x_, y_] := If[r === 0, 0, x . gw . y];
+  beta[j_] := g alpha[j] angularDot[positions[[j]], positions[[j]]]/2;
   tau[j_] := alpha[j] positions[[j]];
   (* scalar products of the particles, n, nbar and the virtual loop *)
   basis = Join[Array[psdP, m], {n, nb}, virtual];
@@ -206,7 +207,7 @@ psdKinematics[dists_List, frame_Association, integral_Association, point_List] :
     j === m + 1, Join[{1, 0}, ConstantArray[0, r]], True, Join[{0, 1}, ConstantArray[0, r]]];
   table = Table[Which[
       i <= m + 2 && j <= m + 2, Which[
-        i <= m && j <= m, (alpha[i] beta[j] + beta[i] alpha[j])/g - tau[i] . gw . tau[j],
+        i <= m && j <= m, (alpha[i] beta[j] + beta[i] alpha[j])/g - angularDot[tau[i], tau[j]],
         i <= m, If[j === m + 1, alpha[i], beta[i]], j <= m, If[i === m + 1, alpha[j], beta[j]],
         i === j, 0, True, g],
       i > m + 2 && j > m + 2, psdLL,
@@ -216,14 +217,17 @@ psdKinematics[dists_List, frame_Association, integral_Association, point_List] :
   If[waves =!= {},
     wave = Total[waves];
     b = Select[frame["Transverse"], !FreeQ[wave, #] &];
-    If[Length[b] =!= 1 || r === 0, Throw[None, psdTag]]; b = First[b];
-    wave = wave /. {Dot[b, metric, y_] :> (toParticles[y] . (tau /@ Range[m])) . Array[bw, r],
-      Dot[y_, metric, b] :> (toParticles[y] . (tau /@ Range[m])) . Array[bw, r]} /.
+    If[Length[b] =!= 1, Throw[None, psdTag]]; b = First[b];
+    (* When all transverse momenta are fixed at the origin, their phase is unity. *)
+    phase[y_] := With[{coefficients = toParticles[y]}, If[r === 0, 0, (coefficients . (tau /@ Range[m])) . Array[bw, r]]];
+    wave = wave /. {Dot[b, metric, y_] :> phase[y], Dot[y_, metric, b] :> phase[y]} /.
       Dot[x_, metric, y_] :> decompose[x] . table . decompose[y];
     qvec = Coefficient[wave, bw[#]]/I & /@ Range[r];
-    If[!FreeQ[{qvec, wave /. bw[_] -> 0}, bw | Dot] || Expand[wave - I qvec . Array[bw, r]] =!= 0 ||
-        !MemberQ[First /@ point, Dot[b, metric, b]], Throw[None, psdTag]];
-    kernel = <|"Square" -> (Dot[b, metric, b] /. point), "Argument" -> Together[qvec . gw . qvec]|>;
+    If[!FreeQ[{qvec, wave /. bw[_] -> 0}, bw | Dot] || Expand[wave - I qvec . Array[bw, r]] =!= 0,
+      Throw[None, psdTag]];
+    If[r > 0,
+      If[!MemberQ[First /@ point, Dot[b, metric, b]], Throw[None, psdTag]];
+      kernel = <|"Square" -> (Dot[b, metric, b] /. point), "Argument" -> Together[qvec . gw . qvec]|>];
     (* With a triangle, q = W1 w1 + W2 w2 in the edge vectors from its first
        vertex is sum_k omega_k v_k with the vertex weights
        omega = (-W1 - W2, W1, W2), whose sum is 0. When one of them, at the
@@ -1102,6 +1106,7 @@ psdRunScript[] := StringRiffle[{
   "from pySecDecContrib import dirname as contrib_dirname",
   "from EndpointSectors import install_endpoint_decomposition",
   "from FormInputs import form_sectors, shared_form_rules",
+  "from RegulatorSeries import expand_singular",
   "from SectorGeometry import share_geometry",
   "from SharedBodies import group_bodies, install_evaluation, write_prefactors",
   "# Keep exact algebra through FORM; emit large scalar constants as doubles.",
@@ -1129,6 +1134,7 @@ psdRunScript[] := StringRiffle[{
   "from pySecDec.misc import sympify_expression",
   "maker = importlib.import_module('pySecDec.code_writer.make_package')",
   "install_endpoint_decomposition(maker)",
+  "maker.expand_singular = expand_singular",
   "# A series of the expanded prefactor costs sympy hours; its order is in its structure.",
   "series_order = maker.lowest_order",
   "def laurent_order(e, x):",

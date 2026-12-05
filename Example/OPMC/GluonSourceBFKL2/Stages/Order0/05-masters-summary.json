@@ -1,0 +1,38 @@
+{
+	"Stage":"05-masters",
+	"IntegralCount":1,
+	"Counts":{
+		"Outer":1
+	},
+	"Blocked":[],
+	"Outcomes":[
+		{
+			"Integrals":[
+				1
+			],
+			"Class":"Outer",
+			"Method":"LinearGrouping",
+			"Blocked":false,
+			"Retained":"1-dim scalar",
+			"Size":135,
+			"Form":{
+				"DeclaredIntegrals":1,
+				"Binders":[
+					1
+				],
+				"Domains":[
+					"{{-Infinity, Infinity}}"
+				],
+				"MomentumIntegrations":0,
+				"Functions":[
+					"DiracDelta",
+					"Gamma",
+					"HeavisideTheta"
+				]
+			}
+		}
+	],
+	"Pending":[],
+	"Zero":[],
+	"Failures":[]
+}

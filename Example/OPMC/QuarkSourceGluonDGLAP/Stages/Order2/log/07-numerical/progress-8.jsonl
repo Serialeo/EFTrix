@@ -1,0 +1,14 @@
+{"Round":"07-numerical","Item":"numerical-1","Time":"2026-12-04T07:21:15","AbsoluteTime":4.00535767523211e9,"PID":8,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-2","Time":"2026-12-04T07:21:15","AbsoluteTime":4.005357675607045e9,"PID":8,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-1","Seconds":4.598679711e3,"Time":"2026-12-04T08:37:54","AbsoluteTime":4.005362274519489e9,"PID":8,"Event":"ItemCompleted"}
+{"Round":"07-numerical","Item":"numerical-3","Time":"2026-12-04T08:37:54","AbsoluteTime":4.005362274521366e9,"PID":8,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-3","Seconds":1.09782409e2,"Time":"2026-12-04T08:39:44","AbsoluteTime":4.005362384355178e9,"PID":8,"Event":"ItemCompleted"}
+{"Round":"07-numerical","Item":"numerical-4","Time":"2026-12-04T08:39:44","AbsoluteTime":4.005362384355891e9,"PID":8,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-4","Seconds":1.0514485e1,"Time":"2026-12-04T08:39:54","AbsoluteTime":4.005362394885104e9,"PID":8,"Event":"ItemCompleted"}
+{"Round":"07-numerical","Item":"numerical-5","Time":"2026-12-04T08:39:54","AbsoluteTime":4.005362394885692e9,"PID":8,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-5","Seconds":5.9382231e1,"Time":"2026-12-04T08:40:54","AbsoluteTime":4.005362454293308e9,"PID":8,"Event":"ItemCompleted"}
+{"Round":"07-numerical","Item":"numerical-6","Time":"2026-12-04T08:40:54","AbsoluteTime":4.005362454293853e9,"PID":8,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-6","Seconds":4.37409783e2,"Time":"2026-12-04T08:48:11","AbsoluteTime":4.005362891909649e9,"PID":8,"Event":"ItemCompleted"}
+{"Round":"07-numerical","Item":"numerical-7","Time":"2026-12-04T08:48:11","AbsoluteTime":4.005362891910257e9,"PID":8,"Event":"ItemStarted"}
+{"Round":"07-numerical","Item":"numerical-7","Seconds":6.8030326e1,"Time":"2026-12-04T08:49:20","AbsoluteTime":4.005362960073572e9,"PID":8,"Event":"ItemCompleted"}
+{"Round":"07-numerical","Item":"numerical-2","Seconds":7.035419927e3,"Time":"2026-12-04T09:18:32","AbsoluteTime":4.005364712233397e9,"PID":8,"Event":"ItemCompleted"}

@@ -1,0 +1,254 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Outer integrals and ordered expansion — OPMC gluon source with BFKL2 detector</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#1c2932;background:#fff;margin:0}main{max-width:1080px;margin:auto;padding:42px 28px}h1{font-size:30px;margin:4px 0 12px}h2{font-size:22px}h3{font-size:18px}.eyebrow{color:#496171;letter-spacing:.06em}nav{display:flex;flex-wrap:wrap;gap:8px 24px;margin:18px 0}.report-links li{margin:8px 0}.integral-sum{line-height:2.6}section{border-top:1px solid #ccd6dc;padding-top:18px;margin-top:30px}article{margin-top:24px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{padding:9px 12px;border-bottom:1px solid #dce3e7;text-align:left}th{font-weight:600;background:#f4f6f7}.formula{overflow-x:auto;padding:8px 0;margin:10px 0}.topology-leg{display:inline-block;white-space:nowrap;padding:2px 4px;scroll-margin-top:24px}.topology-leg:target{background:#fff0bc}mjx-container{max-width:100%}details{margin:16px 0}summary{cursor:pointer}@media(max-width:600px){main{padding:24px 14px}td,th{padding:8px 6px}h1{font-size:25px}}@media print{main{max-width:none;padding:0}details{display:block}.formula{overflow:visible}}.eft-math{display:inline-block;min-width:1em;vertical-align:baseline}.eft-display{display:flow-root;min-height:2.8em}.eft-math[data-state=pending]::after{content:'…';color:#6b7d89}.eft-math[data-state=source]{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace}</style><script>/* Report-only math rendering. Keep the full TeX in memory, typeset the visible
+   expressions in small batches, and release SVGs after they leave the viewport. */
+(() => {
+  const expressions = new Map();
+  const viewports = new Map();
+  const waiting = new Set();
+  let observer, initialized = false, available = false, running = false, printing = false;
+  const printSources = new Map();
+  let printDetails = [];
+
+  function exposed(element) {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.open &&
+          !parent.querySelector(':scope > summary')?.contains(element)) return false;
+    }
+    return true;
+  }
+
+  function release(element) {
+    if (printing) return;
+    const expression = expressions.get(element);
+    if (expression.state !== 'rendered') return;
+    const bounds = element.getBoundingClientRect();
+    if (bounds.height) {
+      expression.height = bounds.height;
+      expression.width = Math.max(bounds.width, element.scrollWidth);
+    }
+    if (expression.viewport !== element && expression.viewport.clientWidth) {
+      expression.scrollLeft = expression.viewport.scrollLeft;
+    }
+    // Keep the scroll range as well as the page height while the SVG is absent.
+    element.style.minHeight = `${expression.height}px`;
+    element.style[expression.display ? 'minWidth' : 'width'] = `${expression.width}px`;
+    MathJax.typesetClear([element]);
+    element.replaceChildren();
+    expression.state = 'pending';
+    element.dataset.state = 'pending';
+    if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+  }
+
+  function schedule() {
+    if (!available || printing || running || !waiting.size) return;
+    running = true;
+    setTimeout(render, 0);
+  }
+
+  async function render() {
+    if (printing) { running = false; return; }
+    const batch = [];
+    let characters = 0;
+    for (const element of waiting) {
+      const expression = expressions.get(element);
+      if (!expression.visible || !exposed(element) || expression.state !== 'pending') {
+        waiting.delete(element);
+        continue;
+      }
+      if (batch.length && (batch.length >= 8 || characters + expression.tex.length > 1200)) break;
+      waiting.delete(element);
+      expression.state = 'rendering';
+      element.dataset.state = 'rendering';
+      element.setAttribute('aria-busy', 'true');
+      // MathJax must measure the viewport width, not the off-screen placeholder.
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+      batch.push(element);
+      characters += expression.tex.length;
+    }
+    try {
+      if (batch.length) await MathJax.typesetPromise(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'rendered';
+        element.dataset.state = 'rendered';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('width');
+        element.removeAttribute('aria-busy');
+        const bounds = element.getBoundingClientRect();
+        expression.height = bounds.height;
+        expression.width = Math.max(bounds.width, element.scrollWidth);
+        if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+        if (!expression.visible || !exposed(element)) release(element);
+      }
+    } catch (error) {
+      // A renderer error must leave the exact expression accessible.
+      MathJax.typesetClear(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'source';
+        element.dataset.state = 'source';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('min-width');
+        element.style.removeProperty('width');
+        element.textContent = expression.tex;
+        element.removeAttribute('aria-busy');
+      }
+      console.error('Report formula rendering failed', error);
+    } finally {
+      running = false;
+      schedule();
+    }
+  }
+
+  function revealTarget() {
+    if (!location.hash) return;
+    let id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+    const target = document.getElementById(id);
+    if (!target) return;
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    requestAnimationFrame(() => target.scrollIntoView({block: 'start'}));
+  }
+
+  function start() {
+    if (initialized) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    initialized = true;
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) {
+      if (/\\[([]/.test(walker.currentNode.data)) textNodes.push(walker.currentNode);
+    }
+    for (const node of textNodes) {
+      const pattern = /\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g;
+      const fragment = document.createDocumentFragment();
+      let match, offset = 0;
+      while ((match = pattern.exec(node.data))) {
+        fragment.append(node.data.slice(offset, match.index));
+        const element = document.createElement('span');
+        const display = match[0].startsWith('\\[');
+        element.className = `eft-math${display ? ' eft-display' : ''}`;
+        element.dataset.state = 'pending';
+        expressions.set(element, {tex: match[0], display, state: 'pending', visible: false});
+        fragment.append(element);
+        offset = pattern.lastIndex;
+      }
+      if (offset) {
+        fragment.append(node.data.slice(offset));
+        node.replaceWith(fragment);
+      }
+    }
+    // A display span moves with its overflowing SVG during horizontal panning.
+    // Observe its fixed scrollport instead, or panning would unload the formula.
+    for (const [element, expression] of expressions) {
+      const viewport = element.closest('.formula') || element;
+      expression.viewport = viewport;
+      expression.scrollLeft = 0;
+      if (!viewports.has(viewport)) viewports.set(viewport, []);
+      viewports.get(viewport).push(element);
+    }
+    observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        for (const element of viewports.get(entry.target)) {
+          const expression = expressions.get(element);
+          expression.visible = entry.isIntersecting && exposed(element);
+          if (expression.visible && expression.state === 'pending') waiting.add(element);
+          else if (!expression.visible) {
+            waiting.delete(element);
+            release(element);
+          }
+        }
+      }
+      schedule();
+    }, {rootMargin: '160px 0px'});
+    for (const [viewport, elements] of viewports) {
+      if (elements[0] !== viewport) viewport.addEventListener('scroll', () => {
+        if (!viewport.clientWidth) return;
+        for (const element of elements) {
+          const expression = expressions.get(element);
+          if (expression.state === 'rendered') expression.scrollLeft = viewport.scrollLeft;
+        }
+      }, {passive: true});
+      observer.observe(viewport);
+    }
+    document.addEventListener('toggle', event => {
+      if (event.target.tagName !== 'DETAILS' || event.target.open) return;
+      for (const element of event.target.querySelectorAll('.eft-math')) {
+        if (!exposed(element)) {
+          expressions.get(element).visible = false;
+          waiting.delete(element);
+          release(element);
+        }
+      }
+    }, true);
+    addEventListener('hashchange', revealTarget);
+    addEventListener('beforeprint', () => {
+      // Native printing cannot await asynchronous typesetting. Include the
+      // complete source of off-screen formulas instead of printing placeholders.
+      if (printing) return;
+      printing = true;
+      observer.disconnect();
+      printDetails = [...main.querySelectorAll('details:not([open])')];
+      for (const details of printDetails) details.open = true;
+      for (const [element, expression] of expressions) {
+        if (expression.state !== 'pending') continue;
+        printSources.set(element, element.getAttribute('style'));
+        element.removeAttribute('style');
+        element.dataset.state = 'source';
+        element.textContent = expression.tex;
+      }
+    });
+    addEventListener('afterprint', () => {
+      for (const [element, style] of printSources) {
+        if (expressions.get(element).state === 'pending') {
+          element.replaceChildren();
+          element.dataset.state = 'pending';
+        }
+        if (style === null) element.removeAttribute('style');
+        else element.setAttribute('style', style);
+      }
+      printSources.clear();
+      for (const details of printDetails) details.open = false;
+      printDetails = [];
+      printing = false;
+      for (const viewport of viewports.keys()) observer.observe(viewport);
+      schedule();
+    });
+    revealTarget();
+    schedule();
+  }
+
+  function failed() {
+    start();
+    observer?.disconnect();
+    waiting.clear();
+    for (const [element, expression] of expressions) {
+      expression.state = 'source';
+      element.dataset.state = 'source';
+      element.style.removeProperty('min-height');
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+    }
+  }
+
+  window.MathReport = {start, failed};
+  window.MathJax = {
+    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']]},
+    svg: {fontCache: 'global'},
+    startup: {
+      typeset: false,
+      pageReady() {
+        return MathJax.startup.defaultPageReady().then(() => {
+          available = true;
+          start();
+          schedule();
+        });
+      }
+    }
+  };
+})();</script><script defer src='https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js' onerror='MathReport.failed()'></script></head><body><main><p class='eyebrow'>SCET II</p><h1>OPMC gluon source with BFKL2 detector</h1><p>Adjoint-color and transverse-polarization averaged gluon current-soft matrix element.</p><div class='formula'>\[O_g^{\mu,a}=\mathcal B_{\bar n\perp}^{\mu,b}\mathcal Y_{\bar n}^{\dagger bc}\mathcal Y_n^{ca}\]</div><h2>Outer integrals and ordered expansion</h2><nav aria-label='Related reports'><a href='index.html'>Calculation overview</a> <a href='05-masters.html'>Master integrals and outer integral groups</a></nav><p>One-loop bare contribution: \({G_g}^{(1)}=\sum_k I_k\), the sum of the outcomes below. Each outer integral group of stage 05 is a sum of scalar integrals, one for each term class of its outermost integrals, each integrated as one item; the value of a group is the meromorphic continuation from the convergence domain stated in its analytic context. The declared ordered limits then act on the exact sum. Import the companion WXF for the exact outcomes, whose sum is the value, the OrderedExpansion tree, the Parameters, Assumptions, Definitions and BranchConventions; no physical model is needed to interpret them. Functions in the WXF defines once each master function and each shared function the outcomes refer to.</p><p><a href='06-outer.wxf' download>Download the exact value and its ordered expansion</a>.</p><section id='ordered-expansion'><h2>Ordered expansion</h2><ol><li>Laurent series in \(\eta\) about \(0\) up to order 0</li><li>Principal parts in \(J_L\) at the poles that coincide with \(J_L=2 - D\)</li><li>Laurent series in \(\epsilon\) about \(0\) up to order 0, with \(D=4 - 2\,\epsilon\)</li><li>Laurent series in \(J_L\) about \(2 - D\) up to order 1</li></ol><ul><li>Coefficient of \(\left[\eta\right]^{-1}\):<ul><li>Coefficient of \(\left[J_L + 2\,\left(D - 3\right)\right]^{-1}\):<ul><li>Coefficient of \(\left[\epsilon\right]^{0}\):<div class='formula'>\[0\]</div></li><li>Coefficient of \(\left[\epsilon\right]^{1}\):<div class='formula'>\[0\]</div></li><li>Coefficient of \(\left[\epsilon\right]^{2}\):<div class='formula'>\[0\]</div></li></ul></li><li>Remainder:<ul><li>Coefficient of \(\left[\epsilon\right]^{-2}\):<ul><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{1}\):<div class='formula'>\[0\]</div></li></ul></li><li>Coefficient of \(\left[\epsilon\right]^{-1}\):<ul><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{0}\):<div class='formula'>\[-\frac{C_F\,{g_0}^{2}\,{N_c}^{3}}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\]</div></li><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{1}\):<div class='formula'>\[\frac{C_F\,\gamma_E\,{g_0}^{2}\,{N_c}^{3}}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(2\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\]</div></li></ul></li><li>Coefficient of \(\left[\epsilon\right]^{0}\):<ul><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{0}\):<div class='formula'>\[-\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\]</div></li><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{1}\):<div class='formula'>\[\frac{C_F\,\pi\,{g_0}^{2}\,{N_c}^{3}}{24\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(-u_{1}\right)}^{2}}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,\gamma_E\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)\,\log\!\left(-u_{1}\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(2\right)\,\log\!\left(-u_{1}\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\]</div></li></ul></li></ul></li></ul></li><li>Coefficient of \(\left[\eta\right]^{0}\):<ul><li>Coefficient of \(\left[J_L + 2\,\left(D - 3\right)\right]^{-1}\):<ul><li>Coefficient of \(\left[\epsilon\right]^{-1}\):<div class='formula'>\[\frac{C_F\,{g_0}^{2}\,{N_c}^{3}}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\]</div></li><li>Coefficient of \(\left[\epsilon\right]^{0}\):<div class='formula'>\[-\frac{C_F\,\gamma_E\,{g_0}^{2}\,{N_c}^{3}}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(2\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,N_c\,{g_0}^{2}\,\left(2\,N_c\,n_f - 4\,C_F\,n_f + 11\,{N_c}^{2}\right)}{12\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\]</div></li><li>Coefficient of \(\left[\epsilon\right]^{1}\):<div class='formula'>\[-\frac{C_F\,\pi\,{g_0}^{2}\,{N_c}^{3}}{3\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\gamma_E}^{2}}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(2\right)}^{2}}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(Q\right)}^{2}}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,N_c\,{g_0}^{2}\,\log\!\left(Q\right)\,\left(2\,N_c\,n_f - 4\,C_F\,n_f + 11\,{N_c}^{2}\right)}{6\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{\left(134\,C_F\,{g_0}^{2}\,{N_c}^{3} + 23\,C_F\,n_f\,{g_0}^{2}\,{N_c}^{2} - 46\,N_c\,n_f\,{C_F}^{2}\,{g_0}^{2}\right)}{36\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \log\!\left(2\right)\,\left(-\frac{2\,C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,N_c\,{g_0}^{2}\,\left(2\,N_c\,n_f - 4\,C_F\,n_f + 11\,{N_c}^{2}\right)}{6\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right) + \gamma_E\,\left(\frac{2\,C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{2\,C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(2\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,N_c\,{g_0}^{2}\,\left(2\,N_c\,n_f - 4\,C_F\,n_f + 11\,{N_c}^{2}\right)}{6\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right)\]</div></li><li>Coefficient of \(\left[\epsilon\right]^{2}\):<div class='formula'>\[\mathcal E_{1}\]</div><details><summary>1 abbreviated part(s); the complete expression is in the stage data</summary><table><thead><tr><th>Part</th><th>Additive terms</th><th>Functions</th><th>Leaf count</th></tr></thead><tbody><tr><td>\(\mathcal E_{1}\)</td><td>13</td><td>Log × 16, PolyGamma, Zeta</td><td>852</td></tr></tbody></table></details></li></ul></li><li>Remainder:<ul><li>Coefficient of \(\left[\epsilon\right]^{-3}\):<ul><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{1}\):<div class='formula'>\[0\]</div></li></ul></li><li>Coefficient of \(\left[\epsilon\right]^{-2}\):<ul><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{0}\):<div class='formula'>\[0\]</div></li><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{1}\):<div class='formula'>\[0\]</div></li></ul></li><li>Coefficient of \(\left[\epsilon\right]^{-1}\):<ul><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{0}\):<div class='formula'>\[-\frac{C_F\,\gamma_E\,{g_0}^{2}\,{N_c}^{3}}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(2\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(\nu\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{{g_0}^{2}\,\left(11\,C_F\,{N_c}^{3} - 2\,C_F\,n_f\,{N_c}^{2}\right)}{24\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\]</div></li><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{1}\):<div class='formula'>\[\frac{C_F\,\pi\,{g_0}^{2}\,{N_c}^{3}}{48\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\gamma_E}^{2}}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(2\right)}^{2}}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{3\,C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(Q\right)}^{2}}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(-u_{1}\right)}^{2}}{16\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(\nu\right)\,\log\!\left(-u_{1}\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{{g_0}^{2}\,\log\!\left(-u_{1}\right)\,\left(11\,C_F\,{N_c}^{3} - 2\,C_F\,n_f\,{N_c}^{2}\right)}{48\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \log\!\left(Q\right)\,\left(\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(\nu\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{{g_0}^{2}\,\left(11\,C_F\,{N_c}^{3} - 2\,C_F\,n_f\,{N_c}^{2}\right)}{24\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right) + \log\!\left(2\right)\,\left(-\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(\nu\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{{g_0}^{2}\,\left(11\,C_F\,{N_c}^{3} - 2\,C_F\,n_f\,{N_c}^{2}\right)}{24\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right) + \gamma_E\,\left(\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(\nu\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(2\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{4\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{{g_0}^{2}\,\left(11\,C_F\,{N_c}^{3} - 2\,C_F\,n_f\,{N_c}^{2}\right)}{24\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right)\]</div></li></ul></li><li>Coefficient of \(\left[\epsilon\right]^{0}\):<ul><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{0}\):<div class='formula'>\[\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\gamma_E}^{2}}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(2\right)}^{2}}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(Q\right)}^{2}}{2\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,{\log\!\left(-u_{1}\right)}^{2}}{8\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(\nu\right)\,\log\!\left(-u_{1}\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{\left(23\,C_F\,n_f\,{g_0}^{2}\,{N_c}^{2} - 26\,N_c\,n_f\,{C_F}^{2}\,{g_0}^{2}\right)}{72\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{{g_0}^{2}\,\log\!\left(-u_{1}\right)\,\left(11\,C_F\,{N_c}^{3} - 2\,N_c\,n_f\,{C_F}^{2}\right)}{12\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \log\!\left(2\right)\,\left(-\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} + \frac{C_F\,N_c\,{g_0}^{2}\,\left(2\,N_c\,n_f - 4\,C_F\,n_f + 11\,{N_c}^{2}\right)}{12\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right) + \log\!\left(Q\right)\,\left(\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(-u_{1}\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,N_c\,{g_0}^{2}\,\left(2\,N_c\,n_f - 4\,C_F\,n_f + 11\,{N_c}^{2}\right)}{12\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right) + \gamma_E\,\left(\frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(Q\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,{g_0}^{2}\,{N_c}^{3}\,\log\!\left(2\right)}{\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)} - \frac{C_F\,N_c\,{g_0}^{2}\,\left(2\,N_c\,n_f - 4\,C_F\,n_f + 11\,{N_c}^{2}\right)}{12\,\pi\,\left(1 + N_c\right)\,\left(-1 + N_c\right)}\right)\]</div></li><li>Coefficient of \(\left[2 + J_L - 2\,\epsilon\right]^{1}\):<div class='formula'>\[\mathcal E_{1}\]</div><details><summary>1 abbreviated part(s); the complete expression is in the stage data</summary><table><thead><tr><th>Part</th><th>Additive terms</th><th>Functions</th><th>Leaf count</th></tr></thead><tbody><tr><td>\(\mathcal E_{1}\)</td><td>17</td><td>Log × 36, PolyGamma, Zeta</td><td>1349</td></tr></tbody></table></details></li></ul></li></ul></li></ul></li></ul></section><table><thead><tr><th>Outer integrals and ordered expansion</th><th>Count</th></tr></thead><tbody><tr><td>Integrals</td><td>12</td></tr><tr><td>Analytic values</td><td>12</td></tr><tr><td>Linear groups of integrals</td><td>1</td></tr></tbody></table><section id='conventions'><h2>Notation and conventions</h2><div class='formula'>\[{n}^{2}=0,\qquad {\bar n}^{2}=0,\qquad \left(n\!\cdot\!\bar n\right)=2\]</div><table><thead><tr><th>Symbol</th><th>Meaning</th><th>Domain / conditions</th><th>Mass dimension</th></tr></thead><tbody><tr><td>\(\eta\)</td><td>Analytic rapidity-regulator exponent</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(J_L\)</td><td>Lorentz spin</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(D\)</td><td>Spacetime dimension</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(\epsilon\)</td><td>Dimensional regulator</td><td>\(\mathbb R\)</td><td>\(0\)</td></tr><tr><td>\(N_c\)</td><td>Number of fundamental colors</td><td>\(\mathbb R\), \(N_c&gt;0\)</td><td>\(0\)</td></tr><tr><td>\(C_F\)</td><td>Fundamental quadratic Casimir</td><td>\(\mathbb R\), \(C_F&gt;0,\;2\,C_F\,N_c=-1 + {N_c}^{2}\)</td><td>\(0\)</td></tr><tr><td>\(g_0\)</td><td>Bare strong coupling</td><td>\(\mathbb R\)</td><td>\(\frac{\left(4 - D\right)}{2}\)</td></tr><tr><td>\(Q\)</td><td>Hard scale</td><td>\(\mathbb R\), \(Q&gt;0\)</td><td>\(1\)</td></tr><tr><td>\(u_{1}\)</td><td>Scalar invariant</td><td>—</td><td>—</td></tr><tr><td>\(n_f\)</td><td>Number of massless quark flavors</td><td>\(\mathbb R\), \(n_f&gt;0\)</td><td>\(0\)</td></tr><tr><td>\(\nu\)</td><td>Rapidity-regulator scale</td><td>\(\mathbb R\), \(\nu&gt;0\)</td><td>\(1\)</td></tr><tr><td>\(g\)</td><td>Lorentz scalar product</td><td>—</td><td>—</td></tr><tr><td>\(n\)</td><td>Light-cone basis vector</td><td>—</td><td>—</td></tr><tr><td>\(\bar n\)</td><td>Conjugate light-cone basis vector</td><td>—</td><td>—</td></tr></tbody></table></section><section id='framework-notation'><h2>Framework notation</h2><table><thead><tr><th>Symbol</th><th>Meaning</th></tr></thead><tbody><tr><td>\(I_k\)</td><td>Integral k of the bare contribution, which is the sum of its integrals</td></tr><tr><td>\(F_n\)</td><td>Shared function n: arithmetic of the invariants that occurs repeatedly, named once and defined in Functions</td></tr><tr><td>\(\mathcal E_n\)</td><td>Abbreviated part n of a large expression; the parts table lists its terms and functions, the stage data hold it in full</td></tr></tbody></table></section><table><thead><tr><th>Integral</th><th>Result</th></tr></thead><tbody><tr><td><span id='integral-1'><a href='05-masters.html#integral-1'>\(I_{1}\)</a></span> + <span id='integral-2'><a href='05-masters.html#integral-2'>\(I_{2}\)</a></span> + <span id='integral-3'><a href='05-masters.html#integral-3'>\(I_{3}\)</a></span> + <span id='integral-4'><a href='05-masters.html#integral-4'>\(I_{4}\)</a></span> + <span id='integral-5'><a href='05-masters.html#integral-5'>\(I_{5}\)</a></span> + <span id='integral-6'><a href='05-masters.html#integral-6'>\(I_{6}\)</a></span> + <span id='integral-7'><a href='05-masters.html#integral-7'>\(I_{7}\)</a></span> + <span id='integral-8'><a href='05-masters.html#integral-8'>\(I_{8}\)</a></span> + <span id='integral-9'><a href='05-masters.html#integral-9'>\(I_{9}\)</a></span> + <span id='integral-10'><a href='05-masters.html#integral-10'>\(I_{10}\)</a></span> + <span id='integral-11'><a href='05-masters.html#integral-11'>\(I_{11}\)</a></span> + <span id='integral-12'><a href='05-masters.html#integral-12'>\(I_{12}\)</a></span></td><td><a href='#reduction-1'>Analytic value</a></td></tr></tbody></table><section class='outcome-group'><h2>Analytic values</h2><article id='reduction-1'><h3>Integrals 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12</h3><div class='formula'>\[I_{1} + I_{2} + I_{3} + I_{4} + I_{5} + I_{6} + I_{7} + I_{8} + I_{9} + I_{10} + I_{11} + I_{12}=\mathcal E_{1}\]</div><details><summary>1 abbreviated part(s); the complete expression is in the stage data</summary><table><thead><tr><th>Part</th><th>Additive terms</th><th>Functions</th><th>Leaf count</th></tr></thead><tbody><tr><td>\(\mathcal E_{1}\)</td><td>16</td><td>Gamma × 11, \(F_{1}\) × 4, \(F_{2}\) × 2, \(F_{3}\), ScalarIntegral × 22, RegularFactor × 14, \(F_{4}\) × 2, \(F_{5}\), \(F_{6}\), \(F_{7}\), \(F_{8}\), \(F_{9}\), \(F_{10}\), \(F_{11}\), \(F_{12}\), \(F_{13}\), \(F_{14}\), \(F_{15}\), \(F_{16}\) × 2, \(F_{17}\), \(F_{18}\) × 2, \(F_{19}\), \(F_{20}\), \(F_{21}\), \(F_{22}\), \(F_{23}\), \(F_{24}\), \(F_{25}\), \(F_{26}\), \(F_{27}\)</td><td>9499</td></tr></tbody></table></details></article></section></main><script>MathReport.start();</script></body></html>

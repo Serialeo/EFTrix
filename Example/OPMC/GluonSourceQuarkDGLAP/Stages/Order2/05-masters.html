@@ -1,0 +1,254 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Outer integral groups — OPMC gluon source with quark DGLAP detector</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#1c2932;background:#fff;margin:0}main{max-width:1080px;margin:auto;padding:42px 28px}h1{font-size:30px;margin:4px 0 12px}h2{font-size:22px}h3{font-size:18px}.eyebrow{color:#496171;letter-spacing:.06em}nav{display:flex;flex-wrap:wrap;gap:8px 24px;margin:18px 0}.report-links li{margin:8px 0}.integral-sum{line-height:2.6}section{border-top:1px solid #ccd6dc;padding-top:18px;margin-top:30px}article{margin-top:24px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{padding:9px 12px;border-bottom:1px solid #dce3e7;text-align:left}th{font-weight:600;background:#f4f6f7}.formula{overflow-x:auto;padding:8px 0;margin:10px 0}.topology-leg{display:inline-block;white-space:nowrap;padding:2px 4px;scroll-margin-top:24px}.topology-leg:target{background:#fff0bc}mjx-container{max-width:100%}details{margin:16px 0}summary{cursor:pointer}@media(max-width:600px){main{padding:24px 14px}td,th{padding:8px 6px}h1{font-size:25px}}@media print{main{max-width:none;padding:0}details{display:block}.formula{overflow:visible}}.eft-math{display:inline-block;min-width:1em;vertical-align:baseline}.eft-display{display:flow-root;min-height:2.8em}.eft-math[data-state=pending]::after{content:'…';color:#6b7d89}.eft-math[data-state=source]{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace}</style><script>/* Report-only math rendering. Keep the full TeX in memory, typeset the visible
+   expressions in small batches, and release SVGs after they leave the viewport. */
+(() => {
+  const expressions = new Map();
+  const viewports = new Map();
+  const waiting = new Set();
+  let observer, initialized = false, available = false, running = false, printing = false;
+  const printSources = new Map();
+  let printDetails = [];
+
+  function exposed(element) {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.open &&
+          !parent.querySelector(':scope > summary')?.contains(element)) return false;
+    }
+    return true;
+  }
+
+  function release(element) {
+    if (printing) return;
+    const expression = expressions.get(element);
+    if (expression.state !== 'rendered') return;
+    const bounds = element.getBoundingClientRect();
+    if (bounds.height) {
+      expression.height = bounds.height;
+      expression.width = Math.max(bounds.width, element.scrollWidth);
+    }
+    if (expression.viewport !== element && expression.viewport.clientWidth) {
+      expression.scrollLeft = expression.viewport.scrollLeft;
+    }
+    // Keep the scroll range as well as the page height while the SVG is absent.
+    element.style.minHeight = `${expression.height}px`;
+    element.style[expression.display ? 'minWidth' : 'width'] = `${expression.width}px`;
+    MathJax.typesetClear([element]);
+    element.replaceChildren();
+    expression.state = 'pending';
+    element.dataset.state = 'pending';
+    if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+  }
+
+  function schedule() {
+    if (!available || printing || running || !waiting.size) return;
+    running = true;
+    setTimeout(render, 0);
+  }
+
+  async function render() {
+    if (printing) { running = false; return; }
+    const batch = [];
+    let characters = 0;
+    for (const element of waiting) {
+      const expression = expressions.get(element);
+      if (!expression.visible || !exposed(element) || expression.state !== 'pending') {
+        waiting.delete(element);
+        continue;
+      }
+      if (batch.length && (batch.length >= 8 || characters + expression.tex.length > 1200)) break;
+      waiting.delete(element);
+      expression.state = 'rendering';
+      element.dataset.state = 'rendering';
+      element.setAttribute('aria-busy', 'true');
+      // MathJax must measure the viewport width, not the off-screen placeholder.
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+      batch.push(element);
+      characters += expression.tex.length;
+    }
+    try {
+      if (batch.length) await MathJax.typesetPromise(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'rendered';
+        element.dataset.state = 'rendered';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('width');
+        element.removeAttribute('aria-busy');
+        const bounds = element.getBoundingClientRect();
+        expression.height = bounds.height;
+        expression.width = Math.max(bounds.width, element.scrollWidth);
+        if (expression.viewport !== element) expression.viewport.scrollLeft = expression.scrollLeft;
+        if (!expression.visible || !exposed(element)) release(element);
+      }
+    } catch (error) {
+      // A renderer error must leave the exact expression accessible.
+      MathJax.typesetClear(batch);
+      for (const element of batch) {
+        const expression = expressions.get(element);
+        expression.state = 'source';
+        element.dataset.state = 'source';
+        element.style.removeProperty('min-height');
+        element.style.removeProperty('min-width');
+        element.style.removeProperty('width');
+        element.textContent = expression.tex;
+        element.removeAttribute('aria-busy');
+      }
+      console.error('Report formula rendering failed', error);
+    } finally {
+      running = false;
+      schedule();
+    }
+  }
+
+  function revealTarget() {
+    if (!location.hash) return;
+    let id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+    const target = document.getElementById(id);
+    if (!target) return;
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    requestAnimationFrame(() => target.scrollIntoView({block: 'start'}));
+  }
+
+  function start() {
+    if (initialized) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    initialized = true;
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) {
+      if (/\\[([]/.test(walker.currentNode.data)) textNodes.push(walker.currentNode);
+    }
+    for (const node of textNodes) {
+      const pattern = /\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g;
+      const fragment = document.createDocumentFragment();
+      let match, offset = 0;
+      while ((match = pattern.exec(node.data))) {
+        fragment.append(node.data.slice(offset, match.index));
+        const element = document.createElement('span');
+        const display = match[0].startsWith('\\[');
+        element.className = `eft-math${display ? ' eft-display' : ''}`;
+        element.dataset.state = 'pending';
+        expressions.set(element, {tex: match[0], display, state: 'pending', visible: false});
+        fragment.append(element);
+        offset = pattern.lastIndex;
+      }
+      if (offset) {
+        fragment.append(node.data.slice(offset));
+        node.replaceWith(fragment);
+      }
+    }
+    // A display span moves with its overflowing SVG during horizontal panning.
+    // Observe its fixed scrollport instead, or panning would unload the formula.
+    for (const [element, expression] of expressions) {
+      const viewport = element.closest('.formula') || element;
+      expression.viewport = viewport;
+      expression.scrollLeft = 0;
+      if (!viewports.has(viewport)) viewports.set(viewport, []);
+      viewports.get(viewport).push(element);
+    }
+    observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        for (const element of viewports.get(entry.target)) {
+          const expression = expressions.get(element);
+          expression.visible = entry.isIntersecting && exposed(element);
+          if (expression.visible && expression.state === 'pending') waiting.add(element);
+          else if (!expression.visible) {
+            waiting.delete(element);
+            release(element);
+          }
+        }
+      }
+      schedule();
+    }, {rootMargin: '160px 0px'});
+    for (const [viewport, elements] of viewports) {
+      if (elements[0] !== viewport) viewport.addEventListener('scroll', () => {
+        if (!viewport.clientWidth) return;
+        for (const element of elements) {
+          const expression = expressions.get(element);
+          if (expression.state === 'rendered') expression.scrollLeft = viewport.scrollLeft;
+        }
+      }, {passive: true});
+      observer.observe(viewport);
+    }
+    document.addEventListener('toggle', event => {
+      if (event.target.tagName !== 'DETAILS' || event.target.open) return;
+      for (const element of event.target.querySelectorAll('.eft-math')) {
+        if (!exposed(element)) {
+          expressions.get(element).visible = false;
+          waiting.delete(element);
+          release(element);
+        }
+      }
+    }, true);
+    addEventListener('hashchange', revealTarget);
+    addEventListener('beforeprint', () => {
+      // Native printing cannot await asynchronous typesetting. Include the
+      // complete source of off-screen formulas instead of printing placeholders.
+      if (printing) return;
+      printing = true;
+      observer.disconnect();
+      printDetails = [...main.querySelectorAll('details:not([open])')];
+      for (const details of printDetails) details.open = true;
+      for (const [element, expression] of expressions) {
+        if (expression.state !== 'pending') continue;
+        printSources.set(element, element.getAttribute('style'));
+        element.removeAttribute('style');
+        element.dataset.state = 'source';
+        element.textContent = expression.tex;
+      }
+    });
+    addEventListener('afterprint', () => {
+      for (const [element, style] of printSources) {
+        if (expressions.get(element).state === 'pending') {
+          element.replaceChildren();
+          element.dataset.state = 'pending';
+        }
+        if (style === null) element.removeAttribute('style');
+        else element.setAttribute('style', style);
+      }
+      printSources.clear();
+      for (const details of printDetails) details.open = false;
+      printDetails = [];
+      printing = false;
+      for (const viewport of viewports.keys()) observer.observe(viewport);
+      schedule();
+    });
+    revealTarget();
+    schedule();
+  }
+
+  function failed() {
+    start();
+    observer?.disconnect();
+    waiting.clear();
+    for (const [element, expression] of expressions) {
+      expression.state = 'source';
+      element.dataset.state = 'source';
+      element.style.removeProperty('min-height');
+      element.style.removeProperty('min-width');
+      element.style.removeProperty('width');
+      element.textContent = expression.tex;
+    }
+  }
+
+  window.MathReport = {start, failed};
+  window.MathJax = {
+    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']]},
+    svg: {fontCache: 'global'},
+    startup: {
+      typeset: false,
+      pageReady() {
+        return MathJax.startup.defaultPageReady().then(() => {
+          available = true;
+          start();
+          schedule();
+        });
+      }
+    }
+  };
+})();</script><script defer src='https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js' onerror='MathReport.failed()'></script></head><body><main><p class='eyebrow'>OPMC gluon source with quark DGLAP detector</p><h1>Outer integral groups</h1><nav aria-label='Related reports'><a href='index.html'>Calculation overview</a> <a href='04-reduction-1.html'>Input integrals</a></nav><p>2-loop bare contribution: \({G_g}^{(2)}=\sum_k I_k\), the sum of the outcomes below. Each outer integral group is one integral over shared binders and domains of evaluated masters, combined by linearity; the outer integrations are not performed. All source normalization factors are already in the terms; the overall Normalization is 1. Import the companion WXF to obtain the outer integral groups (Outcomes), whose sum is the complete expression, the mathematical Parameters, Assumptions, Definitions, Geometry, Regulators and BranchConventions, and each outcome's analytic domain and conditions. Definitions express the scalar invariants in the declared geometry; Functions declares once each master function, shown here as M_k, that the outcomes refer to, and FunctionIdentities states for each of them its differential equations and its scalings f[lambda^w a] == lambda^d f[a] (lambda > 0); FunctionDefinitions defines any non-System mathematical functions used. No physical model is needed to interpret or continue this mathematical problem. Its inactive limits specify the original i0 signs with epsilon approaching zero from above; take those limits after the enclosing integrations.</p><p><a href='05-masters.wxf' download>Download the complete analytic integral representation</a>.</p><p>3 nonzero source outcomes.</p><table><thead><tr><th>Result present</th><th>Count</th></tr></thead><tbody><tr><td>Outer integrals with evaluated masters</td><td>3</td></tr></tbody></table><table><thead><tr><th>Integral</th><th>Result</th><th>Integrations retained</th></tr></thead><tbody><tr><td><span id='integral-1'><a href='04-reduction-1.html#integral-1'>\(I_{1}\)</a></span> + <span id='integral-2'><a href='04-reduction-1.html#integral-2'>\(I_{2}\)</a></span> + <span id='integral-3'><a href='04-reduction-1.html#integral-3'>\(I_{3}\)</a></span> + <span id='integral-4'><a href='04-reduction-1.html#integral-4'>\(I_{4}\)</a></span> + <span id='integral-5'><a href='04-reduction-1.html#integral-5'>\(I_{5}\)</a></span> + <span id='integral-6'><a href='04-reduction-1.html#integral-6'>\(I_{6}\)</a></span> + <span id='integral-7'><a href='04-reduction-1.html#integral-7'>\(I_{7}\)</a></span> + <span id='integral-8'><a href='04-reduction-1.html#integral-8'>\(I_{8}\)</a></span> + <span id='integral-9'><a href='04-reduction-1.html#integral-9'>\(I_{9}\)</a></span> + <span id='integral-10'><a href='04-reduction-1.html#integral-10'>\(I_{10}\)</a></span> + <span id='integral-15'><a href='04-reduction-1.html#integral-15'>\(I_{15}\)</a></span> + <span id='integral-16'><a href='04-reduction-1.html#integral-16'>\(I_{16}\)</a></span> + <span id='integral-17'><a href='04-reduction-1.html#integral-17'>\(I_{17}\)</a></span> + <span id='integral-18'><a href='04-reduction-1.html#integral-18'>\(I_{18}\)</a></span> + <span id='integral-19'><a href='04-reduction-1.html#integral-19'>\(I_{19}\)</a></span> + <span id='integral-20'><a href='04-reduction-1.html#integral-20'>\(I_{20}\)</a></span> + <span id='integral-21'><a href='04-reduction-1.html#integral-21'>\(I_{21}\)</a></span> + <span id='integral-22'><a href='04-reduction-1.html#integral-22'>\(I_{22}\)</a></span> + <span id='integral-27'><a href='04-reduction-1.html#integral-27'>\(I_{27}\)</a></span> + <span id='integral-28'><a href='04-reduction-1.html#integral-28'>\(I_{28}\)</a></span> + <span id='integral-33'><a href='04-reduction-1.html#integral-33'>\(I_{33}\)</a></span> + <span id='integral-34'><a href='04-reduction-1.html#integral-34'>\(I_{34}\)</a></span> + <span id='integral-35'><a href='04-reduction-1.html#integral-35'>\(I_{35}\)</a></span> + <span id='integral-36'><a href='04-reduction-1.html#integral-36'>\(I_{36}\)</a></span> + <span id='integral-37'><a href='04-reduction-1.html#integral-37'>\(I_{37}\)</a></span> + <span id='integral-38'><a href='04-reduction-1.html#integral-38'>\(I_{38}\)</a></span> + <span id='integral-39'><a href='04-reduction-1.html#integral-39'>\(I_{39}\)</a></span> + <span id='integral-40'><a href='04-reduction-1.html#integral-40'>\(I_{40}\)</a></span> + <span id='integral-41'><a href='04-reduction-1.html#integral-41'>\(I_{41}\)</a></span> + <span id='integral-42'><a href='04-reduction-1.html#integral-42'>\(I_{42}\)</a></span> + <span id='integral-43'><a href='04-reduction-1.html#integral-43'>\(I_{43}\)</a></span> + <span id='integral-44'><a href='04-reduction-1.html#integral-44'>\(I_{44}\)</a></span> + <span id='integral-45'><a href='04-reduction-1.html#integral-45'>\(I_{45}\)</a></span> + <span id='integral-46'><a href='04-reduction-1.html#integral-46'>\(I_{46}\)</a></span> + <span id='integral-47'><a href='04-reduction-1.html#integral-47'>\(I_{47}\)</a></span> + <span id='integral-48'><a href='04-reduction-1.html#integral-48'>\(I_{48}\)</a></span> + <span id='integral-53'><a href='04-reduction-1.html#integral-53'>\(I_{53}\)</a></span> + <span id='integral-54'><a href='04-reduction-1.html#integral-54'>\(I_{54}\)</a></span> + <span id='integral-55'><a href='04-reduction-1.html#integral-55'>\(I_{55}\)</a></span> + <span id='integral-56'><a href='04-reduction-1.html#integral-56'>\(I_{56}\)</a></span> + <span id='integral-61'><a href='04-reduction-1.html#integral-61'>\(I_{61}\)</a></span> + <span id='integral-62'><a href='04-reduction-1.html#integral-62'>\(I_{62}\)</a></span> + <span id='integral-63'><a href='04-reduction-1.html#integral-63'>\(I_{63}\)</a></span> + <span id='integral-64'><a href='04-reduction-1.html#integral-64'>\(I_{64}\)</a></span> + <span id='integral-77'><a href='04-reduction-1.html#integral-77'>\(I_{77}\)</a></span> + <span id='integral-78'><a href='04-reduction-1.html#integral-78'>\(I_{78}\)</a></span> + <span id='integral-79'><a href='04-reduction-1.html#integral-79'>\(I_{79}\)</a></span> + <span id='integral-80'><a href='04-reduction-1.html#integral-80'>\(I_{80}\)</a></span> + <span id='integral-81'><a href='04-reduction-1.html#integral-81'>\(I_{81}\)</a></span> + <span id='integral-82'><a href='04-reduction-1.html#integral-82'>\(I_{82}\)</a></span></td><td><a href='#reduction-1'>Outer integral (masters evaluated)</a></td><td>4-dim scalar</td></tr><tr><td><span id='integral-11'><a href='04-reduction-1.html#integral-11'>\(I_{11}\)</a></span> + <span id='integral-12'><a href='04-reduction-1.html#integral-12'>\(I_{12}\)</a></span> + <span id='integral-13'><a href='04-reduction-1.html#integral-13'>\(I_{13}\)</a></span> + <span id='integral-14'><a href='04-reduction-1.html#integral-14'>\(I_{14}\)</a></span> + <span id='integral-23'><a href='04-reduction-1.html#integral-23'>\(I_{23}\)</a></span> + <span id='integral-24'><a href='04-reduction-1.html#integral-24'>\(I_{24}\)</a></span> + <span id='integral-25'><a href='04-reduction-1.html#integral-25'>\(I_{25}\)</a></span> + <span id='integral-26'><a href='04-reduction-1.html#integral-26'>\(I_{26}\)</a></span> + <span id='integral-29'><a href='04-reduction-1.html#integral-29'>\(I_{29}\)</a></span> + <span id='integral-30'><a href='04-reduction-1.html#integral-30'>\(I_{30}\)</a></span> + <span id='integral-31'><a href='04-reduction-1.html#integral-31'>\(I_{31}\)</a></span> + <span id='integral-32'><a href='04-reduction-1.html#integral-32'>\(I_{32}\)</a></span> + <span id='integral-51'><a href='04-reduction-1.html#integral-51'>\(I_{51}\)</a></span> + <span id='integral-52'><a href='04-reduction-1.html#integral-52'>\(I_{52}\)</a></span> + <span id='integral-57'><a href='04-reduction-1.html#integral-57'>\(I_{57}\)</a></span> + <span id='integral-58'><a href='04-reduction-1.html#integral-58'>\(I_{58}\)</a></span> + <span id='integral-69'><a href='04-reduction-1.html#integral-69'>\(I_{69}\)</a></span> + <span id='integral-70'><a href='04-reduction-1.html#integral-70'>\(I_{70}\)</a></span> + <span id='integral-71'><a href='04-reduction-1.html#integral-71'>\(I_{71}\)</a></span> + <span id='integral-72'><a href='04-reduction-1.html#integral-72'>\(I_{72}\)</a></span></td><td><a href='#reduction-2'>Outer integral (masters evaluated)</a></td><td>2-dim scalar</td></tr><tr><td><span id='integral-49'><a href='04-reduction-1.html#integral-49'>\(I_{49}\)</a></span> + <span id='integral-50'><a href='04-reduction-1.html#integral-50'>\(I_{50}\)</a></span> + <span id='integral-59'><a href='04-reduction-1.html#integral-59'>\(I_{59}\)</a></span> + <span id='integral-60'><a href='04-reduction-1.html#integral-60'>\(I_{60}\)</a></span> + <span id='integral-65'><a href='04-reduction-1.html#integral-65'>\(I_{65}\)</a></span> + <span id='integral-66'><a href='04-reduction-1.html#integral-66'>\(I_{66}\)</a></span> + <span id='integral-67'><a href='04-reduction-1.html#integral-67'>\(I_{67}\)</a></span> + <span id='integral-68'><a href='04-reduction-1.html#integral-68'>\(I_{68}\)</a></span> + <span id='integral-73'><a href='04-reduction-1.html#integral-73'>\(I_{73}\)</a></span> + <span id='integral-74'><a href='04-reduction-1.html#integral-74'>\(I_{74}\)</a></span> + <span id='integral-75'><a href='04-reduction-1.html#integral-75'>\(I_{75}\)</a></span> + <span id='integral-76'><a href='04-reduction-1.html#integral-76'>\(I_{76}\)</a></span></td><td><a href='#reduction-3'>Outer integral (masters evaluated)</a></td><td>2-dim scalar</td></tr></tbody></table><section class='outcome-group'><h2>Outer integrals with evaluated masters</h2><article id='reduction-1'><h3>Integrals 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 53, 54, 55, 56, 61, 62, 63, 64, 77, 78, 79, 80, 81, 82</h3><div class='formula'>\[I_{1} + I_{2} + I_{3} + I_{4} + I_{5} + I_{6} + I_{7} + I_{8} + I_{9} + I_{10} + I_{15} + I_{16} + I_{17} + I_{18} + I_{19} + I_{20} + I_{21} + I_{22} + I_{27} + I_{28} + I_{33} + I_{34} + I_{35} + I_{36} + I_{37} + I_{38} + I_{39} + I_{40} + I_{41} + I_{42} + I_{43} + I_{44} + I_{45} + I_{46} + I_{47} + I_{48} + I_{53} + I_{54} + I_{55} + I_{56} + I_{61} + I_{62} + I_{63} + I_{64} + I_{77} + I_{78} + I_{79} + I_{80} + I_{81} + I_{82}=\;\left[\int_{-\infty}^{\infty}\int_{-\infty}^{\infty}\int_{-\infty}^{\infty}\int_{-\infty}^{\infty}\left[\mathcal E_{1}\quad\left(\text{valid for }Q\in \mathbb R\;\land\;D\in \mathbb R\;\land\;s_{6}\in \mathbb R\;\land\;\frac{s_{6}}{Q}\in \mathbb R\;\land\;s_{7}\in \mathbb R\;\land\;\frac{s_{7}}{{Q}^{2}}\in \mathbb R\;\land\;s_{8}\in \mathbb R\;\land\;Q&gt;0\;\land\;Q\,s_{6}\ne 0\;\land\;Q\,s_{6} + s_{8}\,{Q}^{2} - Q\,s_{6}\,s_{8}\ne 0\;\land\;\frac{s_{6}}{Q}\ne 0\;\land\;-s_{8} - \frac{s_{6}}{Q} + \frac{s_{6}\,s_{8}}{Q}\ne -1\;\land\;-s_{8} - \frac{s_{6}}{Q} + \frac{s_{6}\,s_{8}}{Q}\ne 0\;\land\;-{Q}^{2} + s_{8}\,{Q}^{2} - Q\,s_{6}\,s_{8}\ne 0\;\land\;-s_{8} + \frac{s_{6}\,s_{8}}{Q}\ne -1\;\land\;-s_{8} + \frac{s_{6}\,s_{8}}{Q}\ne 0\;\land\;s_{8}\,{Q}^{2} - Q\,s_{6}\,s_{8}\ne 0\;\land\;-{Q}^{2} + Q\,s_{6} + s_{8}\,{Q}^{2} - Q\,s_{6}\,s_{8}\ne 0\;\land\;s_{6}\,{Q}^{2}\ne 0\;\land\;-Q\,s_{7} + Q\,s_{5}\,s_{6} - s_{5}\,{s_{6}}^{2}\ne 0\;\land\;\frac{s_{7}}{{Q}^{2}} - \frac{s_{5}\,s_{6}}{{Q}^{2}} + \frac{s_{5}\,{s_{6}}^{2}}{{Q}^{3}}\ne 0\;\land\;\frac{s_{7}}{{Q}^{2}} + \frac{s_{5}\,{s_{6}}^{2}}{{Q}^{3}}\ne 0\;\land\;Q\,s_{7} + s_{5}\,{s_{6}}^{2}\ne 0\right)\right]\mathrm d\!s_{5}\mathrm d\!s_{6}\mathrm d\!s_{7}\mathrm d\!s_{8}\right]\]</div><details><summary>1 abbreviated part(s); the complete expression is in the stage data</summary><table><thead><tr><th>Part</th><th>Additive terms</th><th>Functions</th><th>Leaf count</th></tr></thead><tbody><tr><td>\(\mathcal E_{1}\)</td><td>6</td><td>Hypergeometric0F1 × 6, master$3659, master$80 × 2, master$81 × 2, master$863</td><td>202328</td></tr></tbody></table></details></article><article id='reduction-2'><h3>Integrals 11, 12, 13, 14, 23, 24, 25, 26, 29, 30, 31, 32, 51, 52, 57, 58, 69, 70, 71, 72</h3><div class='formula'>\[I_{11} + I_{12} + I_{13} + I_{14} + I_{23} + I_{24} + I_{25} + I_{26} + I_{29} + I_{30} + I_{31} + I_{32} + I_{51} + I_{52} + I_{57} + I_{58} + I_{69} + I_{70} + I_{71} + I_{72}=\;\left[\int_{-\infty}^{\infty}\int_{-\infty}^{\infty}\left[\mathcal E_{1}\quad\left(\text{valid for }Q\in \mathbb R\;\land\;D\in \mathbb R\;\land\;s_{4}\in \mathbb R\;\land\;\frac{s_{4}}{Q}\in \mathbb R\;\land\;\frac{s_{3}}{Q}\ne 0\;\land\;\frac{s_{4}}{Q}\ne 0\;\land\;\frac{s_{4}}{Q}\ne 1\;\land\;Q\,s_{4}\ne 0\;\land\;{Q}^{2} - Q\,s_{4}\ne 0\;\land\;Q&gt;0\right)\right]\mathrm d\!s_{3}\mathrm d\!s_{4}\right]\]</div><details><summary>1 abbreviated part(s); the complete expression is in the stage data</summary><table><thead><tr><th>Part</th><th>Additive terms</th><th>Functions</th><th>Leaf count</th></tr></thead><tbody><tr><td>\(\mathcal E_{1}\)</td><td>15</td><td>Hypergeometric0F1 × 16, master$1586, master$1590, master$1666, master$1713, master$153, master$205, master$2574, master$2626, master$2903, master$2943, master$2983, master$2994, master$3023, master$3034, master$3063, master$3074</td><td>2400</td></tr></tbody></table></details></article><article id='reduction-3'><h3>Integrals 49, 50, 59, 60, 65, 66, 67, 68, 73, 74, 75, 76</h3><div class='formula'>\[I_{49} + I_{50} + I_{59} + I_{60} + I_{65} + I_{66} + I_{67} + I_{68} + I_{73} + I_{74} + I_{75} + I_{76}=\;\left[\int_{-\infty}^{\infty}\int_{-\infty}^{\infty}\left[\mathcal E_{1}\quad\left(\text{valid for }Q\in \mathbb R\;\land\;D\in \mathbb R\;\land\;s_{4}\in \mathbb R\;\land\;\frac{s_{4}}{Q}\in \mathbb R\;\land\;\frac{s_{3}}{Q}\ne 0\;\land\;Q\,s_{3}\ne 0\;\land\;\frac{s_{4}}{Q}\ne 0\;\land\;\frac{s_{4}}{Q}\ne 1\;\land\;Q&gt;0\right)\right]\mathrm d\!s_{3}\mathrm d\!s_{4}\right]\]</div><details><summary>1 abbreviated part(s); the complete expression is in the stage data</summary><table><thead><tr><th>Part</th><th>Additive terms</th><th>Functions</th><th>Leaf count</th></tr></thead><tbody><tr><td>\(\mathcal E_{1}\)</td><td>9</td><td>Hypergeometric0F1 × 10, master$1589, master$1665, master$153, master$205, master$2574, master$2626, master$5126, master$5166, master$5877, master$7146</td><td>1454</td></tr></tbody></table></details></article></section></main><script>MathReport.start();</script></body></html>

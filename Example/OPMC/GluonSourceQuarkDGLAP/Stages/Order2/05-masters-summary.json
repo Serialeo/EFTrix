@@ -1,0 +1,194 @@
+{
+  "Stage": "05-masters",
+  "Counts": {
+    "Outer": 3
+  },
+  "Blocked": [],
+  "Outcomes": [
+    {
+      "Integrals": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        27,
+        28,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        53,
+        54,
+        55,
+        56,
+        61,
+        62,
+        63,
+        64,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 202605,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          4
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}, {-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$3659",
+          "master$80",
+          "master$81",
+          "master$863"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        11,
+        12,
+        13,
+        14,
+        23,
+        24,
+        25,
+        26,
+        29,
+        30,
+        31,
+        32,
+        51,
+        52,
+        57,
+        58,
+        69,
+        70,
+        71,
+        72
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 2474,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$153",
+          "master$1586",
+          "master$1590",
+          "master$1666",
+          "master$1713",
+          "master$205",
+          "master$2574",
+          "master$2626",
+          "master$2903",
+          "master$2943",
+          "master$2983",
+          "master$2994",
+          "master$3023",
+          "master$3034",
+          "master$3063",
+          "master$3074"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        49,
+        50,
+        59,
+        60,
+        65,
+        66,
+        67,
+        68,
+        73,
+        74,
+        75,
+        76
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 1518,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$153",
+          "master$1589",
+          "master$1665",
+          "master$205",
+          "master$2574",
+          "master$2626",
+          "master$5126",
+          "master$5166",
+          "master$5877",
+          "master$7146"
+        ]
+      }
+    }
+  ],
+  "Pending": [],
+  "Zero": [],
+  "Failures": [],
+  "IntegralCount": 82
+}

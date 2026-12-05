@@ -1,0 +1,51 @@
+{
+	"Stage":"05-masters",
+	"IntegralCount":12,
+	"Counts":{
+		"Outer":1
+	},
+	"Blocked":[],
+	"Outcomes":[
+		{
+			"Integrals":[
+				1,
+				2,
+				3,
+				4,
+				5,
+				6,
+				7,
+				8,
+				9,
+				10,
+				11,
+				12
+			],
+			"Class":"Outer",
+			"Method":"LinearGrouping",
+			"Blocked":false,
+			"Retained":"2-dim scalar",
+			"Size":1103,
+			"Form":{
+				"DeclaredIntegrals":1,
+				"Binders":[
+					2
+				],
+				"Domains":[
+					"{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+				],
+				"MomentumIntegrations":0,
+				"Functions":[
+					"CelestialFourierRemainder",
+					"ConditionalExpression",
+					"Gamma",
+					"Hypergeometric0F1",
+					"master$18"
+				]
+			}
+		}
+	],
+	"Pending":[],
+	"Zero":[],
+	"Failures":[]
+}

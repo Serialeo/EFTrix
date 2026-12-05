@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 import sympy as sp
 from pySecDec import algebra as alg
-from pySecDec.expansion import expand_singular, OrderError
+from pySecDec.expansion import OrderError
+from RegulatorSeries import expand_singular
 
 
 def rational(c):

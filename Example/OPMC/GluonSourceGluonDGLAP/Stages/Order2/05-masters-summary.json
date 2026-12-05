@@ -1,0 +1,347 @@
+{
+  "Stage": "05-masters",
+  "Counts": {
+    "Outer": 7
+  },
+  "Blocked": [],
+  "Outcomes": [
+    {
+      "Integrals": [
+        7,
+        8,
+        15,
+        16,
+        43,
+        44,
+        63,
+        64,
+        73,
+        74,
+        79,
+        80,
+        85,
+        86,
+        87,
+        88,
+        105,
+        106,
+        113,
+        114,
+        119,
+        120,
+        127,
+        128,
+        129,
+        130,
+        133,
+        134,
+        137,
+        138,
+        139,
+        140
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 1802,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$2017",
+          "master$26",
+          "master$3087",
+          "master$505",
+          "master$5622",
+          "master$769"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        29,
+        30,
+        31,
+        41,
+        42,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        53,
+        54,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        81,
+        82,
+        83,
+        84,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        109,
+        110,
+        111,
+        112,
+        115,
+        116,
+        121,
+        122,
+        123,
+        124,
+        125,
+        126,
+        141,
+        142,
+        143,
+        144,
+        145,
+        146
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "4-dim scalar",
+      "Size": 151061,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          4
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}, {-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$1034",
+          "master$108",
+          "master$2273",
+          "master$3248",
+          "master$3249",
+          "master$82"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        17,
+        19,
+        51,
+        52,
+        55,
+        56,
+        75,
+        76,
+        77,
+        78,
+        107,
+        108,
+        117,
+        118,
+        131,
+        132,
+        135,
+        136
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 2416,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$2017",
+          "master$3267",
+          "master$3307",
+          "master$3695",
+          "master$3735",
+          "master$3775",
+          "master$3815",
+          "master$505",
+          "master$5622",
+          "master$5623",
+          "master$5663",
+          "master$769"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        18,
+        37,
+        38
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 50,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        20,
+        35,
+        36
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 50,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        33,
+        34,
+        89,
+        90
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 212,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$3131",
+          "master$940"
+        ]
+      }
+    },
+    {
+      "Integrals": [
+        39,
+        40,
+        91,
+        92
+      ],
+      "Class": "Outer",
+      "Method": "LinearGrouping",
+      "Blocked": false,
+      "Retained": "2-dim scalar",
+      "Size": 212,
+      "Form": {
+        "DeclaredIntegrals": 1,
+        "Binders": [
+          2
+        ],
+        "Domains": [
+          "{{-Infinity, Infinity}, {-Infinity, Infinity}}"
+        ],
+        "MomentumIntegrations": 0,
+        "Functions": [
+          "ConditionalExpression",
+          "Hypergeometric0F1",
+          "master$940",
+          "master$951"
+        ]
+      }
+    }
+  ],
+  "Pending": [],
+  "Zero": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    28,
+    32
+  ],
+  "Failures": [],
+  "IntegralCount": 146
+}

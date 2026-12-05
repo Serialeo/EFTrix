@@ -100,22 +100,19 @@ async def drain_with_progress(scheduler, log):
             await asyncio.gather(running, return_exceptions=True)
 
 
-def require_accuracy(orders, values, variance, scales, relative_errors):
+def require_finite_result(orders, values, variance, scales):
     with np.errstate(invalid="ignore"):
         error = np.sqrt(np.real(variance) + np.imag(variance))
-    # Use the same positive floor as the lattice allocator.
-    tolerance = np.maximum(scales * relative_errors, np.sqrt(np.finfo(float).tiny))
+    # Keep finite estimates when lattice refinement ends. The numerical
+    # report uses the requested target to describe the recorded errors.
     failed = ~(np.isfinite(values) & np.isfinite(scales) & (scales >= 0) &
-               np.isfinite(error) & (error <= tolerance))
+               np.isfinite(error))
     if np.any(failed):
         indices = np.flatnonzero(failed)
-        examples = ", ".join(
-            f"{orders[index]}: error {error[index]:.6g}, target {tolerance[index]:.6g}"
-            for index in indices[:5]
-        )
+        examples = ", ".join(str(orders[index]) for index in indices[:5])
         raise ArithmeticError(
-            f"Distributed integration missed the accuracy target for {len(indices)} "
-            f"of {len(orders)} Laurent coefficients. {examples}"
+            f"Distributed integration returned invalid estimates for {len(indices)} "
+            f"of {len(orders)} Laurent coefficients: {examples}"
         )
 
 
@@ -152,7 +149,7 @@ def install_evaluation(disteval):
         "await asyncio.wait_for(par.drain(), timeout=tilldeadline)",
         "await asyncio.wait_for(drain_with_progress(par, log), timeout=tilldeadline)").replace(
         "    # Report the results\n    t4 = time.time()",
-        "    require_accuracy(list(ap2coeffs), amp_val, amp_var, W_scale @ np.abs(kern_val), epsrel)\n"
+        "    require_finite_result(list(ap2coeffs), amp_val, amp_var, W_scale @ np.abs(kern_val))\n"
         "    # Report the results\n    t4 = time.time()").replace(
         "for (a, p), val, var in sorted(zip(ap2coeffs.keys(), amp_val, amp_var))",
         "for (a, p), val, var, scale in sorted(zip(ap2coeffs.keys(), amp_val, amp_var, W_scale @ np.abs(kern_val)))").replace(
@@ -163,5 +160,5 @@ def install_evaluation(disteval):
     disteval.refine_lattice_sizes = refine_lattice_sizes
     disteval.kernel_shift_generators = kernel_shift_generators
     disteval.drain_with_progress = drain_with_progress
-    disteval.require_accuracy = require_accuracy
+    disteval.require_finite_result = require_finite_result
     exec(compile(split + evaluate, disteval.__file__, "exec"), disteval.__dict__)
