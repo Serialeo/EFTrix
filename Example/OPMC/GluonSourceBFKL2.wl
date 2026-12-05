@@ -22,5 +22,5 @@ OPMCGluonSourceBFKL2Problem[request_] := OPMCGluonProblem[
   request, OPMCBFKL2Detector, OPMCGluonSourcePresentation["BFKL2"]
 ];
 
-RunExample[OPMCGluonSourceBFKL2Problem, OPMCGluonSourceBFKL2Request,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "GluonSourceBFKL2"}], OPMCNumericalPoint];
+RunCalculationScript[OPMCGluonSourceBFKL2Problem, OPMCGluonSourceBFKL2Request,
+  $InputFileName, OPMCStagePath[$InputFileName], OPMCNumericalPoint];

@@ -74,7 +74,7 @@ SupersedeBareCalculationStages[directory_String,stage_String] /; bareStageRank[s
 SupersedeBareCalculationStages[___] := Failure["StageDirectoryAndStageNameRequired",<||>];
 
 bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage","ReductionStage","OuterStage"},ExpressionForm[#]]&),context_Association,directory_String,workers_,clifford_,itemSeconds_:Infinity,
-    stopAfter_:All] := Module[
+    stopAfter_:All,outerIntegralTransform_:Identity] := Module[
   {reports={},failures={},itemFailures={},exclude={},openItems={},labels=<||>,written,assembly,families,reduction,
    round,remainders,final,stageFile=None,previous=None,overview="index.html",result,stageWrite,
    reductionStage,latest=None,writeOverview,failWithOverview,stopWith,goal,execution,roundContext,roundRun,
@@ -285,7 +285,7 @@ bareCalculateStages[input_?(MemberQ[{"GraphStage","AssemblyStage","FamilyStage",
       If[FailureQ[written],Return[failWithOverview[written]]]];
     remainders=Select[ObjectPart[reduction, "Outcomes"],!MemberQ[{None,"Outer"},bareOutcomeStage[#]]&];
     final=If[remainders==={} && !KeyExistsQ[reduction,"Collections"] && itemFailures==={},
-      bareOuterIntegralResult[reduction,context["IBPBackend"]],None];
+      bareOuterIntegralResult[reduction,context["IBPBackend"],outerIntegralTransform],None];
     If[final===None && !MemberQ[Join[bareOutcomeStage/@ObjectPart[reduction, "Outcomes"],
         Lookup[Lookup[reduction,"Collections",{}],"Stage",{}]],"Reduction"],
       written=reductionStage["05-masters",reduction];

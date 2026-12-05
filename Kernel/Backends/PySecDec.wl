@@ -2012,6 +2012,12 @@ psdGValues[words_List, backend_Association, digits_Integer : 50] := Module[{resu
   If[FailureQ[result], result,
     Map[If[# == 0, #, SetAccuracy[#, digits - Log10[Abs[#]]]] &, ToExpression[StringReplace[#, "E" -> "*^"]] & /@ result]]];
 
+ClearAll[PySecDecBackend,EvaluateMPLGValues];
+PySecDecBackend::usage = "PySecDecBackend[settings] constructs a backend from an association with \"PythonExecutable\" and optional \"JobDirectory\", \"TimeConstraint\", \"RelativeError\" and \"Workers\".";
+EvaluateMPLGValues::usage = "EvaluateMPLGValues[words, backend, digits:50] evaluates G(word; 1) numerically in the order supplied, using a PySecDecBackend and GiNaC. Letters on the integration path are approached from below.";
+PySecDecBackend[settings_Association] := psdBackend[settings];
+EvaluateMPLGValues[words_List,backend_Association,digits_Integer:50] := psdGValues[words,backend,digits];
+
 (* Pole locations of the principal-parts parameter p. A decomposed sector
    variable of exponent c0 + c.r + c_p p + c'.r' (r expanded before, r'
    after p) subtracts a pole 1/(exponent + 1 + k); at the earlier regulators

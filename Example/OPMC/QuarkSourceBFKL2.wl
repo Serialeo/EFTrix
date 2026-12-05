@@ -32,5 +32,5 @@ OPMCQuarkSourceBFKL2Problem[request_] := OPMCProblem[
   request, OPMCBFKL2Detector, OPMCQuarkSourceBFKL2Presentation
 ];
 
-RunExample[OPMCQuarkSourceBFKL2Problem, OPMCQuarkSourceBFKL2Request,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "QuarkSourceBFKL2"}], OPMCNumericalPoint];
+RunCalculationScript[OPMCQuarkSourceBFKL2Problem, OPMCQuarkSourceBFKL2Request,
+  $InputFileName, OPMCStagePath[$InputFileName], OPMCNumericalPoint];

@@ -34,5 +34,5 @@ OPMCQuarkSourceEnergyFlowProblem[request_] := OPMCMeasuredProblem[
   request, OPMCEnergyFlowDetector, OPMCQuarkSourceEnergyFlowPresentation
 ];
 
-RunExample[OPMCQuarkSourceEnergyFlowProblem, OPMCQuarkSourceEnergyFlowRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "QuarkSourceEnergyFlow"}], OPMCNumericalPoint];
+RunCalculationScript[OPMCQuarkSourceEnergyFlowProblem, OPMCQuarkSourceEnergyFlowRequest,
+  $InputFileName, OPMCStagePath[$InputFileName], OPMCNumericalPoint];

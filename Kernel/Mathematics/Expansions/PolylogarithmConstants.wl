@@ -247,3 +247,36 @@ mplFExpression[e_,decomposition_Association] := Module[{forms=decomposition["For
 mplFStandard[f_Association] := Module[{letter},
   letter[mplFLetter[u_]] := Log[u];letter[mplFZeta[r_]] := Zeta[r];
   Expand[Total[KeyValueMap[#2 mplFWordRealization[letter,mplFBasis][#1]&,f]]/.mplIPi->I Pi]];
+
+(* Expose the mathematical heads by identity so stored expressions, rules,
+   and f-alphabet associations use the same symbols as current results. *)
+ClearAll[MPLG,MPLFBasis,MPLFLogPi,MPLFLogLetter,MPLFZetaLetter,MPLFImaginaryPi,
+  MPLFPrepare,MPLFDecomposition,MPLFExpression,MPLFStandard,MPLFPlus,MPLFScale,MPLFProduct,MPLFWeight];
+MPLG::usage = "MPLG[word, z] represents the Goncharov multiple polylogarithm G(word; z). Use With[{g = MPLG}, HoldPattern[g[word_, z_]]] to capture its head in a held pattern.";
+MPLFBasis::usage = "MPLFBasis[word] is the basis constant for a Lyndon f-word of two or more letters. Its numerical realization is in decomposition[\"Lyndon\"][word].";
+MPLFLogPi::usage = "MPLFLogPi represents Log[Pi] as a scalar coefficient in the f alphabet.";
+MPLFLogLetter::usage = "MPLFLogLetter[u] is the weight-one f letter realized by Log[u].";
+MPLFZetaLetter::usage = "MPLFZetaLetter[r] is the weight-r f letter realized by Zeta[r] for odd r >= 3.";
+MPLFImaginaryPi::usage = "MPLFImaginaryPi represents I Pi as a central coefficient in an f-alphabet form.";
+MPLFPrepare::usage = "MPLFPrepare[expr] rewrites polygamma and polylogarithm constants into the constants used in f-alphabet decomposition.";
+MPLFDecomposition::usage = "MPLFDecomposition[words, values, digits:80] constructs the f-alphabet decomposition for G(word; 1) with rational letters. values[words, digits] supplies their numerical values in input order.";
+MPLFExpression::usage = "MPLFExpression[expr, decomposition] converts expr to an association from f-words to exact coefficients.";
+MPLFStandard::usage = "MPLFStandard[form] expresses an f-alphabet association using logarithms, zeta values and MPLFBasis constants.";
+MPLFPlus::usage = "MPLFPlus[form1, form2, ...] adds f-alphabet forms.";
+MPLFScale::usage = "MPLFScale[c, form] multiplies an f-alphabet form by a scalar coefficient c.";
+MPLFProduct::usage = "MPLFProduct[form1, form2] multiplies f-alphabet forms by shuffling their words.";
+MPLFWeight::usage = "MPLFWeight[word] gives the sum of the weights of the letters of an f-word.";
+MPLG=mplG;
+MPLFBasis=mplFBasis;
+MPLFLogPi=mplLogPi;
+MPLFLogLetter=mplFLetter;
+MPLFZetaLetter=mplFZeta;
+MPLFImaginaryPi=mplIPi;
+MPLFPrepare[expr_] := mplFPrepare[expr];
+MPLFDecomposition[words_List,values_,digits_Integer:80] := mplFDecomposition[words,values,digits];
+MPLFExpression[expr_,decomposition_Association] := mplFExpression[expr,decomposition];
+MPLFStandard[form_Association] := mplFStandard[form];
+MPLFPlus[forms___Association] := mplFPlus[forms];
+MPLFScale[c_,form_Association] := mplFScale[c,form];
+MPLFProduct[a_Association,b_Association] := mplFProduct[a,b];
+MPLFWeight[word_List] := mplFWeight[word];

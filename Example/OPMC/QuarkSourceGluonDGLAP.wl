@@ -22,5 +22,5 @@ OPMCQuarkSourceGluonDGLAPProblem[request_] := OPMCProblem[
   request, OPMCGluonDGLAPDetector, OPMCDGLAPPresentation["gluon", "g"]
 ];
 
-RunExample[OPMCQuarkSourceGluonDGLAPProblem, OPMCQuarkSourceGluonDGLAPRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "QuarkSourceGluonDGLAP"}], OPMCNumericalPoint];
+RunCalculationScript[OPMCQuarkSourceGluonDGLAPProblem, OPMCQuarkSourceGluonDGLAPRequest,
+  $InputFileName, OPMCStagePath[$InputFileName], OPMCNumericalPoint];

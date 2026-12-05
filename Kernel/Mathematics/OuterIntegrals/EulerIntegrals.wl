@@ -1314,6 +1314,13 @@ eulerOrderedExpansion[input_Association] := Module[
   orderedLimitRealForm[orderedLimitAtomValues[tree,values],facts]
 ];
 
+ClearAll[IntegrateOrderedLimitItem,IntegrateOrderedLimitLeaf];
+IntegrateOrderedLimitItem::usage = "IntegrateOrderedLimitItem[item] expands a group of summands that share regular integrals and integrates the Taylor coefficients required by the tree. item has keys \"Expression\", \"Atoms\", \"Steps\", \"Assumptions\" and \"Functions\".";
+IntegrateOrderedLimitLeaf::usage = "IntegrateOrderedLimitLeaf[integral, parameters, point, indices, functions] returns an association from Taylor multi-index to the corresponding integrated coefficient of a regular ScalarIntegral, or None if its analytic form cannot be integrated.";
+IntegrateOrderedLimitItem[item_Association] := eulerOrderedExpansion[item];
+IntegrateOrderedLimitLeaf[integral_ScalarIntegral,parameters_List,point_List,indices_List,functions_Association] :=
+  eulerLeafIntegrate[integral,parameters,point,indices,functions];
+
 ClearAll[eulerDensity,eulerRationalParts,eulerRawTerms,eulerPolynomialCoefficients,eulerMergeTerms,
   eulerInvertTerm,eulerRadialTerms,eulerFaceRays,eulerMellinRayOrder,eulerMellinShift,eulerUnregulatedFace,eulerMellinNodes,eulerMellinIntegrate];
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test and diagnostic runs of EFTrix scripts in a limited systemd user unit.
-# Each run owns Diagnostics/NAME/: run.log (time-stamped stdout and stderr),
+# Each run owns its task directory: run.log (time-stamped stdout and stderr),
 # log/ (item events), status (limits and final result) and command.
 set -euo pipefail
 
@@ -11,11 +11,14 @@ self="$eftrix_runtime_directory/eftrix-diag"
 usage() {
     cat >&2 <<'EOF'
 Usage:
-  eftrix-diag run NAME --memory SIZE --time SPAN SCRIPT.wl [ARGUMENT ...]
+  eftrix-diag run NAME --memory SIZE --time SPAN [--directory DIR] SCRIPT.wl [ARGUMENT ...]
   eftrix-diag status NAME
   eftrix-diag wait NAME [INTERVAL_SECONDS]
   eftrix-diag stop NAME
 SIZE and SPAN use systemd syntax, e.g. --memory 24G --time 30min.
+The script runs in the current working directory. DIR defaults to
+build/eftrix-diag/NAME under that directory. Names are registered per user in
+${XDG_STATE_HOME:-$HOME/.local/state}/eftrix-diag.
 wait is the source for Monitor: a line when the item counts change, a
 heartbeat after 5 intervals without change (5 min by default), then the
 final status.
@@ -30,13 +33,21 @@ fail() { printf 'eftrix-diag: %s\n' "$*" >&2; exit 1; }
 [[ $# -ge 2 ]] || usage
 command="$1" name="$2"
 shift 2
-[[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "NAME may contain only letters, digits, '_', '.' and '-': $name"
-directory="$EFTRIX_SOURCE_ROOT/Diagnostics/$name"
+[[ "$name" =~ ^[A-Za-z0-9_.-]+$ && "$name" != . && "$name" != .. ]] ||
+    fail "invalid NAME: $name"
+state_directory="${XDG_STATE_HOME:-$HOME/.local/state}/eftrix-diag"
+registration="$state_directory/runs/$name"
 unit="eftrix-diag-$name"
+service="$unit.service"
+
+registered_directory() {
+    directory="$(readlink -e -- "$registration")" && [[ -d "$directory" ]] ||
+        fail "no run named $name"
+}
 
 # Running until every process of the unit is gone, including deactivation.
 active() {
-    case "$(systemctl --user show -p ActiveState --value "$unit")" in
+    case "$(systemctl --user show -p ActiveState --value "$service")" in
     active | activating | deactivating | reloading) return 0 ;;
     *) return 1 ;;
     esac
@@ -55,7 +66,7 @@ summary() {
     fi
     memory=""
     if active; then
-        memory="$(systemctl --user show -p MemoryCurrent --value "$unit" |
+        memory="$(systemctl --user show -p MemoryCurrent --value "$service" |
             awk '$1 ~ /^[0-9]+$/ {printf " memory=%.1fG", $1/2^30}')"
     fi
     last="$(tail -n 1 "$directory/run.log" 2>/dev/null | cut -c1-200)"
@@ -71,12 +82,13 @@ final_report() {
 
 case "$command" in
 run)
-    memory="" span=""
+    memory="" span="" directory="$PWD/build/eftrix-diag/$name"
     while [[ $# -gt 0 && "$1" == --* ]]; do
         [[ $# -ge 2 ]] || usage
         case "$1" in
         --memory) memory="$2" ;;
         --time) span="$2" ;;
+        --directory) [[ -n "$2" ]] || usage; directory="$2" ;;
         *) usage ;;
         esac
         shift 2
@@ -85,22 +97,42 @@ run)
     [[ -f "$1" ]] || fail "script not found: $1"
     script="$(readlink -f -- "$1")"
     shift
+    directory="$(realpath -m -- "$directory")"
+    systemctl --user show-environment >/dev/null || fail "cannot connect to the systemd user manager"
+    mkdir -p -- "$state_directory/runs"
+    exec {registry_lock}>"$state_directory/lock"
+    flock "$registry_lock"
     ! active || fail "$unit is already running"
-    [[ ! -e "$directory" ]] || fail "$directory exists; choose another NAME or remove it"
-    mkdir -p "$directory/log"
+    [[ ! -e "$registration" ]] || fail "NAME is already registered: $name ($(readlink -- "$registration"))"
+    mkdir -p -- "$(dirname -- "$directory")"
+    mkdir -- "$directory" || fail "cannot create task directory: $directory"
+    rollback_start() {
+        rm -f -- "$registration" "$directory/command" "$directory/status" "$directory/run.log"
+        rmdir -- "$directory/log" "$directory" 2>/dev/null || true
+    }
+    trap rollback_start EXIT
+    mkdir -- "$directory/log"
+    : >"$directory/run.log"
     printf '%q ' "$script" "$@" >"$directory/command"
     printf '\n' >>"$directory/command"
     printf 'unit=%s\nstarted=%(%F %T)T\nmemory_max=%s\ntime_max=%s\n' "$unit" -1 "$memory" "$span" >"$directory/status"
-    systemd-run --user --quiet --collect --unit="$unit" \
-        --working-directory="$EFTRIX_SOURCE_ROOT" -E PATH \
+    ln -sfnT -- "$directory" "$registration"
+    stop_executable="${self//\\/\\\\}"
+    stop_executable="${stop_executable//\"/\\\"}"
+    stop_executable="${stop_executable//%/%%}"
+    if ! systemd-run --user --quiet --collect --unit="$service" --expand-environment=no \
+        --working-directory="$PWD" -E PATH -E "EFTRIX_DIAGNOSTIC_DIRECTORY=$directory" \
         -p MemoryMax="$memory" -p MemorySwapMax=0 -p RuntimeMaxSec="$span" \
         -p TimeoutStopSec=5s \
-        -p "ExecStopPost=\"$self\" _finish $name" \
-        "$self" _exec "$name" "$script" "$@"
+        -p "ExecStopPost=\"$stop_executable\" _finish $name" \
+        "$self" _exec "$name" "$script" "$@"; then
+        fail "could not start $unit"
+    fi
+    trap - EXIT
     printf 'started %s\nlog: %s/run.log\n' "$unit" "$directory"
     ;;
 _exec)
-    export EFTRIX_DIAGNOSTIC_DIRECTORY="$directory"
+    directory="${EFTRIX_DIAGNOSTIC_DIRECTORY:?}"
     set +e
     "$eftrix_runtime_directory/eftrix-kernel" -script "$@" 2>&1 |
         while IFS= read -r line || [[ -n "$line" ]]; do
@@ -109,8 +141,9 @@ _exec)
     exit "${PIPESTATUS[0]}"
     ;;
 _finish)
+    directory="${EFTRIX_DIAGNOSTIC_DIRECTORY:?}"
     # ExecStopPost: systemd sets SERVICE_RESULT, EXIT_CODE and EXIT_STATUS.
-    peak="$(systemctl --user show -p MemoryPeak --value "$unit" |
+    peak="$(systemctl --user show -p MemoryPeak --value "$service" |
         awk '$1 ~ /^[0-9]+$/ {printf "%.2fG", $1/2^30}')"
     started="$(sed -n 's/^started=//p' "$directory/status")"
     printf 'finished=%(%F %T)T\nelapsed_seconds=%s\nservice_result=%s\nexit_code=%s\nexit_status=%s\nmemory_peak=%s\n' \
@@ -118,7 +151,7 @@ _finish)
         "${SERVICE_RESULT:-}" "${EXIT_CODE:-}" "${EXIT_STATUS:-}" "$peak" >>"$directory/status"
     ;;
 status)
-    [[ -d "$directory" ]] || fail "no run named $name"
+    registered_directory
     cat "$directory/status"
     if active; then printf 'state=running\n'; fi
     summary
@@ -126,8 +159,9 @@ status)
 wait)
     # For Monitor: a line when the item counts change, a heartbeat with the
     # time since the last change, then the final status. Exit 0 on success.
-    [[ -d "$directory" ]] || fail "no run named $name"
+    registered_directory
     interval="${1:-60}"
+    [[ "$interval" =~ ^[1-9][0-9]*$ ]] || fail "wait interval must be a positive integer"
     previous="" unchanged=0
     while active; do
         line="$(summary)"
@@ -152,10 +186,10 @@ wait)
     final_report
     ;;
 stop)
-    [[ -d "$directory" ]] || fail "no run named $name"
+    registered_directory
     active || fail "$unit is not running"
     printf 'stop_requested=%(%F %T)T\n' -1 >>"$directory/status"
-    systemctl --user stop "$unit"
+    systemctl --user stop "$service"
     final_report || true
     ;;
 *)

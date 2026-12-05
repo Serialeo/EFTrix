@@ -24,5 +24,5 @@ OPMCGluonSourceEnergyFlowProblem[request_] := OPMCGluonMeasuredProblem[
   request, OPMCEnergyFlowDetector, OPMCGluonSourcePresentation["energy flow"]
 ];
 
-RunExample[OPMCGluonSourceEnergyFlowProblem, OPMCGluonSourceEnergyFlowRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "GluonSourceEnergyFlow"}], OPMCNumericalPoint];
+RunCalculationScript[OPMCGluonSourceEnergyFlowProblem, OPMCGluonSourceEnergyFlowRequest,
+  $InputFileName, OPMCStagePath[$InputFileName], OPMCNumericalPoint];

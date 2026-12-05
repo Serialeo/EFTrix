@@ -22,5 +22,5 @@ OPMCGluonSourceGluonDGLAPProblem[request_] := OPMCGluonProblem[
   request, OPMCGluonDGLAPDetector, OPMCGluonSourcePresentation["gluon DGLAP"]
 ];
 
-RunExample[OPMCGluonSourceGluonDGLAPProblem, OPMCGluonSourceGluonDGLAPRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "GluonSourceGluonDGLAP"}], OPMCNumericalPoint];
+RunCalculationScript[OPMCGluonSourceGluonDGLAPProblem, OPMCGluonSourceGluonDGLAPRequest,
+  $InputFileName, OPMCStagePath[$InputFileName], OPMCNumericalPoint];

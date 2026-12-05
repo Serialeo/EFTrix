@@ -5,6 +5,7 @@
 
 Needs["EFTrix`"];
 Needs["EFTrix`Physics`"];
+Needs["EFTrix`StageRunner`"];
 
 ClearAll[
   OPMCHardScale,
@@ -469,7 +470,9 @@ OPMCGluonSourcePresentation[label_String] := <|
   "Description" -> "Adjoint-color and transverse-polarization averaged gluon current-soft matrix element.",
   "Definitions" -> {"O_g^{\\mu,a}=\\mathcal B_{\\bar n\\perp}^{\\mu,b}\\mathcal Y_{\\bar n}^{\\dagger bc}\\mathcal Y_n^{ca}"}|>;
 
-Get[FileNameJoin[{ParentDirectory[DirectoryName[$InputFileName]], "Runner.wl"}]];
+OPMCStagePath[scriptFile_String] :=
+  With[{root=FileNameJoin[{DirectoryName[scriptFile],FileBaseName[scriptFile],"Stages"}]},
+    Function[order,FileNameJoin[{root,"Order"<>ToString[order]}]]];
 
 (* The numerical point is an explicit problem input. The impact parameter
    enters the measurement alone, so the point names the vector declared there;

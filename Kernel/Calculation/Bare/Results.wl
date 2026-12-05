@@ -201,14 +201,27 @@ bareOuterGroup[outcomes_List,backend_Association] := Module[{integral,functions}
     "Kind"->"Remainder","Integral"->KeyDrop[integral,"AnalyticContext"]|>|>
 ];
 
+ClearAll[GroupBareOuterIntegrals];
+GroupBareOuterIntegrals::usage = "GroupBareOuterIntegrals[outcomes, backend] joins one compatible group of outer integral reduction outcomes by linearity and normalizes its common integral using the supplied IBP backend. GroupBareOuterIntegrals[outcomes, backend, transform] applies transform to each outcome before joining.";
+GroupBareOuterIntegrals[outcomes:{__Association},backend_Association] := bareOuterGroup[outcomes,backend];
+GroupBareOuterIntegrals[outcomes:{__Association},backend_Association,transform_] := Module[
+  {members=transform/@outcomes,failure},
+  failure=SelectFirst[members,FailureQ,None];
+  If[FailureQ[failure],Return[failure]];
+  If[!AllTrue[members,RecordQ["IntegralReductionOutcome"]],
+    Return[Failure["OuterIntegralTransformOutcomeRequired",<||>]]];
+  bareOuterGroup[members,backend]
+];
+
 (* All normalization factors already occur in the expressions of the
    integrals; the Bare contribution is the sum of the outcomes. The master functions of all
    outcomes are declared once, in Functions, and the identities they satisfy
    in FunctionIdentities. *)
-bareOuterIntegralResult[data_?(RecordQ["ReductionStage"]),backend_Association] := Module[
-  {outer,groups,outcomes,inputs,mathematics,functions,identities},
+bareOuterIntegralResult[data_?(RecordQ["ReductionStage"]),backend_Association,transform_:Identity] := Module[
+  {outer,group,groups,outcomes,inputs,mathematics,functions,identities},
   outer=Select[data["Outcomes"],bareOutcomeStage[#]==="Outer"&];
-  groups=bareOuterGroup[outer[[#]],backend]&/@
+  group=If[transform===Identity,bareOuterGroup[#,backend]&,GroupBareOuterIntegrals[#,backend,transform]&];
+  groups=group[outer[[#]]]&/@
     integralLinearGroups[Append[#[[2,"Integral"]],"AnalyticContext"->#[[2,"AnalyticContext"]]]&/@outer];
   If[AnyTrue[groups,FailureQ],Return[SelectFirst[groups,FailureQ]]];
   outcomes=Join[Select[data["Outcomes"],bareOutcomeStage[#]=!="Outer"&],groups];
@@ -391,3 +404,8 @@ bareOrderedExpansionItems[expression_,functions_Association,steps_List,assumptio
       Failure["OrderedExpansionItemsIncomplete",<|"Failed"->Length[failures],"Items"->Length[groups]|>]],
     "Failures"->failures,"Used"->used|>
 ]];
+
+ClearAll[ExpandBareOrderedItems];
+ExpandBareOrderedItems::usage = "ExpandBareOrderedItems[expr, functions, steps, assumptions, workers:1] expands an exact outer integral contribution in independently scheduled groups of summands and returns its \"Tree\" and item \"Failures\".";
+ExpandBareOrderedItems[expr_,functions_Association,steps_List,assumptions_,Optional[workers_Integer?Positive,1]] :=
+  bareOrderedExpansionItems[expr,functions,steps,assumptions,{},workers,<||>,0];

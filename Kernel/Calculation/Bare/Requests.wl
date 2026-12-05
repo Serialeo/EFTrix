@@ -92,7 +92,7 @@ BuildBareIntegrals[graphs_?(RecordQ["GraphStage"]),context_Association,OptionsPa
 BuildBareIntegrals[___] := Failure["GraphResultAndExplicitIntegrationContextRequired", <||>];
 
 Options[CalculateBareMatrixElement]={"ParallelWorkers"->1,"CliffordBackend"->None,"StageDirectory"->None,
-  "ItemTimeSeconds"->Infinity};
+  "ItemTimeSeconds"->Infinity,"OuterIntegralTransform"->Identity};
 CalculateBareMatrixElement[declaration_Association,qgraf_Association,context_Association,opts:OptionsPattern[]] :=
   Module[{graphs},
     graphs=GenerateMatrixElementGraphs[declaration,qgraf];If[FailureQ[graphs],Return[graphs]];
@@ -104,7 +104,7 @@ CalculateBareMatrixElement[graphs_?(RecordQ["GraphStage"]),context_Association,O
     If[FailureQ[prepared],Return[prepared]];
     If[!StringQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
     bareCalculateStages[graphs,context,directory,OptionValue["ParallelWorkers"],OptionValue["CliffordBackend"],
-      OptionValue["ItemTimeSeconds"]]];
+      OptionValue["ItemTimeSeconds"],All,OptionValue["OuterIntegralTransform"]]];
 (* A supplied stage carries its mathematical context. Only this invocation's
    runtime capabilities are rebound. *)
 CalculateBareMatrixElement[stage:(_?(RecordQ["AssemblyStage"])|_?(RecordQ["FamilyStage"])|
@@ -113,5 +113,6 @@ CalculateBareMatrixElement[stage:(_?(RecordQ["AssemblyStage"])|_?(RecordQ["Famil
     context=bareExecutionContext[stage["IntegrationContext"],execution];
     If[FailureQ[context],Return[context]];
     If[!StringQ[directory],Return[Failure["ExistingStageDirectoryRequired",<|"Directory"->directory|>]]];
-    bareCalculateStages[stage,execution,directory,OptionValue["ParallelWorkers"],None,OptionValue["ItemTimeSeconds"]]];
+    bareCalculateStages[stage,execution,directory,OptionValue["ParallelWorkers"],None,
+      OptionValue["ItemTimeSeconds"],All,OptionValue["OuterIntegralTransform"]]];
 CalculateBareMatrixElement[___] := Failure["BareCalculationInputAndExecutionRequired",<||>];

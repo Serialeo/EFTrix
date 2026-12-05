@@ -8,6 +8,11 @@ ClearAll[$scalarFunctions,scalarFunctionQ,scalarFunctionBody,scalarFunctionDefin
   scalarFunctionEvaluate,scalarFunctionHeadQ,
   scalarFunctionCollect,scalarFunctionDefinitions,scalarFunctionShare];
 
+ClearAll[WithScalarFunctions];
+WithScalarFunctions::usage = "WithScalarFunctions[<|head -> Function[...], ...|>, body] evaluates body with the supplied exact scalar function definitions, then restores the enclosing scope.";
+SetAttributes[WithScalarFunctions,HoldRest];
+WithScalarFunctions[functions_Association,body_] := Block[{$scalarFunctions=functions},body];
+
 scalarFunctionQ[e_] := AssociationQ[$scalarFunctions] && KeyExistsQ[$scalarFunctions,Head[e]];
 scalarFunctionBody[e_] := $scalarFunctions[Head[e]]@@(List@@e);
 scalarFunctionHeadQ[h_] := MemberQ[{Plus,Times,Power},h] ||

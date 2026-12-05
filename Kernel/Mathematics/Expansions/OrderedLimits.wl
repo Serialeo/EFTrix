@@ -688,3 +688,24 @@ orderedLimitRealForm[tree_,facts_] := Module[{logs=<||>,values=<||>,log,real,val
   value[q_] := Lookup[values,Key[q],values[q]=real[scalarFunctionBody[q]/.c_?scalarFunctionQ:>value[c]]];
   orderedLimitLeafMap[real[#/.c_?scalarFunctionQ:>value[c]]&,tree]
 ];
+
+ClearAll[OrderedLimitExpansion,OrderedLimitRealForm,OrderedLimitTreeSum,OrderedLimitRegularAtoms,
+  OrderedLimitLinearSummands,OrderedLimitLeafMap,OrderedLimitMonomialParts,OrderedLimitAtomValues,OrderedLimitAtomIndices];
+OrderedLimitExpansion::usage = "OrderedLimitExpansion[expr, steps] applies the declared Laurent, PrincipalParts and Limit steps in order and returns a tree of exact coefficients.";
+OrderedLimitRealForm::usage = "OrderedLimitRealForm[tree, assumptions] puts the leaves of an ordered-limit tree into real form under assumptions, resolving scalar function definitions in scope.";
+OrderedLimitTreeSum::usage = "OrderedLimitTreeSum[{tree1, ...}] adds a nonempty list of trees produced by the same ordered limits, summing matching Laurent coefficients and pole residues.";
+OrderedLimitRegularAtoms::usage = "OrderedLimitRegularAtoms[expr, steps] replaces regular scalar integrals by atoms and returns {expression, atoms}. The table records the integral and its dependent parameters for each atom.";
+OrderedLimitLinearSummands::usage = "OrderedLimitLinearSummands[expr] returns the linear summands used to schedule ordered expansion, preserving products except for a dominant sum factor.";
+OrderedLimitLeafMap::usage = "OrderedLimitLeafMap[f, tree] applies f to every exact leaf, retaining the Laurent and principal-part nodes.";
+OrderedLimitMonomialParts::usage = "OrderedLimitMonomialParts[expr, regulator, coordinates] returns monomial -> coefficient rules, distributing regulator-dependent arithmetic. regulator and coordinates can be patterns such as Alternatives of the corresponding symbols.";
+OrderedLimitAtomIndices::usage = "OrderedLimitAtomIndices[tree, atoms] returns an association atom -> (point -> list of Taylor multi-indices) for the coefficients required in tree.";
+OrderedLimitAtomValues::usage = "OrderedLimitAtomValues[tree, values] inserts the Taylor coefficients values[atom][point][index] and converts them to derivatives where required.";
+OrderedLimitExpansion[expr_,steps_List] := orderedLimitExpansion[expr,steps];
+OrderedLimitRealForm[tree_,assumptions_] := orderedLimitRealForm[tree,assumptions];
+OrderedLimitTreeSum[trees:{__}] := orderedLimitTreeSum[trees];
+OrderedLimitRegularAtoms[expr_,steps_List] := orderedLimitRegularAtoms[expr,steps];
+OrderedLimitLinearSummands[expr_] := orderedLimitLinearSummands[expr];
+OrderedLimitLeafMap[f_,tree_] := orderedLimitLeafMap[f,tree];
+OrderedLimitMonomialParts[expr_,regulator_,coordinates_] := orderedLimitMonomialParts[expr,regulator,coordinates];
+OrderedLimitAtomIndices[tree_,atoms_Association] := orderedLimitAtomIndices[tree,atoms];
+OrderedLimitAtomValues[tree_,values_Association] := orderedLimitAtomValues[tree,values];

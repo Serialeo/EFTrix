@@ -22,5 +22,5 @@ OPMCQuarkSourceQuarkDGLAPProblem[request_] := OPMCProblem[
   request, OPMCQuarkDGLAPDetector, OPMCDGLAPPresentation["quark", "q"]
 ];
 
-RunExample[OPMCQuarkSourceQuarkDGLAPProblem, OPMCQuarkSourceQuarkDGLAPRequest,
-  $InputFileName, FileNameJoin[{DirectoryName[$InputFileName], "QuarkSourceQuarkDGLAP"}], OPMCNumericalPoint];
+RunCalculationScript[OPMCQuarkSourceQuarkDGLAPProblem, OPMCQuarkSourceQuarkDGLAPRequest,
+  $InputFileName, OPMCStagePath[$InputFileName], OPMCNumericalPoint];
