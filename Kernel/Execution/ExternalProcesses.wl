@@ -77,14 +77,18 @@ executionWithOwnedWorkspace[root_String, prefix_String, operation_Function] := M
       If[done,Return[EndOfFile,Module]];
       While[True,
         If[AbsoluteTime[]-started>limit,fail["BackendTimeLimit",<|"TimeConstraint"->limit|>]];
+        (* ProcessLink answers EndOfFile when a read finds nothing and the process
+           has exited by the time it checks, so output written just before exit
+           can be reported as the end. The status is sampled before reading: only
+           a process that had already finished makes an empty read final. *)
+        status=Quiet@Check[ProcessStatus[process],$Failed];
+        If[!StringQ[status],fail["BackendProcessStatusUnavailable"]];
         read[ProcessConnection[process,"StandardError"],consumeError];
         chunk=Quiet@Check[ReadString[process,EndOfBuffer],$Failed];
         If[!StringQ[chunk] && chunk=!=EndOfFile,fail["BackendProcessReadFailed"]];
         read[ProcessConnection[process,"StandardError"],consumeError];
         If[StringQ[chunk] && chunk=!="",Return[chunk,Module]];
-        status=Quiet@Check[ProcessStatus[process],$Failed];
-        If[!StringQ[status],fail["BackendProcessStatusUnavailable"]];
-        If[status=!= "Running" && chunk===EndOfFile,
+        If[status=!= "Running",
           While[read[ProcessConnection[process,"StandardError"],consumeError]];
           done=True;Return[EndOfFile,Module]];
         Pause[0.01]]
