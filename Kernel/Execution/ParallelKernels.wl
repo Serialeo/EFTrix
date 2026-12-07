@@ -9,7 +9,7 @@ LaunchEFTrixKernels[n_Integer?Positive] := Module[
   WithCleanup[
     If[missing>0,
       LaunchKernels[If[$OperatingSystem==="Windows",missing,
-        KernelConfiguration["Local","KernelCount"->missing,"LinkProtocol"->"Pipes"]],
+        KernelConfiguration["Local","KernelCount"->missing,"LinkProtocol"->"SharedMemory"]],
         ProgressReporting->False]];
     kernels=Kernels[];
     If[Length[kernels]<n,Return[Failure["ParallelWorkerLaunchIncomplete",<|

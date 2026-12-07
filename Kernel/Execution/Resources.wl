@@ -64,11 +64,12 @@ WithExecutionSession[settings_Association,body_] := Module[
         existing=Kernels[];
         SetSystemOptions["ParallelOptions"->{"RelaunchFailedKernels"->False,"RecoveryMode"->"Abandon"}];
         launchAttempted=True;
-        (* Local workers can communicate over inherited pipes even when the
-           controller cannot create a listening socket. *)
+        (* Shared-memory links need no listening socket. Pipes links deadlock
+           under large packets: the controller blocks reading a worker that is
+           itself waiting for input, with both pipes empty. *)
         launched=TimeConstrained[Check[LaunchKernels[
           If[$OperatingSystem==="Windows",workers,
-            KernelConfiguration["Local","KernelCount"->workers,"LinkProtocol"->"Pipes"]],
+            KernelConfiguration["Local","KernelCount"->workers,"LinkProtocol"->"SharedMemory"]],
           ProgressReporting->False],$Failed],initSeconds,$Failed];
         AbortProtect[owned=Complement[Kernels[],existing];launchComplete=True];
         If[launched===$Failed || Length[owned]=!=workers,
