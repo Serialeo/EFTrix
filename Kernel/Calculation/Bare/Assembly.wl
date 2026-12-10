@@ -14,23 +14,39 @@ bareIntegralBindings[integrals_List] := <|"ID"->ObjectPart[#, 1]|>&/@integrals;
    phase-space integrands sharing one exact fixed context are summed. Each sum
    then crosses the single physical-to-mathematical boundary and becomes a
    MathematicalIntegral. Request scheduling belongs to Requests.wl. *)
-ClearAll[bareAssemblyPrepareCut,bareAssemblyVanishingMatrixQ,bareAssembleCut,bareAssemblyInput];
+ClearAll[bareAssemblyPrepareCut,bareAssemblyPureColorTermsQ,bareAssemblyVanishingMatrixQ,bareAssembleCut,bareAssemblyInput];
+
+bareAssemblyPureColorTermsQ[colorTerms_List] := AllTrue[colorTerms, Function[term,
+  AllTrue[Lookup[term, "Lines", {}], Function[line,
+    With[{indices = Lookup[line, "LineIndices", {}]},
+      ListQ[indices] && Length[indices] === 2 &&
+        AllTrue[indices, RecordQ["Index"][#] && algebraSpaceKind[ObjectPart[#, 2]] === "LieColor" &]]]]]];
+bareAssemblyPureColorTermsQ[_] := False;
 
 (* A scalar measurement leaves the fixed polarization sums of the cut intact.
-   A source contraction can still fail to bind an open index. Resolve each
-   distinct source assignment before closing a vanishing cut; on failure the
-   ordinary realization path reports the offending combination. *)
-bareAssemblyVanishingMatrixQ[context_Association] := Module[
+   Pure Lie-color insertions only replace color identities and preserve all
+   Lorentz polarization projectors. A source contraction can still fail to
+   bind an open index. Resolve each distinct source assignment before closing
+   a vanishing cut; on failure the ordinary realization path reports the
+   offending combination. *)
+bareAssemblyVanishingMatrixQ[context_Association, rapidityContext_Association : <|"Binding" -> None|>] := Module[
   {matrix=context["Shared"],groups,sources,assignments,contractions},
-  If[!TrueQ[matrix["MatrixElementReusableQ"]] || matrix["ColorTerms"] =!= None ||
-      CutMeasurePhaseSpaceFactors[matrix["CutMeasureData"]] =!= {}, Return[False]];
+  If[!TrueQ[matrix["MatrixElementReusableQ"]] ||
+      (matrix["ColorTerms"] =!= None &&
+        !(bareAssemblyPureColorTermsQ[matrix["ColorTerms"]] &&
+          FreeQ[Lookup[matrix, "ColorTermKernels", None], _Failure])) ||
+      (CutMeasurePhaseSpaceFactors[matrix["CutMeasureData"]] =!= {} &&
+        Lookup[rapidityContext, "Binding", None] === None), Return[False]];
   groups=matrix["RealizationGroups"];
   sources=Select[groups,#["Kind"]==="SourceVertex"&];
   assignments=DeleteDuplicates[KeyTake[#,{"Kind","Branch","SourceVertexID"}] & /@ #["Choices"]] & /@ sources;
   contractions=assemblySourceContraction[context["Problem"]["Declarations"],<|"SelectedSlotData"->#|>] & /@
     Tuples[assignments];
-  FreeQ[contractions,_Failure] && lorentzReferenceAnnihilatesFamilyQ[matrix["CutKernels"],
-    Lookup[#["Choices"],"Expression"] & /@ groups,contractions]
+  FreeQ[contractions,_Failure] &&
+    If[CutMeasurePhaseSpaceFactors[matrix["CutMeasureData"]] === {} || matrix["ColorTerms"] =!= None,
+      lorentzReferenceAnnihilatesFamilyQ,
+      lorentzNullReferencePairAnnihilatesFamilyQ][matrix["CutKernels"],
+        Lookup[#["Choices"],"Expression"] & /@ groups,contractions]
 ];
 
 bareAssemblyPrepareCut[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
@@ -46,7 +62,7 @@ bareAssemblyPrepareCut[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   If[FailureQ[context],Return[context]];
   regions=regionCutContext[shared["Problem"],cut,routing];
   If[FailureQ[regions],Return[regions]];
-  If[bareAssemblyVanishingMatrixQ[context],Return[None]];
+  If[bareAssemblyVanishingMatrixQ[context, Lookup[shared, "RapidityContext", <|"Binding" -> None|>]],Return[None]];
   Append[context,"RegionContext"->regions]
 ];
 
@@ -59,20 +75,22 @@ bareAssembleCut[cut_?(RecordQ["CutGraph"]),shared_Association] := Module[
   context=bareAssemblyPrepareCut[cut,shared];
   If[FailureQ[context],Return[Failure["BareAssemblyPrepareFailed",<|"Cause"->context|>]]];
   If[context === None, Return[<|"Integrals" -> {}, "RegionDecisions" -> {}|>]];
-  Do[
-    bare=assemblyBareIntegrandAt[ObjectPart[context["CutGraph"], 1],context,i];
-    materialized=If[FailureQ[bare],bare,rapidityMaterializeCutPhaseSpaceIntegrand[bare,shared["RapidityContext"]]];
-    region=If[FailureQ[materialized],materialized,regionIntegrandTerms[materialized,context["RegionContext"]]];
-    separated=If[FailureQ[region],region,calculationSeparateCutPhaseSpace/@region["Integrands"]];
-    If[FailureQ[separated] || AnyTrue[separated,FailureQ],Return[
-      Failure["BareAssemblyRealizationFailed",<|"RealizationIndex"->i,"Cause"->separated|>],Module]];
-    regions=Join[regions,region["Records"]];
-    Do[fixed=calculationPhaseSpaceAggregationContext[ObjectPart[phaseSpace, 2]]["Fixed"];
-      groups[fixed]=calculationPhaseSpaceAccumulateMember[
-        Lookup[groups,Key[fixed],<|"Fixed"->fixed,"Members"-><||>|>],i,
-        calculationPhaseSpaceAggregationMember[phaseSpace]],
-      {phaseSpace,Flatten[separated,1]}],
-    {i,context["Shared"]["RealizationCount"]}];
+  Block[{$algebraComponentReductionCache = <||>},
+    Do[
+      bare=assemblyBareIntegrandAt[ObjectPart[context["CutGraph"], 1],context,i];
+      materialized=If[FailureQ[bare],bare,rapidityMaterializeCutPhaseSpaceIntegrand[bare,shared["RapidityContext"]]];
+      region=If[FailureQ[materialized],materialized,regionIntegrandTerms[materialized,context["RegionContext"]]];
+      separated=If[FailureQ[region],region,calculationSeparateCutPhaseSpace/@region["Integrands"]];
+      If[FailureQ[separated] || AnyTrue[separated,FailureQ],Return[
+        Failure["BareAssemblyRealizationFailed",<|"RealizationIndex"->i,"Cause"->separated|>],Module]];
+      regions=Join[regions,region["Records"]];
+      Do[fixed=calculationPhaseSpaceAggregationContext[ObjectPart[phaseSpace, 2]]["Fixed"];
+        groups[fixed]=calculationPhaseSpaceAccumulateMember[
+          Lookup[groups,Key[fixed],<|"Fixed"->fixed,"Members"-><||>|>],i,
+          calculationPhaseSpaceAggregationMember[phaseSpace]],
+        {phaseSpace,Flatten[separated,1]}],
+      {i,context["Shared"]["RealizationCount"]}]
+  ];
   tasks=calculationPhaseSpaceCloseAggregate/@SortBy[Values[groups],Min[Keys[#["Members"]]]&];
   If[AnyTrue[tasks,FailureQ],Return[SelectFirst[tasks,FailureQ]]];
   tasks=physicalCompileIntegral[ObjectPart[#, 2],shared["ValidatedRequest"]]&/@tasks;

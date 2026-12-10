@@ -8,6 +8,7 @@ ClearAll[
   lorentzOrthogonalQ, lorentzScalarProduct, lorentzScalarProductValue, lorentzMetricStep,
   lorentzVectorPairStep, lorentzPolarizationProjectorData,
   lorentzReferenceAnnihilatesProductQ, lorentzReferenceAnnihilatesFamilyQ,
+  lorentzNullReferenceAnnihilatedLegs, lorentzNullReferencePairAnnihilatesFamilyQ,
   lorentzPolarizationProjectorVectorContraction,
   lorentzPolarizationProjectorTerms, lorentzPolarizationProjectorTensor,
   lorentzPolarizationProjectorAppliedVectorTerms,
@@ -22,7 +23,7 @@ ClearAll[
   lorentzCoefficientAtom, lorentzCoefficientAtomID, lorentzCoefficientAtomValue,
   lorentzCoefficientToken, lorentzCoefficientCollect, lorentzCoefficientTimes,
   lorentzCoefficientPolynomial, lorentzCoefficientFactors,
-  lorentzPrepareExpression, lorentzAlgebraRelevantQ, lorentzReduceExpression
+  lorentzPrepareExpression, lorentzNeedsPrepareQ, lorentzAlgebraRelevantQ, lorentzAlgebraRelevantQValue, lorentzReduceExpression
 ];
 
 lorentzVectorQ[(_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) | (_?(RecordQ["RayMomentum"]))] := True;
@@ -250,6 +251,47 @@ lorentzReferenceAnnihilatesFamilyQ[fixed_List, alternatives_List, spectators_Lis
     With[{group = alternatives[[i]],
           outside = DeleteDuplicates[Join[spectatorIndices, Flatten[Delete[groupIndices, i], 1]]]},
       group =!= {} && AllTrue[group, lorentzReferenceAnnihilatesProductQ[Append[fixed, #], outside] &]]]],
+    algebraFailureTag]]
+];
+
+lorentzNullReferenceAnnihilatedLegs[fixed_List, choice_, outsideIndices_List] := Module[
+  {bound, fixedFactors, factors, vectors, projectors, uses},
+  bound = resolveAlgebraIRBindings[{Append[fixed, choice], outsideIndices}];
+  If[FailureQ[bound], Return[{}]];
+  fixedFactors = flattenIRProductFactors[Most[First[bound]]];
+  factors = Join[fixedFactors, flattenIRProductFactors[{Last[First[bound]]}]];
+  vectors = Select[factors, algebraTensorRole[#] === "VectorComponent" &&
+    MatchQ[#["Indices"], {_?(RecordQ["Index"])}] && Length[#["Arguments"]] === 1 &];
+  If[vectors === {}, Return[{}]];
+  projectors = lorentzPolarizationProjectorData /@
+    Select[fixedFactors, algebraTensorRole[#] === "PolarizationProjector" &];
+  uses = Counts[algebraIndexKey /@ Join[Flatten[algebraIndices /@ factors, 1], Last[bound]]];
+  DeleteDuplicates[Flatten[MapIndexed[Function[{p, pos},
+    If[lorentzScalarProduct[p["Space"], p["Reference"], p["Reference"]] =!= 0, {},
+      ({First[pos], #} &) /@ Select[{1, 2}, Function[slot,
+        AnyTrue[vectors, Function[v,
+          First[v["Arguments"]] === p["Reference"] && algebraTensorSpace[v] === p["Space"] &&
+            Lookup[uses, Key[algebraIndexKey[First[v["Indices"]]]], 0] === 2 &&
+            algebraIndexPairQ[p["Indices"][[slot]], First[v["Indices"]]]]]]]]],
+    projectors], 1]]
+];
+
+(* Stronger check when exact empty-support region records must be preserved:
+   a massless projector P(k,r) with r.r = 0 contracted with r on both legs
+   reduces directly to literal 0 term-by-term without algebraic cancellation. *)
+lorentzNullReferencePairAnnihilatesFamilyQ[fixed_List, alternatives_List, spectators_List] := Module[
+  {groupIndices, spectatorIndices, guaranteedLegs},
+  If[FreeQ[fixed, t_Association /; algebraTensorRole[t] === "PolarizationProjector"], Return[False]];
+  groupIndices = DeleteDuplicates[Cases[#, _?(RecordQ["Index"]), Infinity]] & /@ alternatives;
+  spectatorIndices = DeleteDuplicates[Cases[spectators, _?(RecordQ["Index"]), Infinity]];
+  TrueQ[Catch[
+    guaranteedLegs = Union @@ Table[
+      With[{group = alternatives[[i]],
+            outside = DeleteDuplicates[Join[spectatorIndices, Flatten[Delete[groupIndices, i], 1]]]},
+        If[group === {}, {},
+          Intersection @@ (lorentzNullReferenceAnnihilatedLegs[fixed, #, outside] & /@ group)]],
+      {i, Length[alternatives]}];
+    AnyTrue[GatherBy[guaranteedLegs, First], Length[#] === 2 &],
     algebraFailureTag]]
 ];
 
@@ -739,21 +781,29 @@ lorentzPrepareExpression[t_?(RecordQ["Tensor"])] /; algebraTensorRole[t] === "Ve
 ];
 lorentzPrepareExpression[e_] := algebraMapChildren[lorentzPrepareExpression, e];
 
-lorentzAlgebraRelevantQ[expression_] :=
+lorentzNeedsPrepareQ[expression_] :=
+  (! FreeQ[expression, "VectorComponent"]) ||
   AnyTrue[
+    DeleteDuplicates[Cases[expression, a_Association /; Length[a] === 3 && KeyExistsQ[a, "Metric"] && RecordQ["ScalarProduct"][a], {0, Infinity}]],
+    lorentzScalarProduct[ObjectPart[#, 1], ObjectPart[#, 2], ObjectPart[#, 3]] =!= # &];
+
+lorentzAlgebraRelevantQ[expression_] := lorentzAlgebraRelevantQValue[expression];
+lorentzAlgebraRelevantQValue[expression_] :=
+  (! FreeQ[expression, KeyValuePattern["IndexLabel" -> _]] && AnyTrue[
     algebraIndices[expression],
     algebraSpaceKind[ObjectPart[#, 2]] === "Bilinear" &
-  ] ||
-  ! FreeQ[
+  ]) ||
+  (! FreeQ[expression, "Metric" | "VectorComponent" | "PolarizationProjector"] && ! FreeQ[
     expression,
     tensor_?(RecordQ["Tensor"]) /; MemberQ[
       {"Metric", "VectorComponent", "PolarizationProjector"},
       algebraTensorRole[tensor]
     ]
-  ];
+  ]);
 
 (* Factors that share no index wire reduce independently, then the components
    multiply. A component with Lorentz sums is contracted as a network. *)
+lorentzReduceExpression[e_] /; ! lorentzAlgebraRelevantQ[e] := e;
 lorentzReduceExpression[Inactive[Apply][Times, factors_List]] := Module[{flat},
   flat = flattenIRProductFactors[factors];
   canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
@@ -778,7 +828,7 @@ lorentzReduceExpression[e_] := algebraMapChildren[lorentzReduceExpression, e];
    abort; no global memo table, cross-call state or persistent data is kept. *)
 lorentzReducePrepared[expression_] := Block[{lorentzScalarProduct, lorentzNetworkComponent,
     lorentzCoefficientAtomID, lorentzCoefficientAtomValue},
-  Module[{current=expression,next,atoms=0},
+  Module[{current=expression,next,atoms=0,iter=0,changed,sps},
   lorentzScalarProduct[space_, left_, right_] :=
     lorentzScalarProduct[space, left, right] =
       lorentzScalarProductValue[space, left, right];
@@ -787,8 +837,15 @@ lorentzReducePrepared[expression_] := Block[{lorentzScalarProduct, lorentzNetwor
   lorentzCoefficientAtomID[x_] := lorentzCoefficientAtomID[x] =
     With[{id = ++atoms}, lorentzCoefficientAtomValue[id] = x; id];
   While[True,
-    next = lorentzReduceExpression[lorentzPrepareExpression[current]];
-    next = canonicalizeIR[next];
+    iter++; changed = False;
+    If[! FreeQ[current, "VectorComponent"],
+      next = lorentzPrepareExpression[current]; changed = ! SameQ[next, current],
+      sps = DeleteDuplicates[Cases[current, a_Association /; Length[a] === 3 && KeyExistsQ[a, "Metric"] && RecordQ["ScalarProduct"][a], {0, Infinity}]];
+      If[AnyTrue[sps, lorentzScalarProduct[ObjectPart[#, 1], ObjectPart[#, 2], ObjectPart[#, 3]] =!= # &],
+        next = lorentzPrepareExpression[current]; changed = ! SameQ[next, current],
+        next = current]];
+    If[lorentzAlgebraRelevantQ[next], next = lorentzReduceExpression[next]; changed = True];
+    If[iter === 1 || changed, next = canonicalizeIR[next]];
     If[SameQ[next, current], Break[]];
     current = next
   ];

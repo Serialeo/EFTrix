@@ -17,8 +17,12 @@ ClearAll[
   algebraCanonicalTermData, algebraCanonicalTerm, canonicalizeIRCanonicalSum,
   canonicalizeIRNCProduct, canonicalizeIRPower, alphaRenameAlgebraIR,
   algebraBindingRules, resolveAlgebraIRBindings, CanonicalizeAlgebraIR,
+  algebraReducePreparedLoop,
+  algebraReduceCachedComponent, algebraReduceProductComponents,
   ReduceAlgebraIR, algebraReduceWeightedSum
 ];
+
+$algebraComponentReductionCache = None;
 
 algebraFail[tag_, data_Association] := Throw[Failure[tag, data], algebraFailureTag];
 algebraCheck[expression_] := Module[{failure},
@@ -435,16 +439,19 @@ resolveAlgebraIRBindings[expression_] := Catch[Module[{rules, resolved},
    those structures are reduced. Insert the actual scalar IR weights only
    afterwards; they need not be ordinary coefficients themselves. *)
 algebraReduceWeightedSum[expressions_List, weights_List, backend_] := Module[
-  {markers = Table[Unique["linear", {Temporary}], Length[expressions]], reduced, insert},
-  reduced = ReduceAlgebraIR[Inactive[Total][MapThread[
-    Inactive[Apply][Times, {#1, #2}] &, {markers, expressions}]],
-    "CliffordBackend" -> backend];
+  {markers = Table[Unique["linear", {Temporary}], Length[expressions]], input, reduced, insert},
+  input = If[Length[expressions] === 1,
+    Inactive[Apply][Times, {FirstArgument[markers], FirstArgument[expressions]}],
+    Inactive[Total][MapThread[Inactive[Apply][Times, {#1, #2}] &, {markers, expressions}]]];
+  reduced = ReduceAlgebraIR[input, "CliffordBackend" -> backend];
   If[FailureQ[reduced], Return[reduced]];
-  insert[p_?ordinaryCoefficientQ] := If[FreeQ[p, Alternatives @@ markers], p,
-    canonicalizeIRSum[MapThread[
-      canonicalizeIRProduct[{Coefficient[p, #1], #2}] &, {markers, weights}]]];
-  insert[e_] := algebraMapChildren[insert, e];
-  canonicalizeIR[insert[reduced]]
+  If[reduced === 0, Return[(0)]];
+  With[{markerPat = Alternatives @@ markers},
+    insert[p_?ordinaryCoefficientQ] := If[FreeQ[p, markerPat], p,
+      canonicalizeIRSum[MapThread[
+        canonicalizeIRProduct[{Coefficient[p, #1], #2}] &, {markers, weights}]]];
+    insert[e_] := If[FreeQ[e, markerPat], e, algebraMapChildren[insert, e]];
+    canonicalizeIR[insert[reduced]]]
 ];
 
 (* Rename a complete coupled scope, not its expression and measure separately.
@@ -474,12 +481,84 @@ CanonicalizeAlgebraIR[expression_] := Catch[
   canonicalizeIR[alphaRenameAlgebraIR[canonicalizeIR[expression]]], algebraFailureTag
 ];
 
+algebraReducePreparedLoop[expression_, backend_] := Module[
+  {current = expression, next, iter = 0, changed},
+  While[True,
+    iter++;
+    changed = False;
+    next = If[colorAlgebraRelevantQ[current],
+      algebraCheck[colorReducePrepared[current]],
+      current];
+    If[! SameQ[next, current], changed = True];
+    If[changed && MatchQ[next, Inactive[Apply][Times, _List]] && ! colorAlgebraRelevantQ[next],
+      Return[algebraReduceProductComponents[ObjectPart[next, 1], backend]]];
+    If[diracAlgebraRelevantQ[next],
+      With[{afterDirac = algebraCheck[diracReducePrepared[next, backend]]},
+        If[! SameQ[afterDirac, next], changed = True; next = afterDirac]]];
+    If[iter > 1 && ! changed, Break[]];
+    If[lorentzNeedsPrepareQ[next] || lorentzAlgebraRelevantQ[next],
+      next = algebraCheck[lorentzReducePrepared[next]],
+      If[iter === 1 && ! changed, next = canonicalizeIR[next]]];
+    If[SameQ[current, next], Break[]];
+    current = next
+  ];
+  next
+];
+
+algebraReduceCachedComponent[compExpr_, backend_] := Module[{cacheable, key, reduced},
+  cacheable = AssociationQ[$algebraComponentReductionCache] &&
+    FreeQ[compExpr, _?(RecordQ["DummyMomentum"])] &&
+    algebraIndexSignature[compExpr]["Free"] === {};
+  If[cacheable,
+    key = If[diracAlgebraRelevantQ[compExpr],
+      {alphaRenameAlgebraIR[compExpr], backend},
+      alphaRenameAlgebraIR[compExpr]];
+    If[KeyExistsQ[$algebraComponentReductionCache, key],
+      Return[$algebraComponentReductionCache[key]]]];
+  reduced = algebraReducePreparedLoop[compExpr, backend];
+  If[cacheable && ! FailureQ[reduced] && algebraIndices[reduced] === {},
+    $algebraComponentReductionCache[key] = reduced];
+  reduced
+];
+
+algebraReduceProductComponents[factors_List, backend_] := Module[
+  {flat, comps, scalars = {}, nonColor = {}, color = {}, nonColorRes, colorRes},
+  flat = flattenIRProductFactors[factors];
+  comps = algebraProductIndexComponents[flat];
+  If[Length[comps] <= 1,
+    Return[algebraReducePreparedLoop[Inactive[Apply][Times, flat], backend]]];
+  Do[
+    With[{block = ObjectPart[flat, comp]},
+      Which[
+        algebraIndices[block] === {} && ! colorAlgebraRelevantQ[block] &&
+          ! diracAlgebraRelevantQ[block] && ! lorentzAlgebraRelevantQ[block] &&
+          ! lorentzNeedsPrepareQ[block],
+          scalars = Join[scalars, block],
+        colorAlgebraRelevantQ[block],
+          AppendTo[color, If[Length[block] === 1, FirstArgument[block], Inactive[Apply][Times, block]]],
+        True,
+          AppendTo[nonColor, If[Length[block] === 1, FirstArgument[block], Inactive[Apply][Times, block]]]]],
+    {comp, comps}];
+  nonColorRes = algebraReduceCachedComponent[#, backend] & /@ nonColor;
+  If[MemberQ[nonColorRes, 0],
+    Scan[If[MatchQ[#, Inactive[Power][0, _]],
+      canonicalizeIRPower[ObjectPart[#, 1], ObjectPart[#, 2]]] &, scalars];
+    Return[(0)]];
+  colorRes = algebraReduceCachedComponent[#, backend] & /@ color;
+  If[MemberQ[colorRes, 0],
+    Scan[If[MatchQ[#, Inactive[Power][0, _]],
+      canonicalizeIRPower[ObjectPart[#, 1], ObjectPart[#, 2]]] &, scalars];
+    Return[(0)]];
+  canonicalizeIR[canonicalizeIRProduct[Join[scalars, nonColorRes, colorRes]]]
+];
+
 (* Local rewrites may expose contractions in another subsystem, including
    inside explicitly defined elements. Keep the global fixed point; reduce
    intermediate size rather than assuming a model-independent one-pass DAG.
    Dummy names remain scoped by the caller's coupled canonicalization. *)
 Options[ReduceAlgebraIR] = {"CliffordBackend" -> None};
-ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRProduct, algebraIndices},
+ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRProduct, algebraIndices,
+    colorAlgebraRelevantQ, diracAlgebraRelevantQ, lorentzAlgebraRelevantQ},
   (* Color, Clifford and Lorentz reduction repeatedly encounter the same
      products and query the indices of the same factors. Their canonical form
      depends on the complete factor list, including all space declarations.
@@ -488,21 +567,21 @@ ReduceAlgebraIR[expression_, OptionsPattern[]] := Catch[Block[{canonicalizeIRPro
   canonicalizeIRProduct[factors_List] := canonicalizeIRProduct[factors] =
     canonicalizeIRProductValue[factors];
   algebraIndices[e_] := algebraIndices[e] = algebraIndicesValue[e];
+  colorAlgebraRelevantQ[e_] := colorAlgebraRelevantQ[e] = colorAlgebraRelevantQValue[e];
+  diracAlgebraRelevantQ[e_] := diracAlgebraRelevantQ[e] = diracAlgebraRelevantQValue[e];
+  lorentzAlgebraRelevantQ[e_] := lorentzAlgebraRelevantQ[e] = lorentzAlgebraRelevantQValue[e];
   Module[
-    {current, next, backend = OptionValue["CliffordBackend"]},
+    {current, backend = OptionValue["CliffordBackend"]},
     If[backend =!= None, algebraCheck[formBackendValidation[backend]]];
     current=algebraCheck[resolveAlgebraIRBindings[expression]];
     Scan[colorValidateTensor,Cases[current,(_?(RecordQ["Tensor"])),{0,Infinity}]];
-    current=diracPrepareExpression[colorPrepareExpression[current]];
+    If[! FreeQ[current, "LieGeneratorChain"] && ! FreeQ[current, t_?(RecordQ["Tensor"]) /; algebraTensorRole[t] === "LieGeneratorChain"],
+      current = colorPrepareExpression[current]];
+    If[diracAlgebraRelevantQ[current] || ! FreeQ[current, _?(RecordQ["MatrixElement"])],
+      current = diracPrepareExpression[current]];
     algebraIndexSignature[current];
-    While[True,
-      next=algebraCheck[colorReducePrepared[current]];
-      next=algebraCheck[diracReducePrepared[next,backend]];
-      next=algebraCheck[lorentzReducePrepared[next]];
-      next = canonicalizeIR[next];
-      If[SameQ[current, next], Break[]];
-      current = next
-    ];
-    next
+    If[MatchQ[current, Inactive[Apply][Times, _List]],
+      algebraReduceProductComponents[ObjectPart[current, 1], backend],
+      algebraReducePreparedLoop[current, backend]]
   ]
 ], algebraFailureTag];

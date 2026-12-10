@@ -1234,7 +1234,11 @@ PrepareBareIntegrandAssembly[
       bareIntegrandCutMeasure[shared["CutMeasureData"]],
       shared["SourceMomentumFactor"],
       shared["CutStateKinematicsFactor"]}], "CliffordBackend" -> backend]];
-    If[FailureQ[shared["ReducedSpectators"]], Return[shared["ReducedSpectators"]]]];
+    If[FailureQ[shared["ReducedSpectators"]], Return[shared["ReducedSpectators"]]];
+    If[shared["ColorTerms"] =!= None,
+      AssociateTo[shared, "ColorTermKernels" -> Map[
+        {cutColorKernels[shared["CutKernels"], #["Lines"]], Inactive[Total][#["Scalars"]]} &,
+        shared["ColorTerms"]]]]];
   <|
     "Problem" -> problem,
     "CutGraph" -> cutGraph,
@@ -1317,7 +1321,9 @@ assemblyBareIntegrandForRealization[
     TrueQ[shared["MatrixElementReusableQ"]],
     matrixElementWork = If[shared["ColorTerms"] === None,
       {{shared["CutKernels"], shared["MeasurementExpression"]}},
-      Map[{cutColorKernels[shared["CutKernels"], #["Lines"]], #["Scalars"]} &, shared["ColorTerms"]]];
+      Lookup[shared, "ColorTermKernels",
+        Map[{cutColorKernels[shared["CutKernels"], #["Lines"]], Inactive[Total][#["Scalars"]]} &,
+          shared["ColorTerms"]]]];
     matrixElementWork = Map[Function[term, {Inactive[Apply][Times, Join[
       {weight, sourceContraction},
       realization["Factors"],
@@ -1330,9 +1336,7 @@ assemblyBareIntegrandForRealization[
     (* Reduce the common matrix only when the measured expression actually
        consumes this factorized result. It is not a second output channel. *)
     matrixElementWork = algebraReduceWeightedSum[
-      matrixElementWork[[All, 1]],
-      If[shared["ColorTerms"] === None, matrixElementWork[[All, 2]],
-        Inactive[Total][#] & /@ matrixElementWork[[All, 2]]], shared["CliffordBackend"]];
+      matrixElementWork[[All, 1]], matrixElementWork[[All, 2]], shared["CliffordBackend"]];
     If[FailureQ[matrixElementWork],
       Return[Failure[
         "BareIntegrandMatrixElementReductionFailed",

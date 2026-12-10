@@ -21,7 +21,7 @@
    The decisions are returned as records for the stage report. *)
 
 ClearAll[regionModeWeights, regionDirectionWeights, regionCutContext, regionLines, regionSpanQ, regionContainedQ, regionList, regionLess,
-  regionFlagBasis, regionDecision, regionChainTerm, regionIntegrandTerms];
+  regionFlagBasis, regionFlagBasisValue, regionDecision, regionChainTerm, regionIntegrandTerms];
 
 (* The (n.k, nbar.k, transverse) weights of a declared mode, in the order of
    the light-cone basis. *)
@@ -109,7 +109,8 @@ regionLess[r_Association, s_Association] := r =!= s &&
 
 (* A basis adapted to the flag r1 < ... < rk, with the mode of each region row,
    completed by unit vectors; the first rows span r1, then r2, ... *)
-regionFlagBasis[chain_List, m_Integer] := Module[{rows = {}, modes = {}, dims = {}},
+regionFlagBasis[chain_List, m_Integer] := regionFlagBasisValue[chain, m];
+regionFlagBasisValue[chain_List, m_Integer] := Module[{rows = {}, modes = {}, dims = {}},
   Do[KeyValueMap[Function[{mode, span}, Do[
       If[! regionSpanQ[row, rows], AppendTo[rows, row]; AppendTo[modes, mode]], {row, span}]],
       region["Spans"]];
@@ -160,15 +161,55 @@ regionChainTerm[records_List, chain_List, context_Association, decide_] := Modul
 
 (* The integrands that remain from one materialized integrand, and the
    records of every decision. *)
-regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Block[{lcValue, lcDot, lcRational},
+regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPhaseSpaceIntegrand" -> data_Association}]?(RecordQ["CutPhaseSpaceIntegrand"])), cutContext_Association] := Block[
+  {lcValue, lcDot, lcRational, lcMatrixInverse, lcScalingMaps, lcScalingRules, lcDiagonalScalingWeights, lcLeadingMapsInfo, lcPolyMonomialData,
+   lcThetaSupportQ, lcChangeBasisRational, lcChangeBasisRecord, lcPolynomialWeight, lcPolyWeightPacked,
+   lcLeadingRationalDiag, lcLeadingRationalMaps, lcRegionCheapSupport, lcRegionDenominatorLeading,
+   lcEliminateTemplate, lcTemplateHomogeneousSystem,
+   lcEliminateConstraints, lcApplySubRulesRational, lcConstraintHomogeneousSystem, lcNullSpace,
+   lcScalelessSubintegral, lcScalelessSubintegralCached, regionFlagBasis},
   (* One region analysis meets the same products and rational values many
-     times: memoize the light-cone conversions for this call only. *)
+     times: memoize the light-cone conversions and pure region helpers for this call only. *)
   lcValue[sys_Association, e_] := lcValue[sys, e] = lcValueValue[sys, e];
   lcDot[sys_Association, space_, x_, y_] := lcDot[sys, space, x, y] = lcDotValue[sys, space, x, y];
   lcRational[value_] := lcRational[value] = lcRationalValue[value];
+  lcMatrixInverse[matrix_?MatrixQ] := lcMatrixInverse[matrix] = Inverse[matrix];
+  lcScalingMaps[matrix_?MatrixQ, weights_List] := lcScalingMaps[matrix, weights] = lcScalingMapsValue[matrix, weights];
+  lcScalingRules[m_Integer, maps_List] := lcScalingRules[m, maps] = lcScalingRulesValue[m, maps];
+  lcDiagonalScalingWeights[m_Integer, maps_List] := lcDiagonalScalingWeights[m, maps] = lcDiagonalScalingWeightsValue[m, maps];
+  lcLeadingMapsInfo[m_Integer, maps_List] := lcLeadingMapsInfo[m, maps] = lcLeadingMapsInfoValue[m, maps];
+  lcPolyMonomialData[p_] := lcPolyMonomialData[p] = lcPolyMonomialDataValue[p];
+  lcThetaSupportQ[forms_List] := lcThetaSupportQ[forms] = lcThetaSupportQValue[forms];
+  lcChangeBasisRational[rat_, matrix_?MatrixQ] := lcChangeBasisRational[rat, matrix] = lcChangeBasisRationalValue[rat, matrix];
+  lcChangeBasisRecord[record_Association, matrix_?MatrixQ] := lcChangeBasisRecord[record, matrix] = lcChangeBasisRecordValue[record, matrix];
+  lcPolynomialWeight[p_, lcWeightU] := lcPolynomialWeight[p, lcWeightU] = lcPolynomialWeightValue[p, lcWeightU];
+  lcPolyWeightPacked[p_, m_Integer] := lcPolyWeightPacked[p, m] = lcPolyWeightPackedValue[p, m];
+  lcLeadingRationalDiag[rat_, diagW_List] := lcLeadingRationalDiag[rat, diagW] = lcLeadingRationalDiagValue[rat, diagW];
+  lcLeadingRationalMaps[rat_, maps_List] := lcLeadingRationalMaps[rat, maps] = lcLeadingRationalMapsValue[rat, maps];
+  lcRegionCheapSupport[cheapRecords_List, maps_List, d_] := lcRegionCheapSupport[cheapRecords, maps, d] = lcRegionCheapSupportValue[cheapRecords, maps, d];
+  lcRegionDenominatorLeading[denomRecords_List, maps_List, d_] := lcRegionDenominatorLeading[denomRecords, maps, d] = lcRegionDenominatorLeadingValue[denomRecords, maps, d];
+  lcEliminateTemplate[template_List] := lcEliminateTemplate[template] = lcEliminateTemplateValue[template];
+  lcTemplateHomogeneousSystem[templateReduced_List, eliminated_List, m_Integer, d_] :=
+    lcTemplateHomogeneousSystem[templateReduced, eliminated, m, d] =
+      lcTemplateHomogeneousSystemValue[templateReduced, eliminated, m, d];
+  lcEliminateConstraints[constraints_List] := lcEliminateConstraints[constraints] = lcEliminateConstraintsValue[constraints];
+  lcApplySubRulesRational[rat_, subKey_List] := lcApplySubRulesRational[rat, subKey] = lcApplySubRulesRationalValue[rat, subKey];
+  lcConstraintHomogeneousSystem[reducedConstraints_List, eliminated_List, m_Integer, d_] :=
+    lcConstraintHomogeneousSystem[reducedConstraints, eliminated, m, d] =
+      lcConstraintHomogeneousSystemValue[reducedConstraints, eliminated, m, d];
+  lcNullSpace[system_List] := lcNullSpace[system] = lcNullSpaceValue[system];
+  lcScalelessSubintegralCached[stripped_List, loops_List, normalization_] :=
+    lcScalelessSubintegralCached[stripped, loops, normalization] =
+      lcScalelessSubintegralValue[stripped, loops, normalization];
+  lcScalelessSubintegral[input_List, loops_List, normalization_] :=
+    lcScalelessSubintegralCached[
+      Map[If[#["Kind"] === "Value", <|"Kind" -> "Value", "Rational" -> {1, ObjectPart[#["Rational"], 2]}|>, #] &,
+        lcRecordFactors[input]],
+      loops, normalization];
+  regionFlagBasis[chain_List, m_Integer] := regionFlagBasis[chain, m] = regionFlagBasisValue[chain, m];
   Module[
   {momenta = data["IntegrationMomenta"], context, sys, factors, originals, scalings, records = {}, lines,
-   regions, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
+   regions, nextMap, visit, survivors = <||>, kept, integrands = {}, failure = None, dT, edges,
    leadingRecords = <||>, decisions = <||>, scalingDecisions = <||>, lead, decide, parentModes, parentWeights, parentRules},
   If[data["Expression"] === (0), Return[<|"Integrands" -> {integrand}, "Records" -> {}|>]];
   dT = cutContext["TransverseDimension"];
@@ -207,20 +248,21 @@ regionIntegrandTerms[integrand : (KeyValuePattern[{"IntegrandID" -> id_, "CutPha
      use their own basis-dependent key. *)
   decide[current_, matrix_, weights_] := Module[{maps=lcScalingMaps[matrix,weights],key,scalingKey,value},
     scalingKey={current,maps};
-    If[KeyExistsQ[scalingDecisions,Key[scalingKey]],
+    If[KeyExistsQ[scalingDecisions,scalingKey],
       value=scalingDecisions[scalingKey];
       Return[If[TrueQ[Lookup[value,"RegionHomogeneous",False]],Append[value,"Scaling"->weights],value]]];
     key={current,matrix,weights};
-    If[KeyExistsQ[decisions,Key[key]],Return[decisions[key]]];
+    If[KeyExistsQ[decisions,key],Return[decisions[key]]];
     value=regionDecision[current,matrix,weights,context,lead];
     If[AssociationQ[value] && (value["Outcome"]==="EmptySupport" || TrueQ[Lookup[value,"RegionHomogeneous",False]]),
       scalingDecisions[scalingKey]=value,decisions[key]=value];
     value];
   lines = regionLines[cutContext, data, sys];
   regions = regionList[lines];
+  nextMap = AssociationMap[Function[r, Select[regions, regionLess[r, #] &]], regions];
   (* Chains grow only through steps that are not zero by their own region. *)
   visit[term_Integer, chain_List] := Module[{next, decision, extended},
-    next = If[chain === {}, regions, Select[regions, regionLess[Last[chain], #] &]];
+    next = If[chain === {}, regions, nextMap[Last[chain]]];
     Do[
       extended = Append[chain, region];
       decision = regionChainTerm[ObjectPart[originals, term], extended, context, decide];

@@ -5,7 +5,9 @@
    Clifford and Lorentz contraction. No graph labels, numerical evaluation,
    saved results, or backend-failure fallback enter this transformation. *)
 ClearAll[formCliffordContext, formCliffordExecute,
-  formReduceClosedCliffordNetwork];
+  formCanonicalClosedNetwork, formReduceClosedCliffordNetwork];
+
+If[! AssociationQ[$formCliffordNetworkCache], $formCliffordNetworkCache = <||>];
 
 formCliffordContext[expression_] := Catch[Module[
   {spaces = {}, collect, vectorSpaces, vs, dimension, freeIndices,
@@ -224,8 +226,33 @@ formCliffordExecute[context_Association,backend_Association] :=
   formExecuteExpression[context["Script"],backend,
     Function[read,formParseExactArithmetic[read,context]]];
 
-formReduceClosedCliffordNetwork[expression_, backend_Association] := Module[{context},
-  context = formCliffordContext[expression];
+formCanonicalClosedNetwork[expression_] := Module[
+  {freeKeys, indices, keys, owners, keyMap, ownerMap, indexRules},
+  freeKeys = algebraIndexKey /@ algebraIndexSignature[expression]["Free"];
+  indices = DeleteDuplicates@Cases[expression,
+    (KeyValuePattern[{"IndexLabel" -> _, "IndexSpace" -> _, "Variance" -> _, "Scope" -> _?(RecordQ["LocalIndexOwner"])}]?(RecordQ["Index"])), {0, Infinity}];
+  indices = Select[indices, ! MemberQ[freeKeys, algebraIndexKey[#]] &];
+  If[indices === {}, Return[expression]];
+  keys = DeleteDuplicates[algebraIndexKey /@ indices];
+  owners = DeleteDuplicates[ObjectPart[#, 3] & /@ keys];
+  keyMap = Association@MapIndexed[#1 -> FirstArgument[#2] &, keys];
+  ownerMap = Association@MapIndexed[#1 -> <|"LocalScope" -> FirstArgument[#2]|> &, owners];
+  indexRules = Map[Function[index,
+    index -> <|"IndexLabel" -> keyMap[algebraIndexKey[index]], "IndexSpace" -> ObjectPart[index, 2], "Variance" -> ObjectPart[index, 3], "Scope" -> ownerMap[ObjectPart[index, 4]]|>], indices];
+  expression /. indexRules
+];
+
+formReduceClosedCliffordNetwork[expression_, backend_Association] := Module[
+  {canonical, key, context, result},
+  canonical = canonicalizeIR[formCanonicalClosedNetwork[expression]];
+  key = {canonical, Lookup[backend, "Executable", None], Lookup[backend, "Flavor", None]};
+  If[AssociationQ[$formCliffordNetworkCache] && KeyExistsQ[$formCliffordNetworkCache, key],
+    Return[$formCliffordNetworkCache[key]]];
+  context = formCliffordContext[canonical];
   If[FailureQ[context], Return[context]];
-  formCliffordExecute[context, backend]
+  result = formCliffordExecute[context, backend];
+  If[! FailureQ[result] && AssociationQ[$formCliffordNetworkCache],
+    If[Length[$formCliffordNetworkCache] >= 4096, $formCliffordNetworkCache = <||>];
+    AssociateTo[$formCliffordNetworkCache, key -> result]];
+  result
 ];

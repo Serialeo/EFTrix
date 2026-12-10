@@ -8,7 +8,7 @@ ClearAll[
   colorPrepareExpression, colorIdentityStep,
   colorGeneratorPairStep, colorStructureConstantPairStep,
   colorStructureGeneratorStep, colorGeneratorSandwichStep,
-  colorGeneratorTraceStep, colorAlgebraRelevantQ,
+  colorGeneratorTraceStep, colorAlgebraRelevantQ, colorAlgebraRelevantQValue,
   colorReduceMonomial, colorProductComponents, colorReduceExpression
 ];
 
@@ -515,7 +515,11 @@ colorClosedGraph[factors_List] := Module[
       {spaceData["Dimension"], normalization, rho}]] /@ traces]]/(kappa normalization)^Length[structures]]
 ];
 
-colorAlgebraRelevantQ[expression_] :=
+colorAlgebraRelevantQ[expression_] := colorAlgebraRelevantQValue[expression];
+colorAlgebraRelevantQValue[expression_] := Module[{colorSpaces},
+  colorSpaces = Keys[Select[$algebraSpaceDeclarations, Lookup[#, "AlgebraKind", None] === "LieColor" &]];
+  If[FreeQ[expression, Alternatives @@ Join[colorSpaces, {"IdentityTensor", "LieGenerator", "LieGeneratorChain", "StructureConstant"}]],
+    Return[False]];
   AnyTrue[
     algebraIndices[expression],
     algebraSpaceKind[ObjectPart[#, 2]] === "LieColor" &
@@ -526,7 +530,8 @@ colorAlgebraRelevantQ[expression_] :=
       {"IdentityTensor", "LieGenerator", "LieGeneratorChain", "StructureConstant"},
       algebraTensorRole[tensor]
     ]
-  ];
+  ]
+];
 
 colorReduceMonomial[factors_List] := Module[{current, next, repeated, generator},
   current = flattenIRProductFactors[factors];
@@ -569,6 +574,7 @@ colorProductComponents[factors_List] := Module[{incidences, edges},
     (UndirectedEdge[FirstArgument[positions], #] &) /@ Rest[positions]]], GatherBy[incidences, FirstArgument]], 1];
   SortBy[Sort /@ ConnectedComponents[Graph[Range[Length[factors]], edges]], FirstArgument]
 ];
+colorReduceExpression[e_] /; ! colorAlgebraRelevantQ[e] := e;
 colorReduceExpression[Inactive[Apply][Times, factors_List]] := Module[{flat, relevant, colored},
   flat = flattenIRProductFactors[factors];
   relevant = colorAlgebraRelevantQ /@ flat;
@@ -591,6 +597,9 @@ colorReduceExpression[e_] := algebraMapChildren[colorReduceExpression, e];
    the local contractions. Resolve them once within this reduction only. *)
 colorReducePrepared[expression_] := Block[{colorGeneratorData},
   colorGeneratorData[t_?(RecordQ["Tensor"])] := colorGeneratorData[t] = colorGeneratorDataValue[t];
-  canonicalizeIR[colorReduceExpression[colorPrepareExpression[expression]]]
+  If[! colorAlgebraRelevantQ[expression], Return[canonicalizeIR[expression]]];
+  With[{prepared = If[FreeQ[expression, "LieGeneratorChain"] || FreeQ[expression, t_?(RecordQ["Tensor"]) /; algebraTensorRole[t] === "LieGeneratorChain"],
+      expression, colorPrepareExpression[expression]]},
+    canonicalizeIR[colorReduceExpression[prepared]]]
 ];
 

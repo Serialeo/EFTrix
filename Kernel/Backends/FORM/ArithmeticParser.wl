@@ -6,42 +6,25 @@ ClearAll[formParseExactArithmetic];
    finished. efrat accepts two scalar polynomials, never a tensor denominator.
    No input text is passed to ToExpression, ReleaseHold or Get. *)
 formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Module[
-  {position=0, current, buffer="", cursor=1, character, takeCharacter, lex, advance,
+  {position=0, current, chunks={}, chunk, text, tokens, nTokens, advance,
    token, expect, primary, power, unary, product, sum, fail,
    atoms=context["Atoms"], alias, variables, reverse, names,
    scalarAliasSet, value, factored, convert, result},
   fail[tag_] := algebraFail[tag,<|"TokenPosition"->position|>];
-  character[] := Module[{},
-    While[cursor>StringLength[buffer],
-      buffer=readChunk[];cursor=1;
-      If[buffer===EndOfFile,buffer="";Return[EndOfFile,Module]];
-      If[!StringQ[buffer],fail["FORMResultReadFailed"]]];
-    StringTake[buffer,{cursor}]
-  ];
-  takeCharacter[] := With[{ch=character[]},If[ch=!=EndOfFile,cursor++];ch];
-  lex[] := Module[{ch,parts={},numberQ},
-    While[MemberQ[{" ","\t","\r","\n"},character[]],takeCharacter[]];
-    ch=character[];
-    If[ch===EndOfFile,Return[EndOfFile,Module]];
-    If[MemberQ[{"+","-","*","/","^","(",")",",","[","]"},ch],Return[takeCharacter[],Module]];
-    numberQ=StringMatchQ[ch,DigitCharacter];
-    If[!numberQ && !StringMatchQ[ch,LetterCharacter],fail["FORMResultSyntax"]];
-    While[True,
-      ch=character[];
-      If[StringQ[ch] && StringMatchQ[ch,If[numberQ,DigitCharacter,LetterCharacter|DigitCharacter]],
-        AppendTo[parts,takeCharacter[]],
-        If[numberQ && ch==="\\",
-          takeCharacter[];
-          If[character[]==="\r",takeCharacter[]];
-          If[takeCharacter[]=!="\n",fail["FORMResultIntegerContinuation"]];
-          While[MemberQ[{" ","\t"},character[]],takeCharacter[]];
-          If[!StringQ[character[]] || !StringMatchQ[character[],DigitCharacter],
-            fail["FORMResultIntegerContinuation"]],
-          Break[]]]
-    ];
-    StringJoin[parts]
-  ];
-  advance[] := (position++;current=lex[]);
+  While[(chunk = readChunk[]) =!= EndOfFile,
+    If[!StringQ[chunk], fail["FORMResultReadFailed"]];
+    AppendTo[chunks, chunk]];
+  text = StringJoin[chunks]; chunks =.;
+  If[StringContainsQ[text, "\\"],
+    text = StringReplace[text, RegularExpression["(?<=[0-9])\\\\\\r?\\n[ \\t]*(?=[0-9])"] -> ""];
+    If[StringContainsQ[text, "\\"],
+      If[StringMatchQ[text, ___ ~~ DigitCharacter ~~ "\\" ~~ ___],
+        fail["FORMResultIntegerContinuation"],
+        fail["FORMResultSyntax"]]]];
+  tokens = StringCases[text, RegularExpression["[0-9]+|[A-Za-z][A-Za-z0-9]*|[+\\-*/^(),\\[\\]]|[^\\s]"]];
+  text =.;
+  nTokens = Length[tokens];
+  advance[] := (position++; current = If[position <= nTokens, ObjectPart[tokens, position], EndOfFile]);
   names = Values[atoms]; variables = Table[Indexed[alias,{i}],{i,Length[atoms]}];
   reverse = AssociationThread[variables, Keys[atoms]];
   names = AssociationThread[names, variables];
@@ -52,7 +35,7 @@ formParseExactArithmetic[readChunk_Function, context_Association] := Catch[Modul
   expect[t_] := If[token[] === t, advance[], fail["FORMResultSyntax"]];
   primary[] := Module[{t = token[], n, d, actualAliases},
     Which[
-      StringQ[t] && StringMatchQ[t, DigitCharacter ..], advance[]; FromDigits[t],
+      StringQ[t] && DigitQ[t], advance[]; FromDigits[t],
       t === "(", advance[]; n = sum[]; expect[")"]; n,
       t === "efrat",
         advance[]; expect["["]; n = sum[]; expect[","]; d = sum[]; expect["]"];

@@ -17,7 +17,7 @@ ClearAll[
   diracValidateMatrixElement,
   diracMatrixElement, diracCloseMatrixStep, diracJoinMatrixStep, diracVectorGammaStep,
   diracClosedMatrixNetwork, diracReduceFORMProductComponents,
-  diracReducePrepared, diracAlgebraRelevantQ,
+  diracReducePrepared, diracAlgebraRelevantQ, diracAlgebraRelevantQValue,
   diracReduceMonomial, diracReduceExpression
 ];
 
@@ -371,6 +371,7 @@ diracClosedMatrixNetwork[factors_List] := Module[{current, next, terms},
    reducer invocation share a single FORM run through the call-local cache. *)
 diracReduceFORMProductComponents[factors_List] := Module[{flat, components, network},
   flat = flattenIRProductFactors[factors];
+  If[! AnyTrue[flat, diracAlgebraRelevantQ], Return[canonicalizeIRProduct[flat]]];
   components = algebraProductIndexComponents[flat];
   network[block_] := Module[{key, value},
     key = {"FORMNetwork", diracClosedMatrixNetwork[block], $cliffordBackend};
@@ -382,7 +383,9 @@ diracReduceFORMProductComponents[factors_List] := Module[{flat, components, netw
   canonicalizeIRProduct[Map[Function[positions, With[{block = ObjectPart[flat, positions]},
     If[! FreeQ[block, (_?(RecordQ["MatrixElement"])) | (_?(RecordQ["Trace"]))],
       network[block],
-      canonicalizeIRProduct[diracReduceExpression /@ block]]
+      If[AnyTrue[block, diracAlgebraRelevantQ],
+        canonicalizeIRProduct[diracReduceExpression /@ block],
+        canonicalizeIRProduct[block]]]
   ]], components]]
 ];
 
@@ -408,24 +411,30 @@ diracVectorGammaStep[factors_List] := Catch[Module[{vector, index, rest, matches
   factors
 ], diracStepTag];
 
-diracAlgebraRelevantQ[t_?(RecordQ["Tensor"])] :=
+diracAlgebraRelevantQ[e_] := diracAlgebraRelevantQValue[e];
+diracAlgebraRelevantQValue[e_] := Module[{cliffordSpaces},
+  cliffordSpaces = Keys[Select[$algebraSpaceDeclarations, Lookup[#, "AlgebraKind", None] === "Clifford" &]];
+  If[FreeQ[e, Alternatives @@ Append[cliffordSpaces, "VectorComponent"]], False,
+    diracAlgebraRelevantQRec[e]]
+];
+diracAlgebraRelevantQRec[t_?(RecordQ["Tensor"])] :=
   algebraSpaceKind[algebraTensorSpace[t]] === "Clifford" ||
     algebraTensorRole[t] === "VectorComponent" ||
-    AnyTrue[ObjectPart[t, 3], diracAlgebraRelevantQ];
-diracAlgebraRelevantQ[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] :=
+    AnyTrue[ObjectPart[t, 3], diracAlgebraRelevantQRec];
+diracAlgebraRelevantQRec[(KeyValuePattern[{"AlgebraSpace" -> space_, "OrderedFactors" -> factors_List}]?(RecordQ["NCProduct"]))] :=
   algebraSpaceKind[space] === "Clifford" ||
-    AnyTrue[factors, diracAlgebraRelevantQ];
-diracAlgebraRelevantQ[(KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> body_}]?(RecordQ["Trace"]))] :=
-  algebraSpaceKind[space] === "Clifford" || diracAlgebraRelevantQ[body];
-diracAlgebraRelevantQ[(KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> _List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] :=
-  algebraSpaceKind[space] === "Clifford" || diracAlgebraRelevantQ[body];
-diracAlgebraRelevantQ[
+    AnyTrue[factors, diracAlgebraRelevantQRec];
+diracAlgebraRelevantQRec[(KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> body_}]?(RecordQ["Trace"]))] :=
+  algebraSpaceKind[space] === "Clifford" || diracAlgebraRelevantQRec[body];
+diracAlgebraRelevantQRec[(KeyValuePattern[{"MatrixSpace" -> space_, "Indices" -> _List, "Matrix" -> body_}]?(RecordQ["MatrixElement"]))] :=
+  algebraSpaceKind[space] === "Clifford" || diracAlgebraRelevantQRec[body];
+diracAlgebraRelevantQRec[
   (_?(RecordQ["AlgebraSpace"])) | (_?(RecordQ["Index"])) | (_?(RecordQ["Momentum"])) | (_?(RecordQ["ExternalVector"])) |
     (_?(RecordQ["ScalarParameter"])) | (_?(RecordQ["Scalar"])) | (_?(RecordQ["PolePrescription"]))
 ] := False;
-diracAlgebraRelevantQ[e_Association] := AnyTrue[Values[e], diracAlgebraRelevantQ];
-diracAlgebraRelevantQ[_?AtomQ] := False;
-diracAlgebraRelevantQ[e_] := AnyTrue[ExpressionArguments[e], diracAlgebraRelevantQ];
+diracAlgebraRelevantQRec[e_Association] := AnyTrue[Values[e], diracAlgebraRelevantQRec];
+diracAlgebraRelevantQRec[_?AtomQ] := False;
+diracAlgebraRelevantQRec[e_] := AnyTrue[ExpressionArguments[e], diracAlgebraRelevantQRec];
 
 diracReduceMonomial[factors_List] := Module[{current, next, expanded},
   current = flattenIRProductFactors[factors];
@@ -454,6 +463,7 @@ diracReduceMonomial[factors_List] := Module[{current, next, expanded},
   ]
 ];
 
+diracReduceExpression[e_] /; ! diracAlgebraRelevantQ[e] := e;
 diracReduceExpression[trace : (KeyValuePattern[{"TraceSpace" -> space_, "Trace" -> body_}]?(RecordQ["Trace"]))] :=
   If[MatchQ[$cliffordBackend, _Association],
     algebraCheck[formReduceClosedCliffordNetwork[trace, $cliffordBackend]],
@@ -496,11 +506,14 @@ diracReduceExpression[e_] := algebraMapChildren[diracReduceExpression, e];
 
 diracReducePrepared[prepared_,backend_] := Block[
  {$cliffordTraceCache=<||>,$cliffordBackend=backend},Module[{reduced},
+  If[! diracAlgebraRelevantQ[prepared], Return[canonicalizeIR[prepared]]];
   reduced=diracReduceExpression[prepared];
   (* Matrix words are already in normal form, with central coefficients outside. *)
   If[MatchQ[reduced,(_?(RecordQ["MatrixElement"]))],
     reduced=If[MatchQ[backend,_Association],
       diracReduceFORMProductComponents[{reduced}],diracReduceMonomial[{reduced}]]];
-  canonicalizeIR[reduced]
+  If[MatchQ[backend,_Association] && MatchQ[prepared, Inactive[Apply][Times, _List] | (_?(RecordQ["Trace"])) | (_?(RecordQ["MatrixElement"]))],
+    reduced,
+    canonicalizeIR[reduced]]
 ]];
 
