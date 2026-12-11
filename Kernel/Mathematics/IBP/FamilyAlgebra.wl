@@ -69,18 +69,24 @@ ibpFamilyCancelUnprescribedFactors[expression_, variables_List,
   coefficient = Cancel[denominator / Times @@ MapThread[Power, {formal[[positions]], powers}]];
   If[! FreeQ[coefficient, Alternatives @@ formal[[positions]]],
     Return[Failure["FormalDenominatorMonomialRequired"], Module]];
-  (* The largest power of each polynomial that divides the numerator, at most
-     its denominator power: divisibility is monotone in the power, so the
-     full power is tried first and otherwise found by bisection. *)
-  Do[If[powers[[i]] > 0, With[{polynomial = records[[positions[[i]], "UPolynomial"]]},
-    quotient[k_] := Cancel[Together[numerator / polynomial^k]];
-    candidate = quotient[powers[[i]]];
-    If[PolynomialQ[candidate, Join[variables, formal]],
-      numerator = candidate; powers[[i]] = 0,
-      low = 0; high = powers[[i]] - 1;
-      While[low < high, With[{middle = Ceiling[(low + high)/2]},
-        If[PolynomialQ[quotient[middle], Join[variables, formal]], low = middle, high = middle - 1]]];
-      If[low > 0, numerator = quotient[low]; powers[[i]] -= low]]]],
+  (* The largest power of each affine polynomial that divides the numerator, at
+     most its denominator power: single-variable monomials use Exponent[..., Min],
+     and general affine polynomials use fast PolynomialQuotientRemainder. *)
+  Do[If[powers[[i]] > 0, With[{polynomial = records[[positions[[i]], "UPolynomial"]],
+      allVars = Join[variables, formal]},
+    If[MemberQ[variables, polynomial],
+      With[{k = Min[powers[[i]], Exponent[numerator, polynomial, Min]]},
+        If[k > 0,
+          numerator = Expand[numerator / polynomial^k];
+          powers[[i]] -= k]],
+      Module[{var, coeffs, q, r},
+        coeffs = Select[{#, Coefficient[polynomial, #]} & /@ variables, Last[#] =!= 0 &];
+        var = First[SelectFirst[coeffs, NumericQ[Last[#]] &, First[coeffs]]];
+        While[powers[[i]] > 0,
+          {q, r} = PolynomialQuotientRemainder[numerator, polynomial, var];
+          If[(r === 0 || Together[r] === 0) && PolynomialQ[q, allVars],
+            numerator = Expand[q]; powers[[i]] -= 1,
+            Break[]]]]]]],
     {i, Length[positions]}];
   numerator / (coefficient Times @@ MapThread[Power, {formal[[positions]], powers}])
 ];

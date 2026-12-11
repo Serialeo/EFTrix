@@ -322,7 +322,8 @@ ibpFamilyMonomialBasis[
     ],
     componentGroups
   ];
-  <|"ScalarUBasis" -> basis, "ComponentCoefficients" -> coefficientRows|>
+  <|"ScalarUBasis" -> basis, "BasisPowers" -> powers,
+    "LineRecords" -> denominatorRecords, "ComponentCoefficients" -> coefficientRows|>
 ];
 
 (* A record polynomial as c0 + sum c_j P_j of the given lines, or None when
@@ -619,11 +620,12 @@ ibpFamilyCompleteCoordinates[
    every scalar-weighted source row by linearity. *)
 ibpFamilyIntegralCombinations[
   componentData_List, scalarUBasis_List, uVariables_List,
-  familyData_Association, family_String
+  familyData_Association, family_String, subfamily_Association:<||>
 ] := Module[
   {zVariables, coordinateMap, decompositions, basisTerms, combineRow,
    normalizeCoefficient, integralCombination, rows, rowIndex, integralRows,
-   coefficients, normalizedCoefficients, combinations, components, failure},
+   coefficients, normalizedCoefficients, combinations, components, failure,
+   cutPositions},
   zVariables = Array[
     executionSymbol["ibpz"] &,
     Length[familyData["UPolynomials"]]
@@ -632,12 +634,51 @@ ibpFamilyIntegralCombinations[
     familyData["UPolynomials"], uVariables, zVariables
   ];
   If[FailureQ[coordinateMap], Return[coordinateMap, Module]];
-  decompositions = polynomialLaurentDecomposition[
-      # /. coordinateMap["InverseRules"], zVariables
-    ] & /@ scalarUBasis;
-  failure = SelectFirst[decompositions, FailureQ, Missing["NotFound"]];
-  If[FailureQ[failure], Return[failure, Module]];
-  basisTerms = Lookup[decompositions, "Terms"];
+  cutPositions = Flatten@Position[familyData["Cut"], 1];
+  If[KeyExistsQ[subfamily, "BasisPowers"] && KeyExistsQ[subfamily, "ActiveDenominatorIndices"] &&
+      KeyExistsQ[subfamily, "LineRecords"],
+    Module[{lines = subfamily["ActiveDenominatorIndices"], lineRecords = subfamily["LineRecords"],
+        powersList = subfamily["BasisPowers"], lineToZ, uInZ, recInZ = <||>, zCount = Length[zVariables]},
+      lineToZ = AssociationThread[lines, Range[Length[lines]]];
+      uInZ = uVariables /. coordinateMap["InverseRules"];
+      basisTerms = Map[
+        Function[pair,
+          Module[{uPowers = pair[[1]], denomPowers = pair[[2]], baseExp, zeroCuts, zeroRules,
+              uPart, extraPart = 1, numPoly, rules},
+            baseExp = ConstantArray[0, zCount];
+            Do[baseExp[[j]] = denomPowers[[lines[[j]]]], {j, Length[lines]}];
+            If[AnyTrue[baseExp[[cutPositions]], # >= 0 &], Return[{}, Module]];
+            zeroCuts = Select[cutPositions, baseExp[[#]] === -1 &];
+            zeroRules = Thread[zVariables[[zeroCuts]] -> 0];
+            uPart = Times @@ MapThread[If[#2 === 0, 1, (#1 /. zeroRules)^#2] &, {uInZ, uPowers}];
+            Do[
+              If[denomPowers[[k]] > 0 && !KeyExistsQ[lineToZ, k],
+                If[!KeyExistsQ[recInZ, k],
+                  recInZ[k] = lineRecords[[k, "UPolynomial"]] /. coordinateMap["InverseRules"]];
+                extraPart *= (recInZ[k] /. zeroRules)^denomPowers[[k]]],
+              {k, Length[denomPowers]}];
+            numPoly = uPart extraPart;
+            If[numPoly === 0, Return[{}, Module]];
+            rules = CoefficientRules[numPoly, zVariables];
+            Select[
+              Map[{#[[1]] + baseExp, #[[2]]} &, rules],
+              #[[2]] =!= 0 && AllTrue[#[[1, cutPositions]], # < 0 &] &
+            ]
+          ]
+        ],
+        powersList
+      ]
+    ],
+    decompositions = polynomialLaurentDecomposition[
+        # /. coordinateMap["InverseRules"], zVariables
+      ] & /@ scalarUBasis;
+    failure = SelectFirst[decompositions, FailureQ, Missing["NotFound"]];
+    If[FailureQ[failure], Return[failure, Module]];
+    basisTerms = Map[
+      Select[#, AllTrue[#[[1, cutPositions]], # < 0 &] &] &,
+      Lookup[decompositions, "Terms"]
+    ]
+  ];
   combineRow[row_List] := Module[{terms, groups},
     terms = Flatten[Apply[
       Function[{basisIndex, coefficient},
@@ -656,23 +697,12 @@ ibpFamilyIntegralCombinations[
       groups
     ]
   ];
-  normalizeCoefficient[coefficient_] := Module[{normalized},
-    normalized = Cancel@Together[coefficient];
-    If[ibpFamilyExactZeroQ[normalized], 0, normalized]
-  ];
+  normalizeCoefficient[coefficient_] := If[coefficient === 0, 0, Cancel@Together[coefficient]];
   integralCombination[row_List] := Module[{pairs},
     pairs = Function[{powers, coefficient},
       {Inactive[Integrate][<|"Family"->family,"Powers"->-powers|>], normalizedCoefficients[coefficient]}
     ] @@@ row;
     pairs = Select[pairs, Last[#] =!= 0 &];
-    (* A cut line with non-positive index carries (k^2)^n delta(k^2) with
-       n >= 1, which vanishes identically as a distribution. *)
-    pairs = Select[
-      pairs,
-      ! MemberQ[
-        Pick[#[[1, 1, "Powers"]], familyData["Cut"], 1], _?NonPositive
-      ] &
-    ];
     <|
       "Combination" -> Total[Times @@@ pairs],
       "Targets" -> DeleteDuplicates[First /@ pairs]

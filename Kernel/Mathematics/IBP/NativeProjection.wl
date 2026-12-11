@@ -43,18 +43,30 @@ ibpNativeShells[expression_,loops_List] := Module[
    nonnegative or nonpositive combination of future causal vectors (cut
    momenta with positive energy, declared future directions), a.b has the
    product of their signs; 0 when this is not shown. *)
-ibpNativeConeSign[HoldPattern[Dot[a_,_,b_]],future_List,vectors_List,conditions_] := Module[{side},
-  side[x_] := Module[{lambda=Table[executionSymbol["cone"],Length[future]],equations,member},
+ibpNativeConeSign[HoldPattern[Dot[a_,_,b_]],future_List,vectors_List,conditions_] := Module[
+  {futureMatrix,nullBasis,side,sa},
+  If[future==={},Return[0]];
+  futureMatrix=Transpose[Coefficient[Expand[#],vectors]&/@future];
+  nullBasis=Quiet@Check[NullSpace[futureMatrix],$Failed];
+  side[x_] := Module[{rhs,sol,lambda,member},
     If[MemberQ[future,x],Return[1,Module]];
     If[MemberQ[future,-x],Return[-1,Module]];
-    If[future==={},Return[0,Module]];
-    equations=And@@Thread[Coefficient[Expand[x-lambda.future],vectors]==0];
-    (* Affine cut momenta may contain outer parameters. Prove membership
-       under their declared conditions, rather than sampling their values. *)
-    member[inequalities_] := With[{variables=lambda,formula=equations&&inequalities},
-      TrueQ[Refine[Resolve[Exists[variables,formula],Reals],conditions]]];
-    Which[member[And@@Thread[lambda>=0]],1,member[And@@Thread[lambda<=0]],-1,True,0]];
-  side[a] side[b]];
+    rhs=Coefficient[Expand[x],vectors];
+    sol=Quiet@Check[LinearSolve[futureMatrix,rhs],$Failed];
+    If[sol===$Failed,Return[0,Module]];
+    Which[
+      TrueQ[Refine[And@@Thread[sol>=0],conditions]],1,
+      TrueQ[Refine[And@@Thread[sol<=0],conditions]],-1,
+      nullBasis==={},0,
+      ListQ[nullBasis],
+        lambda=Table[executionSymbol["cone"],Length[nullBasis]];
+        With[{expr=sol+lambda.nullBasis},
+          member[ineq_] := TrueQ[Refine[Resolve[Exists[lambda,ineq],Reals],conditions]];
+          Which[member[And@@Thread[expr>=0]],1,member[And@@Thread[expr<=0]],-1,True,0]],
+      True,0]];
+  sa=side[a];
+  If[sa===0,0,If[a===b,sa^2,sa side[b]]]
+];
 (* An expanded bilinear form with one common vector can be regrouped
    exactly before testing membership of its two vectors in the causal cone. *)
 ibpNativeConeSign[expression_Plus,future_List,vectors_List,conditions_] := Module[
@@ -79,9 +91,10 @@ ibpNativeConeSign[_,_,_,_] := 0;
 (* A boundary value of fixed sign on the support does not depend on its i0:
    an integer power of a base of either fixed sign, or any power of a
    positive base, is the ordinary power. *)
-ibpNativeFixedSignBoundaries[expression_,future_List,vectors_List,conditions_] := expression/.
-  BoundaryValuePower[b_,p_,_,_]/;With[{sign=ibpNativeConeSign[b,future,vectors,conditions]},
-    sign===1 || (sign===-1 && IntegerQ[p])]:>b^p;
+ibpNativeFixedSignBoundaries[expression_,future_List,vectors_List,conditions_] := Module[{cache=<||>,sign},
+  sign[b_] := Lookup[cache,Key[b],cache[b]=ibpNativeConeSign[b,future,vectors,conditions]];
+  expression/.BoundaryValuePower[b_,p_,_,_]/;With[{s=sign[b]},s===1 || (s===-1 && IntegerQ[p])]:>b^p
+];
 
 (* The same rule on an integral before its vector constraints are charted;
    its cone is that of all its integration momenta. *)
@@ -451,19 +464,23 @@ ibpNativeFactors[e_Times] := List@@e;
 ibpNativeFactors[e_] := {e};
 (* A marker stands for a symbolic power of a loop-dependent base; its value
    depends on the subfamily, so it stays with the loop integrand. *)
-ibpNativeComponents[expression_,loops_List,markers_List] := Module[{terms,loopQ,summands,components},
-  loopQ=vectorIntegralContainsQ[#,loops] || !FreeQ[#,Alternatives@@markers]&;
-  (* Outer scalar sums stay factored. Expanding them forms a Cartesian
-     product of identical loop integrands before they are collected. *)
-  summands[e_] := If[!loopQ[e],{e},Switch[Head[e],
-    Plus,Flatten[summands/@(List@@e),1],
-    Times,Times@@@Tuples[summands/@(List@@e)],_,{e}]];
-  terms=summands[expression];
-  components=Map[Function[term,With[{factors=ibpNativeFactors[term]},
-    <|"ExternalFactor"->Times@@Select[factors,!loopQ[#]&],
-      "LoopIntegrand"->Times@@Select[factors,loopQ]|>]],terms];
-  Map[<|"ExternalFactor"->ibpNativeOuterSum[Lookup[#,"ExternalFactor"]],
-    "LoopIntegrand"->First[#]["LoopIntegrand"]|>&,GatherBy[components,#["LoopIntegrand"]&]]
+ibpNativeComponents[expression_,loops_List,markers_List] := Module[{pattern,split,pairs},
+  pattern=Alternatives@@Join[loops,markers];
+  (* Outer scalar sums stay factored. Split each node directly into
+     {ExternalFactor, LoopIntegrand} pairs without multiplying external
+     factors into loop terms and splitting them back apart. *)
+  split[e_] := If[FreeQ[e,pattern],{{e,1}},Switch[Head[e],
+    Plus,Join@@(split/@(List@@e)),
+    Times,Module[{factors=List@@e,ext=1,dep={},sub},
+      Scan[If[FreeQ[#,pattern],ext*=#,AppendTo[dep,#]]&,factors];
+      If[Length[dep]===1,
+        {#[[1]] ext,#[[2]]}&/@split[First[dep]],
+        sub=split/@dep;
+        {ext Times@@#[[All,1]],Times@@#[[All,2]]}&/@Tuples[sub]]],
+    _,{{1,e}}]];
+  pairs=split[expression];
+  Map[<|"ExternalFactor"->ibpNativeOuterSum[#[[All,1]]],
+    "LoopIntegrand"->#[[1,2]]|>&,GatherBy[pairs,Last]]
 ];
 (* The outer factors of one loop integrand share most of their factors,
    differing mainly in rational coefficients. The common factors multiply
@@ -596,7 +613,8 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
           subfamily["ScalarUBasis"],
           uVariables,
           subfamily["FamilyData"],
-          family
+          family,
+          subfamily
         ];
         If[FailureQ[componentIntegralData],
           Return[componentIntegralData, Module]
@@ -609,7 +627,7 @@ ibpNativeProjectionWith[source_Association,regulator_] := vectorIntegralScope[so
           "BranchConditions" -> componentIntegralData["BranchConditions"]
         |>;
         Join[
-          KeyDrop[subfamily, {"ComponentCoefficients", "ScalarUBasis"}],
+          KeyDrop[subfamily, {"ComponentCoefficients", "ScalarUBasis", "BasisPowers", "LineRecords"}],
           <|
             "Family" -> family,
             "IntegralData" -> integralData,

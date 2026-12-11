@@ -55,12 +55,16 @@ ClearAll[identicallyZeroEvaluationPoint,identicallyZeroQ];
 identicallyZeroEvaluationPoint[variables_List,scale_Integer] :=
   Thread[variables->scale Table[Prime[40+3 k],{k,Length[variables]}]];
 
-identicallyZeroQ[expression_] := Module[{atoms=<||>,atomic,variables,value},
+identicallyZeroQ[expression_] := Module[{atoms=<||>,atomic,variables,scale,value},
+  If[expression===0,Return[True]];
+  If[NumberQ[expression],Return[expression===0]];
   atomic=expression/.x_/;!AtomQ[x] && !MemberQ[{Plus,Times,Power},Head[x]] && !FreeQ[x,s_Symbol/;!NumericQ[s]]:>
-    Lookup[atoms,Key[x],atoms[x]=Prime[400+3 Length[atoms]]];
+    Lookup[atoms,Key[x],atoms[x]=N[Prime[40+Length[atoms]],30]];
   variables=DeleteDuplicates@Cases[atomic,s_Symbol/;!NumericQ[s],{0,Infinity}];
-  value=Quiet[atomic/.identicallyZeroEvaluationPoint[variables,LCM@@Prepend[Denominator[DeleteDuplicates@Cases[
-    Cases[atomic,Power[_,e_]/;!FreeQ[e,s_Symbol/;!NumericQ[s]]:>e,{0,Infinity}],_Rational,{0,Infinity}]],1]]];
-  If[NumberQ[value] && Precision[value]===Infinity && value=!=0,Return[False]];
+  scale=LCM@@Prepend[Denominator[DeleteDuplicates@Cases[
+    Cases[atomic,Power[_,e_]/;!FreeQ[e,s_Symbol/;!NumericQ[s]]:>e,{0,Infinity}],_Rational,{0,Infinity}]],1];
+  value=Quiet[atomic/.Thread[variables->N[scale Table[Prime[4+k],{k,Length[variables]}],30]]];
+  If[!NumberQ[value] && NumericQ[value],value=Quiet[N[value,30]]];
+  If[NumberQ[value] && Precision[value]>=15 && value!=0,Return[False]];
   TrueQ@Quiet@Check[Cancel[Together[expression]]===0,False]
 ];
