@@ -279,12 +279,17 @@ qgrafProjectionProjectPropagator[
   fields_List
 ] := Module[{fieldIDs},
   fieldIDs = ObjectPart[data["Fields"], All, 1];
+  (* The expansion is about the vacuum, where one-point functions vanish: no
+     physical propagator carries an identically zero momentum, so diagrams
+     with a tadpole are not generated. The keyword marks physical propagators
+     only; the source scaffolding and the auxiliary propagators of split
+     vertices are not one-point insertions. *)
   <|
     "FieldAliases" -> (fieldAliases[#] & /@ fieldIDs),
     "Sign" -> qgrafProjectionFieldQGRAFSign[
       qgrafProjectionFieldRecord[fields, FirstArgument[fieldIDs]]
     ],
-    "Properties" -> {}
+    "Properties" -> {"notadpole"}
   |>
 ];
 
