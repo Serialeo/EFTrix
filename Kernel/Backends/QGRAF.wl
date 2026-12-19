@@ -10,6 +10,9 @@ ClearAll[
   qgraf4WrapStatement,
   qgraf4RenderDataFile,
   qgraf4RenderMachineStyle,
+  qgraf4MaximumVertexDegree,
+  qgraf4SplitVertices,
+  qgraf4MergeSplitVertices,
   qgraf4BuildJob,
   qgraf4ParseOutput,
   qgraf4ParseUnsignedInteger,
@@ -146,14 +149,96 @@ qgraf4RenderMachineStyle[] := StringJoin[
   "<exit>\n"
 ];
 
+(* QGRAF 4.0.6 accepts vertices of degree at most 8, its compile-time parameter
+   maxdeg, which its manual advises against raising. A vertex of higher degree
+   is rendered as a chain of pieces joined by auxiliary propagators: each
+   auxiliary field occurs in one piece and its dual in the next, and every
+   group of equal fields lies in one piece, the groups in increasing size so
+   that the largest lies in the last piece. An auxiliary field is fermionic
+   when the legs before it hold an odd number of fermions, so that every
+   piece holds an even number, as QGRAF requires. Contracting the auxiliary
+   propagators is then a bijection onto the diagrams of the unsplit vertex
+   that preserves automorphism groups, hence symmetry factors, and loop
+   numbers. The first piece carries the vertex properties; the others carry
+   auxiliary vertex aliases and zero perturbative orders. *)
+qgraf4MaximumVertexDegree = 8;
+
+qgraf4SplitVertices[projection_Association] := Catch[Module[
+  {limit = qgraf4MaximumVertexDegree, link = 0, orderAliases, signs, chain, vertices,
+   propagators = {}, fieldAliases = {}, vertexAliases = {}},
+  orderAliases = projection["PerturbativeOrderAliases"][#] & /@
+    projection["PerturbativeOrderNames"];
+  signs = Association@Flatten[Thread[#["FieldAliases"] -> #["Sign"]] & /@
+    projection["QGRAFPropagators"]];
+  chain[groups_List, incoming_List, parity_Integer, properties_List] := Module[
+    {prefix, placed, next, aliases, piece},
+    If[Total[Length /@ groups] + Length[incoming] <= limit,
+      Return[{<|"FieldAliases" -> Join[incoming, Flatten[groups]],
+        "PropertyAssignments" -> properties|>}, Module]];
+    prefix = LengthWhile[Accumulate[Length /@ groups], # + Length[incoming] + 1 <= limit &];
+    If[prefix === 0, Throw[Failure["QGRAF4FieldGroupExceedsVertexDegree", <|
+      "FieldAliases" -> First[groups], "MaximumVertexDegree" -> limit|>], qgraf4SplitTag]];
+    placed = Flatten[Take[groups, prefix]];
+    next = Mod[parity + Count[Lookup[signs, placed], "-"], 2];
+    link++;
+    aliases = {"ys" <> ToString[link], "yd" <> ToString[link]};
+    AppendTo[propagators, <|"FieldAliases" -> aliases,
+      "Sign" -> If[next === 1, "-", "+"], "Properties" -> {}|>];
+    fieldAliases = Join[fieldAliases, aliases];
+    AppendTo[vertexAliases, "yv" <> ToString[link]];
+    piece = <|"FieldAliases" -> Join[incoming, placed, {First[aliases]}],
+      "PropertyAssignments" -> properties|>;
+    Prepend[chain[Drop[groups, prefix], {Last[aliases]}, next,
+      Join[{{"v", Last[vertexAliases]}}, {#, "0"} & /@ orderAliases]], piece]
+  ];
+  vertices = Join @@ Map[
+    If[Length[#["FieldAliases"]] <= limit, {#},
+      chain[SortBy[GatherBy[#["FieldAliases"], Identity], Length], {}, 0,
+        #["PropertyAssignments"]]] &,
+    projection["QGRAFVertices"]];
+  If[propagators === {}, Return[projection, Module]];
+  Join[projection, <|
+    "QGRAFPropagators" -> Join[projection["QGRAFPropagators"], propagators],
+    "QGRAFVertices" -> vertices,
+    "ReverseProjection" -> Join[projection["ReverseProjection"], <|
+      "SplitFieldAliases" -> fieldAliases, "SplitVertexAliases" -> vertexAliases|>]
+  |>]
+], qgraf4SplitTag];
+
+(* Every piece of a split vertex takes the number of the piece that carries
+   the compiled vertex, and the auxiliary propagators are removed. *)
+qgraf4MergeSplitVertices[vertices_List, propagators_List] := Module[
+  {links, pieces, target, renumber},
+  links = Select[propagators, KeyExistsQ[#["PropagatorData"], "SplitLink"] &];
+  If[links === {}, Return[{vertices, propagators}]];
+  pieces = #["VertexNumber"] & /@
+    Select[vertices, KeyExistsQ[#["VertexData"], "SplitPiece"] &];
+  target = Association@Flatten@Map[
+    Function[component, With[{head = First[Complement[component, pieces]]},
+      Thread[DeleteCases[component, head] -> head]]],
+    ConnectedComponents[Graph[UndirectedEdge @@ Lookup[#["PropagatorData"],
+      {"SourceVertexNumber", "TargetVertexNumber"}] & /@ links]]];
+  renumber[number_] := Lookup[target, number, number];
+  {
+    Select[vertices, ! KeyExistsQ[target, #["VertexNumber"]] &],
+    Map[
+      <|"PropagatorNumber" -> #["PropagatorNumber"], "PropagatorData" -> Join[#["PropagatorData"], <|
+        "TargetVertexNumber" -> renumber[#["PropagatorData"]["TargetVertexNumber"]],
+        "SourceVertexNumber" -> renumber[#["PropagatorData"]["SourceVertexNumber"]]|>]|> &,
+      Select[propagators, ! KeyExistsQ[#["PropagatorData"], "SplitLink"] &]]
+  }
+];
+
 qgraf4BuildJob[
   workID_,
-  projection_Association,
+  unsplitProjection_Association,
   backendData_Association
-] := Module[{files, texts},
+] := Module[{files, texts, projection},
   If[! AllTrue[Lookup[backendData, {"Executable", "JobDirectory"}, None],
       StringQ[#] && StringTrim[#] =!= "" &],
     Return[Failure["InvalidQGRAF4Backend", <|"Backend" -> backendData|>]]];
+  projection = qgraf4SplitVertices[unsplitProjection];
+  If[FailureQ[projection], Return[projection]];
   files = <|
     "Data" -> "qgraf4.dat",
     "Model" -> "qgraf4.model",
@@ -187,7 +272,9 @@ RunQGRAF4[job : (KeyValuePattern[{"WorkID" -> _, "QGRAFInput" -> data_Associatio
       write[files["Style"], texts["Style"]];
       process = executionCaptureProcess[run, {executable, files["Data"]}];
       If[FailureQ[process], Return[process, Module]];
-      If[process["ExitCode"] =!= 0,
+      (* QGRAF reports input errors on its standard error with exit code 0
+         and writes no output file. *)
+      If[process["ExitCode"] =!= 0 || ! FileExistsQ[FileNameJoin[{workspace, files["Output"]}]],
         Return[Failure["QGRAF4ExecutionFailed", <|"ProcessResult" -> process|>], Module]
       ];
       qgraf4ParseOutput[localJob]
@@ -268,6 +355,8 @@ qgraf4ParseVertex[jobData_Association, line_String] := Module[
   If[FailureQ[parts], Return[parts]];
   number = qgraf4ParseUnsignedInteger[parts[[2]]];
   If[FailureQ[number], Return[number]];
+  If[MemberQ[Lookup[qgraf4ReverseProjection[jobData], "SplitVertexAliases", {}], parts[[3]]],
+    Return[<|"VertexNumber" -> number, "VertexData" -> <|"SplitPiece" -> parts[[3]]|>|>]];
   compiledVertex = qgraf4CompiledVertex[jobData, parts[[3]]];
   <|"VertexNumber" -> number, "VertexData" -> <|"CompiledVertex" -> compiledVertex|>|>
 ];
@@ -288,6 +377,8 @@ qgraf4ParsePropagator[jobData_Association, line_String] := Module[
   data = <|"TargetVertexNumber" -> target, "SourceVertexNumber" -> source|>;
   (* The declared source-link propagator shapes generation and is not a forward-graph edge. *)
   If[sourceLink =!= {}, Return[Nothing]];
+  If[MemberQ[Lookup[reverse, "SplitFieldAliases", {}], fieldAlias],
+    Return[<|"PropagatorNumber" -> number, "PropagatorData" -> Append[data, "SplitLink" -> fieldAlias]|>]];
   field = qgraf4FieldOfAlias[jobData, fieldAlias];
   dualField = qgraf4FieldOfAlias[jobData, dualAlias];
   compiledPropagator = qgraf4CompiledPropagator[jobData, fieldAlias, dualAlias];
@@ -323,6 +414,7 @@ qgraf4ParseDiagramBlock[
           qgraf4DiagramFailureTag]
     ], {line, Rest[block]}], qgraf4DiagramFailureTag];
   If[FailureQ[failure], Return[failure]];
+  {vertices, propagators} = qgraf4MergeSplitVertices[vertices, propagators];
   <|"QGRAFDiagramID" -> {workID, diagramNumber}, "DiagramData" -> <|
     "SymmetryFactor" -> symmetryFactor,
     "Vertices" -> vertices,
