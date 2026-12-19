@@ -33,6 +33,7 @@
   {"Mathematics", "IBP", "DifferentialSystems.wl"},
   {"Mathematics", "Asymptotics", "RegionSubtractions.wl"},
   {"Mathematics", "Asymptotics", "LightConeComponents.wl"},
+  {"Mathematics", "Asymptotics", "ParametricFaces.wl"},
   {"Mathematics", "Asymptotics", "ParametricBoundaries.wl"},
   {"Mathematics", "Integrals", "EulerScaling.wl"},
   {"Mathematics", "IBP", "DifferentialBoundaries.wl"},

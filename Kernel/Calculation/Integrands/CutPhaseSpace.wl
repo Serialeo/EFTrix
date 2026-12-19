@@ -154,7 +154,7 @@ calculationPhaseSpaceAggregationContext[data_Association] := <|
     "SourceMomentumMap", "IntegrationVariables",
     "SupportFactors", "ConstraintReduction",
     "MeasurementFactors", "RapidityFactors", "Dimension", "Parameters",
-    "ZeroBinChain", "OuterMomenta"}]
+    "OuterMomenta"}]
 |>;
 
 (* Accumulation retains one exact fixed context per class of integrands
@@ -250,7 +250,6 @@ calculationBuildOnShellPhaseSpaceIR[
       "RapidityFactors" -> DeleteCases[data["RapidityFactors"], 1],
       "Dimension" -> data["Dimension"],
       "Parameters" -> data["Parameters"],
-      "ZeroBinChain" -> data["ZeroBinChain"],
       "Provenance" -> calculationPhaseSpaceProvenance[data],
       "OuterMomenta" -> data["OuterMomenta"]
     |>|>

@@ -307,13 +307,18 @@ lcScalingMapsValue[matrix_?MatrixQ, weights_List] := With[{inverse = lcMatrixInv
   Table[inverse . DiagonalMatrix[lcLambda^ObjectPart[weights, All, c]] . matrix, {c, 3}]];
 
 lcScalingRules[m_Integer, maps_List] := lcScalingRulesValue[m, maps];
-lcScalingRulesValue[m_Integer, {ap_, am_, at_}] := Dispatch[Join[
-  Table[lcA[j] -> Expand[Sum[ObjectPart[ap, j, l] lcA[l], {l, m}]], {j, m}],
-  Table[lcC[j] -> Expand[Sum[ObjectPart[am, j, l] lcC[l], {l, m}]], {j, m}],
-  Flatten[Table[lcG[i, j] -> Expand[Sum[ObjectPart[at, i, l] ObjectPart[at, j, l2] lcG @@ Sort[{l, l2}], {l, m}, {l2, m}]], {i, m}, {j, m}]],
-  Flatten[Table[lcGT[i, j] -> Expand[Sum[ObjectPart[at, i, l] ObjectPart[at, j, l2] lcGT @@ Sort[{l, l2}], {l, m}, {l2, m}]], {i, m}, {j, m}]],
-  {lcE[v_, j_] :> Sum[ObjectPart[at, j, l] lcE[v, l], {l, m}],
-   lcET[v_, j_] :> Sum[ObjectPart[at, j, l] lcET[v, l], {l, m}]}]];
+(* Sums run over the nonzero entries of each row only. *)
+lcScalingRulesValue[m_Integer, {ap_, am_, at_}] := Module[{support},
+  support = Table[Select[Range[m], ObjectPart[at, j, #] =!= 0 &], {j, m}];
+  Dispatch[Join[
+    Table[lcA[j] -> Expand[Sum[ObjectPart[ap, j, l] lcA[l], {l, Select[Range[m], ObjectPart[ap, j, #] =!= 0 &]}]], {j, m}],
+    Table[lcC[j] -> Expand[Sum[ObjectPart[am, j, l] lcC[l], {l, Select[Range[m], ObjectPart[am, j, #] =!= 0 &]}]], {j, m}],
+    Flatten[Table[lcG[i, j] -> Expand[Sum[ObjectPart[at, i, l] ObjectPart[at, j, l2] lcG @@ Sort[{l, l2}],
+      {l, ObjectPart[support, i]}, {l2, ObjectPart[support, j]}]], {i, m}, {j, m}]],
+    Flatten[Table[lcGT[i, j] -> Expand[Sum[ObjectPart[at, i, l] ObjectPart[at, j, l2] lcGT @@ Sort[{l, l2}],
+      {l, ObjectPart[support, i]}, {l2, ObjectPart[support, j]}]], {i, m}, {j, m}]],
+    {lcE[v_, j_] :> Sum[ObjectPart[at, j, l] lcE[v, l], {l, m}],
+     lcET[v_, j_] :> Sum[ObjectPart[at, j, l] lcET[v, l], {l, m}]}]]];
 
 lcDiagonalScalingWeights[m_Integer, maps_List] := lcDiagonalScalingWeightsValue[m, maps];
 lcDiagonalScalingWeightsValue[m_Integer, maps_List] := Module[{ws},
@@ -920,12 +925,14 @@ lcApplySubRulesRationalValue[rat_, subKey_List] := Module[{rules, sub},
     True, lcRational[ObjectPart[sub, 1]/ObjectPart[sub, 2]]]
 ];
 
-lcConstraintHomogeneousSystem[reducedConstraints_List, eliminated_List, m_Integer, transverseDimension_] :=
-  lcConstraintHomogeneousSystemValue[reducedConstraints, eliminated, m, transverseDimension];
-lcConstraintHomogeneousSystemValue[reducedConstraints_List, eliminated_List, m_Integer, transverseDimension_] := Module[
+(* dimensions: the measure dimension of each component of each momentum,
+   {1, 1, d_T} for a momentum and {1, 0, 0} for a one-dimensional parameter. *)
+lcConstraintHomogeneousSystem[reducedConstraints_List, eliminated_List, m_Integer, transverseDimension_, dimensions_List] :=
+  lcConstraintHomogeneousSystemValue[reducedConstraints, eliminated, m, transverseDimension, dimensions];
+lcConstraintHomogeneousSystemValue[reducedConstraints_List, eliminated_List, m_Integer, transverseDimension_, dimensions_List] := Module[
   {dim = 3 m, degVec, rowsByRec, recRows, n, d, nonzero, row},
-  degVec = Flatten[Table[{1, 1, transverseDimension}, {m}]];
-  Do[degVec[[3 (ObjectPart[el, 2] - 1) + ObjectPart[el, 1]]] -= ObjectPart[{1, 1, transverseDimension}, ObjectPart[el, 1]],
+  degVec = Flatten[dimensions];
+  Do[degVec[[3 (ObjectPart[el, 2] - 1) + ObjectPart[el, 1]]] -= ObjectPart[dimensions, ObjectPart[el, 2], ObjectPart[el, 1]],
     {el, eliminated}];
   rowsByRec = Table[
     recRows = {};
@@ -957,7 +964,7 @@ lcConstraintHomogeneousSystemValue[reducedConstraints_List, eliminated_List, m_I
   {degVec, rowsByRec}
 ];
 
-lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
+lcHomogeneousScaling[records_List, m_Integer, transverseDimension_, dimensions_List] := Module[
   {dim = 3 m, constraints = {}, cOrigIdx = {}, otherRecs = {}, valueRecs = {}, reducedConstraints, eliminated, subRules, subKey, posList,
    degVec, rowsByRec, recRowSlots, valRows = {}, rat, n, d, oRows, vRows, nonValRows, nonValSystem, nonValNull,
    sub, denExp, numExp, reducedRat, prod, allRows, null, degrees, found, rec},
@@ -976,7 +983,7 @@ lcHomogeneousScaling[records_List, m_Integer, transverseDimension_] := Module[
       _, AppendTo[otherRecs, {i, rec}]],
     {i, Length[records]}];
   {reducedConstraints, eliminated, subRules, subKey, posList} = lcEliminateConstraints[constraints];
-  {degVec, rowsByRec} = lcConstraintHomogeneousSystem[reducedConstraints, eliminated, m, transverseDimension];
+  {degVec, rowsByRec} = lcConstraintHomogeneousSystem[reducedConstraints, eliminated, m, transverseDimension, dimensions];
   recRowSlots = ConstantArray[{}, Length[records]];
   Do[
     If[ObjectPart[rowsByRec, j] =!= {},

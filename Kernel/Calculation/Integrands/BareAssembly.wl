@@ -1397,7 +1397,6 @@ assemblyBareIntegrandForRealization[
       "Dimension" -> shared["Dimension"],
       "LightConeBasis" -> shared["LightConeBasis"],
       "Parameters" -> shared["Parameters"],
-      "ZeroBinChain" -> None,
       "CutMeasureData" -> canonicalCutMeasureData,
       "CutParticles" -> canonicalCutParticles,
       "MeasurementExpression" -> canonicalMeasurementExpression,

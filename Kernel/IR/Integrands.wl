@@ -29,7 +29,6 @@ cutPhaseSpaceIntegrandInheritedKeys = {
   "AntiTLoopMomentumBasis",
   "Parameters",
   "LightConeBasis",
-  "ZeroBinChain",
   "MeasurementExpression",
   "SourceMomentumMap",
   "CutID",

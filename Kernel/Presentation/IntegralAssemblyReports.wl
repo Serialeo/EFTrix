@@ -41,32 +41,36 @@ assemblyReportTask[task_?(RecordQ["MathematicalIntegral"]),number_Integer] := Bl
 ]];
 
 (* Region decisions of one cut, counted over its realizations and their
-   distributed terms: the integrand itself, then each zero-bin chain as the
-   lines of its successive regions. *)
+   distributed terms: the integrand itself, then each zero-bin overlap as the
+   lines taken to their zero-bin mode and the lines kept. *)
 assemblyReportEdge[label_,edgeIndex_Association] := With[{number=First[Flatten[{label}]]},
   "e_{"<>ToString[Lookup[edgeIndex,number,number]]<>"}"];
-assemblyReportRegionChain[{},_,_] := "Integrand";
-assemblyReportRegionChain[chain_List,declarations_Association,edgeIndex_Association] := "Zero-bin "<>
-  StringRiffle[Map[Function[label,"["<>StringRiffle[(reportMath[assemblyReportEdge[#[[1]],edgeIndex]]<>" "<>
-    reportField[#[[2]],declarations])&/@label,", "]<>"]"],chain]," &rarr; "];
+assemblyReportRegionLines[lines_List,declarations_Association,edgeIndex_Association] :=
+  "["<>StringRiffle[(reportMath[assemblyReportEdge[#[[1]],edgeIndex]]<>" "<>reportField[#[[2]],declarations])&/@lines,", "]<>"]";
+assemblyReportRegionTerm[None,_,_] := "Integrand";
+assemblyReportRegionTerm[pair_Association,declarations_Association,edgeIndex_Association] :=
+  "Zero-bin: "<>assemblyReportRegionLines[pair["Limit"],declarations,edgeIndex]<>" in their zero-bin mode, "<>
+    assemblyReportRegionLines[pair["Kept"],declarations,edgeIndex]<>" unchanged";
 assemblyReportRegionOutcome[record_Association,edgeIndex_Association] := Switch[record["Outcome"],
-  "Retained",If[record["Chain"]==={},"Kept","Kept as an integral"],
-  "Scaleless",If[KeyExistsQ[record,"Subintegral"],
-    "Scaleless subintegral over "<>StringRiffle[reportMath[assemblyReportEdge[#,edgeIndex]]&/@record["Subintegral"],", "]<>
-      " (Lee-Pomeransky polynomial quasi-homogeneous)",
-    "Scaleless"<>If[KeyExistsQ[record,"Degree"],", degree "<>reportMath[reportTeX[record["Degree"]]],""]<>Switch[Lookup[record,"Scaling"],
-    "Subintegral",", through a scaleless loop subintegral (Lee-Pomeransky)",
-    "Other"," under a homogeneous scaling of its leading term",
-    _Association," under the weights of "<>reportMath["(n\\!\\cdot\\!k,\\;\\bar n\\!\\cdot\\!k,\\;k_\\perp)"]<>" "<>StringRiffle[KeyValueMap[
-      reportMath[assemblyReportEdge[#1,edgeIndex]<>":"<>reportTeX[#2]]&,record["Scaling"]],", "],
-    _,""]],
+  "Retained","Kept",
+  "Scaleless",Which[
+    KeyExistsQ[record,"Subintegral"],
+      "Scaleless subintegral over "<>StringRiffle[reportMath[assemblyReportEdge[#,edgeIndex]]&/@record["Subintegral"],", "]<>
+        " (Lee-Pomeransky polynomial quasi-homogeneous)",
+    record["ZeroBin"]=!=None,Switch[record["Scaling"],
+      "Integrand","Scaleless: a face of the integrand term's scaleless parametric form",
+      "Face","Scaleless parametric face, homogeneous along its own direction",
+      _,"Scaleless parametric face, homogeneous along a direction of its normal space"],
+    True,"Scaleless"<>If[KeyExistsQ[record,"Degree"],", degree "<>reportMath[reportTeX[record["Degree"]]],""]<>
+      If[AssociationQ[Lookup[record,"Scaling"]]," under the weights of "<>reportMath["(n\\!\\cdot\\!k,\\;\\bar n\\!\\cdot\\!k,\\;k_\\perp)"]<>" "<>
+        StringRiffle[KeyValueMap[reportMath[assemblyReportEdge[#1,edgeIndex]<>":"<>reportTeX[#2]]&,record["Scaling"]],", "],""]],
   "EmptySupport","Empty support",
   _,record["Outcome"]];
 assemblyReportRegions[regions_List,declarations_Association,edgeIndex_Association] := If[regions==={},"",
   "<details><summary>Scaleless test and zero-bin subtraction</summary>"<>
   reportHTMLTable[{"Term","Decision","Count"},
-    {assemblyReportRegionChain[#["Chain"],declarations,edgeIndex],assemblyReportRegionOutcome[#,edgeIndex],
-      ToString[#["Count"]]}&/@SortBy[regions,{Length[#["Chain"]]&,#["Chain"]&,#["Outcome"]&}]]<>"</details>"];
+    {assemblyReportRegionTerm[#["ZeroBin"],declarations,edgeIndex],assemblyReportRegionOutcome[#,edgeIndex],
+      ToString[#["Count"]]}&/@SortBy[regions,{#["ZeroBin"]=!=None&,Lookup[#,"ZeroBin"]&,#["Outcome"]&}]]<>"</details>"];
 
 assemblyReportHTML[result_?(RecordQ["AssemblyStage"]),inputReport_:None,overviewReport_:None] := Catch[Block[
   {$reportNames,$reportLocalNames,$reportLocalCounts,$reportUsed,$reportParameters,$reportFrameworkUsed},Module[
@@ -115,9 +119,8 @@ assemblyReportHTML[result_?(RecordQ["AssemblyStage"]),inputReport_:None,overview
     reportTextTable[{"Count","Value"},{
       {"Forward graphs",Length[data["ForwardGraphs"]]},{"Nonzero cuts",Length[data["CutContributions"]]},
       {"Integrals",Length[integrals]},
-      {"Integrand terms proven scaleless",Total[Lookup[Select[regions,#["Chain"]==={} && #["Outcome"]==="Scaleless"&],"Count",{}]]},
-      {"Zero-bin terms",Total[Lookup[Select[regions,#["Chain"]=!={}&],"Count",{}]]},
-      {"Zero-bin terms kept as integrals",Total[Lookup[Select[regions,#["Chain"]=!={} && #["Outcome"]==="Retained"&],"Count",{}]]}}];
+      {"Integrand terms proven scaleless",Total[Lookup[Select[regions,#["ZeroBin"]===None && #["Outcome"]==="Scaleless"&],"Count",{}]]},
+      {"Zero-bin overlap terms, all zero",Total[Lookup[Select[regions,#["ZeroBin"]=!=None&],"Count",{}]]}}];
   reportDocument["Integral assembly — "<>declarations["Source"]["Name"],source<>
     "<h2>Integral assembly</h2>"<>
     navigation<>summary<>graphReportBorn[data["Classification"],declarations]<>conventions<>
