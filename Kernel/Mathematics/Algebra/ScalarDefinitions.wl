@@ -4,9 +4,12 @@
    consumers visit its definition once at the argument values they need.
    Definitions use ordinary Function and arithmetic and are exported with
    the result's reachable dependency closure. *)
-ClearAll[$scalarFunctions,scalarFunctionQ,scalarFunctionBody,scalarFunctionDefine,
+ClearAll[$scalarFunctions,$scalarFunctionLocalTable,$scalarFunctionLocalCount,
+  scalarFunctionQ,scalarFunctionBody,scalarFunctionDefine,
   scalarFunctionEvaluate,scalarFunctionHeadQ,
   scalarFunctionCollect,scalarFunctionDefinitions,scalarFunctionShare];
+$scalarFunctionLocalTable=None;
+$scalarFunctionLocalCount=0;
 
 ClearAll[WithScalarFunctions];
 WithScalarFunctions::usage = "WithScalarFunctions[<|head -> Function[...], ...|>, body] evaluates body with the supplied exact scalar function definitions, then restores the enclosing scope.";
@@ -20,9 +23,13 @@ scalarFunctionHeadQ[h_] := MemberQ[{Plus,Times,Power},h] ||
 
 (* Name arithmetic only when two uses exceed its calls and declaration.
    Products and powers retain their factorization in the definition. The content name is
-   independent of the process and of the names of its scalar arguments. *)
+   independent of the process and of the names of its scalar arguments.
+   Within a worker-local expansion whose scalar functions are eliminated before
+   returning ($scalarFunctionLocalTable bound to an association), deduplicate
+   definitions by exact table lookup instead of computing SHA-256 hashes. *)
 scalarFunctionDefine[e_] := Module[{variables,arguments,definition,name},
   If[!AssociationQ[$scalarFunctions] || !MemberQ[{Plus,Times,Power},Head[e]],Return[e]];
+  If[LeafCount[e]<=10,Return[e]];
   (* Scalar arithmetic and special functions keep their exact definitions
      and branches. Integral binders, regular factors and distributions stay
      visible to the item planner; they are never named inside a sum. *)
@@ -31,10 +38,17 @@ scalarFunctionDefine[e_] := Module[{variables,arguments,definition,name},
     s_Symbol/;Context[s]=!="System`"];
   If[LeafCount[e]<=3 Length[variables]+7,Return[e]];
   arguments=Table[Symbol["EFTrix`FunctionArguments`a"<>ToString[i]],{i,Length[variables]}];
-  definition=Function@@{arguments,e/.Thread[variables->arguments]};
-  name=Symbol["EFTrix`ScalarFunctions`f"<>IntegerString[Hash[definition,"SHA256"],36]];
-  With[{symbol=name},SetAttributes[symbol,Temporary]];
-  $scalarFunctions[name]=definition;
+  definition=Function@@{arguments,e/.Dispatch[Thread[variables->arguments]]};
+  If[AssociationQ[$scalarFunctionLocalTable],
+    name=Lookup[$scalarFunctionLocalTable,Key[definition],None];
+    If[name===None,
+      name=Symbol["EFTrix`ScalarFunctions`tmp$"<>ToString[++$scalarFunctionLocalCount]];
+      With[{symbol=name},SetAttributes[symbol,Temporary]];
+      $scalarFunctionLocalTable[definition]=name;
+      $scalarFunctions[name]=definition],
+    name=Symbol["EFTrix`ScalarFunctions`f"<>IntegerString[Hash[definition,"SHA256"],36]];
+    With[{symbol=name},SetAttributes[symbol,Temporary]];
+    $scalarFunctions[name]=definition];
   name@@variables
 ];
 

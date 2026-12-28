@@ -2,7 +2,7 @@
    source, the quark vector current J^mu = bar[psi] gamma^mu psi or the gluon
    field-strength operator O_g = -F^2/4, at fixed timelike total momentum
    q = Q (n + nbar)/2 (q^2 = Q^2), with one impact-parameter-free light-ray
-   detector on the celestial sphere: quark DGLAP or gluon DGLAP.
+   detector on the celestial sphere: quark DGLAP, gluon DGLAP or bilinear BFKL.
    Everything runs in full massless QCD (QCDModel) without SCET II mode
    splitting, zero-bin subtractions, impact parameter b_perp or rapidity
    regulators. *)
@@ -20,6 +20,7 @@ ClearAll[
   QCDDGLAPDetector,
   QCDQuarkDGLAPDetector,
   QCDGluonDGLAPDetector,
+  QCDBFKL2Detector,
   QCDQuarkVectorCurrentFactor,
   QCDQuarkVectorCurrentSource,
   QCDQuarkVectorCurrentContract,
@@ -121,6 +122,37 @@ QCDGluonDGLAPDetector[lorentzSpinParameter_] := QCDDGLAPDetector[
   <|"Observable" -> <|"Particle" -> CandidateParticle, "QuantumNumber" -> "FermionNumber"|>,
     "AllowedValues" -> {0}|>,
   lorentzSpinParameter
+];
+
+(* The bilinear BFKL detector at the celestial direction n,
+     D_B(n) = N_B Sum_(r != s) (2 p_r.p_s/((2 n.p_r) (2 n.p_s)))^(-J_L/2) T_r.T_s,
+     N_B = Gamma[D-2+J_L]/Gamma[(D-2+J_L)/2]^2,
+   over the ordered pairs of cut particles. The source is a color singlet and
+   every charged particle is in the cut, so no beam leg enters; a pair r = s
+   has p_r.p_r = 0. Ghosts carry adjoint charges like the unphysical gluon
+   polarizations they cancel. In units of the energy fractions 2 t.p/Q of the
+   DGLAP detectors, D_B is homogeneous of degree zero in every momentum. *)
+QCDBFKL2Detector[lorentzSpinParameter_] := Module[{spin, delta, first, second, momentum, dot, index},
+  spin = ScalarParameterExpression[lorentzSpinParameter];
+  delta = SpacetimeDimension - 2 + spin;
+  first = <|"ParticleCollection" -> CandidateParticle, "ParticlePosition" -> 1|>;
+  second = <|"ParticleCollection" -> CandidateParticle, "ParticlePosition" -> 2|>;
+  momentum[particle_] := <|"ParticleMomentum" -> particle|>;
+  dot[left_, right_] := <|"Metric" -> LorentzSpace, "LeftVector" -> left, "RightVector" -> right|>;
+  index = <|"IndexLabel" -> "QCDDetector.BFKL", "IndexSpace" -> ColorAdjointSpace, "Variance" -> "Up",
+    "Scope" -> <|"LocalScope" -> "QCDDetector.BFKL"|>|>;
+  <|"MeasurementID" -> "QCDDetector.BFKL2", "Measurement" -> <|
+    "Expression" -> <|"Collection" -> Inactive[Permutations][AllParticles, {2}],
+      "BoundParticle" -> CandidateParticle, "Reduction" -> Total,
+      "Integrand" -> Inactive[Apply][Times, {
+        Inactive[Gamma][delta], Inactive[Power][Inactive[Gamma][delta/2], (-2)],
+        Inactive[Power][Inactive[Apply][Times, {(1/2), dot[momentum[first], momentum[second]],
+          Inactive[Power][dot[NVector, momentum[first]], (-1)],
+          Inactive[Power][dot[NVector, momentum[second]], (-1)]}], -spin/2],
+        <|"ColorCharges" -> {<|"ChargedParticle" -> first, "ChargeIndex" -> index|>,
+          <|"ChargedParticle" -> second, "ChargeIndex" -> index|>}|>}]|>,
+    "Parameters" -> <|"LorentzSpin" -> lorentzSpinParameter|>
+  |>|>
 ];
 
 (* Local QCD sources. *)
@@ -297,28 +329,33 @@ QCDDetectorProblem[_, request_, _] := Failure[
 QCDQuarkSourceProblem[request_, detector_, presentation_Association] :=
   QCDDetectorProblem[QCDQuarkVectorCurrentContract[presentation], request, detector];
 
-QCDGluonSourceProblem[request_, detector_, presentation_Association] :=
-  QCDDetectorProblem[QCDGluonFieldStrengthContract[presentation], request, detector];
+(* SU(N_c), already fixed by d_A = N_c^2 - 1 and T_F = 1/2, written explicitly
+   because both N_c and C_F occur in the gluon-source matrix elements. *)
+QCDGluonSourceProblem[request_, detector_, presentation_Association] := With[
+  {problem = QCDDetectorProblem[QCDGluonFieldStrengthContract[presentation], request, detector]},
+  If[FailureQ[problem], problem,
+    MapAt[Append[#, 2 ColorCount FundamentalCasimir == ColorCount^2 - 1] &, problem,
+      {"Model", "Definition", "Parameters", "FundamentalCasimir", "Declaration", "Assumptions"}]]];
 
 (* Presentations. *)
 
-QCDQuarkSourcePresentation[particleName_String, particleTeX_String] := <|
-  "Name" -> "Full-QCD quark vector current with " <> particleName <> " DGLAP detector",
-  "TeX" -> "W_{q," <> particleTeX <> "}",
-  "Description" -> "Full-QCD vacuum matrix element of the conserved quark vector current J^mu = bar[psi] gamma^mu psi at fixed timelike momentum q = Q(n+nbar)/2, weighted by the " <> particleName <> " DGLAP light-ray detector.",
+QCDQuarkSourcePresentation[detectorName_String, detectorTeX_String] := <|
+  "Name" -> "Full-QCD quark vector current with " <> detectorName <> " detector",
+  "TeX" -> "W_{q," <> detectorTeX <> "}",
+  "Description" -> "Full-QCD vacuum matrix element of the conserved quark vector current J^mu = bar[psi] gamma^mu psi at fixed timelike momentum q = Q(n+nbar)/2, weighted by the " <> detectorName <> " light-ray detector.",
   "Definitions" -> {
     "J^\\mu = \\bar\\psi \\gamma^\\mu \\psi",
-    "W_{q," <> particleTeX <> "} = -g_{\\mu\\nu}\\langle 0 | \\bar T\\, J^{\\dagger\\nu} \\, \\mathbb D_" <> particleTeX <> "(n; J_L) \\, T\\, J^\\mu | 0 \\rangle"
+    "W_{q," <> detectorTeX <> "} = -g_{\\mu\\nu}\\langle 0 | \\bar T\\, J^{\\dagger\\nu} \\, \\mathbb D_" <> detectorTeX <> "(n; J_L) \\, T\\, J^\\mu | 0 \\rangle"
   }
 |>;
 
-QCDGluonSourcePresentation[particleName_String, particleTeX_String] := <|
-  "Name" -> "Full-QCD gluon field-strength source with " <> particleName <> " DGLAP detector",
-  "TeX" -> "W_{g," <> particleTeX <> "}",
-  "Description" -> "Full-QCD vacuum matrix element of the local gluon operator O_g = -F^a_{mu nu} F^{a mu nu}/4 at fixed timelike momentum q = Q(n+nbar)/2, weighted by the " <> particleName <> " DGLAP light-ray detector.",
+QCDGluonSourcePresentation[detectorName_String, detectorTeX_String] := <|
+  "Name" -> "Full-QCD gluon field-strength source with " <> detectorName <> " detector",
+  "TeX" -> "W_{g," <> detectorTeX <> "}",
+  "Description" -> "Full-QCD vacuum matrix element of the local gluon operator O_g = -F^a_{mu nu} F^{a mu nu}/4 at fixed timelike momentum q = Q(n+nbar)/2, weighted by the " <> detectorName <> " light-ray detector.",
   "Definitions" -> {
     "O_g = -\\frac{1}{4} F^a_{\\mu\\nu} F^{a\\mu\\nu}",
-    "W_{g," <> particleTeX <> "} = \\langle 0 | \\bar T\\, O_g^{\\dagger} \\, \\mathbb D_" <> particleTeX <> "(n; J_L) \\, T\\, O_g | 0 \\rangle"
+    "W_{g," <> detectorTeX <> "} = \\langle 0 | \\bar T\\, O_g^{\\dagger} \\, \\mathbb D_" <> detectorTeX <> "(n; J_L) \\, T\\, O_g | 0 \\rangle"
   }
 |>;
 

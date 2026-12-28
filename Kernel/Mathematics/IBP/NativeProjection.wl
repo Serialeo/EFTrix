@@ -373,6 +373,29 @@ ibpNativeProjectWeights[input_Association,loops_List,coordinates_Association,she
   groups=GatherBy[ibpNativeBoundaryDirection[#,coordinates]&/@poles,#["Polynomial"]&];
   polesToLift=Select[groups,Length[DeleteDuplicates[Lookup[#,"Orientation"]]]>1&];
   candidates=DeleteDuplicates@Join[candidates,First/@Lookup[Flatten[polesToLift,1],"Pole",{}]];
+  (* A cut state of fixed total momentum P: the products of P and of two cut
+     momenta p_a, p_b are outer coordinates, so no loop is left on a cut of
+     three particles. The pair needs the fewest coordinates beyond the
+     weights, then leaves the fewest poles that depend on the rest. The
+     product p_a.p_b is the first coordinate: it reaches 0 on the support,
+     where the corner of the master functions lies. *)
+  candidates=Module[{cutMomenta=DeleteCases[Lookup[shells,"Momentum",{}],0],total,metrics,rowOf,products,weightRows,
+      poleRows,score,pairs},
+    total=vectorIntegralNormalize[Total[cutMomenta]];
+    metrics=DeleteDuplicates@Cases[Lookup[shells,"Base",{}],Dot[_,g_,_]:>g,{0,Infinity}];
+    rowOf[e_] := With[{polynomial=ibpNativeToCoordinates[e,coordinates]},
+      If[PolynomialQ[polynomial,u] && AllTrue[First/@CoefficientRules[polynomial,u],Total[#]<=1&],Coefficient[polynomial,u],None]];
+    weightRows=rowOf/@candidates;
+    If[candidates==={} || Length[cutMomenta]<3 || Length[metrics]=!=1 || total===0 || vectorIntegralContainsQ[total,loops] ||
+        MemberQ[weightRows,None],candidates,
+      weightRows=Join[rows,weightRows];
+      products[{a_,b_}] := vectorIntegralNormalize[Dot[#[[1]],First[metrics],#[[2]]]]&/@{{a,b},{total,a},{total,b}};
+      poleRows=DeleteCases[rowOf[First[#]]&/@poleRecords[],None];
+      score[pair_] := With[{held=Join[weightRows,rowOf/@products[pair]]},
+        {MatrixRank[held],Count[poleRows,r_/;MatrixRank[Append[held,r]]>MatrixRank[held]]}];
+      pairs=Select[Subsets[cutMomenta,{2}],FreeQ[rowOf/@products[#],None]&];
+      If[pairs==={},candidates,With[{chosen=products[First[MinimalBy[pairs,score,1]]]},
+        DeleteDuplicates[Join[Take[chosen,1],candidates,Rest[chosen]]]]]]];
   Do[If[project[candidate]===None,Return[None,Module]],{candidate,candidates}];
   kernelArgument[expression_] := Module[{value},
     argument=affinize[expression];

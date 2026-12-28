@@ -1006,6 +1006,11 @@ lcHomogeneousScaling[records_List, m_Integer, transverseDimension_, dimensions_L
   nonValSystem = If[nonValRows === {}, ConstantArray[0, {1, dim}], nonValRows];
   nonValNull = lcNullSpace[nonValSystem];
   If[nonValNull === {}, Return[None]];
+  (* The substituted values are free of the eliminated components: scalings of
+     these alone leave every value unchanged, whatever its polynomial is. *)
+  If[AllTrue[nonValNull, Function[v, AllTrue[Flatten[Position[v, x_ /; x =!= 0, {1}, Heads -> False]],
+      MemberQ[eliminated, {Mod[#, 3, 1], Quotient[# - 1, 3] + 1}] &]]],
+    valueRecs = {}];
   Do[
     rec = ObjectPart[entry, 2];
     rat = rec["Rational"];

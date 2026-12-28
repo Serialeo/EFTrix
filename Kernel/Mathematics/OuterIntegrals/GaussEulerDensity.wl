@@ -7,7 +7,7 @@
    integrals takes over; their value is continued meromorphically in a and c
    from that domain. z < 1 is decided on the support of every term that
    contains the function, with the master functions free of integrals
-   substituted: there 1 - z s > 0 on the whole interval of s, so the power
+   substituted and the conditions of the others, zero outside them: there 1 - z s > 0 on the whole interval of s, so the power
    is real and positive and the identity holds pointwise. The function is a
    linear top-level factor of each of its terms; the other terms keep their
    variables. Parameters that depend on the variables, a function inside a
@@ -33,7 +33,9 @@ outerGaussEulerSplit[f_,variables_List,domains_Association,validity_,facts_,func
     factors=If[Head[#]===Times,List@@#,{#}]&/@with;
     If[!AllTrue[factors,Count[#,k]===1 && FreeQ[DeleteCases[#,k],k]&],Continue[]];
     (* the supports of its terms, as the class integration forms them *)
-    elementary=Expand[outerElementaryFunctions[Total[with],functions],_Boole];
+    elementary=Expand[outerElementaryFunctions[Total[with],functions]/.
+      r:(g_Symbol[___]/;MatchQ[functions[g],HoldPattern[Function[_,Piecewise[_,0]]]]):>
+        r Boole[Or@@functions[g][[2,1,All,2]]/.Thread[functions[g][[1]]->List@@r]],_Boole];
     groups=KeyValueMap[(Times@@#1) Total[#2/.Thread[#1->1]]&,
       GroupBy[If[Head[elementary]===Plus,List@@elementary,{elementary}],Sort@DeleteDuplicates@Cases[#,_Boole,{0,Infinity}]&]];
     split=outerSupportSplit[ConditionalExpression[#,validity],variables]&/@groups;

@@ -17,7 +17,7 @@ ClearAll[QCDGluonSourceQuarkDGLAPRequest, QCDGluonSourceQuarkDGLAPProblem];
 QCDGluonSourceQuarkDGLAPRequest[order_] := QCDDetectorRequest["QCDDetector.GluonSource.QuarkDGLAP.Bare", order];
 
 QCDGluonSourceQuarkDGLAPProblem[request_] := QCDGluonSourceProblem[
-  request, QCDQuarkDGLAPDetector, QCDGluonSourcePresentation["quark", "q"]
+  request, QCDQuarkDGLAPDetector, QCDGluonSourcePresentation["quark DGLAP", "q"]
 ];
 
 RunCalculationScript[QCDGluonSourceQuarkDGLAPProblem, QCDGluonSourceQuarkDGLAPRequest,

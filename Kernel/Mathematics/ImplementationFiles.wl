@@ -35,6 +35,7 @@
   {"Mathematics", "Asymptotics", "LightConeComponents.wl"},
   {"Mathematics", "Asymptotics", "ParametricFaces.wl"},
   {"Mathematics", "Asymptotics", "ParametricBoundaries.wl"},
+  {"Mathematics", "Kinematics", "DecayCut.wl"},
   {"Mathematics", "Integrals", "EulerScaling.wl"},
   {"Mathematics", "IBP", "DifferentialBoundaries.wl"},
   {"Mathematics", "IBP", "FamilyScaling.wl"},

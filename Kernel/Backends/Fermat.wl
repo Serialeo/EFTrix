@@ -72,7 +72,7 @@ fermatNormalForms[expressions_List,backend_Association] := Module[
   results
 ];
 
-fermatBatchForms[expressions_List,backend_Association] := Module[{program,subexpressions,response,output,names,
+fermatBatchForms[expressions_List,backend_Association] := Module[{program,subexpressions,response,output,names,texts,
     executable=ExpandFileName[backend["FermatExecutable"]]},
   {program,subexpressions}=fermatProgram[expressions];
   response=executionWithOwnedWorkspace[backend["JobDirectory"],"fermat",Function[{workspace,write,run},
@@ -84,10 +84,14 @@ fermatBatchForms[expressions_List,backend_Association] := Module[{program,subexp
       "StandardOutput"->response["StandardOutput"],"StandardError"->response["StandardError"]|>]]];
   output=response["StandardOutput"];
   names=Table[Symbol["EFTrix`Private`Fermat`fm"<>ToString[i]],{i,Length[subexpressions]}];
+  (* Extract all tagged normal forms in one linear scan over output instead of
+     repeatedly searching from the start of a multi-megabyte buffer. *)
+  texts=StringCases[output,
+    "FM"~~DigitCharacter..~~"BEGIN"~~body:Shortest[___]~~"FM"~~DigitCharacter..~~"END":>
+      StringDelete[body,{"`","\n","\r"}]];
+  If[Length[texts]=!=Length[expressions],
+    Return[Failure["FermatOutputIncomplete",<|"Expected"->Length[expressions],"Parsed"->Length[texts]|>]]];
   With[{rules=Dispatch[Thread[names->subexpressions]]},
-    Table[With[{text=StringDelete[StringTake[output,{
-          StringPosition[output,"FM"<>ToString[i]<>"BEGIN",1][[1,2]]+1,
-          StringPosition[output,"FM"<>ToString[i]<>"END",1][[1,1]]-1}],{"`","\n","\r"}]},
-        Block[{$Context="EFTrix`Private`Fermat`",$ContextPath={"System`"}},ToExpression[text,InputForm]]/.rules],
-      {i,Length[expressions]}]]
+    Block[{$Context="EFTrix`Private`Fermat`",$ContextPath={"System`"}},
+      Map[ToExpression[#,InputForm]&,texts]/.rules]]
 ];

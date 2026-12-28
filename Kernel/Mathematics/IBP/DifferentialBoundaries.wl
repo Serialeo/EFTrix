@@ -294,7 +294,7 @@ ibpEulerScalings[system_Association,chambers_List,values_List] := Module[
    Function[...]}, "Identities" -> {M_k -> {ForAll[...], ..}}|>, or None.
    The parameters are the invariants and the other symbols of the family's
    dimension and powers. The identities of M_k are its differential
-   equations D[M_k[a], a_i] == sum_j A_kj M_j[a] for every invariant a_i,
+   equations D[M_k[a], a_i] == sum_j A_kj M_j[a] for every invariant a_i
    and its scalings M_k[lambda^w1 a1, ..] == lambda^d M_k[a1, ..] for every
    lambda > 0. *)
 ibpDifferentialMasterValue[problem_?(RecordQ["IBPProblem"]),system_Association,conditions_] := Module[

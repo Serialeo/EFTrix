@@ -291,7 +291,9 @@ bareIntegrateOuterRound[data_?(RecordQ["OuterStage"]),workers_Integer,context_As
       "ItemTimeSeconds"->Lookup[run,"ItemTimeSeconds",Infinity],"ItemResults"->Lookup[run,"ItemResults",<||>]|>];
     If[FailureQ[executed],Return[executed]];
     failures=Join[failures,executed["Failures"]];used=Join[used,executed["UsedItemResults"]];
-    evaluated=Values[executed["Evaluations"]];
+    (* a group no method admits comes back as its input *)
+    evaluated=Map[If[#[[2,"Kind"]]==="Remainder" && KeyExistsQ[#[[2,"Integral"]],"OuterIntegral"],
+      MapAt[Function[input,input["OuterIntegral"]],#,{2,Key["Integral"]}],#]&,Values[executed["Evaluations"]]];
     open=Select[evaluated,#[[2,"Kind"]]==="Remainder" &&
       !MemberQ[#[[2,"Integral"]]["Expression"]&/@pending,#[[2,"Integral"]]["Expression"]]&];
     done=Join[done,pending[[Select[executed["FailedIndices"],#<=Length[pending]&]]],Complement[evaluated,open]];
@@ -365,8 +367,8 @@ bareOrderedExpansionItems[expression_,functions_Association,steps_List,assumptio
       "Functions"->integralReferencedFunctions[{value,Lookup[Lookup[table,atoms],"Integral",{}]},functions,dependencies]|>];
   {keys,sizes}=Transpose[Table[With[{item=input[i]},{integralItemKey["OrderedExpansion",item,{}],LeafCount[item]}],{i,Length[groups]}]];
   fold[] := If[batch=!={},
-    tree=orderedLimitRealForm[orderedLimitTreeSum[If[tree===None,batch,Prepend[batch,tree]]],assumptions];batch={}];
-  add[value_] := (AppendTo[batch,value];If[Length[batch]>=256,fold[]]);
+    tree=orderedLimitRealForm[orderedLimitTreeSum[If[tree===None,batch,Prepend[batch,tree]]],assumptions,True];batch={}];
+  add[value_] := (AppendTo[batch,value];If[Length[batch]>=1024,fold[]]);
   details[i_] := <|"Round"->"06-outer","Kind"->"OrderedExpansion","Item"->i,"Items"->Length[groups],
     "Atoms"->Length[DeleteDuplicates[Join@@termAtoms[[groups[[i]]]]]]|>;
   Do[If[KeyExistsQ[offered,keys[[i]]],

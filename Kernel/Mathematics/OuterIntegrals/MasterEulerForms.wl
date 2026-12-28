@@ -4,20 +4,32 @@
    Bodies. The integrand is linear in the references to master functions
    with an integral in their definition; a reference f[a(x)] uses its
    piece p on the support: f = Phi_p (C_p + I_p), Phi_p and C_p read from
-   the definition. The primitive I_p is taken along one argument a_k that
-   is 0 at the corner of the radial integral, along which the path from
-   a_k = 0 stays in the support of the function, and on whose face the
-   other components of the one-form have no term of order zero (their
-   exponents there are not integers):
-     I_p(a) = Integrate[omega_k(a with a_k -> tau), {tau, 0, a_k}],
-   omega_k = Phi^-1 sum_j A_kj M_j from the differential equation, Phi of
-   the piece at tau, the lower masters elementary. With a_k = lambda x_m
-   this adds a variable x' in (0, x_m), one for all references along x_m.
-   The integrand is the sum of an elementary body over the variables (the
-   terms free of the references and Phi_p C_p) and a primitive body over
-   the variables and x' (Phi_p lambda omega_k); master functions without an
-   integral are substituted, and every Piecewise is the sum of its pieces
-   with Boole factors.
+   the definition, and
+     I_p(a) = Integrate[Sum_i a_i'(t) omega_i(a(t)), {t, 0, t_x}], a(t_x) = a,
+   along a path from the corner of the radial integral of the definition,
+   omega_i = Phi^-1 sum_j A_ij M_j from the differential equations, Phi of the
+   piece at t. A master M_j with an integral of its own is again Phi_j
+   (C_j + I_j) at a(t), I_j along the same path from 0 to t. So omega is a sum
+   over its sources, the masters without an integral and the terms Phi_j C_j;
+   sources whose ratio is no rational function are linearly independent over
+   the rational functions, so the part of omega from each class of sources
+   with rational ratios is closed by itself and has its own path.
+   A path is either along one argument a_k = lambda x_m, a_k(t) = lambda t
+   with t_x = x_m, or a weighted ray of the variables, x_i(t) = t^W_i x_i with
+   t_x = 1, W a facet normal of the Newton polyhedron at x = 0 of the support
+   polynomials. It is admissible for a class when it stays in the support of
+   the function and every exponent of t in omega, in any direction, is a
+   positive integer or no integer: the class then adds nothing to the
+   constant of f/Phi_p at t -> 0, nor at the corner. One path admissible for
+   every class of every reference is taken first; otherwise each class takes
+   the path admissible for the most classes. When a class has none, this form
+   does not apply (None).
+   The integrand is so the sum of an elementary body over the variables (the
+   terms free of the references and Phi_p C_p) and primitive bodies over the
+   variables and t_1 > .. > t_d for d nested integrals; master functions
+   without an integral are substituted, and every Piecewise is the sum of its
+   pieces with Boole factors, where the conditions of the support, which hold
+   along the path, are omitted.
 
    Normal forms. The coefficients of the references (and the part free of
    them) are put in normal form each on its own before the bodies are
@@ -51,20 +63,15 @@
    Each group is integrated in the first of its orders in which every cube
    of its cells integrates, each cube on its own. Another form is not of
    this module (None). *)
-ClearAll[outerMasterPieces,outerElementaryValue,outerLocalExponent,outerPrimitiveDirection,outerPointwise,outerLinearReferences,
-  outerPathStart,outerPathConstant,outerEulerBodies,outerBooleGroups,outerPowerAtomForm,outerPowerAtoms,outerPowerAtom,outerRationalPowers,outerRationalFactors,outerNormalForms,outerSignatureParts,
+ClearAll[outerMasterPieces,outerConjuncts,outerMasterSupport,outerMasterRow,outerLowerMasters,outerLocalExponent,outerSources,outerSourceClasses,outerRayPhi,outerRayOrder,outerRayExponents,outerPathAdmissibleQ,
+  outerArgumentPaths,outerPointwise,outerLinearReferences,outerPathStart,outerPathConstant,outerMasterTerms,outerEulerBodies,outerBooleGroups,outerPowerAtomForm,outerPowerAtoms,outerPowerAtom,outerRationalPowers,outerRationalFactors,outerNormalForms,outerSignatureParts,
   outerDenominators,outerCubeMap,outerSupportCubeIntegral,outerCubeTerms,outerCubeNormalTerms,
   outerSkeletons,outerLinearInnermostQ,outerEulerRegulator,outerEulerChambers,outerEulerPieces,outerEulerCandidatePieces,
-  outerEulerRanking,outerEulerPlan,outerEulerValue,outerEulerIntegral];
+  outerEulerRanking,outerEulerPlan,outerConstantIntegralQ,outerConstantEulerPlan,outerCubeIntegralQ,outerEndWeights,outerEulerValue,outerEulerPlanValue,outerEulerIntegral];
 
 (* The exact normal form of a list of rational expressions; the integration
    of stage 06 binds it to its configured backend. *)
 $outerRationalNormal=Function[expressions,Together/@expressions];
-
-(* The first piece of an elementary master function at its arguments. *)
-outerElementaryValue[r_,functions_Association] := With[{def=functions[Head[r]]},
-  If[!FreeQ[def,ScalarIntegral|Inactive],Throw[None,outerEulerBodies]];
-  If[Head[def[[2]]]===Piecewise,def[[2,1,1,1]],def[[2]]]/.Thread[def[[1]]->List@@r]];
 
 (* {condition, Phi, C, iterated} of each piece in the bound variables. *)
 outerMasterPieces[g_,functions_Association] := Module[{def=functions[g],pieces},
@@ -94,31 +101,75 @@ outerLocalExponent[expr_,v_] := Module[{f=Together[expr],order},
   Total[order/@If[Head[f]===Times,List@@f,{f}]]
 ];
 
-(* The first argument index k, in the order of the moving arguments, of the
-   primitive and the derivative along it: 0 at the corner of the radial
-   integral, the path from a_k = 0 in the support (decided exactly), and the
-   other components of omega have non-integer exponents at a_k -> 0. *)
-outerPrimitiveDirection[g_,piece_Association,functions_Association,identities_Association,moving_List] := Module[
-  {bound=functions[g][[1]],corner,derivative,support,inside,direction},
-  corner=First@DeleteDuplicates@Cases[piece["Radial"][[2]],h_Symbol[a___]/;KeyExistsQ[functions,h]:>
-    ({a}/.piece["Radial"][[1]]->0),{0,Infinity}];
-  derivative[i_] := First@With[{f=g},Cases[identities[g],HoldPattern[ForAll[b_,_,Equal[Derivative[n__][f][___],rhs_]]]/;
-    {n}===UnitVector[Length[b],i]:>(rhs/.Thread[b->bound])]];
-  (* the support of the function: the conditions every piece shares, up to
-     sets of measure zero *)
-  support=And@@Intersection@@Map[DeleteCases[Flatten[{#["Condition"]/.{Element[_,Reals]->True,_Unequal->True}}/.And->List],True]&,
-    outerMasterPieces[g,functions]];
-  (* the path from a_k = 0 stays in the support *)
-  inside[k_] := With[{tau=executionSymbol["tau"]},TrueQ[
-    Simplify[Resolve[ForAll@@{tau,0<tau<bound[[k]],support/.bound[[k]]->tau},Reals],support]]];
-  direction=SelectFirst[moving,Function[k,corner[[k]]===0 && inside[k] && AllTrue[DeleteCases[moving,k],Function[j,
-    With[{alpha=outerLocalExponent[(derivative[j]/.g[___]->0/.
-        h_Symbol[c___]/;KeyExistsQ[functions,h]:>outerElementaryValue[h[c],functions])/piece["Phi"],bound[[k]]]},
-      alpha===Infinity || (!IntegerQ[alpha] && !FreeQ[alpha,_Symbol])]]]],None];
-  If[direction===None,Throw[None,outerEulerBodies]];
-  {direction,derivative[direction]}
+(* The relations of a condition, without real domains and sets of measure
+   zero; the support of a master function: the relations every piece shares. *)
+outerConjuncts[c_] := With[{p=c/.{Element[_,Reals]->True,_Unequal->True}},DeleteCases[If[Head[p]===And,List@@p,{p}],True]];
+outerMasterSupport[g_,functions_Association] := Intersection@@(outerConjuncts[#["Condition"]]&/@outerMasterPieces[g,functions]);
+
+(* Row i of the differential equation of a master in its bound variables,
+   without its diagonal term; 0 for an argument without an equation. The
+   masters in the rows, their arguments bound variables. *)
+outerMasterRow[g_,i_Integer,functions_Association,identities_Association] := With[{bound=functions[g][[1]]},
+  First[Cases[identities[g],HoldPattern[ForAll[b_,_,Equal[Derivative[n__][g][___],rhs_]]]/;
+    {n}===UnitVector[Length[b],i]:>(rhs/.Thread[b->bound])],0]/.g[___]->0];
+outerLowerMasters[g_,functions_Association,identities_Association] := With[{bound=functions[g][[1]]},With[{lower=DeleteDuplicates@Cases[
+    outerMasterRow[g,#,functions,identities]&/@Range[Length[bound]],h_Symbol[___]/;KeyExistsQ[functions,h],{0,Infinity}]},
+  If[AllTrue[lower,SubsetQ[bound,List@@#]&],lower,Throw[None,outerEulerBodies]]]];
+
+(* The sources of a master function, heads of masters: itself (its value
+   without an integral, or its term Phi C) and those of the masters on which
+   it depends; in classes with rational ratios, by the powers with non-integer
+   exponents of their factors Phi. *)
+outerSources[g_,functions_Association,identities_Association] := Union[{g},
+  If[NoneTrue[outerMasterPieces[g,functions],#["Iterated"]&],{},Join@@Map[outerSources[Head[#],functions,identities]&,outerLowerMasters[g,functions,identities]]]];
+outerSourceClasses[g_,functions_Association,identities_Association] := Module[{bound=functions[g][[1]],key},
+  key[h_] := Module[{phi=First[outerMasterPieces[h,functions]]["Phi"]/.Thread[functions[h][[1]]->Take[bound,Length[functions[h][[1]]]]],powers},
+    powers=Flatten[Map[Function[q,{#[[1]],#[[2]] q[[2]]}&/@FactorList[Together[q[[1]]]]],Cases[If[Head[phi]===Times,List@@phi,{phi}],_Power]],1];
+    Sort[Select[Normal[Map[Expand[#-eulerExponentInteger[#]]&,GroupBy[Select[powers,!NumericQ[First[#]]&],First->Last,Total]]],Last[#]=!=0&]]];
+  Values[GroupBy[DeleteCases[outerSources[g,functions,identities],g],key]]];
+
+(* Along a_i -> t^w_i a_i, t -> 0: the exponents of the factors Phi of the
+   pieces of a master, the least order of the coefficients of a master h in
+   the logarithmic components of its equations, and the exponents of its
+   part from the source m. *)
+outerRayPhi[g_,weights_List,functions_Association] := With[{t=executionSymbol["t"],bound=functions[g][[1]]},
+  DeleteDuplicates[outerLocalExponent[#["Phi"]/.Thread[bound->t^weights bound],t]&/@Select[outerMasterPieces[g,functions],#["Phi"]=!=0&]]];
+outerRayOrder[g_,h_,weights_List,functions_Association,identities_Association] := With[{t=executionSymbol["t"],bound=functions[g][[1]]},
+  Min[Table[outerLocalExponent[bound[[i]] D[outerMasterRow[g,i,functions,identities],h]/.Thread[bound->t^weights bound],t],{i,Length[bound]}]]];
+outerRayExponents[g_,m_,weights_List,functions_Association,identities_Association] := If[g===m,outerRayPhi[g,weights,functions],
+  Join@@Map[Function[h,outerRayOrder[g,h,weights,functions,identities]+
+      outerRayExponents[Head[h],m,List@@h/.Thread[functions[g][[1]]->weights],functions,identities]],
+    Select[outerLowerMasters[g,functions,identities],MemberQ[outerSources[Head[#],functions,identities],m]&]]];
+
+(* Whether the part of a master from the source m can be integrated along
+   a_i(t) = t^w_i a_i: the corner of the radial integral of every master with
+   an integral has a_i = 0 for w_i != 0, the path stays in its support
+   (decided exactly), and every exponent of t in its form omega is a positive
+   integer or no integer. *)
+outerPathAdmissibleQ[g_,m_,weights_List,functions_Association,identities_Association] := g===m || Module[
+  {bound=functions[g][[1]],t=executionSymbol["t"],own=Select[outerMasterPieces[g,functions],#["Iterated"]&],support,lower,phi},
+  lower=Select[outerLowerMasters[g,functions,identities],MemberQ[outerSources[Head[#],functions,identities],m]&];
+  AllTrue[own,Function[piece,With[{corner=First@Cases[piece["Radial"][[2]],h_Symbol[a___]/;KeyExistsQ[functions,h]:>
+      ({a}/.piece["Radial"][[1]]->0),{0,Infinity}]},And@@MapThread[#1===0 || #2===0&,{weights,corner}]]]] &&
+  (phi=outerRayPhi[g,weights,functions];
+   AllTrue[outerRayExponents[g,m,weights,functions,identities],Function[e,AllTrue[Together[e-phi],
+     If[IntegerQ[#],#>0,!FreeQ[#,_Symbol]]&]]]) &&
+  (support=outerMasterSupport[g,functions];
+   AllTrue[support,pbRealInstance[And@@support && 0<t<1 && Not[#/.Thread[bound->t^weights bound]],
+     analyticExpressionScalarSymbols[{support,t}]]==={}&]) &&
+  AllTrue[lower,outerPathAdmissibleQ[Head[#],m,List@@#/.Thread[bound->weights],functions,identities]&]
 ];
 
+(* The candidate paths of a reference with arguments a(x), <|"Weights" ->
+   exponents of t in a(t), "Arguments" -> a(t)|>: for a variable x_m the
+   arguments lambda x_m, one at a time, for weights W of the variables the ray,
+   when every argument is homogeneous on it. *)
+outerArgumentPaths[args_List,x_Symbol,variables_List,t_] := Map[Function[k,
+    <|"Weights"->UnitVector[Length[args],k],"Arguments"->ReplacePart[args,k->Together[args[[k]]/x] t]|>],
+  Select[Range[Length[args]],!FreeQ[args[[#]],x] && FreeQ[Together[args[[#]]/x],Alternatives@@variables]&]];
+outerArgumentPaths[args_List,rules_List,variables_List,t_] := With[{ratios=Together[(args/.rules)/args]},
+  If[AllTrue[ratios,FreeQ[#,Alternatives@@variables] && MatchQ[#,1|t|Power[t,_Integer]]&],
+    {<|"Weights"->(Exponent[#,t]&/@ratios),"Arguments"->(args/.rules)|>},{}]];
 
 (* Master functions without an integral in their definition, substituted
    by it. *)
@@ -138,25 +189,50 @@ outerLinearReferences[f_,refs_List] := Catch[Module[{pattern=Alternatives@@refs,
     True,Throw[None,outerLinearReferences]];
   go[f]],outerLinearReferences];
 
-(* The condition of a piece just above a_k = 0: each polynomial by its lowest
-   term in a_k. *)
-outerPathStart[condition_,v_] := (condition/.{Element[_,Reals]->True,_Unequal->True})/.
-  Greater[p_,q_]:>With[{e=Expand[p-q]},Coefficient[e,v,Min[Exponent[e,v,List]]]>0];
+(* The condition of a piece at the start of the path a_i(t) = t^w_i a_i,
+   a_i > 0 where w_i != 0: each polynomial by its lowest term in t, without
+   its monomial factor. *)
+outerPathStart[condition_,bound_List,weights_List] := Module[{t=executionSymbol["t"],moving=Pick[bound,Unitize[weights],1]},
+  And@@outerConjuncts[condition]/.Greater[p_,q_]:>With[{e=Expand[(p-q)/.Thread[bound->t^weights bound]]},
+    With[{lowest=Coefficient[e,t,Min[Exponent[e,t,List]]]},
+      Expand[lowest/Times@@(moving^(Min/@Transpose[First/@CoefficientRules[lowest,moving]]))]>0]]];
 
-(* The constant of a piece, reconstructed along a path from a_k = 0: that of
-   the piece the path starts in. The path crosses the walls between pieces.
-   A piece that does not reach a_k = 0 holds the constant of a corner on its
-   own moving boundary, which the path from a_k = 0 already contains. *)
-outerPathConstant[piece_Association,own_List,v_] := With[{p=piece["Condition"]/.{Element[_,Reals]->True,_Unequal->True}},
-  Total[Map[Function[q,With[{s=outerPathStart[q["Condition"],v]},Which[
+(* The constant of a piece, reconstructed along the path: that of the piece
+   the path starts in. The path crosses the walls between pieces. A piece
+   that does not reach the start holds the constant of a corner on its own
+   moving boundary, which the path already contains. *)
+outerPathConstant[piece_Association,own_List,bound_List,weights_List] := With[{p=And@@outerConjuncts[piece["Condition"]]},
+  Total[Map[Function[q,With[{s=outerPathStart[q["Condition"],bound,weights]},Which[
       q["C"]===0 || outerScaleEmptyQ[p && s,True],0,
       outerScaleEmptyQ[p && !s,True],q["C"],
       True,q["C"] Boole[s]]]],own]]];
 
-(* The elementary body and the primitive body,
+(* The part of a master function at arguments a = a(t_(d-1)) from the given
+   sources, as <|{} -> elementary part, {t_d} -> integrand, {t_d, t_(d+1)} ->
+   ..|> for the path a(t). The support relations of the masters at the points
+   t_d are sown (outerMasterTerms): they hold along the path. *)
+outerMasterTerms[g_,sources_List,args_List,at_,weights_List,depth_Integer,times_,functions_Association,identities_Association] := Module[
+  {bound=functions[g][[1]],pieces=outerMasterPieces[g,functions],own,point,t,row,lower,phi,result},
+  own=Select[pieces,#["Iterated"]&];
+  If[own==={},Return[If[MemberQ[sources,g],<|{}->g@@args|>,<||>]]];
+  t=times[depth];point=at/.times[0]->t;
+  row=Sum[If[weights[[i]]===0,0,D[point[[i]],t] outerMasterRow[g,i,functions,identities]],{i,Length[bound]}];
+  lower=Select[outerLowerMasters[g,functions,identities],!FreeQ[row,#] && IntersectingQ[outerSources[Head[#],functions,identities],sources]&];
+  result=If[lower==={},<||>,
+    Sow[Select[outerMasterSupport[g,functions]/.Thread[bound->point],!FreeQ[#,t]&],outerMasterTerms];
+    phi=Piecewise[{#["Phi"],#["Condition"]}&/@own,0]/.Thread[bound->args];
+    Map[phi (Piecewise[{1/#["Phi"],#["Condition"]}&/@pieces,0]/.Thread[bound->point]) #&,
+      Merge[Map[Function[h,With[{c=List@@h/.Thread[bound->#]&,w=List@@h/.Thread[bound->weights]},
+        KeyMap[Prepend[#,t]&,Map[(D[row,h]/.Thread[bound->point]) #&,
+          outerMasterTerms[Head[h],sources,c[point],c[at],w,depth+1,times,functions,identities]]]]],lower],Total]]];
+  If[MemberQ[sources,g],Merge[{<|{}->(Piecewise[{If[#["Iterated"],#["Phi"] outerPathConstant[#,own,bound,weights],#["Phi"]],#["Condition"]}&/@pieces,0]/.
+    Thread[bound->args])|>,result},Total],result]
+];
+
+(* The elementary body and the primitive bodies,
    {<|"Variables","Inner","Condition","Integrand"|>..}; None for another form. *)
 outerEulerBodies[f_,variables_List,domains_Association,functions_Association,identities_Association] := Catch[Module[
-  {iterated,refs,linear,domain,elementary,primitive={},path=None,xprime,bodies},
+  {iterated,refs,linear,domain,moving,symbols=<||>,times,polynomials,rays,candidates,classes,admissible,chosen,terms,held,explicit},
   (* A discrete analytic sum is already a function value, outside this
      module's rational-power and iterated-master Euler representation. *)
   If[!FreeQ[f,s:Inactive[Sum][___]/;!FreeQ[s,Alternatives@@variables]],Throw[None,outerEulerBodies]];
@@ -168,39 +244,41 @@ outerEulerBodies[f_,variables_List,domains_Association,functions_Association,ide
   (* each coefficient in normal form on its own: coefficients with different
      denominators are not combined *)
   linear=AssociationThread[Keys[linear],outerNormalForms[outerPointwise[#,functions]&/@Values[linear]]];
-  elementary={Lookup[linear,0,0]};
-  Do[Module[{g=Head[r],args=List@@r,c=linear[r],bound,pieces,own,moving,directions={},k,rhs,xm,lambda,at,constant=#["C"]&},
-    bound=functions[g][[1]];pieces=outerMasterPieces[g,functions];
-    own=Select[pieces,#["Iterated"]&];
-    If[own=!={},
-      moving=Select[Range[Length[args]],!FreeQ[args[[#]],Alternatives@@variables]&];
-      (* a direction common to the pieces need not be the first of each; it
-         must also follow the path of the masters before *)
-      Do[directions=DeleteDuplicates[outerPrimitiveDirection[g,#,functions,identities,
-          Prepend[DeleteCases[moving,candidate],candidate]]&/@own];
-        If[Length[directions]===1 && (path===None ||
-          Select[variables,!FreeQ[args[[directions[[1,1]]]],#]&]==={path}),Break[]],{candidate,moving}];
-      If[Length[directions]=!=1,Throw[None,outerEulerBodies]];
-      {k,rhs}=First[directions];
-      constant=outerPathConstant[#,own,bound[[k]]]&;
-      xm=Select[variables,!FreeQ[args[[k]],#]&];
-      If[Length[xm]=!=1,Throw[None,outerEulerBodies]];xm=First[xm];
-      If[path===None,path=xm;xprime=executionSymbol["x"]];
-      If[path=!=xm,Throw[None,outerEulerBodies]];
-      lambda=Together[args[[k]]/xm];
-      If[!FreeQ[lambda,Alternatives@@variables],Throw[None,outerEulerBodies]];
-      (* omega on each piece at the point a_k -> lambda x' *)
-      at=ReplacePart[args,k->lambda xprime];
-      AppendTo[primitive,c lambda (Piecewise[{#["Phi"],#["Condition"]}&/@own,0]/.Thread[bound->args])*
-        (Piecewise[{(rhs/.g[___]->0)/#["Phi"],#["Condition"]}&/@pieces,0]/.Thread[bound->at])]];
-    AppendTo[elementary,c*(Piecewise[{If[#["Iterated"],#["Phi"] constant[#],#["Phi"]],#["Condition"]}&/@pieces,0]/.Thread[bound->args])]],
-    {r,refs}];
-  bodies={<|"Variables"->variables,"Inner"->{},"Condition"->domain,"Integrand"->outerPointwise[Total[elementary],functions]|>};
-  If[primitive=!={},AppendTo[bodies,<|"Variables"->Append[variables,xprime],"Inner"->{xprime},"Condition"->domain && 0<xprime<path,
-    "Integrand"->outerPointwise[Total[primitive],functions]|>]];
+  (* the path variables t_d of candidate p, t_0 a placeholder, d first *)
+  times[p_][d_] := Lookup[symbols,Key[{p,d}],symbols[{p,d}]=executionSymbol["x"]];
+  (* the candidates {path, t_x}: along a variable, in the order of the
+     arguments, then the rays *)
+  moving=DeleteDuplicates@Cases[List@@@refs,Alternatives@@variables,Infinity];
+  polynomials=DeleteDuplicates[Expand[Numerator[Together[Subtract@@#]]]&/@
+    Join@@Map[outerMasterSupport[Head[#],functions]/.Thread[functions[Head[#]][[1]]->List@@#]&,refs]];
+  rays=If[refs==={} || !AllTrue[polynomials,PolynomialQ[#,moving]&],{},
+    SortBy[Select[eulerNewtonRays[First/@CoefficientRules[#,moving]&/@Select[polynomials,!FreeQ[#,Alternatives@@moving]&],Length[moving]],Count[#,0]<Length[#]-1&],Total]];
+  candidates=Join[{#,#}&/@moving,MapIndexed[{Thread[moving->times[Length[moving]+First[#2]][0]^#1 moving],1}&,rays]];
+  (* {reference, class of sources}; the constants of the pieces of one
+     function belong to one path *)
+  classes=Join@@Map[Function[r,{r,#}&/@If[Count[outerMasterPieces[Head[r],functions],_?(#["Iterated"]&)]===1,
+    outerSourceClasses[Head[r],functions,identities],{DeleteCases[outerSources[Head[r],functions,identities],Head[r]]}]],refs];
+  (* the arguments along candidate p for a class, None when not admissible *)
+  admissible[p_,{r_,sources_}] := admissible[p,{r,sources}]=SelectFirst[outerArgumentPaths[List@@r,candidates[[p,1]],variables,times[p][0]],Function[path,
+    TrueQ[Catch[AllTrue[sources,outerPathAdmissibleQ[Head[r],#,path["Weights"],functions,identities]&],outerEulerBodies]]],None];
+  chosen=SelectFirst[Range[Length[candidates]],Function[p,AllTrue[classes,admissible[p,#]=!=None&]],None];
+  chosen=If[chosen=!=None,ConstantArray[chosen,Length[classes]],
+    With[{order=SortBy[Range[Length[candidates]],Function[p,-Count[admissible[p,#]&/@classes,_Association]]]},
+      Map[Function[c,SelectFirst[order,admissible[#,c]=!=None&,None]],classes]]];
+  If[MemberQ[chosen,None],Throw[None,outerEulerBodies]];
+  {terms,held}=Reap[MapThread[Function[{c,p},With[{r=c[[1]],path=admissible[p,c]},Map[linear[r] #&,
+      outerMasterTerms[Head[r],If[c===First[Select[classes,First[#]===r&]],Prepend[c[[2]],Head[r]],c[[2]]],List@@r,path["Arguments"],path["Weights"],1,times[p],functions,identities]]]],
+    {classes,chosen}],outerMasterTerms];
+  terms=Merge[Prepend[terms,<|{}->Lookup[linear,0,0]|>],Total];
+  held=Union[Flatten[held]];
+  explicit[e_] := outerPointwise[e,functions]/.HoldPattern[Piecewise[ps_,d_]]:>
+    Piecewise[{#[[1]],And@@Complement[outerConjuncts[#[[2]]],held]}&/@ps,d];
+  terms=KeyValueMap[Function[{inner,integrand},With[{end=If[inner==={},None,candidates[[FirstCase[Keys[symbols],k_/;symbols[k]===First[inner]][[1]],2]]]},
+    <|"Variables"->Join[variables,inner],"Inner"->inner,"Condition"->domain && And@@MapThread[0<#2<#1&,{Most[Prepend[inner,end]],inner}],
+      "Integrand"->explicit[integrand]|>]],KeyTake[terms,SortBy[Keys[terms],Length]]];
   (* every master function is now explicit *)
-  If[!FreeQ[bodies[[All,"Integrand"]],g_Symbol[___]/;KeyExistsQ[functions,g]],Throw[None,outerEulerBodies]];
-  Select[bodies,#["Integrand"]=!=0&]
+  If[!FreeQ[terms[[All,"Integrand"]],g_Symbol[___]/;KeyExistsQ[functions,g]],Throw[None,outerEulerBodies]];
+  Select[terms,#["Integrand"]=!=0&]
 ],outerEulerBodies];
 
 (* The terms of an integrand by their support: {{conditions..}, integrand}
@@ -242,19 +320,33 @@ outerRationalPowers[q_] := Map[If[Head[#]===Power && IntegerQ[#[[2]]],List@@#,{#
    that cancels nothing thus stays a product form, while a sum that cancels
    is expanded. Nonrational subexpressions stay atoms, as in the rational
    backend. Shared subexpressions are normalized once per call. *)
-outerRationalFactors[expressions_List] := Module[{normal,factors,factored,symbolic},
+(* Collect all distinct sum remainders across the input graph first so they
+   reach $outerRationalNormal in a single batch instead of one process per sum. *)
+outerRationalFactors[expressions_List] := Module[{seen=<||>,plusData=<||>,rests={},collect,uniqueRests,normMap,normal,factors,factored,symbolic},
   factors[q_] := Association[Rule@@@outerRationalPowers[q]];
   factored[q_] := (Times@@Power@@@FactorList[Numerator[q]])/
     (Times@@Power@@@FactorList[Denominator[q]]);
   symbolic[q_] := Sort@Select[outerRationalPowers[Denominator[q]],!NumericQ[First[#]]&];
+  collect[q_] := If[!KeyExistsQ[seen,q],seen[q]=True;
+    Which[
+      Head[q]===Times,Scan[collect,List@@q],
+      Head[q]===Power && IntegerQ[q[[2]]],collect[q[[1]]],
+      Head[q]===Plus,Module[{terms=List@@q,fs,bases,common,rest},
+        fs=factors/@terms;bases=Union@@(Keys/@fs);
+        common=Times@@Map[Function[b,b^Min[Lookup[#,Key[b],0]&/@fs]],bases];
+        rest=Total[terms/common];
+        plusData[q]={common,rest};AppendTo[rests,rest];
+        collect[common]],
+      True,Null]];
+  Scan[collect,expressions];
+  uniqueRests=DeleteDuplicates[rests];
+  normMap=If[uniqueRests==={},<||>,AssociationThread[uniqueRests,$outerRationalNormal[uniqueRests]]];
   normal[q_] := normal[q]=Which[
     Head[q]===Times,Times@@(normal/@List@@q),
     Head[q]===Power && IntegerQ[q[[2]]],normal[q[[1]]]^q[[2]],
-    Head[q]===Plus,Module[{terms=List@@q,fs,bases,common,rest,r,whole,numerator},
-      fs=factors/@terms;bases=Union@@(Keys/@fs);
-      common=Times@@Map[Function[b,b^Min[Lookup[#,Key[b],0]&/@fs]],bases];
-      rest=Total[terms/common];
-      r=First@$outerRationalNormal[{rest}];
+    Head[q]===Plus,Module[{common,rest,r,whole,numerator},
+      {common,rest}=plusData[q];
+      r=Lookup[normMap,Key[rest]];
       whole=normal[common];numerator=factored[r];
       If[NumericQ[Denominator[r]] && symbolic[whole numerator]===symbolic[whole] &&
           LeafCount[rest]<LeafCount[numerator],whole rest,whole numerator]],
@@ -373,9 +465,13 @@ outerCubeTerms[c_List] := Module[{parts,x=c[[2]],jacobian=c[[4]],regulator=c[[5]
    argument would enter the definitions below literally, its whole integrand
    evaluated again on every call. *)
 outerCubeNormalTerms[c_List] := Module[{integrand=c[[1]],x=c[[2]],map=c[[3]],jacobian=c[[4]],regulator=c[[5]],
-    parts,split,groups,sums,combined},
+    parts,normalize,split,groups,sums,combined},
   parts=Join@@Map[With[{p=outerSignatureParts[#/.map,x]},If[p===None,Throw[None,outerEulerPieces],Normal[p]]]&,
     If[Head[integrand]===Plus,List@@integrand,{integrand}]];
+  (* Split integer shifts off non-integer constant powers before rational
+     normalization so powers like 2^(k + a) share one base instead of becoming
+     separate rational backend variables. *)
+  normalize[es_List] := outerRationalFactors[outerPowerAtoms/@es]/.outerPowerAtom[b_,a_]:>b^a;
   (* {key, rational part without the monomials}: the powers, the monomials
      s_j^m and (s_j - 1)^n of the numerator and the irreducible factors of
      the denominator *)
@@ -384,12 +480,12 @@ outerCubeNormalTerms[c_List] := Module[{integrand=c[[1]],x=c[[2]],map=c[[3]],jac
     {{Sort@Cases[If[Head[sig]===Times,List@@sig,{sig}],_Power],Sort[mono],
       Sort[Select[outerRationalPowers[Denominator[r]][[All,1]],!FreeQ[#,Alternatives@@x]&]]},
      (Times@@Power@@@Complement[fl,mono])/Denominator[r]}];
-  groups=GroupBy[Select[MapThread[split,{parts[[All,1]],outerRationalFactors[jacobian #&/@parts[[All,2]]]}],#[[2]]=!=0&],First->Last];
+  groups=GroupBy[Select[MapThread[split,{parts[[All,1]],normalize[jacobian #&/@parts[[All,2]]]}],#[[2]]=!=0&],First->Last];
   (* only summands with the same key are combined, in normal form, the
      numerator factored as for a single summand: expanded, its scalar factors
      multiply every monomial *)
   sums=DeleteDuplicates@Select[Values[groups],Length[#]>1&];
-  sums=AssociationThread[sums,outerRationalFactors[Total/@sums]];
+  sums=AssociationThread[sums,normalize[Total/@sums]];
   combined=Map[If[Length[#]===1,First[#],Lookup[sums,Key[#]]]&,Values[groups]];
   Select[MapThread[Function[{key,rational},<|"Coefficient"->1,"Numerator"->Numerator[rational],
       "Factors"->Join[{{Denominator[rational],-1}},key[[2]],
@@ -541,15 +637,43 @@ outerEulerPlan[f_,variables_List,domains_Association,facts_,functions_Associatio
     "Chambers"->(<|"Chamber"->#|>&/@data["Chambers"])|>
 ];
 
+(* A constant cube integral: more than one variable on the unit cube and one
+   product of powers of polynomials in the variables alone, as the parametric
+   charts of masters without invariants give (ParametricBoundaries.wl). *)
+outerConstantIntegralQ[ScalarIntegral[x_List,{{0,1}..},f_,_]] := Length[x]>1 && AllTrue[If[Head[f]===Times,List@@f,{f}],
+  Function[q,With[{b=If[Head[q]===Power,q[[1]],q]},PolynomialQ[b,x] && Complement[analyticExpressionScalarSymbols[b],x]==={}]]];
+outerConstantIntegralQ[_] := False;
+
+(* The ends of the variables x with their weights in a regulator. *)
+outerEndWeights[x_List] := MapIndexed[{#1,3^(First[#2]-1)}&,Flatten[{#,1-#}&/@x]];
+
+(* Its plan. Overlapping faces of such an integral can have exponents that
+   differ by integers at every dimension, and one exponent delta on all
+   factors keeps their differences. The regulator is Prod x_j^(c delta)
+   (1-x_j)^(c' delta) with the weights successive powers of 3: no two sums
+   of distinct weights agree. *)
+outerConstantEulerPlan[ScalarIntegral[x_List,_,f_,_],facts_,limits_List] := Module[{delta,box=And@@(0<#<1&/@x)},
+  If[limits==={},Return[None]];
+  delta=executionSymbol["delta"];
+  <|"Delta"->delta,"Steps"->Prepend[limits,<|"Operation"->"Coefficient","Parameter"->delta,"Point"->0|>],
+    "Regulator"-><|"Denominators"->Power@@@outerEndWeights[x],"Facts"->facts,"Delta"->delta|>,"Facts"->facts,
+    "Chambers"->{<|"Chamber"-><|"Integrand"->{box,f},"Candidates"->{{{0,0,0},x,outerSupportCells[box,x,facts]}}|>|>}|>
+];
+
+(* An integral given on the unit cube with powers of polynomials in the
+   variables, its properties stating that they are positive (DecayCut.wl).
+   Its ends can have exponents that differ by integers at every value of the
+   parameters; it has the plan of a constant cube integral. *)
+outerCubeIntegralQ[ScalarIntegral[x_List,{{0,1}..},_,properties_]] := With[{c=Lookup[properties,"ConvergenceConditions",{}]},
+  c=!={} && AllTrue[c,MatchQ[#,Greater[b_,0]/;PolynomialQ[b,x] && Complement[analyticExpressionScalarSymbols[b],x]==={}]&]];
+outerCubeIntegralQ[_] := False;
 (* The delta^0 coefficient of the sum of the values of the groups, term by
    term: products need no full series. *)
 outerEulerValue[values_List,delta_] := With[{value=Total[values]},
   Total[eulerCoefficient0[#,delta,0]&/@If[Head[value]===Plus,List@@value,{value}]]];
 
-(* The Euler integrals of a plan evaluated in place, or None. *)
-outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
- Block[{$scalarFunctions=functions},Module[{plan=outerEulerPlan[f,variables,domains,facts,functions,identities,limits],values,value},
-  If[plan===None,Return[None]];
+(* The value of a plan evaluated in place, or None. *)
+outerEulerPlanValue[plan_Association,functions_Association] := Block[{$scalarFunctions=functions},Module[{values,value},
   values=Map[Function[group,Module[{chamber=group["Chamber"],queue,pieces,cubes},
     queue=outerEulerRanking[Map[{#,outerEulerCandidatePieces[chamber,#,plan["Regulator"],plan["Facts"]]}&,
       Select[Range[Length[chamber["Candidates"]]],chamber["Candidates"][[#,3]]=!=None&]],Length[chamber["Candidates"]]];
@@ -564,3 +688,8 @@ outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Associ
   If[MemberQ[values,None],None,Sow[Join@@values[[All,2]],eulerConvergence];
     value=outerEulerValue[values[[All,1]],plan["Delta"]];
     Sow[integralReferencedFunctions[value,$scalarFunctions],scalarFunctionDefinitions];value]]];
+
+(* The Euler integrals of f over the variables evaluated in place, or None. *)
+outerEulerIntegral[f_,variables_List,domains_Association,facts_,functions_Association,identities_Association,limits_List] :=
+  With[{plan=outerEulerPlan[f,variables,domains,facts,functions,identities,limits]},
+    If[plan===None,None,outerEulerPlanValue[plan,functions]]];

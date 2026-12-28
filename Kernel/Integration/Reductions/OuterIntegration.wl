@@ -71,17 +71,18 @@ outerVectorComponents[expression_,vectors_List] := If[vectors==={},expression,
    outermost scalar integrals, and the item of each class integral. *)
 outerIntegrationPrepare[data_?(RecordQ["OuterIntegration"]),context_Association] := Module[
   {integral=data["OuterIntegral"],expression,facts,functions,dependencies,integrals,classes,steps,dim,disks},
+  facts=outerIntegrationFacts[integral,data["AnalyticContext"]];
+  functions=Lookup[integral,"Functions",<||>];
+  expression=outerConstantMasters[integral["Expression"],facts,functions];
   If[integral["Integration"]["Variables"]=!={} ||
-    FreeQ[integral["Expression"],ScalarIntegral[_,{{_,_}..},_,_]],Return[None]];
+    FreeQ[expression,ScalarIntegral[_,{{_,_}..},_,_]],Return[None]];
   If[!KeyExistsQ[context,"IBPBackend"],Return[Failure["IBPBackendRequired",<||>]]];
   (* Constraint records annotate deltas already present in Expression.
      Scalar integration consumes those deltas in their bound scope; the
      vector-constraint labels do not impose additional factors. *)
   integral=Append[integral,"Constraints"->{}];
-  expression=outerVectorComponents[integral["Expression"],
+  expression=outerVectorComponents[expression,
     Keys[Lookup[Lookup[integral,"Geometry",<||>],"Vectors",<||>]]];
-  facts=outerIntegrationFacts[integral,data["AnalyticContext"]];
-  functions=Lookup[integral,"Functions",<||>];
   steps=Lookup[integral,"OrderedLimits",{}];
   If[!FreeQ[expression,_RadialSliceDensity],
     dim=DeleteDuplicates@Cases[expression,RadialSliceDensity[_,_,_,d_,_]:>d,Infinity];
@@ -143,10 +144,11 @@ outerNormalIntegrand[e_,functions_Association] := Module[{atoms,markers,rows},
 ];
 
 (* The integral of a group of 05 with its integrands in normal form: the sum
-   of its integrals cancels there, and the stored form is much larger. *)
+   of its integrals cancels there, and the stored form is much larger. An
+   integral given on the unit cube is normalized with its cube. *)
 outerGroupNormal[integral_Association,backend_Association] := Module[{functions=Lookup[integral,"Functions",<||>]},
   outerIntegrationNormal[backend,Append[integral,"Expression"->(integral["Expression"]/.
-    ScalarIntegral[v_,d_,b_,p_]:>With[{normal=outerNormalIntegrand[b,functions]},ScalarIntegral[v,d,normal,p]])]]];
+    ScalarIntegral[v_,d_,b_,p_]/;!outerCubeIntegralQ[ScalarIntegral[v,d,b,p]]:>With[{normal=outerNormalIntegrand[b,functions]},ScalarIntegral[v,d,normal,p]])]]];
 
 outerIntegrationEvaluateScalar[input_Association]/;KeyExistsQ[input,"DiskData"] :=
  <|"Value"->diskGermValue[input["DiskData"],input["Dimension"]],"Functions"->input["Functions"],

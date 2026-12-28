@@ -65,14 +65,20 @@
    takes the power nu + delta on the whole simplex, and the corner
    coefficient is the limit delta -> 0 of the sum over the cones.
 
+   Several virtual loop momenta. Quadratic lines are integrated loop by
+   loop (pbLoopChart): a loop momentum of one massive line or of two
+   massless lines alone integrates to Gamma functions, and two lines of one
+   loop momentum combine by a Feynman parameter, one half-line variable of
+   the chart each.
+
    Facet integrals. A chart variable v on which only one factor depends,
    A + B v^k, integrates as
      Integral[v^(a-1) (A + B v^k)^c, {v, 0, oo}]
        = A^(c+a/k) B^(-a/k) Gamma[a/k] Gamma[-c-a/k]/(k Gamma[-c]),
    continued meromorphically in the exponents. Other integrands are not of
    this form (None). *)
-ClearAll[pbS,pbLinear,pbRealInstance,pbSign,pbBaikov,pbFactors,pbPointChart,pbSphereData,pbSphereCharts,
-  pbSupportSign,pbSplit,pbTrivialCut,pbSupport,pbVirtualLine,pbConeSplit,pbVirtualCharts,parametricSupportFactors,pbExponents,pbVertices,pbMinkowski,pbFacetNormals,pbInitial,pbCornerStep,pbMonomialSplit,
+ClearAll[pbS,pbLinear,pbRealInstance,pbSign,pbBaikov,pbFactors,pbPointChart,pbSphereData,pbSphereLines,pbSphereCharts,
+  pbSupportSign,pbSplit,pbTrivialCut,pbSupport,pbVirtualLine,pbConeSplit,pbVirtualCharts,pbLoopLine,pbLoopChart,pbLoopCharts,pbConstantIntegral,pbCubeIntegral,parametricSupportFactors,pbExponents,pbVertices,pbMinkowski,pbFacetNormals,pbInitial,pbCornerStep,pbMonomialSplit,
   pbFacetValue,pbFacetValueOf,pbFacetValueRecursive,pbChartValue,parametricBoundaryCharts,parametricCornerConstant,pbParabolaRep,pbAuxiliaryLimit,
   $pbFacetValues];
 $pbFacetValues=None;
@@ -266,23 +272,27 @@ pbParabolaRep[rep_Association,conditions_] := Catch[Module[
    t_m = 1 and t_1..t_(m-1) for m lines, r in (0, oo). Every polynomial has
    positive coefficients. Collinear limits are faces of the Feynman simplex.
    For N = d - 1 the 2F1 is elementary, (1 - z)^(-N/2), and no r remains. *)
-pbSphereCharts[rep_Association,{center_,gamma_,kernel_},invariants_List,conditions_] := Catch[Module[
-  {z=rep["Variables"],gp=rep["GramExponent"],half,signs,lines,nu,n,a,grads,inverse,m,t,r=executionSymbol["sphere"],
-   big,constant,bases,f},
-  half=gp+1+Length[z]/2;
+pbSphereLines[rep_Association,{center_,gamma_,kernel_},conditions_] := Catch[Module[
+  {z=rep["Variables"],gp=rep["GramExponent"],signs,lines,nu,n,a,grads,inverse,m},
   signs=pbSign[#[[1]]/.center,conditions]&/@rep["Lines"];
   If[MemberQ[signs,0] || AnyTrue[Transpose[{signs,rep["Lines"]}],#[[1]]===-1 && !IntegerQ[#[[2,2]]]&],
-    Throw[None,pbSphereCharts]];
+    Throw[None,pbSphereLines]];
   lines=MapThread[#1 #2[[1]]&,{signs,rep["Lines"]}];
   nu=-rep["Lines"][[All,2]];n=Length[lines];
-  If[AnyTrue[nu,IntegerQ[#] && #<=0&],Throw[None,pbSphereCharts]];
+  If[AnyTrue[nu,IntegerQ[#] && #<=0&],Throw[None,pbSphereLines]];
   a=Together[lines/.center];grads=Table[D[l,v],{l,lines},{v,z}];
   inverse=Inverse[kernel];
   m=Table[Together[a[[i]] a[[j]]-gamma grads[[i]].inverse.grads[[j]]],{i,n},{j,n}];
-  If[!AllTrue[Diagonal[m],Together[#]===0 || pbSign[#,conditions]===1&],Throw[None,pbSphereCharts]];
-  big=Total[nu];
-  constant=Join[rep["Prefactor"],{{gamma,gp+Length[z]/2},{Det[kernel],-1/2},{Simplify[Pi^(Length[z]/2) Gamma[gp+1]/Gamma[half]],1}},
-    Select[Transpose[{signs,-nu}],#[[1]]===-1&]];
+  If[!AllTrue[Diagonal[m],Together[#]===0 || pbSign[#,conditions]===1&],Throw[None,pbSphereLines]];
+  <|"Half"->gp+1+Length[z]/2,"Powers"->nu,"Centre"->a,"Products"->m,
+    "Constant"->Join[rep["Prefactor"],{{gamma,gp+Length[z]/2},{Det[kernel],-1/2},
+        {Simplify[Pi^(Length[z]/2) Gamma[gp+1]/Gamma[gp+1+Length[z]/2]],1}},
+      Select[Transpose[{signs,-nu}],#[[1]]===-1&]]|>],pbSphereLines];
+pbSphereCharts[rep_Association,sphere_List,invariants_List,conditions_] := Catch[Module[
+  {lines=pbSphereLines[rep,sphere,conditions],half,nu,n,a,m,t,r=executionSymbol["sphere"],big,constant,bases,f},
+  If[lines===None,Throw[None,pbSphereCharts]];
+  {half,nu,a,m,constant}=Lookup[lines,{"Half","Powers","Centre","Products","Constant"}];
+  n=Length[nu];big=Total[nu];
   If[n===0,
     f=pbFactors[constant,{},invariants,conditions];
     Throw[If[f===None,None,{<|"Variables"->{},"Constant"->f[[1]],"Factors"->f[[2]]|>}],pbSphereCharts]];
@@ -316,18 +326,16 @@ pbSupportSign[functions_List,invariants_List,conditions_] := Module[{signs,syste
 
 (* Loop momenta absent from every cut line are virtual: {cut data, cut
    powers, virtual} with the data restricted to the other loop momenta and
-   the lines free of the virtual one, virtual = None or <|"Loop", "Lines"|>.
-   None for more than one virtual loop momentum. *)
+   the lines free of the virtual ones, virtual = None or <|"Loops", "Lines"|>. *)
 pbSplit[data_Association,powers_List] := Module[{loops=data["LoopMomenta"],cut=data["Cut"],
    propagators=data["Propagators"],virtual,keep},
   virtual=Select[loops,Function[k,NoneTrue[Pick[propagators,cut,1],!FreeQ[#,k]&]]];
-  Which[virtual==={},{data,powers,None},
-    Length[virtual]>1,None,
-    True,keep=Select[Range[Length[propagators]],FreeQ[propagators[[#]],First[virtual]]&];
-      {Join[data,<|"LoopMomenta"->DeleteCases[loops,First[virtual]],"Propagators"->propagators[[keep]],
+  If[virtual==={},{data,powers,None},
+    keep=Select[Range[Length[propagators]],FreeQ[propagators[[#]],Alternatives@@virtual]&];
+      {Join[data,<|"LoopMomenta"->DeleteCases[loops,Alternatives@@virtual],"Propagators"->propagators[[keep]],
         "Cut"->cut[[keep]],"Prescription"->data["Prescription"][[keep]],
         "CutEnergyMomenta"->Lookup[data,"CutEnergyMomenta",ConstantArray[0,Length[propagators]]][[keep]]|>],
-       powers[[keep]],<|"Loop"->First[virtual],"Lines"->Complement[Range[Length[propagators]],keep]|>}]];
+       powers[[keep]],<|"Loops"->virtual,"Lines"->Complement[Range[Length[propagators]],keep]|>}]];
 
 (* No cut loop momentum: the measure is trivial and every remaining line is
    a constant. *)
@@ -347,7 +355,6 @@ pbSupport[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Integrate][_?(Recor
   {data=problem[[2]],powers,split,rep,sphere},
   powers=ibpIntegralEffectivePowers[integral,data];
   split=pbSplit[data,powers];
-  If[split===None,Return[None]];
   rep=If[split[[1,"LoopMomenta"]]==={},pbTrivialCut[split[[1]],split[[2]]],pbBaikov[split[[1]],split[[2]],conditions]];
   If[rep===None || (split[[3]]=!=None && rep["Variables"]=!={}),Return[None]];
   Switch[Length[rep["Variables"]],
@@ -412,7 +419,7 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
   {rep=support["Representation"],data=support["Data"],powers=support["Powers"],virtual=support["Virtual"],
    dimension,k,others,product,gram,dot,lines,decompositions,prescriptions,nu,quadratic,linear,tau,phase=1,scale=1,
    b,c,bz,cz,linearGram,orthogonal,n,alpha,bsum,u,f0,h,split,auxiliary,big,nz,lambda,coefficientSigns,cones,charts},
-  dimension=data["Dimension"];k=virtual["Loop"];
+  dimension=data["Dimension"];k=First[virtual["Loops"]];
   others=DeleteCases[Join[data["LoopMomenta"],data["ExternalMomenta"]],k];
   product=rep["Product"];
   (* the Gram matrix of the other momenta is built once, before the first
@@ -504,6 +511,104 @@ pbVirtualCharts[support_Association,invariants_List,conditions_] := Catch[Module
     <|"Variables"->Most[t],"Constant"->f[[1]],"Factors"->f[[2]],"Auxiliary"->auxiliary|>]],cones];
   charts],pbVirtualCharts];
 
+(* A line s ((v.k + q)^2 + m) in the virtual loop momenta k, s a number, the
+   first nonzero component of v 1, q given by its coefficients in the other
+   momenta with their Gram matrix: {s, v, q, m}; None for another form. *)
+pbLoopLine[line_,loops_List,others_List,gram_] := Catch[Module[
+  {n=Length[loops],matrix,linear,constant=0,i,s,v,q},
+  matrix=ConstantArray[0,{n,n}];linear=ConstantArray[0,{n,Length[others]}];
+  Do[With[{at=Flatten[MapIndexed[ConstantArray[First[#2],#1]&,First[r]]],c=Last[r]},Which[
+      at==={},constant+=c,
+      Length[at]=!=2,Throw[None,pbLoopLine],
+      at[[2]]<=n,matrix[[at[[1]],at[[2]]]]+=c/2;matrix[[at[[2]],at[[1]]]]+=c/2,
+      at[[1]]<=n,linear[[at[[1]],at[[2]]-n]]+=c/2,
+      True,constant+=c gram[[at[[1]]-n,at[[2]]-n]]]],{r,CoefficientRules[Expand[line],Join[loops,others]]}];
+  i=SelectFirst[Range[n],matrix[[#,#]]=!=0&,Throw[None,pbLoopLine]];
+  s=matrix[[i,i]];v=matrix[[i]]/s;q=linear[[i]]/s;
+  If[!NumericQ[s] || matrix=!=s Outer[Times,v,v] || linear=!=s Outer[Times,v,q],Throw[None,pbLoopLine]];
+  {s,v,q,Together[constant/s-q.gram.q]}],pbLoopLine];
+
+(* The integral over the loop momenta k of lines ((v.k + q)^2 + m + i tau 0)^-nu,
+   {v, q, m, tau, nu} each. While loop momenta remain:
+   (a) a loop momentum on one line alone,
+     Integral[d^D k, (k^2 + m + i tau 0)^-nu]
+       = i tau E^(-i tau Pi D/2) Pi^(D/2) Gamma[nu-D/2]/Gamma[nu] (m + i tau 0)^(D/2-nu);
+   (b) a loop momentum on two massless lines alone, with N = nu1 + nu2,
+     Integral[d^D k, (k^2 + i tau 0)^-nu1 ((k+p)^2 + i tau 0)^-nu2]
+       = i tau E^(-i tau Pi D/2) Pi^(D/2) Gamma[N-D/2] Gamma[D/2-nu1] Gamma[D/2-nu2]
+         /(Gamma[nu1] Gamma[nu2] Gamma[D-N]) (p^2 + i tau 0)^(D/2-N),
+     a massless line of the remaining loop momenta, or a number;
+   (c) two lines of the same v combine with a Feynman parameter x,
+     x A^2 + (1-x) B^2 = (x A + (1-x) B)^2 + x (1-x) (A-B)^2,
+     first where the sum is massless, then the simplest mass.
+   Only lines of one tau meet in (b) and (c). A loop momentum on a set of
+   lines alone is a vector e that only their v do not annihilate; with
+   e_i = 1, k -> k + e t replaces k_i by t.
+   <|"Variables" -> parameters x in (0, 1), "Bases" -> {{b, e}..},
+   "Boundary" -> {{X, p, tau}..}|> with the factors (X + i tau 0)^p, or None
+   for a scaleless integral or another configuration. *)
+pbLoopChart[lines0_List,gram_,dimension_] := Catch[Module[
+  {lines=lines0,half=dimension/2,variables={},bases={},boundary={},square,own,set,e,i,c,rest,v,q,m,tau,nu,big,pairs,x},
+  square[p_] := Together[p.gram.p];
+  own[s_] := With[{null=NullSpace[Append[Delete[lines[[All,1]],List/@s],0 lines[[1,1]]]]},
+    If[Length[null]===1 && AllTrue[s,lines[[#,1]].First[null]=!=0&],First[null],None]];
+  While[lines=!={} && lines[[1,1]]=!={},
+    lines=Map[({v,q,m,tau,nu}=#;c=SelectFirst[v,#=!=0&];AppendTo[bases,{Abs[c],-2 nu}];{v/c,q/c,m/c^2,tau,nu})&,lines];
+    lines=KeyValueMap[Append,GroupBy[lines,Most->Last,Total]];
+    pairs=Select[Subsets[Range[Length[lines]],{2}],lines[[#[[1]],4]]===lines[[#[[2]],4]]&];
+    set=SelectFirst[Join[List/@Range[Length[lines]],Select[pairs,lines[[#,3]]==={0,0}&]],own[#]=!=None&,None];
+    If[set=!=None,
+      e=own[set];i=SelectFirst[Range[Length[e]],e[[#]]=!=0&];e=e/e[[i]];
+      rest=Map[ReplacePart[#,1->Delete[First[#],i]]&,Delete[lines,List/@set]];
+      {v,q,m,tau,nu}=Transpose[lines[[set]]];tau=First[tau];c=v.e;big=Total[nu];v=Delete[#,i]&/@v;lines=rest;
+      AppendTo[bases,{I tau Exp[-I tau Pi half] Pi^half Gamma[big-half]/Times@@(Gamma/@nu),1}];
+      If[Length[set]===1,
+        If[First[m]===0,Throw[None,pbLoopChart]];
+        AppendTo[bases,{Abs[First[c]],-dimension}];AppendTo[boundary,{First[m],half-big,tau}],
+        AppendTo[bases,{Times@@(Gamma[half-#]&/@nu)/Gamma[dimension-big] Times@@(Abs[c]^(-2 nu)),1}];
+        v={1,-1}.(v/c);q={1,-1}.(q/c);
+        If[AnyTrue[v,#=!=0&],AppendTo[lines,{v,q,0,tau,big-half}],
+          If[square[q]===0,Throw[None,pbLoopChart]];AppendTo[boundary,{square[q],half-big,tau}]]],
+      x=executionSymbol["feynman"];
+      pairs=Map[With[{p=lines[[#]]},{#,Together[{x,1-x}.p[[All,3]]+x (1-x) square[p[[1,2]]-p[[2,2]]]]}]&,
+        Select[pairs,lines[[#[[1]],1]]===lines[[#[[2]],1]]&]];
+      If[pairs==={},Throw[None,pbLoopChart]];
+      {set,m}=First@MinimalBy[pairs,If[Last[#]===0,0,LeafCount[Last[#]]]&];
+      {v,q,tau,nu}=Transpose[lines[[set]]][[{1,2,4,5}]];AppendTo[variables,x];
+      bases=Join[bases,{{Gamma[Total[nu]]/Times@@(Gamma/@nu),1},{x,nu[[1]]-1},{1-x,nu[[2]]-1}}];
+      lines=Append[Delete[lines,List/@set],{First[v],{x,1-x}.q,m,First[tau],Total[nu]}]]];
+  If[lines=!={},Throw[None,pbLoopChart]];
+  <|"Variables"->variables,"Bases"->bases,"Boundary"->boundary|>],pbLoopChart];
+
+(* The positive chart of several virtual loop momenta on quadratic lines
+   (pbLoopChart), each parameter x = t/(1+t) on the half-line. Every
+   boundary value keeps one sign on the chart; X < 0 gives
+   (X + i tau 0)^p = |X|^p E^(i tau Pi p). *)
+pbLoopCharts[support_Association,invariants_List,conditions_] := Catch[Module[
+  {rep=support["Representation"],data=support["Data"],powers=support["Powers"],loops=support["Virtual"]["Loops"],
+   lines,others,gram,forms,nu,tau,chart,t,map,bases,f},
+  lines=Select[support["Virtual"]["Lines"],powers[[#]]=!=0&];nu=powers[[lines]];
+  others=Complement[Join[data["LoopMomenta"],data["ExternalMomenta"]],loops];
+  gram=Outer[rep["Product"],others,others];
+  forms=pbLoopLine[data["Propagators"][[#]],loops,others,gram]&/@lines;
+  If[MemberQ[forms,None] || AnyTrue[nu,IntegerQ[#] && #<=0&],Throw[None,pbLoopCharts]];
+  tau=data["Prescription"][[lines]] Sign[forms[[All,1]]];
+  If[MemberQ[tau,0],Throw[None,pbLoopCharts]];
+  chart=pbLoopChart[MapThread[Join[Rest[#1],{#2,#3}]&,{forms,tau,nu}],gram,data["Dimension"]];
+  If[chart===None,Throw[None,pbLoopCharts]];
+  t=Table[executionSymbol["cone"],Length[chart["Variables"]]];map=Thread[chart["Variables"]->t/(1+t)];
+  bases=Join[rep["Prefactor"],{{rep["Gram"],rep["GramExponent"]}},rep["Lines"],
+    (* (s Y)^-nu = |s|^-nu Y^-nu, times E^(I tau Pi nu) for s < 0 *)
+    MapThread[{Abs[#1]^-#3 If[#1<0,Exp[I #2 Pi #3],1],1}&,{forms[[All,1]],tau,nu}],
+    {Together[#[[1]]/.map],#[[2]]}&/@chart["Bases"],{1+#,-2}&/@t,
+    Join@@Map[Function[value,Module[{form=Together[value[[1]]/.map],signs},
+      signs=DeleteDuplicates[pbSign[#,conditions]&/@(Last/@CoefficientRules[Expand[Numerator[form]],t])];
+      If[Length[signs]=!=1 || First[signs]===0,Throw[None,pbLoopCharts]];
+      {{First[signs] form,value[[2]]},{If[First[signs]===-1,Exp[I value[[3]] Pi value[[2]]],1],1}}]],chart["Boundary"]]];
+  f=pbFactors[bases,t,invariants,conditions];
+  If[f===None,Throw[None,pbLoopCharts]];
+  {<|"Variables"->t,"Constant"->f[[1]],"Factors"->f[[2]]|>}],pbLoopCharts];
+
 (* Irreducible factors of the support functions whose sign is not fixed on
    the chamber: the chamber is split by their signs so that the support is
    decided on every piece. None when there is no support description. *)
@@ -523,18 +628,38 @@ parametricBoundaryCharts[problem_?(RecordQ["IBPProblem"]),integral:Inactive[Inte
     -1,"Empty",
     0,None,
     1,Which[
-      support["Virtual"]=!=None,pbVirtualCharts[support,invariants,conditions],
+      support["Virtual"]=!=None,If[Length[support["Virtual"]["Loops"]]===1,pbVirtualCharts,pbLoopCharts][support,invariants,conditions],
       support["Sphere"]===None,pbPointChart[support["Representation"],invariants,conditions],
       True,pbSphereCharts[support["Representation"],support["Sphere"],invariants,conditions]]]];
 
 (* Point charts and the shared exact positive half-line Euler integral.
-   Boundary values use its meromorphic continuation. *)
+   Boundary values use its meromorphic continuation. A chart in more
+   variables has its Gamma value, or, when its integral is a number at every
+   dimension, that integral. *)
 pbChartValue[chart_Association,conditions_] := Module[{variables=chart["Variables"],value},
   If[variables==={},Return[chart["Constant"] Times@@(Power@@#&/@chart["Factors"])]];
-  If[Length[variables]=!=1,Return[None]];
+  If[Length[variables]=!=1,
+    value=pbFacetValue[chart["Factors"],variables];
+    Return[If[value===None,pbConstantIntegral[chart],chart["Constant"] value]]];
   value=affineEulerIntegral[chart["Constant"],chart["Factors"],First[variables],pbSign[#,conditions]&];
   If[value===None,None,value["Value"]]
 ];
+
+(* A positive chart as an integral over the unit cube, each half-line
+   variable t = x/(1-x); pbConstantIntegral only for a chart whose factors
+   have no parameters, else None. *)
+pbConstantIntegral[chart_Association] := If[Complement[analyticExpressionScalarSymbols[chart["Factors"][[All,1]]],chart["Variables"]]=!={},
+  None,pbCubeIntegral[chart]];
+pbCubeIntegral[chart_Association] := Module[{t=chart["Variables"],x,factors},
+  x=Table[executionSymbol["cube"],Length[t]];
+  (* a polynomial positive in t, times the denominator of its degrees, is
+     positive in x *)
+  factors=Join@@Map[Function[f,With[{degrees=Exponent[f[[1]],t],rules=CoefficientRules[f[[1]],t]},
+    Prepend[Thread[{1-x,-degrees f[[2]]}],
+      {Expand[Total[(#[[2]] Times@@(x^#[[1]] (1-x)^(degrees-#[[1]])))&/@rules]],f[[2]]}]]],chart["Factors"]];
+  factors=Join[factors,{1-#,-2}&/@x];
+  chart["Constant"] ScalarIntegral[x,ConstantArray[{0,1},Length[x]],
+    Times@@KeyValueMap[Power,GroupBy[factors,First->Last,Simplify[Total[#]]&]],<||>]];
 
 pbExponents[f_,vars_List] := First/@CoefficientRules[f,vars];
 

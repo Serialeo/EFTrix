@@ -77,8 +77,11 @@ WithExecutionSession[settings_Association,body_] := Module[
         initialized=executionWorkerExchange[owned,
           Function[k,executionInitializeWorker[k,workerThreads]],"Initialized",initSeconds];
         If[FailureQ[initialized],fail[initialized]]];
-      $executionSession=<|"ParallelWorkers"->workers,"Kernels"->owned,"WorkerThreads"->workerThreads,"Failed"->False,
-        "CleanupTimeSeconds"->cleanupSeconds,"InitializationTimeSeconds"->initSeconds|>;
+      $executionSession=Join[<|"ParallelWorkers"->workers,"Kernels"->owned,"WorkerThreads"->workerThreads,"Failed"->False,
+        "CleanupTimeSeconds"->cleanupSeconds,"InitializationTimeSeconds"->initSeconds|>,
+        If[workers>1,<|"WorkerConfiguration"->If[$OperatingSystem==="Windows",
+          KernelConfiguration["Local","KernelCount"->1],
+          KernelConfiguration["Local","KernelCount"->1,"LinkProtocol"->"SharedMemory"]]|>,<||>]];
       body,tag],Failure["ExecutionSessionAborted",<||>]],
       If[launchAttempted && !launchComplete,owned=Union[owned,Complement[Kernels[],existing]]];
       (* the queue replaces spent workers in the session *)

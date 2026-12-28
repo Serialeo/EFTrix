@@ -11,11 +11,11 @@ self="$eftrix_runtime_directory/eftrix-diag"
 usage() {
     cat >&2 <<'EOF'
 Usage:
-  eftrix-diag run NAME --memory SIZE --time SPAN [--directory DIR] SCRIPT.wl [ARGUMENT ...]
+  eftrix-diag run NAME --memory SIZE --time SPAN [--cpus LIST] [--directory DIR] SCRIPT.wl [ARGUMENT ...]
   eftrix-diag status NAME
   eftrix-diag wait NAME [INTERVAL_SECONDS]
   eftrix-diag stop NAME
-SIZE and SPAN use systemd syntax, e.g. --memory 24G --time 30min.
+SIZE, SPAN, and LIST use systemd syntax, e.g. --memory 24G --time 30min --cpus 8-15.
 The script runs in the current working directory. DIR defaults to
 build/eftrix-diag/NAME under that directory. Names are registered per user in
 ${XDG_STATE_HOME:-$HOME/.local/state}/eftrix-diag.
@@ -82,12 +82,13 @@ final_report() {
 
 case "$command" in
 run)
-    memory="" span="" directory="$PWD/build/eftrix-diag/$name"
+    memory="" span="" cpus="" directory="$PWD/build/eftrix-diag/$name"
     while [[ $# -gt 0 && "$1" == --* ]]; do
         [[ $# -ge 2 ]] || usage
         case "$1" in
         --memory) memory="$2" ;;
         --time) span="$2" ;;
+        --cpus) [[ -n "$2" ]] || usage; cpus="$2" ;;
         --directory) [[ -n "$2" ]] || usage; directory="$2" ;;
         *) usage ;;
         esac
@@ -120,12 +121,16 @@ run)
     stop_executable="${self//\\/\\\\}"
     stop_executable="${stop_executable//\"/\\\"}"
     stop_executable="${stop_executable//%/%%}"
-    if ! systemd-run --user --quiet --collect --unit="$service" --expand-environment=no \
-        --working-directory="$PWD" -E PATH -E "EFTRIX_DIAGNOSTIC_DIRECTORY=$directory" \
-        -p MemoryMax="$memory" -p MemorySwapMax=0 -p RuntimeMaxSec="$span" \
-        -p TimeoutStopSec=5s \
-        -p "ExecStopPost=\"$stop_executable\" _finish $name" \
-        "$self" _exec "$name" "$script" "$@"; then
+    systemd_args=(--user --quiet --collect --unit="$service" --expand-environment=no
+        --working-directory="$PWD" -E PATH -E "EFTRIX_DIAGNOSTIC_DIRECTORY=$directory"
+        -p MemoryMax="$memory" -p MemorySwapMax=0 -p RuntimeMaxSec="$span"
+        -p TimeoutStopSec=5s
+        -p "ExecStopPost=\"$stop_executable\" _finish $name")
+    if [[ -n "$cpus" ]]; then
+        printf 'allowed_cpus=%s\n' "$cpus" >>"$directory/status"
+        systemd_args+=(-p "AllowedCPUs=$cpus")
+    fi
+    if ! systemd-run "${systemd_args[@]}" "$self" _exec "$name" "$script" "$@"; then
         fail "could not start $unit"
     fi
     trap - EXIT

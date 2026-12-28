@@ -494,7 +494,7 @@ colorClosedGraph[factors_List] := Module[
   If[space === None || !TrueQ[Lookup[algebraSpaceData[space], "GeneratorsComplete", False]] ||
       !AllTrue[data, #["Space"] === space && #["AdjointSpace"] === adjoint &] ||
       !AllTrue[structures, algebraTensorSpace[factors[[#]]] === adjoint &], Return[None]];
-  keys = Join[algebraIndexKey[#["Adjoint"]] & /@ data, Flatten[algebraIndexKey /@ ObjectPart[factors[[#]], 2] & /@ structures]];
+  keys = Join[algebraIndexKey[#["Adjoint"]] & /@ data, Flatten[algebraIndexKey /@ ObjectPart[factors[[#]], 2] & /@ structures, 1]];
   If[!AllTrue[Tally[keys], #[[2]] === 2 &], Return[None]];
   labels = AssociationThread[DeleteDuplicates[keys], Range[Length[DeleteDuplicates[keys]]]];
   next = Association[MapIndexed[algebraIndexKey[#1["Left"]] -> First[#2] &, data]];

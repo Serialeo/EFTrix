@@ -9,6 +9,7 @@ ClearAll[
   executionWorkerPacket, executionWorkerPacketValue,
   executionInitializeWorker, executionSendWork, executionCleanupWorkers,
   executionWorkerResident, executionWorkerSpentQ, executionSendStage,
+  executionFormatMessage, executionCaptureMessages, executionWorkerConfiguration,
   executionStartReplacement, executionReplacementStep, executionCloseReplacement,
   $executionWorkerProcess, $executionWorkerFresh,
   executionRunBoundedQueue, executionQueueInSession, executionQueueWork,
@@ -107,6 +108,28 @@ executionSendStage[kernel_,stage_] := Parallel`Developer`Send[kernel,
   EFTrix`Private`$EFTrixWorkerFunction=EFTrix`Private`executionWorkerPacketValue[stage];
   {"StageReady",$KernelID}];
 
+(* Format a held Message event from Internal`HandlerBlock without letting
+   it print or discarding a valid return value. *)
+executionFormatMessage[Hold[Message[MessageName[sym_, tag_String], args___], _]] := Module[
+  {label = SymbolName[Unevaluated[sym]] <> "::" <> tag, template},
+  template = Quiet[Replace[MessageName[sym, tag], Except[_String] :> MessageName[General, tag]]];
+  If[StringQ[template],
+    label <> ": " <> ToString[StringForm[template, args]],
+    If[{args} === {}, label, label <> ": " <> StringRiffle[ToString[#, OutputForm] & /@ {args}, ", "]]]];
+executionFormatMessage[other_] := ToString[Short[other, 2], OutputForm];
+
+SetAttributes[executionCaptureMessages, HoldFirst];
+executionCaptureMessages[expr_] := Module[{messages = {}, value},
+  value = Quiet[Internal`HandlerBlock[{"Message",
+    If[MatchQ[#, Hold[Message[__], _]], AppendTo[messages, executionFormatMessage[#]]] &}, expr]];
+  {value, DeleteDuplicates[messages]}];
+
+executionWorkerConfiguration[kernel_] := If[
+  AssociationQ[$executionSession] && KeyExistsQ[$executionSession, "WorkerConfiguration"],
+  $executionSession["WorkerConfiguration"],
+  With[{cfg = KernelConfiguration[kernel]},
+    If[cfg["KernelCount"] === 1, cfg, KernelConfiguration[cfg, "KernelCount" -> 1]]]];
+
 (* A fresh kernel in the place of a spent one, without blocking the
    controller. The launch starts the subkernel process and returns at once.
    The subkernel signals the end of its start-up (about five seconds) on its
@@ -114,30 +137,47 @@ executionSendStage[kernel_,stage_] := Parallel`Developer`Send[kernel,
    wait out the start-up. The replacement then answers its initialization
    and the stage. The queue advances each replacement one step per pass; a
    replacement not ready within InitializationTimeSeconds of its launch has
-   failed. *)
-executionStartReplacement[configuration_,attempt_Integer] := Module[{launched},
-  launched=Quiet[Check[KernelObject`KernelLaunch[KernelObject`MakeParallelKernel[configuration]],$Failed]];
+   failed. Captured messages are preserved in the failure record instead of
+   being swallowed by Quiet[Check[...]]. *)
+executionStartReplacement[configuration_,attempt_Integer] := Module[{captured,launched,messages,details},
+  captured=executionCaptureMessages[KernelObject`KernelLaunch[KernelObject`MakeParallelKernel[configuration]]];
+  {launched,messages}=captured;
   Join[<|"Configuration"->configuration,"Attempt"->attempt,"Started"->AbsoluteTime[],"Phase"->"Connecting"|>,
     If[MatchQ[launched,{_KernelObject}],<|"Launched"->First[launched]|>,
-      <|"Failure"->Failure["ParallelWorkerLaunchFailed",<||>]|>]]];
+      If[ListQ[launched],Scan[Quiet[LinkClose[LinkObject[#]]]&,Cases[launched,_KernelObject]]];
+      details=Join[If[messages==={},<||>,<|"Messages"->messages|>],
+        If[MatchQ[launched,{}|$Failed],<||>,<|"Returned"->ToString[Short[launched,2],InputForm]|>]];
+      <|"Failure"->Failure["ParallelWorkerLaunchFailed",details]|>]]];
 
-executionReplacementStep[entry_Association,stage_] := Module[{link,kernel,response},
+executionReplacementStep[entry_Association,stage_] := Module[{link,captured,kernel,messages,response},
   Which[
     KeyExistsQ[entry,"Failure"],entry,
+    entry["Phase"]==="Backoff",
+      If[AbsoluteTime[]<entry["RetryAt"],entry,
+        executionStartReplacement[entry["Configuration"],entry["Attempt"]]],
     AbsoluteTime[]-entry["Started"]>$executionSession["InitializationTimeSeconds"],
       Append[entry,"Failure"->Failure["ParallelWorkerReplacementTimeout",<|"Phase"->entry["Phase"]|>]],
     entry["Phase"]==="Connecting",
       link=LinkObject[entry["Launched"]];
       Which[
-        !TrueQ[LinkConnectedQ[link]],If[TrueQ[LinkReadyQ[link]],LinkConnect[link]];entry,
+        !TrueQ[LinkConnectedQ[link]],
+          If[TrueQ[LinkReadyQ[link]],
+            captured=executionCaptureMessages[LinkConnect[link]];
+            If[First[captured]===$Failed,
+              Append[entry,"Failure"->Failure["ParallelWorkerConnectFailed",
+                If[Last[captured]==={},<||>,<|"Messages"->Last[captured]|>]]],entry],
+            entry],
         !TrueQ[LinkReadyQ[link]],entry,
         (* as LaunchKernels: kernelConnect, which also makes the link send
            full symbol names, then ConnectKernel *)
         True,
-          kernel=Parallel`Developer`ConnectKernel[Parallel`Kernels`kernelConnect[{entry["Launched"]}]];
+          captured=executionCaptureMessages[
+            Parallel`Developer`ConnectKernel[Parallel`Kernels`kernelConnect[{entry["Launched"]}]]];
+          {kernel,messages}=captured;
           If[MatchQ[kernel,{_KernelObject}],kernel=First[kernel]];
           If[Head[kernel]=!=KernelObject,
-            Append[entry,"Failure"->Failure["ParallelWorkerConnectFailed",<||>]],
+            Append[entry,"Failure"->Failure["ParallelWorkerConnectFailed",
+              If[messages==={},<||>,<|"Messages"->messages|>]]],
             AssociateTo[$executionSession,"Kernels"->Append[$executionSession["Kernels"],kernel]];
             Join[entry,<|"Kernel"->kernel,"Phase"->"Initializing"|>,
               If[executionInitializeWorker[kernel,$executionSession["WorkerThreads"]]===$Failed,
@@ -265,7 +305,8 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
    finish,additions,newIndices,acceptWork=accept,workers,useWorkers,
    owned={},available={},replacements={},stage,spent,logged,unconfirmed=<||>,peak=0,
    outcome,packet,sent,response,value,index,kernel,position,stop,run,poll,progress,
-   stageResult,cleanup=True},
+   stageResult,cleanup=True,configuration,liveWorkers,zeroWorkerSince=None,
+   lastReplacementFailure=None,giveUp,delay,messages},
   workers=executionWorkerCount[requestedWorkers];If[FailureQ[workers],Return[workers]];
   enqueue=Lookup[limits,"Enqueue",None];
   useWorkers=TrueQ[Lookup[limits,"UseWorkers",True]] && workers>1 && $KernelID===0;
@@ -273,7 +314,6 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
     If[!AssociationQ[$executionSession] || TrueQ[$executionSession["Failed"]],
       Return[Failure["ExecutionSessionUnavailable",<||>]]];
     If[workers>$executionSession["ParallelWorkers"],Return[Failure["ExecutionSessionCapacityExceeded",<||>]]];
-    (* a session holds fewer kernels after a replacement slot was given up *)
     owned=Take[$executionSession["Kernels"],UpTo[workers]]];
   stop[cause_] := Throw[cause,executionQueueTag];
   (* Historical index lists are materialized only for an incomplete run.
@@ -299,10 +339,16 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
       count+=Length[additions];additions=.]];
   run[] := Catch[
     If[useWorkers,
-      stageResult=executionWorkerStage[owned,function];
-      If[FailureQ[stageResult],stop[stageResult]];available=owned;
-      stage=executionWorkerPacket[function]];
-    While[pending=!={} || $executionActiveWorkers=!={} || replacements=!={},
+      If[owned=!={},
+        stageResult=executionWorkerStage[owned,function];
+        If[FailureQ[stageResult],stop[stageResult]];available=owned];
+      stage=executionWorkerPacket[function];
+      (* Restore slots that were still replacing when an earlier queue in the
+         same execution session finished. *)
+      If[Length[owned]<workers && KeyExistsQ[$executionSession,"WorkerConfiguration"],
+        replacements=Table[executionStartReplacement[$executionSession["WorkerConfiguration"],1],
+          {workers-Length[owned]}]]];
+    While[pending=!={} || $executionActiveWorkers=!={},
       If[!useWorkers,
         index=First[pending];pending=Rest[pending];
         packet=prepare[index,queue[index]];
@@ -323,14 +369,29 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           If[sent===$Failed,stop[Failure["ParallelWorkerSendFailed",<|"Index"->index|>]]];
           packet=.;AssociateTo[unconfirmed,index->True]];
         (* A ready replacement joins the queue. A failed one is closed and
-           launched once more; after its second failure the slot is given up. *)
+           retried with bounded exponential backoff instead of abandoning the
+           slot; only when no live worker remains past InitializationTimeSeconds
+           is the slot given up so a permanent failure still terminates. *)
+        liveWorkers=Length[available]+Length[$executionActiveWorkers];
+        If[liveWorkers>0,zeroWorkerSince=None,
+          If[zeroWorkerSince===None,zeroWorkerSince=AbsoluteTime[]]];
         replacements=Map[Function[r,Which[
           KeyExistsQ[r,"Failure"],
             executionCloseReplacement[r];
-            logged=executionLogEvent["WorkerReplacementFailed",<|"Attempt"->r["Attempt"],
-              "Phase"->r["Phase"],"Cause"->r["Failure"],"SlotGivenUp"->(r["Attempt"]>=2)|>];
+            lastReplacementFailure=r["Failure"];
+            giveUp=(liveWorkers===0 && zeroWorkerSince=!=None &&
+              AbsoluteTime[]-zeroWorkerSince>=$executionSession["InitializationTimeSeconds"]);
+            delay=Min[60,2^Min[r["Attempt"]-1,6]];
+            messages=If[AssociationQ[r["Failure"][[2]]],Lookup[r["Failure"][[2]],"Messages",{}],{}];
+            logged=executionLogEvent["WorkerReplacementFailed",Join[
+              <|"Attempt"->r["Attempt"],"Phase"->r["Phase"],"Cause"->r["Failure"],
+                "SlotGivenUp"->giveUp|>,
+              If[messages==={},<||>,<|"Messages"->messages|>],
+              If[giveUp,<||>,<|"RetryAfterSeconds"->delay|>]]];
             If[FailureQ[logged],stop[logged]];
-            If[r["Attempt"]<2,executionStartReplacement[r["Configuration"],r["Attempt"]+1],Nothing],
+            If[giveUp,Nothing,
+              <|"Configuration"->r["Configuration"],"Attempt"->r["Attempt"]+1,
+                "Phase"->"Backoff","RetryAt"->AbsoluteTime[]+delay|>],
           r["Phase"]==="Ready",
             AppendTo[owned,r["Kernel"]];AppendTo[available,r["Kernel"]];
             logged=executionLogEvent["WorkerReplaced",<|"Attempt"->r["Attempt"]|>];
@@ -338,7 +399,8 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           True,r]],
           executionReplacementStep[#,stage]&/@replacements];
         If[pending=!={} && available==={} && $executionActiveWorkers==={} && replacements==={},
-          stop[Failure["ParallelWorkersExhausted",<||>]]];
+          stop[Failure["ParallelWorkersExhausted",
+            If[lastReplacementFailure===None,<||>,<|"Cause"->lastReplacementFailure|>]]]];
         position=None;
         Do[response=poll[$executionActiveWorkers[[j,"Kernel"]]];
           If[response=!=Parallel`Developer`$NotReady,position=j;Break[]],{j,Length[$executionActiveWorkers]}];
@@ -348,13 +410,15 @@ executionQueueWork[items_List,function_Function,requestedWorkers_Integer,
           $executionActiveWorkers=Delete[$executionActiveWorkers,position];
           spent=response[[2,3]];value=executionWorkerPacketValue[response[[2,2]]];response=.;
           If[FailureQ[value],stop[value]];
-          (* the returned item is accepted before its worker is replaced *)
+          (* the returned item is accepted before its worker is replaced;
+             close the spent kernel first so its memory, descriptors and WSTP
+             lock files are released before launching its replacement. *)
           finish[index,value];value=.;
-          If[TrueQ[spent] && (pending=!={} || enqueue=!=None),
-            AppendTo[replacements,executionStartReplacement[
-              KernelConfiguration[KernelConfiguration[kernel],"KernelCount"->1],1]];
+          If[TrueQ[spent] && (pending=!={} || $executionActiveWorkers=!={}),
+            configuration=executionWorkerConfiguration[kernel];
             Quiet[CloseKernels[kernel]];owned=DeleteCases[owned,kernel];
-            AssociateTo[$executionSession,"Kernels"->DeleteCases[$executionSession["Kernels"],kernel]],
+            AssociateTo[$executionSession,"Kernels"->DeleteCases[$executionSession["Kernels"],kernel]];
+            AppendTo[replacements,executionStartReplacement[configuration,1]],
             AppendTo[available,kernel]]]]];
     <|"EnumeratedCount"->count,"PeakInFlight"->peak|>,executionQueueTag];
   outcome=CheckAbort[run[],

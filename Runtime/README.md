@@ -11,7 +11,7 @@ eftrix-kernel -script scripts/calculate.wl
 ## Diagnostic runs
 
 ```sh
-eftrix-diag run calculation --memory 2G --time 5min scripts/calculate.wl
+eftrix-diag run calculation --memory 2G --time 5min [--cpus 8-15] scripts/calculate.wl
 eftrix-diag status calculation
 eftrix-diag wait calculation 10
 eftrix-diag stop calculation

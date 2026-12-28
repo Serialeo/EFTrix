@@ -11,7 +11,7 @@
    of Euler integrals (MasterEulerForms.wl, EulerIntegrals.wl), each an
    exact decomposition at their point, its form stated; without, a class
    in which they depend on every
-   remaining variable stays an integral. Otherwise the other master
+   remaining variable but those of Gauss functions stays an integral. Otherwise the other master
    functions are substituted,
    each Piecewise on disjoint chambers as a sum over its pieces, and the
    terms are classed again by their support. The support gives cylindrical
@@ -28,7 +28,7 @@
    evaluates the cubes of the Euler integrals itself sets $outerEulerPending
    and receives their plans (outerEulerPending) in place of their values. *)
 ClearAll[$outerEulerPending,outerEulerPending,outerOneDimensional,outerDiracDelta,outerIntegrateCell,outerTermClasses,outerElementaryFunctions,
-  outerIntegrateSupport,outerIntegrateClass,outerIntegrateScalar,
+  outerIntegrateSupport,outerPlanResult,outerConstantMasters,outerIntegrateClass,outerIntegrateScalar,
   outerGammaOffset,outerGammaCanonical,outerScalarIntegrals,outerScalarClasses,outerSubstituteIntegrals,outerDecisionFacts,
   outerExactContinuation,$outerOneDimensionalForms];
 $outerOneDimensionalForms={outerGeneratingIntegral,outerChamberMellin,outerHalfLineEuler,outerFiniteEulerSeries};
@@ -169,6 +169,26 @@ outerIntegrateSupport[inner_,validity_,variables_List,domains_Association,proper
   {Total[results[[All,1]]],Join@@results[[All,2]]}
 ];
 
+(* {value, conditions, truncation} of an Euler plan (MasterEulerForms.wl), or
+   None. With $outerEulerPending a plan whose result without it is known
+   (fallback) is not evaluated here: it is sown (outerEulerPending) with the
+   class results on success and on failure, and a symbol stands for its
+   value. *)
+outerPlanResult[plan_,conditions_List,fallback_,functions_Association] := Which[
+  plan===None,None,
+  TrueQ[$outerEulerPending] && fallback=!=None,With[{id=executionSymbol["euler"]},
+    Sow[<|"Id"->id,"Plan"->plan,"Success"->{conditions,{eulerTruncation}},"Fallback"->fallback|>,outerEulerPending];{id,{},{}}],
+  True,With[{computed=Reap[outerEulerPlanValue[plan,functions],eulerConvergence]},
+    If[First[computed]===None,None,{First[computed],Join[conditions,
+      If[Last[computed]==={},{},Join@@First[Last[computed]]]],{eulerTruncation}}]]];
+
+(* An expression with the master functions whose values have constant cube
+   integrals (outerConstantIntegralQ) substituted, outside scalar
+   integrals. *)
+outerConstantMasters[f_,facts_,functions_Association] := f/.{s_ScalarIntegral:>s,
+  r:(g_Symbol[___]/;KeyExistsQ[functions,g] && !FreeQ[functions[g][[2]],_?outerConstantIntegralQ]):>
+    Refine[functions[g]@@r,facts]};
+
 outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,properties_,facts_,
     functions_Association,identities_Association,limits_List] := Module[
   {variables=variables0,domains=domains0,inner=f,validity=validity0,conditions={},delta,scaled,remaining,references,euler,value,original,parts,
@@ -180,14 +200,16 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
     inner=delta["Value"];validity=validity/.delta["Point"];
     variables=DeleteCases[variables,delta["Point"][[1]]]];
   (* A Gauss function of the variables is its Euler integral over one more
-     variable (GaussEulerDensity.wl); by linearity its terms and the others
-     are separate integrals. *)
+     variable (GaussEulerDensity.wl), recorded with the integral as its
+     "EulerVariables"; by linearity its terms and the others are separate
+     integrals. *)
   With[{gauss=outerGaussEulerSplit[inner,variables,domains,validity,facts,functions]},
     If[gauss=!=None,
       parts={If[gauss["Without"]===0,{0,{},{}},
           outerIntegrateClass[gauss["Without"],variables,domains,validity,properties,facts,functions,identities,limits]],
         outerIntegrateClass[gauss["With"],Append[variables,gauss["Variable"]],Append[domains,gauss["Variable"]->{0,1}],
-          validity,properties,facts,functions,identities,limits]};
+          validity,Append[properties,"EulerVariables"->Append[Lookup[properties,"EulerVariables",{}],gauss["Variable"]]],
+          facts,functions,identities,limits]};
       Return[{Total[parts[[All,1]]],Join@@parts[[All,2]],DeleteDuplicates[Join@@parts[[All,3]]]}]]];
   (* Distinct generating kernels can require different scaling orbits.
      Linearity separates their sums before imposing one set of weights;
@@ -205,7 +227,12 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
   If[scaled=!=None,inner=scaled["Integrand"];validity=scaled["Validity"];
     variables=scaled["Variables"];conditions=scaled["Conditions"]];
   If[inner===0,Return[{0,{},{}}]];
-  If[variables==={},Return[{If[TrueQ[Simplify[validity,facts]],inner,ConditionalExpression[inner,validity]],conditions,{}}]];
+  If[variables==={},
+    inner=outerConstantMasters[inner,facts,functions];residuals=outerScalarIntegrals[inner];
+    continued=outerIntegrateScalar[#,facts,functions,identities,limits]&/@residuals;
+    inner=inner/.Thread[residuals->continued[[All,1]]];
+    Return[{If[TrueQ[Simplify[validity,facts]],inner,ConditionalExpression[inner,validity]],
+      Join[conditions,Join@@continued[[All,2]]],DeleteDuplicates[Join@@continued[[All,3]]]}]];
   If[!FreeQ[inner,Inactive[Sum]] && TrueQ[outerValidityOn[validity,variables,facts &&
       And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables)]],
     moment=outerMomentSeriesReduce[inner,variables,domains,outerDecisionFacts[facts,conditions]];
@@ -216,22 +243,11 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
   remaining=KeyDrop[functions,Select[Keys[functions],FreeQ[functions[#][[2]],ScalarIntegral|Inactive|Alternatives@@Keys[functions]]&]];
   references=DeleteDuplicates@Cases[inner,g_Symbol[___]/;KeyExistsQ[remaining,g],{0,Infinity}];
   (* Euler integrals through the declared ordered limits; validity holds
-     on the domain except for proven polynomial zero sets. With
-     $outerEulerPending a class whose result without them is known
-     (fallback) is not integrated here: its plan is sown (outerEulerPending)
-     with the class results on success and on failure, and a symbol stands
-     for its value. *)
-  euler[g_,fallback_] := Which[
-    limits==={} || !TrueQ[outerValidityOn[validity,variables,outerDecisionFacts[facts,conditions] &&
+     on the domain except for proven polynomial zero sets. *)
+  euler[g_,fallback_] := If[limits==={} || !TrueQ[outerValidityOn[validity,variables,outerDecisionFacts[facts,conditions] &&
       And@@(domains[#][[1]]<#<domains[#][[2]]&/@variables)]],None,
-    TrueQ[$outerEulerPending] && fallback=!=None,
-      With[{plan=outerEulerPlan[g,variables,domains,outerDecisionFacts[facts,conditions],functions,identities,limits]},
-        If[plan===None,None,With[{id=executionSymbol["euler"]},
-          Sow[<|"Id"->id,"Plan"->plan,"Success"->{conditions,{eulerTruncation}},"Fallback"->fallback|>,outerEulerPending];
-          {id,{},{}}]]],
-    True,With[{computed=Reap[outerEulerIntegral[g,variables,domains,outerDecisionFacts[facts,conditions],functions,identities,limits],eulerConvergence]},
-      If[First[computed]===None,None,{First[computed],Join[conditions,
-        If[Last[computed]==={},{},Join@@First[Last[computed]]]],{eulerTruncation}}]]];
+    outerPlanResult[outerEulerPlan[g,variables,domains,outerDecisionFacts[facts,conditions],functions,identities,limits],
+      conditions,fallback,functions]];
   (* The moment sum has become an algebraic Euler density by exact fiber
      integration. Pass its cubes to the ordinary item scheduler directly;
      integrating the new Gauss Euler coordinate first would merely restore
@@ -240,7 +256,7 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
     With[{fallback={ScalarIntegral[variables,Lookup[domains,variables],inner,properties],conditions,{}}},
       value=euler[inner,fallback];Return[If[value===None,fallback,value]]]];
   If[references=!={},
-    With[{fallback=If[AllTrue[variables,!FreeQ[references,#]&],
+    With[{fallback=If[AllTrue[Complement[variables,Lookup[properties,"EulerVariables",{}]],!FreeQ[references,#]&],
         {ScalarIntegral[variables,Lookup[domains,variables],ConditionalExpression[inner,validity],properties],conditions,{}},None]},
       value=euler[inner,fallback];
       If[value=!=None,Return[value]];
@@ -271,6 +287,8 @@ outerIntegrateClass[f_,variables0_List,domains0_Association,validity0_,propertie
 outerIntegrateScalar[integral:ScalarIntegral[variables_List,domains0_List,body_,properties_],facts_,
     functions_Association,identities_Association,limits_List] := Module[{domains,inner=body,validity=True,results,continuations},
   If[!MatchQ[domains0,{{_,_}..}],Return[{integral,{},{}}]];
+  If[outerConstantIntegralQ[integral] || outerCubeIntegralQ[integral],
+    Return[Replace[outerPlanResult[outerConstantEulerPlan[integral,facts,limits],{},{integral,{},{}},functions],None->{integral,{},{}}]]];
   domains=AssociationThread[variables,domains0];
   If[Head[inner]===ConditionalExpression,validity=inner[[2]];inner=inner[[1]]];
   (* Equal graph kernels must share a coefficient before their moment

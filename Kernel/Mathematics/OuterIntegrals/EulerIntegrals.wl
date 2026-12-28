@@ -1258,7 +1258,8 @@ eulerGlueForm[h_] := Module[{pieces,z,m},
    coupled product charts. <|n -> value|>, or None when none of these forms
    integrates. *)
 eulerLeafIntegrate[s_ScalarIntegral,params_List,point_List,indices_List,functions_Association] := Block[
-  {$scalarFunctions=functions,$mplIntegrals=<||>,$eulerSigns=<||>,$eulerZeros=<||>,$orderedLimitSeriesCache=<||>},Catch[Module[
+  {$scalarFunctions=functions,$scalarFunctionLocalTable=<||>,$scalarFunctionLocalCount=0,
+   $mplIntegrals=<||>,$eulerSigns=<||>,$eulerZeros=<||>,$orderedLimitSeriesCache=<||>},Catch[Module[
   {lambda,dv=Table[Unique["dv"],{Length[params]}],levels={},body=s,vars,order,domains,h,series,parts,
    wanted,spaces,integrated,values},
   While[Head[body]===ScalarIntegral,AppendTo[levels,body[[{1,2}]]];body=body[[3]]];
@@ -1301,12 +1302,15 @@ eulerOrderedExpansion[input_Association] := Module[
   {facts=input["Assumptions"],atoms=input["Atoms"],trees,tree,needs,values},
   (* every step is linear: each summand is expanded with its own scalar
      definitions, which end with its tree in real form *)
-  trees=Map[Function[summand,Block[{$scalarFunctions=input["Functions"]},
+  trees=Map[Function[summand,Block[{$scalarFunctions=input["Functions"],
+      $scalarFunctionLocalTable=<||>,$scalarFunctionLocalCount=0},
       With[{expanded=orderedLimitExpansion[summand,input["Steps"]]},
         If[FailureQ[expanded],Return[expanded,Module],orderedLimitRealForm[expanded,facts]]]]],
     orderedLimitLinearSummands[input["Expression"]]];
-  tree=If[Length[trees]===1,First[trees],orderedLimitRealForm[orderedLimitTreeSum[trees],facts]];
+  If[FailureQ[trees],Return[trees]];
+  tree=If[Length[trees]===1,First[trees],orderedLimitRealForm[orderedLimitTreeSum[trees],facts,True]];
   needs=orderedLimitAtomIndices[tree,atoms];
+  If[needs===<||>,Return[tree]];
   values=Association@KeyValueMap[Function[{r,byPoint},r->Association@KeyValueMap[Function[{point,indices},
       point->Replace[eulerLeafIntegrate[atoms[r]["Integral"],atoms[r]["Parameters"],point,indices,input["Functions"]],
         None->Failure["LeafIntegrationUnavailable",<||>]]],byPoint]],needs];
@@ -1322,7 +1326,8 @@ IntegrateOrderedLimitLeaf[integral_ScalarIntegral,parameters_List,point_List,ind
   eulerLeafIntegrate[integral,parameters,point,indices,functions];
 
 ClearAll[eulerDensity,eulerRationalParts,eulerRawTerms,eulerPolynomialCoefficients,eulerMergeTerms,
-  eulerInvertTerm,eulerRadialTerms,eulerFaceRays,eulerMellinRayOrder,eulerMellinShift,eulerUnregulatedFace,eulerMellinNodes,eulerMellinIntegrate];
+  eulerInvertTerm,eulerRadialPolyRules,eulerRadialRulesJet,eulerRadialTerms,eulerFaceRays,eulerMellinRayOrder,eulerMellinShift,eulerUnregulatedFace,eulerMellinNodes,eulerMellinIntegrate,$eulerRadialPolyCache];
+$eulerRadialPolyCache=None;
 
 (* The density with its scalar prefactor kept separate for joint expansion. *)
 eulerDensity[t_Association] := t["Numerator"] Times@@Join[
@@ -1493,6 +1498,90 @@ eulerInvertTerm[t_Association,vs_List] := Module[
  <|t,"Low"->low,"Units"->units,"Numerator"->numerator|>,Clear[reverse,memo]]
 ];
 
+(* Sparse coordinate monomial table of a polynomial numerator, cached per
+   {numerator, x} across the rays of one cube integration via Hold[num, x]
+   (avoiding List-key part-assignment semantics in Associations). *)
+eulerRadialPolyRules[num_,x_List] := Module[{key=Hold[num,x],res},
+  If[AssociationQ[$eulerRadialPolyCache] && KeyExistsQ[$eulerRadialPolyCache,key],
+    Return[$eulerRadialPolyCache[key]]];
+  res=If[PolynomialQ[num,x],CoefficientRules[num,x],$Failed];
+  If[AssociationQ[$eulerRadialPolyCache],$eulerRadialPolyCache[key]=res];
+  res
+];
+
+(* Truncated radial Taylor layers in r through r^maxK of a polynomial given by
+   its coordinate monomial rules under x_i -> at_i + (1 - 2 at_i) r^{w_i} y_i.
+   Monomials are grouped by (r-degree, remaining x-exponents) so hidden
+   cancellations among merged terms reduce only on scalar parameter
+   coefficients instead of calling Together on the full multivariate polynomial. *)
+eulerRadialRulesJet[rules_List,x_List,at_List,w_List,pivot_Integer,maxK_Integer] := Module[
+  {moving=Flatten[Position[w,_?Positive]],zeroAt,oneAt,exps,coeffs,hasNeg,
+   baseDegs,keep,keptExps,keptCoeffs,reaped,oneExpCache=<||>,getOneExp,nOne,pos1},
+  If[rules==={},Return[AssociationThread[Range[0,maxK],ConstantArray[<||>,maxK+1]]]];
+  zeroAt=Select[moving,at[[#]]===0&];
+  oneAt=Select[moving,at[[#]]===1&];
+  exps=rules[[All,1]];coeffs=rules[[All,2]];
+  hasNeg=!FreeQ[coeffs,Power[_,_Integer?Negative]];
+  baseDegs=If[zeroAt==={},ConstantArray[0,Length[exps]],exps[[All,zeroAt]].w[[zeroAt]]];
+  keep=Flatten[Position[baseDegs,d_/;d<=maxK,{1},Heads->False]];
+  If[keep==={},Return[AssociationThread[Range[0,maxK],ConstantArray[<||>,maxK+1]]]];
+  keptExps=exps[[keep]];keptCoeffs=coeffs[[keep]];baseDegs=baseDegs[[keep]];
+  keptExps[[All,pivot]]=0;
+  nOne=Length[oneAt];
+  getOneExp[eVec_List,remK_Integer] := Lookup[oneExpCache,Key[{eVec,remK}],oneExpCache[Key[{eVec,remK}]]=Module[
+    {cur={{0,ConstantArray[0,nOne],1}},e,wi},
+    Do[
+      e=eVec[[pos]];wi=w[[oneAt[[pos]]]];
+      If[e>0,
+        cur=Join@@Map[Function[st,
+          Table[
+            With[{d1=st[[1]]+j wi},
+              If[d1<=remK,
+                {d1,If[oneAt[[pos]]===pivot,st[[2]],ReplacePart[st[[2]],pos->j]],
+                 st[[3]] Binomial[e,j] (-1)^j},
+                Nothing]],
+            {j,0,Min[e,Quotient[remK-st[[1]],wi]]}]],cur]],
+      {pos,nOne}];
+    cur]];
+  reaped=Reap[
+    Which[
+      nOne===0,
+        Do[Sow[keptExps[[idx]]->keptCoeffs[[idx]],baseDegs[[idx]]],{idx,Length[keep]}],
+      nOne===1,
+        pos1=oneAt[[1]];
+        With[{eCol=exps[[keep,pos1]],isPiv=(pos1===pivot),w1=w[[pos1]]},
+          Do[
+            With[{d0=baseDegs[[idx]],c0=keptCoeffs[[idx]],baseE=keptExps[[idx]],e=eCol[[idx]]},
+              If[e===0,
+                Sow[baseE->c0,d0],
+                Do[
+                  With[{eOut=If[isPiv,baseE,ReplacePart[baseE,pos1->j]]},
+                    Sow[eOut->c0 Binomial[e,j] (-1)^j,d0+j w1]],
+                  {j,0,Min[e,Quotient[maxK-d0,w1]]}]]],
+            {idx,Length[keep]}]],
+      True,
+        With[{oneMat=exps[[keep,oneAt]]},
+          Do[
+            With[{d0=baseDegs[[idx]],c0=keptCoeffs[[idx]],baseE=keptExps[[idx]],
+                  terms=getOneExp[oneMat[[idx]],maxK-baseDegs[[idx]]]},
+              Do[
+                Module[{eOut=baseE},
+                  eOut[[oneAt]]=trm[[2]];
+                  Sow[eOut->c0 trm[[3]],d0+trm[[1]]]],
+                {trm,terms}]],
+            {idx,Length[keep]}]]],
+    Range[0,maxK]][[2]];
+  Association@Table[
+    deg->With[{rs=Flatten[reaped[[deg+1]],1]},
+      If[rs==={},<||>,
+        Select[Map[Function[s,
+          With[{ex=If[Head[s]===Plus,Expand[s],s]},
+            If[ex===0,0,
+              If[!hasNeg,ex,With[{tt=Together[ex]},If[tt===0,0,tt]]]]]],
+          Merge[rs,Total]],#=!=0&]]],
+    {deg,0,maxK}]
+];
+
 (* A primitive integer ray w at a cube face, with pivot distance r^w_p,
    has radial measure w_p r^(alpha-1) dr. Only k=-alpha at the limit
    point is resonant; its exact integral is w_p/(alpha+k). The numerator
@@ -1505,7 +1594,7 @@ eulerInvertTerm[t_Association,vs_List] := Module[
    half-line. *)
 eulerRadialTerms[t0_Association,at0_List,w_List,pivot_Integer,val0_] := eulerEndpointPolynomials[Function[{polynomial,taylor},Module[
   {x=t0["Variables"],half=eulerHalfLine[t0],t,at,r,angular,rules,factors,mapped,degrees,numeratorDegree,alpha,k,
-   multiply,powerJet,jets,coefficient,compact,terms,domains},
+   multiply,powerJet,jets,coefficient,compact,terms,domains,r0,val0r,polyRules,radJet,numJetList},
   t=If[FreeQ[at0,Infinity],t0,eulerInvertTerm[t0,Pick[x,at0,Infinity]]];
   at=at0/.Infinity->0;
   angular=DeleteCases[Flatten[Position[w,_?Positive]],pivot];
@@ -1513,8 +1602,8 @@ eulerRadialTerms[t0_Association,at0_List,w_List,pivot_Integer,val0_] := eulerEnd
     at[[i]]+(1-2 at[[i]]) r^w[[i]] If[i===pivot,1,x[[i]]]],{i,Length[x]}];
   factors=Select[Join[KeyValueMap[{#1,#2}&,t["Low"]],KeyValueMap[{1-#1,#2}&,t["High"]],
     t["Units"],{{t["Numerator"],1}}],Last[#]=!=0&];
-  mapped=factors[[All,1]]/.rules;
-  degrees=First[polynomial[#,r,0,Infinity,False]]&/@Most[mapped];
+  mapped=Most[factors[[All,1]]]/.rules;
+  degrees=First[polynomial[#,r,0,Infinity,False]]&/@mapped;
   (* The mapped numerator is polynomial, hence its valuation is a
      nonnegative integer. If the remaining factors already have no
      resonant Taylor order, no numerator can create one. Decide this
@@ -1522,12 +1611,32 @@ eulerRadialTerms[t0_Association,at0_List,w_List,pivot_Integer,val0_] := eulerEnd
   alpha=Expand[Total[w]+degrees.Most[factors[[All,2]]]];k=-val0[alpha];
   If[!IntegerQ[k] || k<0,Return[{}]];
   (* Include the polynomial numerator's exact valuation before forming
-     jets. Otherwise inversion can demand a large Taylor order whose
-     coefficient is zero solely because the numerator starts above it. *)
-  numeratorDegree=First[polynomial[Last[mapped],r,0,k,False]];
-  If[numeratorDegree===Infinity,Return[{}]];
-  alpha=Expand[alpha+numeratorDegree];k=-val0[alpha];
-  If[!IntegerQ[k] || k<0,Return[{}]];
+     jets. Fast-path an r=0 numerator certified nonzero at a prime point so
+     k=0 stays in compact factored form; when r=0 vanishes on a large
+     polynomial numerator, resolve hidden cancellations via the cached sparse
+     coordinate monomial table instead of calling Together on the full mapped
+     numerator. *)
+  r0=t["Numerator"]/.(rules/.r->0);
+  val0r=If[r0===0 || !FreeQ[r0,Indeterminate|ComplexInfinity|DirectedInfinity],0,eulerPointValue[r0]];
+  Which[
+    MatchQ[val0r,_Integer|_Rational] && val0r=!=0 && k===0,
+      numeratorDegree=0;numJetList={r0},
+    MatchQ[val0r,_Integer|_Rational] && val0r=!=0,
+      numeratorDegree=0;numJetList=taylor[t["Numerator"]/.rules,r,0,k],
+    LeafCount[t["Numerator"]]>500 && ListQ[polyRules=eulerRadialPolyRules[t["Numerator"],x]],
+      radJet=eulerRadialRulesJet[polyRules,x,at,w,pivot,k];
+      numeratorDegree=SelectFirst[Range[0,k],radJet[#]=!=<||>&,Infinity];
+      If[numeratorDegree===Infinity,Return[{}]];
+      alpha=Expand[alpha+numeratorDegree];k=-val0[alpha];
+      If[!IntegerQ[k] || k<0,Return[{}]];
+      numJetList=Table[If[radJet[m]===<||>,0,FromCoefficientRules[Normal[radJet[m]],x]],{m,numeratorDegree,numeratorDegree+k}],
+    True,
+      With[{mappedNum=t["Numerator"]/.rules},
+        numeratorDegree=First[polynomial[mappedNum,r,0,k,False]];
+        If[numeratorDegree===Infinity,Return[{}]];
+        alpha=Expand[alpha+numeratorDegree];k=-val0[alpha];
+        If[!IntegerQ[k] || k<0,Return[{}]];
+        numJetList=Take[taylor[mappedNum,r,0,numeratorDegree+k],{numeratorDegree+1,numeratorDegree+k+1}]]];
   multiply[a_,b_] := Table[Total[Table[a[[i+1]] b[[j-i+1]],{i,0,j}]],{j,0,k}];
   (* [r^m] (b_0 + Sum[b_i r^i])^p, summed over the partitions of m into
      parts i with b_i nonzero, n parts of which n_i equal i:
@@ -1542,10 +1651,8 @@ eulerRadialTerms[t0_Association,at0_List,w_List,pivot_Integer,val0_] := eulerEnd
   jets=MapThread[Function[{p,d,exponent},With[{jet=eulerEndpointJet[p,r,0,d+k]},
     If[jet===None,Throw[None,eulerMellinIntegrate]];
     powerJet[Take[jet,{d+1,d+k+1}],exponent]]],
-    {Most[mapped],degrees,Most[factors[[All,2]]]}];
-  (* the numerator's jet from the polynomial DAG that found its valuation *)
-  coefficient=taylor[Last[mapped],r,0,numeratorDegree+k];
-  jets=Append[jets,Take[coefficient,{numeratorDegree+1,numeratorDegree+k+1}]];
+    {mapped,degrees,Most[factors[[All,2]]]}];
+  jets=Append[jets,numJetList];
   coefficient=eulerPowers[Last[Fold[multiply,Prepend[ConstantArray[0,k],1],jets]]];
   If[coefficient===0,Return[{}]];
   (* A nonzero resonant coefficient needs a regulator transverse to its
@@ -1721,10 +1828,13 @@ eulerMellinIntegrate[terms_List,x_List,val0_] := Catch[Module[{beta,half},
    Keep the endpoint parameters symbolic. The emitted convergence conditions state
    that domain separately from the continued value; regulator limits do not
    impose the starting domain at the continuation point.
-   Poles of the coefficient still use the endpoint finite-part calculation. *)
+   Poles of the coefficient still use the endpoint finite-part calculation.
+   No later step expands an infinite moment sum, so the parameters of those
+   steps must not occur in it; otherwise the cube uses that calculation too. *)
 eulerExactPowerValue[terms_List,x_List,steps_List] := Catch[Module[
-  {points,coefficient,series,values={},conditions={},result,low,high,units,variable,point},
+  {points,expanded,coefficient,series,values={},conditions={},result,low,high,units,variable,point},
   points=Select[steps,#["Operation"]==="Coefficient"&];
+  expanded=Lookup[Complement[steps,points],"Parameter",{}];
   Do[coefficient=t["Coefficient"]t["Numerator"];
     low=Lookup[t["Low"],x];high=Lookup[t["High"],x];units=t["Units"];
     Do[variable=step["Parameter"];point=step["Point"];
@@ -1733,7 +1843,8 @@ eulerExactPowerValue[terms_List,x_List,steps_List] := Catch[Module[
       coefficient=SeriesCoefficient[series,0];
       {low,high,units}={low,high,units}/.variable->point,{step,points}];
     result=bernsteinBetaIntegral[x,low,high,coefficient,units];
-    If[result===None,Throw[None,eulerExactPowerValue]];
+    If[result===None || !FreeQ[result["Value"],s:Inactive[Sum][___]/;!FreeQ[s,Alternatives@@expanded]],
+      Throw[None,eulerExactPowerValue]];
     AppendTo[values,result["Value"]];conditions=Join[conditions,result["Conditions"]],{t,terms}];
   Sow[conditions,eulerConvergence];
   Total[values]
@@ -1848,7 +1959,7 @@ eulerTruncation=<|"Definition"->"EulerIntegrals","Remainder"->
    Other cubes are resolved, merged by dimension and expanded at their
    ends; glued leaves retain their required first variable. None when
    neither mathematical form integrates. No stage files are read here. *)
-eulerIntegrate[pieces_List,steps_List] := Catch[Block[{$eulerSigns=<||>,$eulerZeros=<||>,$eulerNewtonRays=<||>,$orderedLimitSeriesCache=<||>},Module[
+eulerIntegrate[pieces_List,steps_List] := Catch[Block[{$eulerSigns=<||>,$eulerZeros=<||>,$eulerNewtonRays=<||>,$eulerRadialPolyCache=<||>,$orderedLimitSeriesCache=<||>},Module[
   {point=eulerLimitPoint[steps],val0,canonical,prepared,pending={},values={},value,resolved,remaining={},merged,leaves},
   val0[e_] := Together[e/.point];
   canonical=Table[executionSymbol["y"],{Max[0,Length/@pieces[[All,"Variables"]]]}];
